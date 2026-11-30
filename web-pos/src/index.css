@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --syspro-accent: #4f46e5;
+  --syspro-accent-hover: #4338ca;
+}
+
+[data-accent='emerald'] {
+  --syspro-accent: #059669;
+  --syspro-accent-hover: #047857;
+}
+
+[data-accent='amber'] {
+  --syspro-accent: #d97706;
+  --syspro-accent-hover: #b45309;
+}
+
+[data-accent='slate'] {
+  --syspro-accent: #334155;
+  --syspro-accent-hover: #1e293b;
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+@keyframes cfd-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.cfd-marquee-track {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  will-change: transform;
+  animation: cfd-marquee 28s linear infinite;
+}
+
+.cfd-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #thermal-receipt-print,
+  #thermal-receipt-print *,
+  #syspro-doc-print-area,
+  #syspro-doc-print-area * {
+    visibility: visible;
+  }
+  #thermal-receipt-print {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    padding: 4mm;
+    background: #fff;
+    color: #000;
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+  }
+  #syspro-doc-print-area {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #fff;
+    color: #000;
+  }
+}

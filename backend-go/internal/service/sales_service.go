@@ -1,0 +1,487 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strings"
+
+	"syspro-pos/backend/internal/domain"
+)
+
+type CreateTransactionInput struct {
+	KodePameran           string                    `json:"kode_pameran"`
+	KodeCabang            string                    `json:"kode_cabang"`
+	TerminalID            string                    `json:"terminal_id"`
+	DeviceID              string                    `json:"device_id"`
+	KodeSalesType         *int                      `json:"kode_sales_type"`
+	EventCode             string                    `json:"event_code"`
+	PromoCode             string                    `json:"promo_code"`
+	PicEventID            *int64                    `json:"pic_event_id"`
+	CustKode              string                    `json:"cust_kode"`
+	CustName              string                    `json:"cust_name"`
+	CustPhone             string                    `json:"cust_phone"`
+	IsEmployee            bool                      `json:"is_employee"`
+	EmployeeDiscPc        float64                   `json:"employee_discount_percent"`
+	GlobalDiscountPercent float64                   `json:"global_discount_percent"`
+	GlobalDiscountAmount  float64                   `json:"global_discount_amount"`
+	KodePayment           *int                      `json:"kode_payment"`
+	PaymentMethod         string                    `json:"payment_method"`
+	NamaBank              string                    `json:"nama_bank"`
+	NomorRekening         string                    `json:"nomor_rekening"`
+	Keterangan            string                    `json:"keterangan"`
+	Uang                  float64                   `json:"uang"`
+	QRISPayload           string                    `json:"qris_payload"`
+	RedeemPoints          float64                   `json:"redeem_points"`
+	RedeemCashback        float64                   `json:"redeem_cashback"`
+	Items                 []domain.CartItemInput    `json:"items" binding:"required,min=1"`
+	Payments              []domain.SalePaymentInput `json:"payments"`
+}
+
+type VoidTransactionInput struct {
+	KodeCabang     string `json:"kode_cabang"`
+	CancelReason   string `json:"cancel_reason" binding:"required"`
+	ApprovedBy     string `json:"approved_by"`
+	CancelEvidence string `json:"cancel_evidence"`
+	Remarks        string `json:"remarks"`
+}
+
+type VoidTransactionResult struct {
+	Transaction domain.SaleTransaction    `json:"transaction"`
+	CancelLog   *domain.TransactionCancel `json:"cancel_log,omitempty"`
+}
+
+type SalesService struct {
+	salesRepo   domain.SalesRepository
+	outletRepo  domain.OutletRepository
+	pameranRepo domain.PameranRepository
+	repricing   *RepricingEngine
+	broadcaster DisplayBroadcaster
+}
+
+func NewSalesService(
+	salesRepo domain.SalesRepository,
+	outletRepo domain.OutletRepository,
+	pameranRepo domain.PameranRepository,
+	repricing *RepricingEngine,
+	broadcaster DisplayBroadcaster,
+) *SalesService {
+	return &SalesService{
+		salesRepo:   salesRepo,
+		outletRepo:  outletRepo,
+		pameranRepo: pameranRepo,
+		repricing:   repricing,
+		broadcaster: broadcaster,
+	}
+}
+
+// CreateFinalSale deterministically reprices the cart server-side, applies automatic Cash-Only Rounding
+// strictly for cash payment components (keeping QRIS/Transfer/Card/Deduksi exact to Rp 1),
+// validates payment sufficiency, persists atomically into PostgreSQL, and broadcasts TX_DONE.
+func (s *SalesService) CreateFinalSale(
+	ctx context.Context,
+	actor *domain.AuthClaims,
+	idempotencyKey string,
+	input CreateTransactionInput,
+) (*domain.SaleTransaction, error) {
+	if actor == nil {
+		return nil, domain.ErrForbidden
+	}
+	if len(input.Items) == 0 {
+		return nil, domain.ErrEmptyCart
+	}
+
+	priced, err := s.repricing.Reprice(ctx, domain.RepriceCartInput{
+		KodePameran:           input.KodePameran,
+		KodeCabang:            input.KodeCabang,
+		CustKode:              input.CustKode,
+		IsEmployee:            input.IsEmployee,
+		EventCode:             input.EventCode,
+		PromoCode:             input.PromoCode,
+		EmployeeDiscPc:        input.EmployeeDiscPc,
+		GlobalDiscountPercent: input.GlobalDiscountPercent,
+		GlobalDiscountAmount:  input.GlobalDiscountAmount,
+		Items:                 input.Items,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(priced.Items) == 0 {
+		return nil, domain.ErrEmptyCart
+	}
+
+	// Optional Member Loyalty Redeem (1 Point = Rp 100 + Cashback Balance)
+	const pointValueRp = 100.0
+	redeemPts := input.RedeemPoints
+	redeemCb := input.RedeemCashback
+	if redeemPts < 0 {
+		redeemPts = 0
+	}
+	if redeemCb < 0 {
+		redeemCb = 0
+	}
+	loyaltyRedeemRp := 0.0
+	if redeemPts > 0 || redeemCb > 0 {
+		if priced.Customer == nil || strings.TrimSpace(input.CustKode) == "" {
+			return nil, fmt.Errorf("%w: tukar poin/cashback hanya tersedia untuk Member terdaftar", domain.ErrInvalidInput)
+		}
+		if redeemPts > priced.Customer.TotalPoints {
+			return nil, fmt.Errorf("%w: saldo poin tidak mencukupi (tersedia %.0f poin)", domain.ErrInvalidInput, priced.Customer.TotalPoints)
+		}
+		if redeemCb > priced.Customer.CashbackBalance {
+			return nil, fmt.Errorf("%w: saldo cashback tidak mencukupi (tersedia Rp %.0f)", domain.ErrInvalidInput, priced.Customer.CashbackBalance)
+		}
+		baseBeforeLoyalty := priced.GrandTotal
+		loyaltyRedeemRp = roundMoney(redeemPts*pointValueRp + redeemCb)
+		if loyaltyRedeemRp > priced.GrandTotal {
+			loyaltyRedeemRp = priced.GrandTotal
+		}
+		priced.TotalDiscount = roundMoney(priced.TotalDiscount + loyaltyRedeemRp)
+		priced.GrandTotal = roundMoney(priced.GrandTotal - loyaltyRedeemRp)
+		if loyaltyRedeemRp > 0 {
+			priced.AppliedDiscounts = append(priced.AppliedDiscounts, domain.AppliedDiscountLog{
+				ApplyStage:     "INVOICE",
+				Priority:       98,
+				DiscountName:   fmt.Sprintf("Redeem Loyalty (%.0f Poin + Cashback Rp %.0f)", redeemPts, redeemCb),
+				BaseAmount:     baseBeforeLoyalty,
+				DiscountAmount: loyaltyRedeemRp,
+			})
+		}
+	}
+
+	primaryMethod := strings.TrimSpace(input.PaymentMethod)
+	if primaryMethod == "" && len(input.Payments) > 0 {
+		primaryMethod = input.Payments[0].PaymentMethod
+	}
+	if primaryMethod == "" {
+		primaryMethod = domain.PaymentMethodCash
+	}
+
+	// Cash-Only Rounding: pembulatan otomatis khusus porsi Tunai; Non-Tunai tetap eksak sampai Rp 1.
+	exactTotal := math.Round(priced.GrandTotal)
+	hasCashLeg := false
+	nonCashSum := 0.0
+	if len(input.Payments) > 0 {
+		for _, leg := range input.Payments {
+			if isCashPaymentMethod(leg.PaymentMethod) {
+				hasCashLeg = true
+			} else {
+				nonCashSum += leg.Amount
+			}
+		}
+	} else if isCashPaymentMethod(primaryMethod) {
+		hasCashLeg = true
+	}
+
+	roundingAmount := 0.0
+	finalGrandTotal := exactTotal
+	if hasCashLeg {
+		rMode, rUnit := priced.RoundingMode, priced.RoundingValue
+		if rMode == "" {
+			rMode, rUnit = s.repricing.ResolveCashRounding(ctx, input.KodePameran, input.KodeCabang)
+		}
+		rawCashDue := math.Max(0, exactTotal-nonCashSum)
+		roundedCashDue, rDiff := applyCashRounding(rawCashDue, rMode, rUnit)
+		roundingAmount = rDiff
+		finalGrandTotal = roundMoney(nonCashSum + roundedCashDue)
+	}
+	priced.RoundingAmount = roundingAmount
+	priced.GrandTotal = finalGrandTotal
+
+	paymentsForSave := make([]domain.SalePaymentInput, len(input.Payments))
+	copy(paymentsForSave, input.Payments)
+	if len(paymentsForSave) == 1 && isCashPaymentMethod(paymentsForSave[0].PaymentMethod) {
+		paymentsForSave[0].Amount = finalGrandTotal
+	}
+
+	totalPaid := input.Uang
+	if len(paymentsForSave) > 0 {
+		var legsSum float64
+		for _, leg := range paymentsForSave {
+			legsSum += leg.Amount
+		}
+		if totalPaid <= 0 {
+			totalPaid = legsSum
+		}
+	}
+	if totalPaid < priced.GrandTotal {
+		return nil, fmt.Errorf("%w: paid %.2f < grand_total %.2f", domain.ErrInsufficientPayment, totalPaid, priced.GrandTotal)
+	}
+
+	change := roundMoney(totalPaid - priced.GrandTotal)
+
+	custName := strings.TrimSpace(input.CustName)
+	custPhone := strings.TrimSpace(input.CustPhone)
+	if priced.Customer != nil {
+		if custName == "" {
+			custName = priced.Customer.NamaCustomer
+		}
+		if custPhone == "" && priced.Customer.TeleponCustomer != nil {
+			custPhone = *priced.Customer.TeleponCustomer
+		}
+	}
+
+	deviceID := strings.TrimSpace(input.DeviceID)
+	if deviceID == "" {
+		deviceID = strings.TrimSpace(input.TerminalID)
+	}
+
+	// Enforce payroll deduction (Deduksi / Potong Gaji) strictly for employees (t_customer.is_employee = true).
+	usesDeduksi := isDeduksiPaymentMethod(primaryMethod)
+	for _, leg := range paymentsForSave {
+		if isDeduksiPaymentMethod(leg.PaymentMethod) {
+			usesDeduksi = true
+			break
+		}
+	}
+	if usesDeduksi {
+		isEmpCustomer := priced.Customer != nil && priced.Customer.IsEmployee
+		if strings.TrimSpace(input.CustKode) == "" || (!isEmpCustomer && !input.IsEmployee) {
+			return nil, fmt.Errorf("%w: pembayaran Deduksi (Potong Gaji) wajib memilih pelanggan berstatus Karyawan (NIK/Kode Karyawan)", domain.ErrInvalidInput)
+		}
+		// Pure payroll deduction never returns cash change.
+		if len(paymentsForSave) <= 1 && isDeduksiPaymentMethod(primaryMethod) {
+			totalPaid = priced.GrandTotal
+			change = 0
+		}
+	}
+
+	txResult, err := s.salesRepo.CreateFinalSale(ctx, domain.SaveSaleParams{
+		KodePameran:      input.KodePameran,
+		PameranID:        actor.PameranID,
+		KodeCabang:       input.KodeCabang,
+		KodeSalesType:    input.KodeSalesType,
+		EventCode:        input.EventCode,
+		PromoCodeID:      priced.AppliedPromoID,
+		PicEventID:       input.PicEventID,
+		CustKode:         input.CustKode,
+		CustName:         custName,
+		CustPhone:        custPhone,
+		KodePayment:      input.KodePayment,
+		NamaBank:         input.NamaBank,
+		NomorRekening:    input.NomorRekening,
+		Keterangan:       input.Keterangan,
+		CashierUserID:    actor.UserID,
+		CashierName:      actor.UserName,
+		DeviceID:         deviceID,
+		PaymentMethod:    primaryMethod,
+		Subtotal:         priced.Subtotal,
+		TotalDiscount:    priced.TotalDiscount,
+		RoundingAmount:   roundingAmount,
+		GrandTotal:       priced.GrandTotal,
+		Uang:             totalPaid,
+		Kembalian:        change,
+		QRISPayload:      input.QRISPayload,
+		IdempotencyKey:   idempotencyKey,
+		RedeemPoints:     redeemPts,
+		RedeemCashback:   redeemCb,
+		Items:            priced.Items,
+		Payments:         paymentsForSave,
+		AppliedDiscounts: priced.AppliedDiscounts,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(txResult.AppliedDiscounts) == 0 && len(priced.AppliedDiscounts) > 0 {
+		txResult.AppliedDiscounts = priced.AppliedDiscounts
+	}
+
+	if s.broadcaster != nil && strings.TrimSpace(input.TerminalID) != "" {
+		term := strings.TrimSpace(input.TerminalID)
+		_ = s.broadcaster.Broadcast(term, "HIDE_QRIS", nil)
+		_ = s.broadcaster.Broadcast(term, "TX_DONE", map[string]any{
+			"kode_penjualan":  txResult.Master.KodePenjualan,
+			"rounding_amount": txResult.Master.RoundingAmount,
+			"grand_total":     txResult.Master.GrandTotal,
+			"uang":            txResult.Master.Uang,
+			"kembalian":       txResult.Master.Kembalian,
+		})
+	}
+
+	return txResult, nil
+}
+
+// CreateHoldSale reprices and saves a temporary held transaction (status = 'H') without deducting stock.
+func (s *SalesService) CreateHoldSale(ctx context.Context, actor *domain.AuthClaims, input CreateTransactionInput) (*domain.SaleTransaction, error) {
+	if actor == nil {
+		return nil, domain.ErrForbidden
+	}
+	if len(input.Items) == 0 {
+		return nil, domain.ErrEmptyCart
+	}
+
+	priced, err := s.repricing.Reprice(ctx, domain.RepriceCartInput{
+		KodePameran:           input.KodePameran,
+		KodeCabang:            input.KodeCabang,
+		CustKode:              input.CustKode,
+		IsEmployee:            input.IsEmployee,
+		EventCode:             input.EventCode,
+		PromoCode:             input.PromoCode,
+		EmployeeDiscPc:        input.EmployeeDiscPc,
+		GlobalDiscountPercent: input.GlobalDiscountPercent,
+		GlobalDiscountAmount:  input.GlobalDiscountAmount,
+		Items:                 input.Items,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(priced.Items) == 0 {
+		return nil, domain.ErrEmptyCart
+	}
+
+	custName := strings.TrimSpace(input.CustName)
+	custPhone := strings.TrimSpace(input.CustPhone)
+	if priced.Customer != nil {
+		if custName == "" {
+			custName = priced.Customer.NamaCustomer
+		}
+		if custPhone == "" && priced.Customer.TeleponCustomer != nil {
+			custPhone = *priced.Customer.TeleponCustomer
+		}
+	}
+
+	return s.salesRepo.CreateHoldSale(ctx, domain.SaveSaleParams{
+		KodePameran:   input.KodePameran,
+		PameranID:     actor.PameranID,
+		KodeCabang:    input.KodeCabang,
+		KodeSalesType: input.KodeSalesType,
+		EventCode:     input.EventCode,
+		PromoCodeID:   priced.AppliedPromoID,
+		CustKode:      input.CustKode,
+		CustName:      custName,
+		CustPhone:     custPhone,
+		Keterangan:    input.Keterangan,
+		CashierUserID: actor.UserID,
+		CashierName:   actor.UserName,
+		DeviceID:      input.DeviceID,
+		PaymentMethod: domain.PaymentMethodCash,
+		Subtotal:      priced.Subtotal,
+		TotalDiscount: priced.TotalDiscount,
+		GrandTotal:    priced.GrandTotal,
+		Items:         priced.Items,
+	})
+}
+
+func (s *SalesService) ListHeldSales(ctx context.Context, kodePameran, userEntry string, limit int) ([]domain.SaleTransaction, error) {
+	return s.salesRepo.ListHeldSales(ctx, kodePameran, userEntry, limit)
+}
+
+func (s *SalesService) VoidSale(
+	ctx context.Context,
+	kodePenjualan string,
+	actor *domain.AuthClaims,
+	input VoidTransactionInput,
+) (*VoidTransactionResult, error) {
+	if actor == nil {
+		return nil, domain.ErrForbidden
+	}
+	if strings.TrimSpace(kodePenjualan) == "" {
+		return nil, fmt.Errorf("%w: kode_penjualan is required", domain.ErrInvalidInput)
+	}
+	if strings.TrimSpace(input.CancelReason) == "" {
+		return nil, fmt.Errorf("%w: cancel_reason is required", domain.ErrInvalidInput)
+	}
+
+	// Require can_cancel_transaction permission or explicit supervisor approval metadata.
+	if !actor.HasPermission(domain.PermCancelTransaction) && strings.TrimSpace(input.ApprovedBy) == "" {
+		return nil, domain.ErrForbidden
+	}
+
+	approvedBy := strings.TrimSpace(input.ApprovedBy)
+	if approvedBy == "" {
+		approvedBy = actor.UserName
+	}
+
+	txRes, cancelLog, err := s.salesRepo.VoidSale(ctx, domain.VoidSaleParams{
+		KodePenjualan:  kodePenjualan,
+		KodeCabang:     input.KodeCabang,
+		ActorUserID:    actor.UserID,
+		ApprovedBy:     approvedBy,
+		CancelReason:   strings.TrimSpace(input.CancelReason),
+		CancelEvidence: input.CancelEvidence,
+		Remarks:        input.Remarks,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &VoidTransactionResult{
+		Transaction: *txRes,
+		CancelLog:   cancelLog,
+	}, nil
+}
+
+// GetReceipt builds a structured receipt payload enriched with outlet/pameran header & footer lines.
+func (s *SalesService) GetReceipt(ctx context.Context, kodePenjualan string, kodeCabang string) (*domain.ReceiptPayload, error) {
+	sale, err := s.salesRepo.GetSaleByCode(ctx, kodePenjualan)
+	if err != nil {
+		return nil, err
+	}
+
+	currency := "Rp"
+	headers := make([]string, 0, 2)
+	footers := make([]string, 0, 2)
+
+	if sale.Master.KodePameran != nil && s.pameranRepo != nil {
+		if p, err := s.pameranRepo.FindByKodePameran(ctx, *sale.Master.KodePameran); err == nil && p != nil {
+			if p.CurrencySymbol != nil && strings.TrimSpace(*p.CurrencySymbol) != "" {
+				currency = strings.TrimSpace(*p.CurrencySymbol)
+			}
+			headers = appendNonEmpty(headers, p.HeaderStruk1, p.HeaderStruk2)
+			footers = appendNonEmpty(footers, p.FooterStruk1, p.FooterStruk2)
+		}
+	}
+
+	if len(headers) == 0 && s.outletRepo != nil && strings.TrimSpace(kodeCabang) != "" {
+		if o, err := s.outletRepo.FindByCodeOrID(ctx, kodeCabang, nil); err == nil && o != nil {
+			headers = appendNonEmpty(headers, o.ReceiptHeader, o.ReceiptHeader2)
+			footers = appendNonEmpty(footers, o.ReceiptFooter, o.ReceiptFooter2)
+		}
+	}
+
+	return &domain.ReceiptPayload{
+		KodePenjualan:    sale.Master.KodePenjualan,
+		Tanggal:          sale.Master.Tanggal,
+		Waktu:            sale.Master.Waktu,
+		Status:           sale.Master.Status,
+		CashierName:      sale.Master.UserEntry,
+		KodePameran:      sale.Master.KodePameran,
+		CurrencySymbol:   currency,
+		HeaderLines:      headers,
+		FooterLines:      footers,
+		CustomerCode:     sale.Master.CustKode,
+		CustomerName:     sale.Master.CustName,
+		Items:            sale.Items,
+		Payments:         sale.Payments,
+		AppliedDiscounts: sale.AppliedDiscounts,
+		Subtotal:         sale.Master.Total,
+		TotalDiscount:    sale.Master.Diskon,
+		RoundingAmount:   sale.Master.RoundingAmount,
+		GrandTotal:       sale.Master.GrandTotal,
+		UangDiterima:     sale.Master.Uang,
+		Kembalian:        sale.Master.Kembalian,
+	}, nil
+}
+
+func appendNonEmpty(dst []string, ptrs ...*string) []string {
+	for _, p := range ptrs {
+		if p != nil && strings.TrimSpace(*p) != "" {
+			dst = append(dst, strings.TrimSpace(*p))
+		}
+	}
+	return dst
+}
+
+func isCashPaymentMethod(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	return s == "" || s == domain.PaymentMethodCash || s == "tunai" || s == "01"
+}
+
+func isDeduksiPaymentMethod(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	return s == domain.PaymentMethodDeduksi ||
+		strings.Contains(s, "deduksi") ||
+		strings.Contains(s, "potong") ||
+		strings.Contains(s, "payroll") ||
+		strings.Contains(s, "gaji")
+}

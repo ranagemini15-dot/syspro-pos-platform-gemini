@@ -1,0 +1,404 @@
+import {
+  BadgePercent,
+  BarChart3,
+  Barcode,
+  Building2,
+  ClipboardCheck,
+  CreditCard,
+  Database,
+  FileSpreadsheet,
+  FolderKanban,
+  History,
+  KeyRound,
+  Landmark,
+  Layers,
+  LayoutDashboard,
+  ListTree,
+  Monitor,
+  Package,
+  PackagePlus,
+  Printer,
+  ReceiptText,
+  RotateCcw,
+  ScrollText,
+  Settings,
+  Shield,
+  ShieldCheck,
+  ShoppingCart,
+  Store,
+  Tag,
+  Truck,
+  Users,
+  UserCheck,
+  type LucideIcon,
+} from 'lucide-react';
+import type { BackofficeMenuItem } from './backofficeApi';
+
+export interface ResolvedMenuRoute {
+  route: string;
+  icon: LucideIcon;
+  formKey: string;
+}
+
+export function extractFormKey(menuUrl?: string | null, formName?: string | null): string {
+  const raw = (formName?.trim() || menuUrl?.trim() || '').trim();
+  if (!raw) return '';
+  const idx = raw.lastIndexOf('.');
+  return (idx >= 0 ? raw.slice(idx + 1) : raw).trim();
+}
+
+const ROUTE_BY_FORM: Record<string, string> = {
+  frmdashboard: '/backoffice',
+  frmproduk: '/backoffice/produk',
+  frmprinttagprice: '/backoffice/print-tag-price',
+  frmmasterkategori: '/backoffice/master/kategori',
+  frmmastermember: '/backoffice/master/pelanggan',
+  frmmastersuplier: '/backoffice/master/supplier',
+  frmmasterbank: '/backoffice/master/bank',
+  frmsettingpayment: '/backoffice/master/payment',
+  frmmasterwiraniaga: '/backoffice/master/karyawan',
+  frmmastertenant: '/backoffice/company/tenant',
+  frmmasterentity: '/backoffice/company/entity',
+  frmmasterbranch: '/backoffice/company/branch',
+  frmmasteroutlet: '/backoffice/outlets',
+  frmmasterpromosinew: '/backoffice/promos',
+  frmmasterevent: '/backoffice/promos?tab=events',
+  frmpenjualanpameran: '/backoffice/penjualan-pameran',
+  frmmasterpaketbundling: '/backoffice/transaksi/paket',
+  frmmasterpaket: '/backoffice/transaksi/paket',
+  frmpembelian: '/backoffice/transaksi/pembelian',
+  frmreturpameran: '/backoffice/transaksi/retur',
+  frmstokopname: '/backoffice/transaksi/stok-opname',
+  frmreportpenjualan: '/backoffice/reports',
+  frmreportpenjualandetail: '/backoffice/reports?view=detail',
+  frmreportpenjualantotal: '/backoffice/reports?view=total',
+  frmreportpenjualanavg: '/backoffice/reports?view=avg',
+  frmreportprofit: '/backoffice/reports?view=profit',
+  frmreporthutang: '/backoffice/reports?view=hutang',
+  frmreportstok: '/backoffice/reports/stok',
+  frmhistorystok: '/backoffice/reports/history-stok',
+  frmmastermenu: '/backoffice/menus',
+  frmmasteruser: '/backoffice/users',
+  frmsettingakses: '/backoffice/role-access',
+  frmsettingtoko: '/backoffice/settings/toko',
+  frmsettingglobal: '/backoffice/settings/global',
+  frmsettinghardware: '/backoffice/settings/hardware',
+  frmsettingcommunication: '/backoffice/settings/communication',
+  frmsettingcfd: '/backoffice/settings/cfd',
+  frmmasterterminal: '/backoffice/settings/terminal',
+  frmadminsettingkasir: '/backoffice/settings/kasir',
+  frmchangepassword: '/backoffice/settings/password',
+  frmauditlog: '/backoffice/settings/audit',
+  frmbackupdb: '/backoffice/settings/backup',
+  frmrestoredb: '/backoffice/settings/restore',
+  frmsystemlog: '/backoffice/settings/system-log',
+  frmentryupdate: '/backoffice/settings/updater',
+  frmqueryconsole: '/backoffice/settings/query-console',
+};
+
+export function resolveWebRouteFromLegacy(menuUrl?: string | null, formName?: string | null, explicitRoute?: string | null): string {
+  if (explicitRoute && explicitRoute.trim()) return explicitRoute.trim();
+  const fk = extractFormKey(menuUrl, formName).toLowerCase();
+  return fk ? ROUTE_BY_FORM[fk] ?? '' : '';
+}
+
+/**
+ * Fallback menu tree mirroring public.t_menu so the sidebar is NEVER stuck showing only Dashboard
+ * if the backend API is still reloading or before a fresh login.
+ */
+export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
+  const isDev = roleId === 99;
+  const isAdmin = roleId === 1 || isDev;
+  const mk = (
+    menu_id: number,
+    parent_id: number | null,
+    menu_name: string,
+    web_route: string,
+    form_name = '',
+    menu_order = 1,
+  ): BackofficeMenuItem => ({
+    menu_id,
+    parent_id,
+    menu_name,
+    form_name: form_name || null,
+    menu_url: form_name ? `Retail.${form_name}` : null,
+    web_route,
+    is_web_enabled: true,
+    menu_order,
+    is_active: true,
+    can_view: true,
+    can_add: isAdmin,
+    can_edit: isAdmin,
+    can_delete: isDev,
+  });
+
+  const base: BackofficeMenuItem[] = [
+    mk(5, null, 'Master Data', '', '', 1),
+    mk(10, 5, 'Data Barang (Produk)', '/backoffice/produk', 'frmProduk', 1),
+    mk(11, 5, 'Data Kategori Barang', '/backoffice/master/kategori', 'frmMasterKategori', 2),
+    mk(33, 5, 'Produk Set & Paket Bundling', '/backoffice/transaksi/paket', 'frmMasterPaketBundling', 3),
+    mk(86, 5, 'Cetak Label Harga (Tag Price)', '/backoffice/print-tag-price', 'frmPrintTagPrice', 4),
+    mk(12, 5, 'Data Pelanggan & Member', '/backoffice/master/pelanggan', 'frmMasterMember', 5),
+    mk(13, 5, 'Data Supplier', '/backoffice/master/supplier', 'frmMasterSuplier', 6),
+    mk(14, 5, 'Data Karyawan & Wiraniaga', '/backoffice/master/karyawan', 'frmMasterWiraniaga', 7),
+    mk(37, 5, 'Master Bank & Rekening', '/backoffice/master/bank', 'frmMasterBank', 8),
+    mk(52, 5, 'Metode Pembayaran (Payment)', '/backoffice/master/payment', 'frmSettingPayment', 9),
+
+    mk(35, null, 'Promosi & Event', '', '', 2),
+    mk(36, 35, 'Master Promosi & Diskon', '/backoffice/promos', 'frmMasterPromosiNew', 1),
+    mk(76, 35, 'Master Event & Pameran', '/backoffice/promos?tab=events', 'frmMasterEvent', 2),
+
+    mk(6, null, 'Transaksi & Persediaan', '', '', 3),
+    mk(15, 6, 'Daftar Transaksi Penjualan', '/backoffice/penjualan-pameran', 'frmPenjualanPameran', 1),
+    mk(16, 6, 'Pembelian (Stok Masuk)', '/backoffice/transaksi/pembelian', 'frmPembelian', 2),
+    mk(17, 6, 'Retur Penjualan', '/backoffice/transaksi/retur', 'frmReturPameran', 3),
+    mk(18, 6, 'Stok Opname & Penyesuaian', '/backoffice/transaksi/stok-opname', 'frmStokOpname', 4),
+
+    mk(7, null, 'Laporan & Analitik', '', '', 4),
+    mk(22, 7, 'Grafik & Ringkasan Analisa', '/backoffice', 'frmDashboard', 1),
+    mk(19, 7, 'Laporan Penjualan', '/backoffice/reports', 'frmReportPenjualan', 2),
+    mk(48, 7, 'Laporan Penjualan Detail', '/backoffice/reports?view=detail', 'frmReportPenjualanDetail', 3),
+    mk(49, 7, 'Laporan Rekap Penjualan', '/backoffice/reports?view=total', 'frmReportPenjualanTotal', 4),
+    mk(47, 7, 'Laporan Rata-Rata Transaksi', '/backoffice/reports?view=avg', 'frmReportPenjualanAvg', 5),
+    mk(21, 7, 'Laporan Laba Rugi (Profit)', '/backoffice/reports?view=profit', 'frmReportProfit', 6),
+    mk(46, 7, 'Laporan Piutang & Deduksi', '/backoffice/reports?view=hutang', 'frmReportHutang', 7),
+    mk(20, 7, 'Laporan Posisi Stok', '/backoffice/reports/stok', 'frmReportStok', 8),
+    mk(45, 7, 'Riwayat Mutasi Stok', '/backoffice/reports/history-stok', 'frmHistoryStok', 9),
+
+    mk(8, null, 'Pengaturan Toko & Perangkat', '', '', 6),
+    mk(24, 8, 'Printer & Perangkat Lokal', '/backoffice/settings/hardware', 'frmSettingHardware', 7),
+    mk(30, 8, 'Ganti Password & PIN', '/backoffice/settings/password', 'frmChangePassword', 8),
+  ];
+
+  if (isAdmin) {
+    base.push(
+      mk(40, null, 'Struktur Organisasi', '', '', 5),
+      mk(39, 40, 'Tenant / Holding', '/backoffice/company/tenant', 'frmMasterTenant', 1),
+      mk(41, 40, 'Entitas (Badan Usaha)', '/backoffice/company/entity', 'frmMasterEntity', 2),
+      mk(42, 40, 'Cabang (Branch)', '/backoffice/company/branch', 'frmMasterBranch', 3),
+      mk(43, 40, 'Outlet & Lokasi Pameran', '/backoffice/outlets', 'frmMasterOutlet', 4),
+
+      mk(23, 8, 'Identitas & Struk Toko', '/backoffice/settings/toko', 'frmSettingToko', 1),
+      mk(51, 8, 'Pengaturan Umum (Pajak & Poin)', '/backoffice/settings/global', 'frmSettingGlobal', 2),
+      mk(58, 8, 'Kebijakan Kasir POS', '/backoffice/settings/kasir', 'frmAdminSettingKasir', 3),
+      mk(57, 8, 'Master Terminal POS', '/backoffice/settings/terminal', 'frmMasterTerminal', 4),
+      mk(50, 8, 'Layar Pelanggan (CFD)', '/backoffice/settings/cfd', 'frmSettingCFD', 5),
+      mk(87, 8, 'Komunikasi (Email/WA/Telegram)', '/backoffice/settings/communication', 'frmSettingCommunication', 6),
+
+      mk(9, null, 'Administrator & Sistem', '', '', 7),
+      mk(26, 9, 'Manajemen Pengguna (User)', '/backoffice/users', 'frmMasterUser', 1),
+      mk(27, 9, 'Hak Akses & Role (Matrix)', '/backoffice/role-access', 'frmSettingAkses', 2),
+      mk(25, 9, 'Manajemen Menu Aplikasi', '/backoffice/menus', 'frmMasterMenu', 3),
+      mk(88, 9, 'Audit Trail Aktivitas', '/backoffice/settings/audit', 'frmAuditLog', 4),
+    );
+  }
+
+  if (isDev) {
+    base.push(
+      mk(31, 9, 'System Error Log', '/backoffice/settings/system-log', 'frmSystemLog', 5),
+      mk(89, 9, 'SQL Query Console', '/backoffice/settings/query-console', 'frmQueryConsole', 6),
+      mk(44, 9, 'Manajemen Updater Rilis', '/backoffice/settings/updater', 'frmEntryUpdate', 7),
+      mk(28, 9, 'Backup Database', '/backoffice/settings/backup', 'frmBackupDB', 8),
+      mk(29, 9, 'Restore Database', '/backoffice/settings/restore', 'frmRestoreDB', 9),
+    );
+  }
+
+  return base;
+}
+
+const ICON_BY_FORM: Record<string, LucideIcon> = {
+  frmdashboard: LayoutDashboard,
+  frmproduk: Package,
+  frmprinttagprice: Barcode,
+  frmmasterkategori: Tag,
+  frmmastermember: Users,
+  frmmastersuplier: Truck,
+  frmmasterbank: Landmark,
+  frmsettingpayment: CreditCard,
+  frmmasterwiraniaga: UserCheck,
+  frmmastertenant: Building2,
+  frmmasterentity: Layers,
+  frmmasterbranch: FolderKanban,
+  frmmasteroutlet: Store,
+  frmmasterpromosinew: BadgePercent,
+  frmmasterevent: BadgePercent,
+  frmpenjualanpameran: ReceiptText,
+  frmmasterpaketbundling: PackagePlus,
+  frmmasterpaket: PackagePlus,
+  frmpembelian: ShoppingCart,
+  frmreturpameran: RotateCcw,
+  frmstokopname: ClipboardCheck,
+  frmreportpenjualan: BarChart3,
+  frmreportpenjualandetail: FileSpreadsheet,
+  frmreportpenjualantotal: BarChart3,
+  frmreportpenjualanavg: BarChart3,
+  frmreportprofit: BarChart3,
+  frmreporthutang: FileSpreadsheet,
+  frmreportstok: Package,
+  frmhistorystok: History,
+  frmmastermenu: ListTree,
+  frmmasteruser: Users,
+  frmsettingakses: ShieldCheck,
+  frmsettingtoko: Store,
+  frmsettingglobal: Settings,
+  frmsettinghardware: Printer,
+  frmsettingcfd: Monitor,
+  frmmasterterminal: Monitor,
+  frmadminsettingkasir: Settings,
+  frmchangepassword: KeyRound,
+  frmauditlog: ShieldCheck,
+  frmbackupdb: Database,
+  frmrestoredb: Database,
+  frmsystemlog: ScrollText,
+  frmentryupdate: Shield,
+  frmqueryconsole: Database,
+};
+
+const ICON_BY_LEGACY_NAME: Record<string, LucideIcon> = {
+  database_icon: Database,
+  cart_icon: ShoppingCart,
+  chart_icon: BarChart3,
+  settings_icon: Settings,
+  shield_icon: Shield,
+  box_icon: Package,
+  tag_icon: Tag,
+  users_icon: Users,
+  truck_icon: Truck,
+  monitor_icon: Monitor,
+  print_icon: Printer,
+  menu_icon: ListTree,
+  user_key_icon: Users,
+  lock_open_icon: ShieldCheck,
+  key_icon: KeyRound,
+  log_icon: ScrollText,
+};
+
+export function resolveMenuIcon(item: Pick<BackofficeMenuItem, 'menu_url' | 'form_name' | 'menu_icon'>): LucideIcon {
+  const fk = extractFormKey(item.menu_url, item.form_name).toLowerCase();
+  if (fk && ICON_BY_FORM[fk]) return ICON_BY_FORM[fk];
+  const ic = (item.menu_icon ?? '').trim().toLowerCase();
+  if (ic && ICON_BY_LEGACY_NAME[ic]) return ICON_BY_LEGACY_NAME[ic];
+  return FolderKanban;
+}
+
+export interface MenuTreeNode {
+  item: BackofficeMenuItem;
+  children: MenuTreeNode[];
+}
+
+export function buildMenuTree(items: BackofficeMenuItem[]): MenuTreeNode[] {
+  const byId = new Map<number, MenuTreeNode>();
+  for (const item of items) {
+    byId.set(item.menu_id, { item, children: [] });
+  }
+
+  const roots: MenuTreeNode[] = [];
+  for (const item of items) {
+    const node = byId.get(item.menu_id)!;
+    if (item.parent_id && byId.has(item.parent_id)) {
+      byId.get(item.parent_id)!.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+
+  const sortNodes = (list: MenuTreeNode[]) => {
+    list.sort((a, b) => a.item.menu_order - b.item.menu_order || a.item.menu_id - b.item.menu_id);
+    for (const n of list) sortNodes(n.children);
+  };
+  sortNodes(roots);
+
+  // Prune empty folder groups that have no route and no visible children
+  const prune = (list: MenuTreeNode[]): MenuTreeNode[] =>
+    list
+      .map((n) => ({ ...n, children: prune(n.children) }))
+      .filter((n) => Boolean(n.item.web_route) || n.children.length > 0);
+
+  return prune(roots);
+}
+
+export interface KnownLegacyFormSpec {
+  form: string;
+  route: string;
+  label: string;
+  recommendedParentId: number;
+  categoryLabel: string;
+  defaultIcon: string;
+}
+
+/**
+ * Complete canonical registry of SYSPro forms with their rightful functional parent_id in public.t_menu:
+ *  - 5:  Master Data
+ *  - 35: Promosi & Event
+ *  - 6:  Transaksi & Persediaan
+ *  - 7:  Laporan & Analitik
+ *  - 40: Struktur Organisasi
+ *  - 8:  Pengaturan Toko & Perangkat
+ *  - 9:  Administrator & Sistem
+ */
+export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
+  // 5 — Master Data
+  { form: 'frmProduk', route: '/backoffice/produk', label: 'Data Barang (Produk)', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'box_icon' },
+  { form: 'frmMasterKategori', route: '/backoffice/master/kategori', label: 'Data Kategori Barang', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'tag_icon' },
+  { form: 'frmMasterPaketBundling', route: '/backoffice/transaksi/paket', label: 'Produk Set & Paket Bundling', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'box_icon' },
+  { form: 'frmPrintTagPrice', route: '/backoffice/print-tag-price', label: 'Cetak Label Harga (Tag Price)', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'print_icon' },
+  { form: 'frmMasterMember', route: '/backoffice/master/pelanggan', label: 'Data Pelanggan & Member', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'users_icon' },
+  { form: 'frmMasterSuplier', route: '/backoffice/master/supplier', label: 'Data Supplier', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'truck_icon' },
+  { form: 'frmMasterWiraniaga', route: '/backoffice/master/karyawan', label: 'Data Karyawan & Wiraniaga', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'user_suit_icon' },
+  { form: 'frmMasterBank', route: '/backoffice/master/bank', label: 'Master Bank & Rekening', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'money_icon' },
+  { form: 'frmSettingPayment', route: '/backoffice/master/payment', label: 'Metode Pembayaran (Payment)', recommendedParentId: 5, categoryLabel: 'Master Data', defaultIcon: 'money_icon' },
+
+  // 35 — Promosi & Event
+  { form: 'frmMasterPromosiNew', route: '/backoffice/promos', label: 'Master Promosi & Diskon', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'tag_icon' },
+  { form: 'frmMasterEvent', route: '/backoffice/promos?tab=events', label: 'Master Event & Pameran', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'tag_icon' },
+
+  // 6 — Transaksi & Persediaan
+  { form: 'frmPenjualanPameran', route: '/backoffice/penjualan-pameran', label: 'Daftar Transaksi Penjualan', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'monitor_icon' },
+  { form: 'frmPembelian', route: '/backoffice/transaksi/pembelian', label: 'Pembelian (Stok Masuk)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'import_icon' },
+  { form: 'frmReturPameran', route: '/backoffice/transaksi/retur', label: 'Retur Penjualan', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'undo_icon' },
+  { form: 'frmStokOpname', route: '/backoffice/transaksi/stok-opname', label: 'Stok Opname & Penyesuaian', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'clipboard_icon' },
+
+  // 7 — Laporan & Analitik
+  { form: 'frmDashboard', route: '/backoffice', label: 'Grafik & Ringkasan Analisa', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'chart_pie' },
+  { form: 'frmReportPenjualan', route: '/backoffice/reports', label: 'Laporan Penjualan', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'report_sales' },
+  { form: 'frmReportPenjualanDetail', route: '/backoffice/reports?view=detail', label: 'Laporan Penjualan Detail', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'report_sales' },
+  { form: 'frmReportPenjualanTotal', route: '/backoffice/reports?view=total', label: 'Laporan Rekap Penjualan', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'report_sales' },
+  { form: 'frmReportPenjualanAvg', route: '/backoffice/reports?view=avg', label: 'Laporan Rata-Rata Transaksi', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'chart_icon' },
+  { form: 'frmReportProfit', route: '/backoffice/reports?view=profit', label: 'Laporan Laba Rugi (Profit)', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'money_icon' },
+  { form: 'frmReportHutang', route: '/backoffice/reports?view=hutang', label: 'Laporan Piutang & Deduksi', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'money_icon' },
+  { form: 'frmReportStok', route: '/backoffice/reports/stok', label: 'Laporan Posisi Stok', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'report_box' },
+  { form: 'frmHistoryStok', route: '/backoffice/reports/history-stok', label: 'Riwayat Mutasi Stok', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'report_box' },
+
+  // 40 — Struktur Organisasi
+  { form: 'frmMasterTenant', route: '/backoffice/company/tenant', label: 'Tenant / Holding', recommendedParentId: 40, categoryLabel: 'Struktur Organisasi', defaultIcon: 'shop_icon' },
+  { form: 'frmMasterEntity', route: '/backoffice/company/entity', label: 'Entitas (Badan Usaha)', recommendedParentId: 40, categoryLabel: 'Struktur Organisasi', defaultIcon: 'database_icon' },
+  { form: 'frmMasterBranch', route: '/backoffice/company/branch', label: 'Cabang (Branch)', recommendedParentId: 40, categoryLabel: 'Struktur Organisasi', defaultIcon: 'shop_icon' },
+  { form: 'frmMasterOutlet', route: '/backoffice/outlets', label: 'Outlet & Lokasi Pameran', recommendedParentId: 40, categoryLabel: 'Struktur Organisasi', defaultIcon: 'shop_icon' },
+
+  // 8 — Pengaturan Toko & Perangkat
+  { form: 'frmSettingToko', route: '/backoffice/settings/toko', label: 'Identitas & Struk Toko', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'shop_icon' },
+  { form: 'frmSettingGlobal', route: '/backoffice/settings/global', label: 'Pengaturan Umum (Pajak & Poin)', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'settings_icon' },
+  { form: 'frmAdminSettingKasir', route: '/backoffice/settings/kasir', label: 'Kebijakan Kasir POS', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'settings_icon' },
+  { form: 'frmMasterTerminal', route: '/backoffice/settings/terminal', label: 'Master Terminal POS', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'monitor_icon' },
+  { form: 'frmSettingCFD', route: '/backoffice/settings/cfd', label: 'Layar Pelanggan (CFD)', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'monitor_icon' },
+  { form: 'frmSettingCommunication', route: '/backoffice/settings/communication', label: 'Komunikasi (Email/WA/Telegram)', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'settings_icon' },
+  { form: 'frmSettingHardware', route: '/backoffice/settings/hardware', label: 'Printer & Perangkat Lokal', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'print_icon' },
+  { form: 'frmChangePassword', route: '/backoffice/settings/password', label: 'Ganti Password & PIN', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'key_icon' },
+
+  // 9 — Administrator & Sistem
+  { form: 'frmMasterUser', route: '/backoffice/users', label: 'Manajemen Pengguna (User)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'user_key_icon' },
+  { form: 'frmSettingAkses', route: '/backoffice/role-access', label: 'Hak Akses & Role (Matrix)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'lock_open_icon' },
+  { form: 'frmMasterMenu', route: '/backoffice/menus', label: 'Manajemen Menu Aplikasi', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'menu_icon' },
+  { form: 'frmAuditLog', route: '/backoffice/settings/audit', label: 'Audit Trail Aktivitas', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'shield_icon' },
+  { form: 'frmSystemLog', route: '/backoffice/settings/system-log', label: 'System Error Log (Dev 99)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'log_icon' },
+  { form: 'frmQueryConsole', route: '/backoffice/settings/query-console', label: 'SQL Query Console (Dev 99)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'database_icon' },
+  { form: 'frmEntryUpdate', route: '/backoffice/settings/updater', label: 'Manajemen Updater Rilis (Dev 99)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'shield_icon' },
+  { form: 'frmBackupDB', route: '/backoffice/settings/backup', label: 'Backup Database (Dev 99)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'save_db_icon' },
+  { form: 'frmRestoreDB', route: '/backoffice/settings/restore', label: 'Restore Database (Dev 99)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'load_db_icon' },
+];
+
+export function findKnownFormSpec(formKeyOrUrl?: string | null): KnownLegacyFormSpec | undefined {
+  const fk = extractFormKey(formKeyOrUrl, formKeyOrUrl).toLowerCase();
+  if (!fk) return undefined;
+  return KNOWN_LEGACY_FORMS.find((x) => x.form.toLowerCase() === fk);
+}

@@ -1,0 +1,1305 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  Gift,
+  HardDriveDownload,
+  Maximize2,
+  Megaphone,
+  Minimize2,
+  Monitor,
+  PlayCircle,
+  Power,
+  QrCode,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Store,
+  Tag,
+  Volume2,
+  VolumeX,
+  Wallet,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { getDisplayWSUrl } from '../lib/api';
+import type { CFDSignagePayload, CFDTemplateRow } from '../lib/backofficeApi';
+import { CFD_SYNC_CHANNEL, parseCFDMedia } from '../lib/cfdMedia';
+import {
+  loadCachedSignageSnapshot,
+  resolveCachedCFDUrl,
+  saveSignageSnapshot,
+  syncOfflineMediaCache,
+} from '../lib/cfdOfflineCache';
+import { CFDTemplateOrnaments } from '../components/cfd/CFDTemplateOrnaments';
+import { formatCurrency } from '../lib/format';
+import type { DisplayWSMessage, PricedCartItem, QRISGenerateResult } from '../types/pos';
+
+interface CartBroadcastPayload {
+  items: PricedCartItem[];
+  subtotal: number;
+  total_discount: number;
+  tax_amount: number;
+  service_charge: number;
+  grand_total: number;
+  total_saved: number;
+}
+
+interface TxDonePayload {
+  kode_penjualan: string;
+  grand_total: number;
+  uang: number;
+  kembalian: number;
+}
+
+export function CustomerDisplayPage() {
+  const { terminalId = 'WEB-POS-01' } = useParams();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const previewTemplateId = searchParams.get('previewTemplateId') || searchParams.get('preview_template_id') || '';
+  const isEmbeddedPreview = typeof window !== 'undefined' && window.self !== window.top;
+
+  const [connected, setConnected] = useState(false);
+  const [displayClosed, setDisplayClosed] = useState(false);
+  const [cart, setCart] = useState<CartBroadcastPayload | null>(null);
+  const [qris, setQris] = useState<QRISGenerateResult | null>(null);
+  const [txDone, setTxDone] = useState<TxDonePayload | null>(null);
+  const [signage, setSignage] = useState<CFDSignagePayload | null>(() =>
+    previewTemplateId ? null : loadCachedSignageSnapshot(),
+  );
+  const [cachedMediaMap, setCachedMediaMap] = useState<Record<string, string>>({});
+  const [cachedMediaCount, setCachedMediaCount] = useState<number>(0);
+  const [idleIdx, setIdleIdx] = useState(0);
+  const [sideIdx, setSideIdx] = useState(0);
+  const [bcIdx, setBcIdx] = useState(0);
+  const [now, setNow] = useState(() => new Date());
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [videoMuted, setVideoMuted] = useState(true);
+  const clearTimerRef = useRef<number | null>(null);
+  const cartEndRef = useRef<HTMLDivElement | null>(null);
+  const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const blobMapRef = useRef<Record<string, string>>({});
+
+  const handleCloseDisplay = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+    setDisplayClosed(true);
+    try {
+      window.close();
+    } catch {
+      // Browser may block closing tabs not opened via script; closed overlay handles fallback cleanly
+    }
+  }, []);
+
+  // Keyboard shortcut Alt+W to close display quickly on kiosk monitor
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        handleCloseDisplay();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleCloseDisplay]);
+
+  // Live digital clock & Indonesian date (legacy frmDisplayCustomer tmr_Clock)
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  // Keep customer monitor awake while CFD is displayed (Screen Wake Lock API)
+  useEffect(() => {
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    const requestWakeLock = async () => {
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (type: 'screen') => Promise<{ release?: () => Promise<void> }> };
+        };
+        if (nav.wakeLock && document.visibilityState === 'visible') {
+          sentinel = await nav.wakeLock.request('screen');
+        }
+      } catch {
+        // Wake Lock not supported or blocked
+      }
+    };
+    void requestWakeLock();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void requestWakeLock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      void sentinel?.release?.().catch(() => {});
+    };
+  }, []);
+
+  const loadSignage = useCallback(async () => {
+    try {
+      const qs = previewTemplateId ? `?preview_template_id=${encodeURIComponent(previewTemplateId)}` : '';
+      const res = await fetch(`/api/v1/pos/cfd-signage${qs}`);
+      if (res.ok) {
+        const json = await res.json();
+        const data = (json.data ?? json) as CFDSignagePayload;
+        setSignage(data);
+        if (!previewTemplateId) {
+          saveSignageSnapshot(data);
+        }
+        const { blobMap, cachedCount } = await syncOfflineMediaCache(data);
+        // Revoke stale Object URLs before swapping
+        Object.values(blobMapRef.current).forEach((u) => URL.revokeObjectURL(u));
+        blobMapRef.current = blobMap;
+        setCachedMediaMap(blobMap);
+        setCachedMediaCount(cachedCount);
+      }
+    } catch {
+      // Offline: hydrate from last snapshot + Cache API blobs if not yet loaded
+      if (!previewTemplateId) {
+        const snap = loadCachedSignageSnapshot();
+        if (snap && Object.keys(blobMapRef.current).length === 0) {
+          setSignage(snap);
+          const { blobMap, cachedCount } = await syncOfflineMediaCache(snap);
+          blobMapRef.current = blobMap;
+          setCachedMediaMap(blobMap);
+          setCachedMediaCount(cachedCount);
+        }
+      }
+    }
+  }, [previewTemplateId]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(blobMapRef.current).forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, []);
+
+  // Initial load + 30s fallback polling + instant BroadcastChannel sync & remote close from Backoffice / Cashier
+  useEffect(() => {
+    void loadSignage();
+    const poll = window.setInterval(() => void loadSignage(), 30_000);
+    let ch: BroadcastChannel | null = null;
+    if ('BroadcastChannel' in window) {
+      try {
+        ch = new BroadcastChannel(CFD_SYNC_CHANNEL);
+        ch.onmessage = (ev) => {
+          const payload = ev.data as { type?: string; terminalId?: string } | null;
+          if (payload?.type === 'CLOSE_DISPLAY') {
+            if (!isEmbeddedPreview && (!payload.terminalId || payload.terminalId === terminalId)) {
+              handleCloseDisplay();
+            }
+            return;
+          }
+          void loadSignage();
+        };
+      } catch {
+        // ignore
+      }
+    }
+    return () => {
+      window.clearInterval(poll);
+      ch?.close();
+    };
+  }, [loadSignage, handleCloseDisplay, terminalId, isEmbeddedPreview]);
+
+  const idleAds = useMemo(() => {
+    const all = signage?.ads ?? [];
+    const filtered = all.filter((a) => a.show_idle);
+    return filtered.length > 0 ? filtered : all;
+  }, [signage?.ads]);
+
+  const sideAds = useMemo(() => {
+    const all = signage?.ads ?? [];
+    return all.filter((a) => a.show_side);
+  }, [signage?.ads]);
+
+  const broadcasts = signage?.broadcasts ?? [];
+  const tickers = signage?.tickers ?? [];
+  const activePromos = signage?.active_promos ?? [];
+  const slideMs = Math.max(2000, (signage?.idle_interval_sec ?? 6) * 1000);
+
+  const currentIdleAd = idleAds.length > 0 ? idleAds[idleIdx % idleAds.length] : null;
+  const currentIdleMedia = useMemo(
+    () =>
+      parseCFDMedia(currentIdleAd?.media_url, {
+        muted: true, // Always start muted for guaranteed autoplay; live unmute handled via state/postMessage
+        loop: idleAds.length <= 1,
+        controls: false,
+      }),
+    [currentIdleAd?.media_url, idleAds.length],
+  );
+  const currentIdleIsStream =
+    currentIdleMedia.kind === 'video' ||
+    currentIdleMedia.kind === 'youtube' ||
+    currentIdleMedia.kind === 'youtube_playlist' ||
+    currentIdleMedia.kind === 'vimeo' ||
+    currentIdleMedia.kind === 'iframe';
+
+  const advanceIdle = useCallback(
+    (delta = 1) => {
+      if (idleAds.length <= 1) return;
+      setIdleIdx((i) => (i + delta + idleAds.length) % idleAds.length);
+    },
+    [idleAds.length],
+  );
+
+  // Preload next image slide for zero-flicker transition
+  useEffect(() => {
+    if (idleAds.length <= 1) return;
+    const nextAd = idleAds[(idleIdx + 1) % idleAds.length];
+    const parsed = parseCFDMedia(nextAd?.media_url);
+    if (parsed.kind === 'image' && parsed.rawUrl) {
+      const img = new Image();
+      img.src = resolveCachedCFDUrl(parsed.rawUrl, cachedMediaMap);
+    }
+  }, [idleAds, idleIdx, cachedMediaMap]);
+
+  // Rotate idle image slides automatically (native videos advance via onEnded, YouTube via postMessage ENDED)
+  useEffect(() => {
+    if (idleAds.length <= 1) return;
+    if (currentIdleMedia.kind === 'video' || currentIdleMedia.kind === 'youtube' || currentIdleMedia.kind === 'youtube_playlist') {
+      return;
+    }
+    // For Vimeo/Google Drive embeds without ended event, rotate after max(slideMs, 45s)
+    const duration = currentIdleMedia.kind === 'image' ? slideMs : Math.max(slideMs, 45_000);
+    const t = window.setInterval(() => advanceIdle(1), duration);
+    return () => window.clearInterval(t);
+  }, [idleAds.length, slideMs, currentIdleMedia.kind, advanceIdle]);
+
+  // Listen to YouTube IFrame API postMessage events so multi-slide playlists auto-advance when a YouTube video ends
+  useEffect(() => {
+    if (currentIdleMedia.kind !== 'youtube' && currentIdleMedia.kind !== 'youtube_playlist') return;
+    const onMessage = (event: MessageEvent) => {
+      if (typeof event.origin !== 'string' || !event.origin.includes('youtube')) return;
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        const playerState =
+          data?.event === 'onStateChange'
+            ? data?.info
+            : data?.event === 'infoDelivery'
+              ? data?.info?.playerState
+              : undefined;
+        // YouTube YT.PlayerState.ENDED === 0
+        if (playerState === 0 && idleAds.length > 1) {
+          advanceIdle(1);
+        }
+      } catch {
+        // ignore non-JSON messages
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [currentIdleMedia.kind, idleAds.length, advanceIdle]);
+
+  // Sync mute/unmute state to active YouTube iframe without restarting playback
+  useEffect(() => {
+    if (currentIdleMedia.kind !== 'youtube' && currentIdleMedia.kind !== 'youtube_playlist') return;
+    const win = ytIframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(JSON.stringify({ event: 'command', func: videoMuted ? 'mute' : 'unMute', args: '' }), '*');
+    } catch {
+      // ignore cross-origin restrictions
+    }
+  }, [videoMuted, currentIdleMedia.kind]);
+
+  useEffect(() => {
+    if (sideAds.length <= 1) return;
+    const t = window.setInterval(() => setSideIdx((i) => (i + 1) % sideAds.length), slideMs);
+    return () => window.clearInterval(t);
+  }, [sideAds.length, slideMs]);
+
+  useEffect(() => {
+    if (broadcasts.length <= 1) return;
+    const t = window.setInterval(() => setBcIdx((i) => (i + 1) % broadcasts.length), 7000);
+    return () => window.clearInterval(t);
+  }, [broadcasts.length]);
+
+  // Auto-scroll cart list to the newest item scanned
+  useEffect(() => {
+    if (cart?.items?.length) {
+      cartEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [cart?.items?.length]);
+
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let unmounted = false;
+
+    const connect = () => {
+      if (unmounted) return;
+      ws = new WebSocket(getDisplayWSUrl(terminalId));
+
+      ws.onopen = () => {
+        if (!unmounted) setConnected(true);
+      };
+
+      ws.onclose = () => {
+        if (!unmounted) {
+          setConnected(false);
+          reconnectTimer = window.setTimeout(connect, 2500);
+        }
+      };
+
+      ws.onerror = () => {
+        ws?.close();
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data as string) as DisplayWSMessage;
+          switch (msg.type) {
+            case 'UPDATE_CART': {
+              setTxDone(null);
+              const nextCart = (msg.payload as CartBroadcastPayload) ?? null;
+              setCart(nextCart && nextCart.items && nextCart.items.length > 0 ? nextCart : null);
+              break;
+            }
+            case 'SHOW_QRIS':
+              setQris((msg.payload as QRISGenerateResult) ?? null);
+              break;
+            case 'HIDE_QRIS':
+              setQris(null);
+              break;
+            case 'TX_DONE':
+              setQris(null);
+              setTxDone((msg.payload as TxDonePayload) ?? null);
+              if (clearTimerRef.current) window.clearTimeout(clearTimerRef.current);
+              clearTimerRef.current = window.setTimeout(() => {
+                setTxDone(null);
+                setCart(null);
+              }, 12000);
+              break;
+            case 'CLOSE_DISPLAY':
+              if (!isEmbeddedPreview) {
+                handleCloseDisplay();
+              }
+              break;
+            case 'REFRESH_SIGNAGE':
+              void loadSignage();
+              break;
+          }
+        } catch {
+          // Ignore malformed non-JSON messages
+        }
+      };
+    };
+
+    connect();
+
+    return () => {
+      unmounted = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (clearTimerRef.current) window.clearTimeout(clearTimerRef.current);
+      ws?.close();
+    };
+  }, [terminalId, handleCloseDisplay, loadSignage, isEmbeddedPreview]);
+
+  const hasItems = Boolean(cart && cart.items && cart.items.length > 0);
+  const storeName = signage?.store_name || 'SYAAMIL STORE';
+  const storeAddress = signage?.store_address || '';
+  const logoSrc = signage?.logo_url ? resolveCachedCFDUrl(signage.logo_url, cachedMediaMap) : '';
+  const showThankYouQR = signage?.show_thankyou_qr !== false;
+
+  const thankYouQRUrl = useMemo(() => {
+    if (!txDone?.kode_penjualan) return '';
+    const customBase = (signage?.feedback_base_url ?? '').trim();
+    if (customBase) {
+      return customBase.includes('{kode}')
+        ? customBase.replace('{kode}', encodeURIComponent(txDone.kode_penjualan))
+        : `${customBase.replace(/\/+$/, '')}${customBase.includes('?') ? '&' : '?'}kode=${encodeURIComponent(txDone.kode_penjualan)}`;
+    }
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return `${origin}/rate/${encodeURIComponent(txDone.kode_penjualan)}?terminal=${encodeURIComponent(terminalId)}`;
+  }, [txDone?.kode_penjualan, signage?.feedback_base_url, terminalId]);
+
+  const smartUpsellItems = useMemo(() => {
+    const all = signage?.upsell_products ?? [];
+    if (all.length === 0) return [];
+    const inCart = new Set((cart?.items ?? []).map((i) => i.kode_produk));
+    return all.filter((p) => !inCart.has(p.kode_produk)).slice(0, 3);
+  }, [signage?.upsell_products, cart?.items]);
+
+  const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const dateStr = now.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const currentSideAd = sideAds.length > 0 ? sideAds[sideIdx % sideAds.length] : null;
+  const currentSideMedia = useMemo(
+    () => parseCFDMedia(currentSideAd?.media_url, { muted: true, loop: true, controls: false }),
+    [currentSideAd?.media_url],
+  );
+  const currentBroadcast = broadcasts.length > 0 ? broadcasts[bcIdx % broadcasts.length] : null;
+
+  // Active Visual Signage Template (resolved automatically by schedule date or default)
+  const tpl: CFDTemplateRow = useMemo(
+    () =>
+      signage?.active_template ?? {
+        id: 0,
+        template_code: 'default-retail-modern',
+        template_name: 'Retail Modern Elegan',
+        category: 'DEFAULT',
+        layout_mode: 'split_right',
+        bg_from: '#020617',
+        bg_via: '#0f172a',
+        bg_to: '#020617',
+        accent_color: '#6366f1',
+        ornament: 'none',
+        greeting_badge: 'Siap Melayani Anda',
+        headline: 'Selamat Datang di {store}',
+        subheadline:
+          'Rincian belanja, potongan promo otomatis, dan kode QRIS pembayaran Anda akan tampil real-time di layar ini.',
+        ticker_override: '',
+        show_clock: true,
+        show_promos: true,
+        show_broadcast: true,
+        show_payment_badges: true,
+        show_ticker: true,
+        is_default: true,
+        is_active: true,
+      },
+    [signage?.active_template],
+  );
+
+  const fmtTemplateText = (raw: string) => raw.replace(/\{store\}/gi, storeName);
+  const tplHeadline = fmtTemplateText(tpl.headline || `Selamat Datang di ${storeName}`);
+  const tplSubheadline = fmtTemplateText(
+    tpl.subheadline ||
+      'Rincian belanja, potongan promo otomatis, dan kode QRIS pembayaran Anda akan tampil real-time di layar ini.',
+  );
+  const tplBadge = fmtTemplateText(tpl.greeting_badge || 'Siap Melayani Anda');
+  const effectiveTickers = useMemo(() => {
+    const override = fmtTemplateText(tpl.ticker_override || '').trim();
+    if (override) {
+      return [{ id: -1, message: override, target_level: 'ALL', target_id: 'ALL', is_active: true }, ...tickers];
+    }
+    return tickers;
+  }, [tpl.ticker_override, tickers, storeName]);
+
+  if (displayClosed) {
+    return (
+      <div className="h-screen w-screen bg-slate-950 text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-3xl border border-white/10 bg-slate-900/90 p-8 text-center space-y-5 shadow-2xl">
+          <div className="h-16 w-16 rounded-2xl bg-rose-500/15 border border-rose-400/30 flex items-center justify-center mx-auto">
+            <Power className="h-8 w-8 text-rose-400" />
+          </div>
+          <div>
+            <h1 className="text-xl font-extrabold">Customer Display Ditutup</h1>
+            <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+              Layar pelanggan untuk terminal <span className="font-mono text-white">{terminalId}</span> telah dinonaktifkan. Anda dapat menutup tab browser ini atau membukanya kembali kapan saja.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-1">
+            <button
+              type="button"
+              onClick={() => setDisplayClosed(false)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 text-xs font-bold"
+            >
+              <Monitor className="h-4 w-4" /> Buka Kembali Display
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/pos')}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 px-4 py-2.5 text-xs font-semibold"
+            >
+              Kembali ke Kasir POS
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="h-screen w-screen overflow-hidden text-white flex flex-col select-none relative"
+      style={{
+        backgroundImage: `linear-gradient(135deg, ${tpl.bg_from} 0%, ${tpl.bg_via} 52%, ${tpl.bg_to} 100%)`,
+      }}
+    >
+      {/* Ambient Theme Glow + Seasonal Ornaments */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div
+          className="absolute -top-32 -left-32 h-96 w-96 rounded-full blur-3xl opacity-25"
+          style={{ backgroundColor: tpl.accent_color }}
+        />
+        <div
+          className="absolute -bottom-32 -right-32 h-96 w-96 rounded-full blur-3xl opacity-20"
+          style={{ backgroundColor: tpl.accent_color }}
+        />
+      </div>
+      <CFDTemplateOrnaments ornament={tpl.ornament} accentColor={tpl.accent_color} />
+
+      {/* Header */}
+      <header className="relative z-10 px-6 lg:px-8 py-3.5 border-b border-white/10 bg-slate-950/60 backdrop-blur-md flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-3.5 min-w-0">
+          {logoSrc ? (
+            <div className="h-11 px-2.5 rounded-xl bg-white/95 flex items-center justify-center shadow-lg shrink-0">
+              <img src={logoSrc} alt={storeName} className="max-h-8 max-w-[110px] object-contain" />
+            </div>
+          ) : (
+            <div
+              className="h-11 w-11 rounded-2xl flex items-center justify-center shadow-lg shrink-0"
+              style={{ backgroundColor: tpl.accent_color }}
+            >
+              <Store className="h-6 w-6 text-white" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg lg:text-xl font-extrabold tracking-tight truncate">{storeName}</h1>
+              {signage?.active_schedule_name && (
+                <span
+                  className="hidden md:inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border border-white/20 text-white shrink-0"
+                  style={{ backgroundColor: `${tpl.accent_color}33` }}
+                >
+                  <Calendar className="h-3 w-3" /> {signage.active_schedule_name}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-300/80 truncate">
+              {storeAddress || `Customer Facing Display • Terminal ${terminalId}`}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {tpl.show_clock && (
+            <div className="hidden sm:flex flex-col items-end leading-tight pr-1">
+              <span className="text-base font-extrabold font-mono tabular-nums tracking-wide text-white">{timeStr}</span>
+              <span className="text-[11px] text-slate-300/80">{dateStr}</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setVideoMuted((m) => !m)}
+            title={videoMuted ? 'Aktifkan Suara Video Promo' : 'Bisukan Suara Video Promo'}
+            className="p-2 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300 transition"
+          >
+            {videoMuted ? <VolumeX className="h-4 w-4 text-slate-400" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!document.fullscreenElement) {
+                void document.documentElement.requestFullscreen().catch(() => {});
+              } else {
+                void document.exitFullscreen().catch(() => {});
+              }
+            }}
+            title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh (Kiosk)'}
+            className="p-2 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300 transition"
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4 text-amber-400" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
+
+          {cachedMediaCount > 0 && (
+            <div
+              title={`${cachedMediaCount} media lokal tersimpan di Offline Cache browser`}
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[10px] font-bold bg-white/10 text-slate-200 border border-white/15"
+            >
+              <HardDriveDownload className="h-3 w-3" />
+              <span>Cache ({cachedMediaCount})</span>
+            </div>
+          )}
+
+          <div
+            className={`px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 ${
+              connected
+                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+            }`}
+          >
+            {connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
+            <span className="hidden md:inline">{connected ? 'Online' : 'Reconnecting...'}</span>
+          </div>
+
+          {!isEmbeddedPreview && (
+            <button
+              type="button"
+              onClick={handleCloseDisplay}
+              title="Tutup Customer Display (Alt+W)"
+              className="p-2 rounded-xl bg-rose-500/15 border border-rose-400/30 hover:bg-rose-600 text-rose-300 hover:text-white transition"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="relative z-10 flex-1 flex items-center justify-center p-5 lg:p-7 overflow-hidden">
+        {txDone ? (
+          /* THANK YOU, CHANGE & QR E-RECEIPT / RATING SCREEN */
+          <div className="max-w-4xl w-full rounded-3xl bg-gradient-to-br from-emerald-900/70 via-slate-900 to-slate-950 border border-emerald-500/30 p-8 lg:p-10 shadow-2xl grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+            <div className={`${showThankYouQR && thankYouQRUrl ? 'md:col-span-8 text-center md:text-left' : 'md:col-span-12 text-center'} space-y-5`}>
+              <div className={`flex items-center gap-4 ${showThankYouQR && thankYouQRUrl ? 'justify-center md:justify-start' : 'justify-center flex-col'}`}>
+                <div className="h-16 w-16 rounded-full bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="h-10 w-10 text-emerald-400" />
+                </div>
+                <div>
+                  <h2 className="text-3xl lg:text-4xl font-extrabold tracking-tight">Terima Kasih!</h2>
+                  <p className="text-slate-300 mt-1 font-mono text-sm">Faktur: {txDone.kode_penjualan}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3 bg-slate-950/70 border border-white/10 rounded-2xl p-5 tabular-nums text-center">
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">Total Belanja</div>
+                  <div className="text-lg lg:text-xl font-bold mt-1">{formatCurrency(txDone.grand_total)}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-slate-400">Dibayar</div>
+                  <div className="text-lg lg:text-xl font-bold mt-1">{formatCurrency(txDone.uang)}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-emerald-400">Kembalian</div>
+                  <div className="text-2xl lg:text-3xl font-extrabold text-emerald-300 mt-0.5">
+                    {formatCurrency(txDone.kembalian)}
+                  </div>
+                </div>
+              </div>
+              <p className="text-xs text-slate-400">Sampai jumpa kembali di {storeName}</p>
+            </div>
+
+            {showThankYouQR && thankYouQRUrl && (
+              <div className="md:col-span-4 rounded-2xl bg-slate-950/80 border border-white/15 p-5 flex flex-col items-center text-center space-y-3">
+                <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
+                  <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                  Struk Digital &amp; Rating
+                </div>
+                <div className="rounded-2xl bg-white p-3 shadow-lg">
+                  <QRCodeSVG value={thankYouQRUrl} size={156} level="M" />
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug">
+                  Scan QR dengan kamera HP untuk melihat <strong>E-Receipt</strong> &amp; beri penilaian layanan kami.
+                </p>
+              </div>
+            )}
+          </div>
+        ) : !hasItems ? (
+          /* STANDBY / IDLE MODE — TEMPLATE-DRIVEN DIGITAL SIGNAGE SHOWCASE */
+          currentIdleAd && tpl.layout_mode === 'cinema_full' ? (
+            /* LAYOUT: CINEMA FULLSCREEN STAGE */
+            <div className="group w-full h-full relative rounded-3xl border border-white/15 bg-slate-950/80 overflow-hidden shadow-2xl flex items-center justify-center">
+              {currentIdleMedia.kind === 'video' ? (
+                <video
+                  key={`${currentIdleAd.id}-${currentIdleAd.media_url}`}
+                  src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
+                  muted={videoMuted}
+                  autoPlay
+                  loop={idleAds.length <= 1}
+                  playsInline
+                  onEnded={() => advanceIdle(1)}
+                  onError={() => advanceIdle(1)}
+                  className="w-full h-full object-contain bg-black"
+                />
+              ) : currentIdleMedia.kind === 'youtube' ||
+                currentIdleMedia.kind === 'youtube_playlist' ||
+                currentIdleMedia.kind === 'vimeo' ||
+                currentIdleMedia.kind === 'iframe' ? (
+                <iframe
+                  ref={ytIframeRef}
+                  key={`${currentIdleAd.id}-${currentIdleMedia.embedUrl}`}
+                  src={currentIdleMedia.embedUrl}
+                  title={currentIdleAd.slot_name}
+                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  onLoad={() => {
+                    if (currentIdleMedia.kind === 'youtube' || currentIdleMedia.kind === 'youtube_playlist') {
+                      try {
+                        ytIframeRef.current?.contentWindow?.postMessage(
+                          JSON.stringify({ event: 'listening', id: currentIdleAd.id }),
+                          '*',
+                        );
+                        if (!videoMuted) {
+                          ytIframeRef.current?.contentWindow?.postMessage(
+                            JSON.stringify({ event: 'command', func: 'unMute', args: '' }),
+                            '*',
+                          );
+                        }
+                      } catch {
+                        // ignore
+                      }
+                    }
+                  }}
+                  className="w-full h-full border-0 bg-black"
+                />
+              ) : (
+                <>
+                  <img
+                    src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 w-full h-full object-cover opacity-30 blur-2xl scale-110"
+                  />
+                  <img
+                    key={currentIdleAd.id}
+                    src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
+                    alt={currentIdleAd.slot_name}
+                    className="relative z-10 w-full h-full object-contain p-4"
+                  />
+                </>
+              )}
+
+              {/* Top Floating Greeting Overlay */}
+              <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
+                <div className="inline-flex items-center gap-2 rounded-2xl bg-slate-950/75 backdrop-blur-md border border-white/15 px-4 py-2 shadow-lg">
+                  <Sparkles className="h-4 w-4 shrink-0" style={{ color: tpl.accent_color }} />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-white">{tplBadge}</span>
+                  <span className="text-xs text-slate-300">• {tplHeadline}</span>
+                </div>
+                {tpl.show_broadcast && currentBroadcast && (
+                  <div className="inline-flex items-center gap-2 rounded-2xl bg-amber-500/20 backdrop-blur-md border border-amber-400/40 px-4 py-2 text-xs font-bold text-amber-100 shadow-lg max-w-md truncate">
+                    <Megaphone className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                    <span className="truncate">{currentBroadcast.message_text}</span>
+                  </div>
+                )}
+              </div>
+
+              {idleAds.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => advanceIdle(-1)}
+                    className="opacity-0 group-hover:opacity-100 transition absolute left-3 top-1/2 -translate-y-1/2 z-20 p-2.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-white shadow-lg"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => advanceIdle(1)}
+                    className="opacity-0 group-hover:opacity-100 transition absolute right-3 top-1/2 -translate-y-1/2 z-20 p-2.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-white shadow-lg"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </>
+              )}
+
+              <div className="absolute bottom-4 inset-x-4 z-20 flex items-center justify-between gap-3 pointer-events-none">
+                <div className="inline-flex items-center gap-2 rounded-2xl bg-slate-950/80 backdrop-blur-md border border-white/15 px-4 py-2 shadow-lg max-w-[70%]">
+                  {currentIdleIsStream ? (
+                    <PlayCircle className="h-4 w-4 text-rose-400 shrink-0" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 shrink-0" style={{ color: tpl.accent_color }} />
+                  )}
+                  <span className="text-sm font-bold text-white truncate">{currentIdleAd.slot_name}</span>
+                </div>
+                {idleAds.length > 1 && (
+                  <div className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-slate-950/75 backdrop-blur px-3 py-1.5 border border-white/10">
+                    {idleAds.map((ad, idx) => (
+                      <button
+                        type="button"
+                        key={ad.id}
+                        onClick={() => setIdleIdx(idx)}
+                        className={`h-2 rounded-full transition-all ${
+                          idx === idleIdx % idleAds.length ? 'w-6 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
+                        }`}
+                        style={idx === idleIdx % idleAds.length ? { backgroundColor: tpl.accent_color } : undefined}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : currentIdleAd && tpl.layout_mode !== 'spotlight_center' ? (
+            /* LAYOUT: SPLIT_RIGHT (Media Left, Info Right) OR SPLIT_LEFT (Info Left, Media Right) */
+            <div className="w-full h-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              {/* Main Cinematic Promo Stage (8 cols) */}
+              <div
+                className={`group lg:col-span-8 ${
+                  tpl.layout_mode === 'split_left' ? 'lg:order-2' : 'lg:order-1'
+                } relative rounded-3xl border border-white/15 bg-slate-950/70 overflow-hidden shadow-2xl flex items-center justify-center`}
+              >
+                {currentIdleMedia.kind === 'video' ? (
+                  <video
+                    key={`${currentIdleAd.id}-${currentIdleAd.media_url}`}
+                    src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
+                    muted={videoMuted}
+                    autoPlay
+                    loop={idleAds.length <= 1}
+                    playsInline
+                    onEnded={() => advanceIdle(1)}
+                    onError={() => advanceIdle(1)}
+                    className="w-full h-full object-contain bg-black"
+                  />
+                ) : currentIdleMedia.kind === 'youtube' ||
+                  currentIdleMedia.kind === 'youtube_playlist' ||
+                  currentIdleMedia.kind === 'vimeo' ||
+                  currentIdleMedia.kind === 'iframe' ? (
+                  <iframe
+                    ref={ytIframeRef}
+                    key={`${currentIdleAd.id}-${currentIdleMedia.embedUrl}`}
+                    src={currentIdleMedia.embedUrl}
+                    title={currentIdleAd.slot_name}
+                    allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    onLoad={() => {
+                      if (currentIdleMedia.kind === 'youtube' || currentIdleMedia.kind === 'youtube_playlist') {
+                        try {
+                          ytIframeRef.current?.contentWindow?.postMessage(
+                            JSON.stringify({ event: 'listening', id: currentIdleAd.id }),
+                            '*',
+                          );
+                          if (!videoMuted) {
+                            ytIframeRef.current?.contentWindow?.postMessage(
+                              JSON.stringify({ event: 'command', func: 'unMute', args: '' }),
+                              '*',
+                            );
+                          }
+                        } catch {
+                          // ignore
+                        }
+                      }
+                    }}
+                    className="w-full h-full border-0 bg-black"
+                  />
+                ) : (
+                  <>
+                    <img
+                      src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110"
+                    />
+                    <img
+                      key={currentIdleAd.id}
+                      src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
+                      alt={currentIdleAd.slot_name}
+                      className="relative z-10 w-full h-full object-contain p-3 transition-all duration-700"
+                    />
+                  </>
+                )}
+
+                {idleAds.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => advanceIdle(-1)}
+                      title="Slide Sebelumnya"
+                      className="opacity-0 group-hover:opacity-100 transition absolute left-3 top-1/2 -translate-y-1/2 z-20 p-2.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-white shadow-lg"
+                    >
+                      <ChevronLeft className="h-5 w-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => advanceIdle(1)}
+                      title="Slide Berikutnya"
+                      className="opacity-0 group-hover:opacity-100 transition absolute right-3 top-1/2 -translate-y-1/2 z-20 p-2.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/15 text-white shadow-lg"
+                    >
+                      <ChevronRight className="h-5 w-5" />
+                    </button>
+                  </>
+                )}
+
+                <div className="absolute bottom-4 inset-x-4 z-20 flex items-center justify-between gap-3 pointer-events-none">
+                  <div className="inline-flex items-center gap-2 rounded-2xl bg-slate-950/80 backdrop-blur-md border border-white/15 px-4 py-2 shadow-lg max-w-[70%]">
+                    {currentIdleIsStream ? (
+                      <PlayCircle className="h-4 w-4 text-rose-400 shrink-0" />
+                    ) : (
+                      <Sparkles className="h-4 w-4 shrink-0" style={{ color: tpl.accent_color }} />
+                    )}
+                    <span className="text-sm font-bold text-white truncate">{currentIdleAd.slot_name}</span>
+                    {currentIdleIsStream && (
+                      <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-200 shrink-0">
+                        {currentIdleMedia.label}
+                      </span>
+                    )}
+                  </div>
+                  {idleAds.length > 1 && (
+                    <div className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-slate-950/75 backdrop-blur px-3 py-1.5 border border-white/10">
+                      {idleAds.map((ad, idx) => (
+                        <button
+                          type="button"
+                          key={ad.id}
+                          onClick={() => setIdleIdx(idx)}
+                          title={ad.slot_name}
+                          className={`h-2 rounded-full transition-all ${
+                            idx === idleIdx % idleAds.length ? 'w-6' : 'w-2 bg-white/30 hover:bg-white/60'
+                          }`}
+                          style={idx === idleIdx % idleAds.length ? { backgroundColor: tpl.accent_color } : undefined}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Thematic Welcome & Info Sidebar (4 cols) */}
+              <div
+                className={`lg:col-span-4 ${
+                  tpl.layout_mode === 'split_left' ? 'lg:order-1' : 'lg:order-2'
+                } flex flex-col justify-between gap-4 rounded-3xl border border-white/15 bg-slate-950/65 backdrop-blur-md p-6 shadow-2xl`}
+              >
+                <div className="space-y-4">
+                  <div
+                    className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-bold"
+                    style={{
+                      backgroundColor: `${tpl.accent_color}22`,
+                      borderColor: `${tpl.accent_color}55`,
+                      color: tpl.accent_color,
+                    }}
+                  >
+                    <Clock className="h-3.5 w-3.5" /> {tplBadge}
+                  </div>
+                  <div>
+                    <h2 className="text-3xl font-extrabold tracking-tight leading-tight text-white">
+                      {tplHeadline}
+                    </h2>
+                    <p className="text-sm text-slate-300/85 mt-2 leading-relaxed">{tplSubheadline}</p>
+                  </div>
+
+                  {tpl.show_broadcast && currentBroadcast && (
+                    <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 p-4 space-y-1.5">
+                      <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                        <Megaphone className="h-3.5 w-3.5" /> Info &amp; Pengumuman
+                      </div>
+                      <p className="text-sm font-semibold text-amber-100 leading-snug">
+                        {currentBroadcast.message_text}
+                      </p>
+                    </div>
+                  )}
+
+                  {tpl.show_promos && activePromos.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300/80 flex items-center gap-1.5">
+                        <Tag className="h-3.5 w-3.5 text-emerald-400" /> Program Promo Aktif
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activePromos.slice(0, 4).map((promo) => (
+                          <span
+                            key={promo}
+                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/15 border border-emerald-500/25 px-3 py-1.5 text-xs font-bold text-emerald-300"
+                          >
+                            <Sparkles className="h-3 w-3" /> {promo}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {tpl.show_payment_badges && (
+                  <div className="pt-4 border-t border-white/10 space-y-2">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-300/75 font-semibold">
+                      Metode Pembayaran Tersedia
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-[11px] font-bold">
+                      <div className="rounded-xl bg-white/5 border border-white/10 px-2.5 py-2 flex items-center justify-center gap-1.5 text-indigo-300">
+                        <QrCode className="h-3.5 w-3.5" /> QRIS
+                      </div>
+                      <div className="rounded-xl bg-white/5 border border-white/10 px-2.5 py-2 flex items-center justify-center gap-1.5 text-emerald-300">
+                        <Wallet className="h-3.5 w-3.5" /> Tunai
+                      </div>
+                      <div className="rounded-xl bg-white/5 border border-white/10 px-2.5 py-2 flex items-center justify-center gap-1.5 text-sky-300">
+                        <CreditCard className="h-3.5 w-3.5" /> Kartu
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* LAYOUT: SPOTLIGHT CENTER (Festive / Seasonal Hero Showcase or Zero-Asset Branded Welcome) */
+            <div className="w-full max-w-6xl rounded-3xl border border-white/15 bg-slate-950/55 backdrop-blur-md p-8 lg:p-12 shadow-2xl grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              <div className="lg:col-span-7 space-y-5 text-center lg:text-left">
+                {logoSrc && (
+                  <div className="inline-flex rounded-2xl bg-white p-3 shadow-lg">
+                    <img src={logoSrc} alt={storeName} className="max-h-14 max-w-[180px] object-contain" />
+                  </div>
+                )}
+                <div>
+                  <div
+                    className="inline-flex items-center gap-2 rounded-full border px-4 py-1 text-xs font-bold mb-3"
+                    style={{
+                      backgroundColor: `${tpl.accent_color}22`,
+                      borderColor: `${tpl.accent_color}55`,
+                      color: tpl.accent_color,
+                    }}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" /> {tplBadge}
+                  </div>
+                  <h2 className="text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight text-white">
+                    {tplHeadline}
+                  </h2>
+                  <p className="text-slate-200/85 text-base mt-3 leading-relaxed">{tplSubheadline}</p>
+                </div>
+
+                {tpl.show_broadcast && currentBroadcast && (
+                  <div className="rounded-2xl bg-amber-500/15 border border-amber-400/30 px-5 py-3.5 flex items-center gap-3 text-left">
+                    <Megaphone className="h-5 w-5 text-amber-400 shrink-0" />
+                    <span className="text-sm font-semibold text-amber-100">{currentBroadcast.message_text}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="lg:col-span-5 space-y-4">
+                {currentIdleAd && currentIdleMedia.kind === 'image' && (
+                  <div className="rounded-2xl overflow-hidden border border-white/15 bg-slate-950/70 h-44 flex items-center justify-center shadow-lg">
+                    <img
+                      src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
+                      alt={currentIdleAd.slot_name}
+                      className="w-full h-full object-contain p-2"
+                    />
+                  </div>
+                )}
+
+                {tpl.show_clock && (
+                  <div className="rounded-3xl bg-slate-950/75 border border-white/15 p-6 text-center space-y-1">
+                    <div className="text-5xl font-extrabold font-mono tabular-nums tracking-tight text-white">
+                      {now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                    <div className="text-xs font-semibold" style={{ color: tpl.accent_color }}>
+                      {dateStr}
+                    </div>
+                  </div>
+                )}
+
+                {tpl.show_promos && activePromos.length > 0 && (
+                  <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-4 space-y-2">
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5" /> Promo Berlangsung
+                    </div>
+                    <ul className="space-y-1 text-sm font-semibold text-emerald-100">
+                      {activePromos.slice(0, 4).map((p) => (
+                        <li key={p} className="flex items-center gap-2">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> {p}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {tpl.show_payment_badges && (
+                  <div className="grid grid-cols-3 gap-2 text-xs font-bold">
+                    <div className="rounded-xl bg-white/5 border border-white/10 py-2.5 flex items-center justify-center gap-1.5 text-indigo-300">
+                      <QrCode className="h-4 w-4" /> QRIS
+                    </div>
+                    <div className="rounded-xl bg-white/5 border border-white/10 py-2.5 flex items-center justify-center gap-1.5 text-emerald-300">
+                      <Wallet className="h-4 w-4" /> Tunai
+                    </div>
+                    <div className="rounded-xl bg-white/5 border border-white/10 py-2.5 flex items-center justify-center gap-1.5 text-sky-300">
+                      <CreditCard className="h-4 w-4" /> Debit/Kredit
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        ) : (
+          /* ACTIVE TRANSACTION MODE — SPLIT SCREEN */
+          <div className="w-full h-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            {/* Itemized List */}
+            <div className="lg:col-span-8 bg-slate-900/90 border border-white/10 rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+              <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between text-xs uppercase tracking-wider text-slate-400 font-bold shrink-0">
+                <span>Daftar Belanja Anda</span>
+                <span>{cart?.items.length ?? 0} Baris Item</span>
+              </div>
+              <div className="divide-y divide-white/5 flex-1 overflow-y-auto tabular-nums">
+                {cart?.items.map((item) => (
+                  <div
+                    key={`${item.seq}-${item.kode_produk}-${item.is_promo_bonus ? 'b' : 'p'}`}
+                    className={`px-6 py-4 flex items-center justify-between gap-4 ${
+                      item.is_promo_bonus ? 'bg-emerald-950/50' : ''
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-lg font-semibold flex items-center gap-2 flex-wrap">
+                        <span>{item.nama_produk}</span>
+                        {item.is_promo_bonus && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950">
+                            <Gift className="h-3.5 w-3.5" /> {item.promo_label || 'GRATIS'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-sm text-slate-400 mt-0.5">
+                        {item.qty} × {formatCurrency(item.harga)}
+                        {item.diskon_persen > 0 && !item.is_promo_bonus && (
+                          <span className="ml-2 text-emerald-400 font-semibold">Diskon {item.diskon_persen}%</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-xl font-extrabold shrink-0">{formatCurrency(item.total)}</div>
+                  </div>
+                ))}
+                <div ref={cartEndRef} />
+              </div>
+
+              {/* Smart Upsell / Promo Recommendations Strip */}
+              {smartUpsellItems.length > 0 && (
+                <div className="border-t border-white/10 bg-indigo-950/40 px-5 py-3 shrink-0 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                    <Sparkles className="h-3.5 w-3.5" /> Rekomendasi &amp; Promo Spesial Hari Ini
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {smartUpsellItems.map((up) => (
+                      <div
+                        key={up.kode_produk}
+                        className="rounded-xl bg-slate-950/75 border border-white/10 px-3 py-2 flex items-center gap-2.5 min-w-0"
+                      >
+                        {up.image_url ? (
+                          <img
+                            src={resolveCachedCFDUrl(up.image_url, cachedMediaMap)}
+                            alt={up.nama_produk}
+                            className="h-10 w-10 rounded-lg object-cover bg-white/5 shrink-0"
+                          />
+                        ) : (
+                          <div className="h-10 w-10 rounded-lg bg-indigo-500/20 flex items-center justify-center shrink-0">
+                            <Tag className="h-4 w-4 text-indigo-300" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-white truncate">{up.nama_produk}</div>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="text-xs font-extrabold text-emerald-300 tabular-nums">
+                              {formatCurrency(up.harga)}
+                            </span>
+                            {up.promo_badge && (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">
+                                {up.promo_badge}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right Panel: Totals + Side Promo */}
+            <div className="lg:col-span-4 flex flex-col justify-between gap-4">
+              <div className="bg-slate-900/95 border border-white/10 rounded-3xl p-7 space-y-4 shadow-2xl tabular-nums">
+                <div className="flex justify-between text-slate-300">
+                  <span>Subtotal</span>
+                  <span className="font-semibold">{formatCurrency(cart?.subtotal ?? 0)}</span>
+                </div>
+                {(cart?.total_discount ?? 0) > 0 && (
+                  <div className="flex justify-between text-emerald-400">
+                    <span>Diskon</span>
+                    <span className="font-semibold">-{formatCurrency(cart?.total_discount ?? 0)}</span>
+                  </div>
+                )}
+                {(cart?.tax_amount ?? 0) > 0 && (
+                  <div className="flex justify-between text-slate-300">
+                    <span>Pajak</span>
+                    <span>{formatCurrency(cart?.tax_amount ?? 0)}</span>
+                  </div>
+                )}
+                <div className="border-t border-white/10 pt-5">
+                  <div className="text-xs uppercase tracking-wider text-slate-400 font-bold">Total Pembayaran</div>
+                  <div className="text-5xl font-extrabold text-white mt-2">
+                    {formatCurrency(cart?.grand_total ?? 0)}
+                  </div>
+                </div>
+                {(cart?.total_saved ?? 0) > 0 && (
+                  <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/30 px-4 py-3 flex items-center gap-2 text-emerald-300 text-sm font-bold">
+                    <Sparkles className="h-5 w-5 shrink-0" />
+                    Anda hemat {formatCurrency(cart?.total_saved ?? 0)}!
+                  </div>
+                )}
+              </div>
+
+              {currentSideAd && (
+                <div className="flex-1 min-h-[150px] rounded-3xl border border-white/10 bg-slate-900/90 overflow-hidden shadow-xl flex flex-col">
+                  <div className="flex-1 relative bg-slate-950 flex items-center justify-center overflow-hidden">
+                    {currentSideMedia.kind === 'video' ? (
+                      <video
+                        key={currentSideAd.id}
+                        src={resolveCachedCFDUrl(currentSideAd.media_url, cachedMediaMap)}
+                        muted
+                        autoPlay
+                        loop
+                        playsInline
+                        className="w-full h-full object-contain"
+                      />
+                    ) : currentSideMedia.kind === 'youtube' ||
+                      currentSideMedia.kind === 'youtube_playlist' ||
+                      currentSideMedia.kind === 'vimeo' ||
+                      currentSideMedia.kind === 'iframe' ? (
+                      <iframe
+                        key={`${currentSideAd.id}-${currentSideMedia.embedUrl}`}
+                        src={currentSideMedia.embedUrl}
+                        title={currentSideAd.slot_name}
+                        allow="autoplay; encrypted-media; picture-in-picture"
+                        referrerPolicy="strict-origin-when-cross-origin"
+                        className="w-full h-full border-0 bg-black pointer-events-none"
+                      />
+                    ) : (
+                      <img
+                        src={resolveCachedCFDUrl(currentSideAd.media_url, cachedMediaMap)}
+                        alt={currentSideAd.slot_name}
+                        className="w-full h-full object-contain p-2"
+                      />
+                    )}
+                  </div>
+                  <div className="px-4 py-2 bg-indigo-950/60 border-t border-white/10 text-xs font-bold text-indigo-200 truncate text-center">
+                    {currentSideAd.slot_name}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Dynamic QRIS Fullscreen Overlay */}
+        {qris && (
+          <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-6">
+            <div className="bg-white text-slate-900 rounded-3xl p-10 max-w-md w-full text-center space-y-5 shadow-2xl">
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold uppercase tracking-wider">
+                <QrCode className="h-4 w-4" /> Scan QRIS untuk Membayar
+              </div>
+              <div className="text-4xl font-extrabold tabular-nums text-slate-900">
+                {formatCurrency(qris.amount)}
+              </div>
+              <div className="p-4 bg-white rounded-2xl border-2 border-slate-200 inline-block shadow-inner">
+                <QRCodeSVG value={qris.payload} size={260} level="M" />
+              </div>
+              <p className="text-xs text-slate-500">
+                Mendukung seluruh aplikasi m-Banking &amp; e-Wallet (QRIS Standar Nasional).
+              </p>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Smooth Continuous Marquee Running Text Ticker (t_cfd_ticker + template ticker_override) */}
+      {tpl.show_ticker && effectiveTickers.length > 0 && (
+        <footer
+          className="relative z-10 py-2.5 border-t border-white/15 text-sm font-semibold text-white overflow-hidden shrink-0 backdrop-blur-md"
+          style={{ backgroundColor: `${tpl.bg_from}dd` }}
+        >
+          <div className="cfd-marquee-track flex items-center gap-10 whitespace-nowrap w-max">
+            {[...effectiveTickers, ...effectiveTickers].map((tk, i) => (
+              <span key={`${tk.id}-${i}`} className="inline-flex items-center gap-2.5">
+                <Sparkles className="h-4 w-4 shrink-0" style={{ color: tpl.accent_color }} />
+                <span>{tk.message}</span>
+              </span>
+            ))}
+          </div>
+        </footer>
+      )}
+    </div>
+  );
+}

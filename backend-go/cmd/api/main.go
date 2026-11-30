@@ -1,0 +1,135 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"syspro-pos/backend/internal/config"
+	"syspro-pos/backend/internal/database"
+	"syspro-pos/backend/internal/domain"
+	"syspro-pos/backend/internal/handler"
+	"syspro-pos/backend/internal/middleware"
+	"syspro-pos/backend/internal/repository/postgres"
+	"syspro-pos/backend/internal/service"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	slog.SetDefault(logger)
+
+	cfg, err := config.Load()
+	if err != nil {
+		logger.Error("failed to load configuration", "error", err)
+		os.Exit(1)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pool, err := database.NewPostgresPool(ctx, cfg)
+	if err != nil {
+		logger.Error("failed to connect to PostgreSQL", "error", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+
+	logger.Info("connected to PostgreSQL", "host", cfg.DBHost, "port", cfg.DBPort, "database", cfg.DBName)
+
+	// Wire repositories
+	healthChecker := postgres.NewHealthChecker(pool)
+	userRepo := postgres.NewUserRepository(pool)
+	outletRepo := postgres.NewOutletRepository(pool)
+	pameranRepo := postgres.NewPameranRepository(pool)
+	sessionRepo := postgres.NewSessionRepository(pool)
+	productRepo := postgres.NewProductRepository(pool)
+	promoRepo := postgres.NewPromoRepository(pool)
+	salesRepo := postgres.NewSalesRepository(pool)
+	backofficeRepo := postgres.NewBackofficeRepository(pool, salesRepo)
+
+	// Wire asynchronous DB system logger (public.t_system_log -> frmSystemLog)
+	sysLogger := middleware.NewAsyncSystemLogger(backofficeRepo, logger)
+	defer sysLogger.Close()
+	sysLogger.Log(domain.SystemLogInsertInput{
+		EventCategory: "SYSTEM",
+		Username:      "system",
+		ModuleName:    "SYSPro API Server",
+		Description:   fmt.Sprintf("Server API aktif di port %s (DB: %s@%s:%s, env: %s)", cfg.AppPort, cfg.DBName, cfg.DBHost, cfg.DBPort, cfg.AppEnv),
+	})
+
+	// Wire WebSocket Customer Display hub
+	displayHub := handler.NewDisplayHub(logger)
+	displayWSHandler := handler.NewDisplayWSHandler(displayHub, cfg.CORSAllowedOrigins, logger)
+
+	// Wire services
+	jwtManager := service.NewJWTManager(cfg.JWTSecret, cfg.JWTExpiry(), cfg.JWTRefreshExpiry())
+	authService := service.NewAuthService(userRepo, outletRepo, pameranRepo, jwtManager, logger)
+	sessionService := service.NewSessionService(sessionRepo, outletRepo)
+	productService := service.NewProductService(productRepo)
+	repricingEngine := service.NewRepricingEngine(productRepo, promoRepo, outletRepo, pameranRepo, displayHub)
+	qrisService := service.NewQRISService(displayHub)
+	salesService := service.NewSalesService(salesRepo, outletRepo, pameranRepo, repricingEngine, displayHub)
+
+	// Wire HTTP handlers & router
+	router := handler.NewRouter(handler.RouterDeps{
+		AppEnv:             cfg.AppEnv,
+		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
+		Logger:             logger,
+		SystemLogger:       sysLogger,
+		JWTManager:         jwtManager,
+		IdempotencyStore:   middleware.NewMemoryIdempotencyStore(24 * time.Hour),
+		HealthHandler:      handler.NewHealthHandler(healthChecker),
+		AuthHandler:        handler.NewAuthHandler(authService),
+		SessionHandler:     handler.NewSessionHandler(sessionService),
+		POSHandler:         handler.NewPOSHandler(productService, repricingEngine, qrisService),
+		SalesHandler:       handler.NewSalesHandler(salesService),
+		BackofficeHandler:  handler.NewBackofficeHandler(backofficeRepo),
+		DisplayWSHandler:   displayWSHandler,
+	})
+
+	srv := &http.Server{
+		Addr:              fmt.Sprintf(":%s", cfg.AppPort),
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("starting SYSPro POS API server", "port", cfg.AppPort, "env", cfg.AppEnv)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case sig := <-quit:
+		logger.Info("shutdown signal received", "signal", sig.String())
+	case err := <-errCh:
+		logger.Error("server exited unexpectedly", "error", err)
+		os.Exit(1)
+	}
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("graceful shutdown failed", "error", err)
+		os.Exit(1)
+	}
+
+	logger.Info("server stopped cleanly")
+}

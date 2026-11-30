@@ -1,0 +1,276 @@
+package handler
+
+import (
+	"log/slog"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"syspro-pos/backend/internal/middleware"
+	"syspro-pos/backend/internal/service"
+)
+
+type RouterDeps struct {
+	AppEnv             string
+	CORSAllowedOrigins []string
+	Logger             *slog.Logger
+	SystemLogger       *middleware.AsyncSystemLogger
+	JWTManager         *service.JWTManager
+	IdempotencyStore   middleware.IdempotencyStore
+	HealthHandler      *HealthHandler
+	AuthHandler        *AuthHandler
+	SessionHandler     *SessionHandler
+	POSHandler         *POSHandler
+	SalesHandler       *SalesHandler
+	BackofficeHandler  *BackofficeHandler
+	DisplayWSHandler   *DisplayWSHandler
+}
+
+// NewRouter initializes the Gin engine, middleware chain, Stage 1 & Stage 2 /api/v1 routes,
+// and real-time Customer Display WebSocket endpoint (/ws/display/:terminal_id).
+func NewRouter(deps RouterDeps) *gin.Engine {
+	if deps.AppEnv == "production" {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
+	idempStore := deps.IdempotencyStore
+	if idempStore == nil {
+		idempStore = middleware.NewMemoryIdempotencyStore(24 * time.Hour)
+	}
+
+	r := gin.New()
+	if deps.SystemLogger != nil {
+		r.Use(deps.SystemLogger.RecoveryMiddleware())
+	} else {
+		r.Use(gin.Recovery())
+	}
+	r.Use(middleware.CORS(deps.CORSAllowedOrigins))
+	r.Use(middleware.RequestLogger(deps.Logger))
+	if deps.SystemLogger != nil {
+		r.Use(deps.SystemLogger.OperationAuditMiddleware())
+	}
+	r.Static("/uploads", "./uploads")
+
+	if deps.DisplayWSHandler != nil {
+		r.GET("/ws/display/:terminal_id", deps.DisplayWSHandler.ServeWS)
+	}
+
+	v1 := r.Group("/api/v1")
+	{
+		// Public endpoints
+		v1.GET("/health", deps.HealthHandler.Check)
+		v1.POST("/auth/login", deps.AuthHandler.Login)
+		v1.POST("/auth/login-pin", deps.AuthHandler.LoginPIN)
+		v1.POST("/auth/refresh", deps.AuthHandler.Refresh)
+		if deps.BackofficeHandler != nil {
+			v1.GET("/pos/cfd-signage", deps.BackofficeHandler.GetPublicCFDSignage)
+			v1.GET("/pos/cfd-receipt/:kode", deps.BackofficeHandler.GetPublicReceipt)
+			v1.POST("/pos/cfd-feedback", deps.BackofficeHandler.SubmitCFDFeedback)
+		}
+
+		// Protected endpoints (JWT required)
+		protected := v1.Group("")
+		protected.Use(middleware.JWTAuth(deps.JWTManager))
+		{
+			protected.GET("/auth/me", deps.AuthHandler.Me)
+			protected.POST("/auth/verify-pin", deps.AuthHandler.VerifyPIN)
+
+			// Stage 1 session routes
+			sessions := protected.Group("/sessions")
+			{
+				sessions.GET("/active", deps.SessionHandler.GetActive)
+				sessions.POST("/open", deps.SessionHandler.Open)
+				sessions.POST("/:id/close", deps.SessionHandler.Close)
+			}
+
+			// Blueprint §5 POS endpoints (/api/v1/pos/*)
+			pos := protected.Group("/pos")
+			{
+				posSessions := pos.Group("/session")
+				{
+					posSessions.GET("/current", deps.SessionHandler.GetActive)
+					posSessions.GET("/summary", deps.SessionHandler.Summary)
+					posSessions.POST("/cash-flow", deps.SessionHandler.RecordCashFlow)
+					posSessions.POST("/open", deps.SessionHandler.Open)
+					posSessions.POST("/close", deps.SessionHandler.CloseCurrent)
+					posSessions.POST("/:id/close", deps.SessionHandler.Close)
+				}
+
+				if deps.DisplayWSHandler != nil {
+					pos.POST("/display/:terminal_id/command", deps.DisplayWSHandler.SendCommand)
+				}
+
+				if deps.POSHandler != nil {
+					pos.GET("/products/scan", deps.POSHandler.ScanProduct)
+					pos.GET("/products/search", deps.POSHandler.SearchProducts)
+					pos.GET("/products/promo", deps.POSHandler.ListPromoProducts)
+					pos.GET("/customers/search", deps.POSHandler.SearchCustomers)
+					pos.POST("/cart/reprice", deps.POSHandler.RepriceCart)
+					pos.POST("/qris/generate", deps.POSHandler.GenerateQRIS)
+				}
+
+				if deps.BackofficeHandler != nil {
+					pos.GET("/payment-config", deps.BackofficeHandler.GetPOSPaymentConfig)
+					pos.GET("/sales-context", deps.BackofficeHandler.GetPOSSalesContext)
+					pos.POST("/events/check-session", deps.BackofficeHandler.CheckEventSessions)
+					pos.POST("/customers/quick-add", deps.BackofficeHandler.QuickAddMember)
+					pos.GET("/paket", deps.BackofficeHandler.ListPaketBundling)
+					pos.GET("/transactions/shift-history", deps.BackofficeHandler.GetCashierShiftHistory)
+					pos.GET("/settings", deps.BackofficeHandler.GetPOSSettings)
+					pos.GET("/hardware-setting", deps.BackofficeHandler.GetHardwareSetting)
+					pos.POST("/client-log", deps.BackofficeHandler.RecordClientLog)
+				}
+
+				if deps.SalesHandler != nil {
+					txGroup := pos.Group("/transactions")
+					{
+						txGroup.POST("", middleware.Idempotency(idempStore, true), deps.SalesHandler.CreateTransaction)
+						txGroup.POST("/hold", deps.SalesHandler.HoldTransaction)
+						txGroup.GET("/hold", deps.SalesHandler.ListHeldTransactions)
+						txGroup.POST("/:id/void", deps.SalesHandler.VoidTransaction)
+						txGroup.GET("/:id/receipt", deps.SalesHandler.GetReceipt)
+					}
+				}
+			}
+
+			// Stage 5 Backoffice & frmPenjualanPameran endpoints (/api/v1/backoffice/*)
+			if deps.BackofficeHandler != nil {
+				bo := protected.Group("/backoffice")
+				{
+					bo.GET("/dashboard", deps.BackofficeHandler.Dashboard)
+					bo.GET("/penjualan-pameran", deps.BackofficeHandler.ListPenjualanPameran)
+					bo.GET("/penjualan-pameran/:id/details", deps.BackofficeHandler.GetPenjualanDetails)
+
+					bo.GET("/products", deps.BackofficeHandler.ListProducts)
+					bo.GET("/products/next-barcode", deps.BackofficeHandler.NextProductBarcode)
+					bo.POST("/products", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertProduct)
+					bo.POST("/products/:code/image", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UploadProductImage)
+					bo.PATCH("/products/:code/status", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.SetProductStatus)
+
+					bo.GET("/pameran", deps.BackofficeHandler.ListPameran)
+					bo.POST("/pameran", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertPameran)
+					bo.GET("/outlets", deps.BackofficeHandler.ListOutlets)
+					bo.POST("/outlets", middleware.RequirePermission("can_manage_users"), deps.BackofficeHandler.UpsertOutlet)
+
+					bo.GET("/promos", deps.BackofficeHandler.ListDiscountRules)
+					bo.POST("/promos", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateDiscountRule)
+					bo.PATCH("/promos/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.ToggleDiscountRule)
+
+					bo.GET("/promotion-programs", deps.BackofficeHandler.ListPromotionPrograms)
+					bo.POST("/promotion-programs", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.UpsertPromotionProgram)
+					bo.PATCH("/promotion-programs/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetPromotionProgramStatus)
+
+					bo.GET("/events", deps.BackofficeHandler.ListEvents)
+					bo.POST("/events", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateEvent)
+					bo.PATCH("/events/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetEventStatus)
+
+					bo.GET("/org-hierarchy", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.OrgHierarchy)
+					bo.POST("/org/tenants", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertTenant)
+					bo.POST("/org/entities", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertEntity)
+					bo.POST("/org/branches", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBranch)
+
+					// Dynamic t_menu navigation, frmMasterMenu & frmSettingAkses (Role Isolation README §3)
+					bo.GET("/menus/navigation", deps.BackofficeHandler.NavigationMenus)
+					bo.GET("/menus", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListAllMenus)
+					bo.POST("/menus", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertMenu)
+					bo.POST("/menus/standardize", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.StandardizeMenus)
+					bo.DELETE("/menus/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteMenu)
+
+					bo.GET("/users", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListUsers)
+					bo.GET("/users/:id/scopes", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListUserScopes)
+					bo.POST("/users", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertUser)
+					bo.PATCH("/users/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetUserStatus)
+					bo.POST("/users/:id/reset-credentials", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ResetUserCredentials)
+					bo.DELETE("/users/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteUser)
+					bo.GET("/roles", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListRoles)
+					bo.POST("/roles", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertRole)
+					bo.DELETE("/roles/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteRole)
+					bo.GET("/roles/:id/menus", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.GetRoleMenuAccess)
+					bo.PUT("/roles/:id/menus", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SaveRoleMenuAccess)
+
+					// Migrated t_menu master data, inventory, & settings/tools endpoints
+					bo.GET("/customers", deps.BackofficeHandler.ListCustomers)
+					bo.POST("/customers", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertCustomer)
+					bo.GET("/categories", deps.BackofficeHandler.ListCategories)
+					bo.POST("/categories", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertCategory)
+					bo.GET("/suppliers", deps.BackofficeHandler.ListSuppliers)
+					bo.POST("/suppliers", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertSupplier)
+					bo.GET("/banks", deps.BackofficeHandler.ListBanks)
+					bo.GET("/bank-codes", deps.BackofficeHandler.ListBankCodes)
+					bo.POST("/banks", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBank)
+					bo.PATCH("/banks/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetBankStatus)
+					bo.GET("/payment-methods", deps.BackofficeHandler.ListPaymentMethods)
+					bo.POST("/payment-methods", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertPaymentMethod)
+					bo.PATCH("/payment-methods/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetPaymentMethodStatus)
+					bo.GET("/terminals", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListTerminals)
+					bo.POST("/terminals", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertTerminal)
+					bo.PATCH("/terminals/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetTerminalStatus)
+					bo.GET("/hardware-settings", deps.BackofficeHandler.ListHardwareSettings)
+					bo.POST("/hardware-settings", deps.BackofficeHandler.SaveHardwareSetting)
+					bo.POST("/hardware-settings/logo", deps.BackofficeHandler.UploadReceiptLogo)
+					bo.GET("/hardware-settings/printers", deps.BackofficeHandler.ListSystemPrinters)
+					bo.POST("/hardware-settings/direct-print", deps.BackofficeHandler.DirectPrintReceipt)
+					bo.POST("/hardware-settings/direct-raw", deps.BackofficeHandler.DirectPrintRaw)
+					bo.GET("/communication-settings", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.GetCommunicationSettings)
+					bo.POST("/communication-settings", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SaveCommunicationSettings)
+					bo.POST("/communication-settings/test-email", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.TestCommunicationEmail)
+					bo.GET("/stock-report", deps.BackofficeHandler.ListStockLocations)
+					bo.POST("/stock-opname", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.RecordStockOpname)
+					bo.GET("/stock-history", deps.BackofficeHandler.ListStockHistory)
+					bo.GET("/purchases", deps.BackofficeHandler.ListPurchases)
+					bo.POST("/purchases", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.CreatePurchase)
+					bo.GET("/returns", deps.BackofficeHandler.ListReturns)
+					bo.POST("/returns", middleware.RequirePermission("can_issue_refund"), deps.BackofficeHandler.CreateReturn)
+					bo.GET("/returns/:nomor/details", deps.BackofficeHandler.GetReturnDetails)
+					bo.GET("/paket", deps.BackofficeHandler.ListPaketBundling)
+					bo.POST("/paket", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertPaketBundling)
+					bo.DELETE("/paket/:code", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.DeletePaketBundling)
+					bo.GET("/cfd", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ManageCFDSignage)
+					bo.POST("/cfd/media", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UploadCFDMedia)
+					bo.POST("/cfd/ads", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertCFDAd)
+					bo.PUT("/cfd/ads/reorder", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ReorderCFDAds)
+					bo.DELETE("/cfd/ads/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteCFDAd)
+					bo.PUT("/cfd/prefs", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SaveCFDPrefs)
+					bo.GET("/cfd/feedback", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListCFDFeedback)
+					bo.GET("/cfd/templates", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListCFDTemplates)
+					bo.POST("/cfd/templates", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertCFDTemplate)
+					bo.PUT("/cfd/templates/:id/default", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetDefaultCFDTemplate)
+					bo.DELETE("/cfd/templates/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteCFDTemplate)
+					bo.GET("/cfd/schedules", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListCFDTemplateSchedules)
+					bo.POST("/cfd/schedules", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertCFDTemplateSchedule)
+					bo.DELETE("/cfd/schedules/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteCFDTemplateSchedule)
+					bo.POST("/cfd/tickers", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertCFDTicker)
+					bo.DELETE("/cfd/tickers/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteCFDTicker)
+					bo.POST("/broadcasts", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBroadcastMsg)
+					bo.DELETE("/broadcasts/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteBroadcastMsg)
+					bo.GET("/audit-logs", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListAuditLogs)
+					bo.GET("/pos-settings", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.GetPOSSettings)
+					bo.POST("/pos-settings", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SavePOSSettings)
+					bo.GET("/system-logs", middleware.RequireDeveloper(), deps.BackofficeHandler.ListSystemLogs)
+					bo.DELETE("/system-logs", middleware.RequireDeveloper(), deps.BackofficeHandler.PurgeSystemLogs)
+					bo.POST("/system-logs/test", middleware.RequireDeveloper(), deps.BackofficeHandler.TestSystemLog)
+					bo.GET("/dev/app-versions", middleware.RequireDeveloper(), deps.BackofficeHandler.ListAppVersions)
+					bo.POST("/dev/app-versions", middleware.RequireDeveloper(), deps.BackofficeHandler.CreateAppVersion)
+					bo.PATCH("/dev/app-versions/:id", middleware.RequireDeveloper(), deps.BackofficeHandler.UpdateAppVersionFlags)
+					bo.POST("/dev/query-console", middleware.RequireDeveloper(), deps.BackofficeHandler.ExecuteQueryConsole)
+					bo.GET("/dev/reset-transactions/preview", middleware.RequireDeveloper(), deps.BackofficeHandler.PreviewResetTransactions)
+					bo.POST("/dev/reset-transactions", middleware.RequireDeveloper(), deps.BackofficeHandler.ResetTransactions)
+					bo.POST("/change-password", deps.BackofficeHandler.ChangeOwnPassword)
+					bo.POST("/change-pin", deps.BackofficeHandler.ChangeOwnPIN)
+
+					bo.GET("/reports/sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SalesReport)
+					bo.GET("/reports/deduksi", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListDeduksiReport)
+					bo.GET("/reports/commissions", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListEventCommissions)
+					bo.POST("/reports/commissions/settle", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SettleEventCommission)
+					bo.GET("/reports/stock-intelligence", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.StockIntelligence)
+					bo.GET("/reports/fraud-alerts", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.FraudAlerts)
+
+					bo.GET("/reports/supplier-sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesReport)
+					bo.GET("/reports/supplier-sales/:kode_suplier/details", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesDetails)
+				}
+			}
+		}
+	}
+
+	return r
+}

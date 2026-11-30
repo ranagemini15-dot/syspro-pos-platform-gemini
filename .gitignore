@@ -1,0 +1,33 @@
+# Environment & Secrets
+.env
+.env.local
+*.pem
+
+# Go & Backend
+bin/
+*.exe
+*.test
+
+# Node / React / Next.js
+node_modules/
+.next/
+dist/
+build/
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Runtime user uploads & build cache
+backend-go/uploads/*
+!backend-go/uploads/.gitkeep
+web-pos/tsconfig.tsbuildinfo
+*.tsbuildinfo

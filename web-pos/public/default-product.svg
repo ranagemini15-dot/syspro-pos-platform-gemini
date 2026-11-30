@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="320" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EEF2FF"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="100" y1="54" x2="220" y2="174" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="240" rx="16" fill="url(#bg)"/>
+  <circle cx="268" cy="48" r="44" fill="#C7D2FE" fill-opacity="0.35"/>
+  <circle cx="52" cy="196" r="52" fill="#CBD5E1" fill-opacity="0.35"/>
+  <rect x="116" y="56" width="88" height="96" rx="14" fill="url(#accent)" fill-opacity="0.14" stroke="#6366F1" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M160 76L190 92V126L160 142L130 126V92L160 76Z" fill="#6366F1" fill-opacity="0.2" stroke="#4F46E5" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M130 92L160 108L190 92M160 108V142" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="160" y="182" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#475569">SYSPro Produk</text>
+  <text x="160" y="200" text-anchor="middle" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10.5" font-weight="500" fill="#94A3B8">Belum ada foto produk</text>
+</svg>

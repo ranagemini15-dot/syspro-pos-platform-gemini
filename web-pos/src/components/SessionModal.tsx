@@ -1,0 +1,626 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Banknote,
+  Bluetooth,
+  Calculator,
+  CheckCircle2,
+  Lock,
+  Printer,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { APIError, posApi } from '../lib/api';
+import { formatCurrency, formatDateTime } from '../lib/format';
+import { printClosingReceipt } from '../lib/printBridge';
+import type { CashierSession, CloseSessionResult } from '../types/pos';
+
+const DENOMINATIONS = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500];
+
+function payMethodLabel(m: string): string {
+  switch (m.toLowerCase()) {
+    case 'cash':
+      return 'Tunai';
+    case 'qris':
+      return 'QRIS';
+    case 'debit_card':
+      return 'Debit';
+    case 'credit_card':
+      return 'Kredit';
+    case 'transfer':
+      return 'Transfer';
+    case 'deduksi':
+      return 'Deduksi (Potong Gaji)';
+    case 'ewallet':
+      return 'E-Wallet';
+    default:
+      return m.toUpperCase();
+  }
+}
+
+interface SessionModalProps {
+  mode: 'open' | 'close' | 'cashflow';
+  kodeCabang: string;
+  activeSession: CashierSession | null;
+  required?: boolean;
+  onSuccess: () => void;
+  onClose: () => void;
+}
+
+export function SessionModal({
+  mode,
+  kodeCabang,
+  activeSession,
+  required = false,
+  onSuccess,
+  onClose,
+}: SessionModalProps) {
+  const [activeTab, setActiveTab] = useState<'open' | 'close' | 'cashflow'>(mode);
+  const [amount, setAmount] = useState(mode === 'open' ? '500000' : '');
+  const [showDenomCalc, setShowDenomCalc] = useState(false);
+  const [denomCounts, setDenomCounts] = useState<Record<number, number>>({});
+
+  // Shift Cash In/Out state (t_arus_kas)
+  const [cfType, setCfType] = useState<'MASUK' | 'KELUAR'>('KELUAR');
+  const [cfCategory, setCfCategory] = useState('Petty Cash / Operasional');
+  const [cfAmount, setCfAmount] = useState('');
+  const [cfNote, setCfNote] = useState('');
+  const [cfSavedMsg, setCfSavedMsg] = useState<string | null>(null);
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [closeResult, setCloseResult] = useState<CloseSessionResult | null>(null);
+  const [printStatus, setPrintStatus] = useState<string | null>(null);
+
+  const { data: shiftSummary, refetch: refetchSummary } = useQuery({
+    queryKey: ['pos-shift-summary', kodeCabang, activeSession?.id_sesi],
+    queryFn: () => posApi.getShiftSummary(kodeCabang),
+    enabled: Boolean(activeSession && (activeTab === 'close' || activeTab === 'cashflow')),
+    staleTime: 10_000,
+  });
+
+  const denomTotal = useMemo(
+    () => DENOMINATIONS.reduce((sum, d) => sum + d * (denomCounts[d] || 0), 0),
+    [denomCounts],
+  );
+
+  const applyDenomCount = (denom: number, qty: number) => {
+    const cleanQty = Math.max(0, Math.floor(qty) || 0);
+    const next = { ...denomCounts, [denom]: cleanQty };
+    setDenomCounts(next);
+    const total = DENOMINATIONS.reduce((sum, d) => sum + d * (next[d] || 0), 0);
+    setAmount(String(total));
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const numeric = Number(amount);
+    if (!Number.isFinite(numeric) || numeric < 0) {
+      setError('Nominal kas harus berupa angka >= 0.');
+      return;
+    }
+
+    setError(null);
+    setLoading(true);
+    try {
+      if (activeTab === 'open') {
+        await posApi.openSession(kodeCabang, numeric);
+        onSuccess();
+      } else {
+        const res = await posApi.closeSession(activeSession?.id_sesi, kodeCabang, numeric);
+        setCloseResult(res);
+      }
+    } catch (err) {
+      setError(err instanceof APIError ? err.message : 'Gagal memproses sesi kasir.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSaveCashFlow = async (e: FormEvent) => {
+    e.preventDefault();
+    const amt = Number(cfAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setError('Nominal arus kas harus lebih dari 0.');
+      return;
+    }
+    setError(null);
+    setCfSavedMsg(null);
+    setLoading(true);
+    try {
+      await posApi.recordShiftCashFlow({
+        id_sesi: activeSession?.id_sesi,
+        kode_cabang: kodeCabang,
+        jenis_transaksi: cfType,
+        kategori: cfCategory,
+        jumlah: amt,
+        keterangan: cfNote.trim(),
+      });
+      setCfAmount('');
+      setCfNote('');
+      setCfSavedMsg(`Kas ${cfType === 'MASUK' ? 'Masuk' : 'Keluar'} sebesar ${formatCurrency(amt)} berhasil dicatat ke t_arus_kas.`);
+      void refetchSummary();
+    } catch (err) {
+      setError(err instanceof APIError ? err.message : 'Gagal mencatat arus kas shift.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePrintClosing = async (channel?: 'bluetooth' | 'bridge') => {
+    if (!closeResult) return;
+    const res = await printClosingReceipt(closeResult.closing_receipt, channel);
+    setPrintStatus(res.message);
+  };
+
+  const expectedCashLive = shiftSummary?.expected_cash ?? ((activeSession?.modal_awal ?? 0) + (activeSession?.total_penjualan_sistem ?? 0));
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[95dvh] sm:max-h-[90vh]">
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 dark:bg-slate-950 text-white">
+          <div className="flex items-center gap-2.5">
+            {activeTab === 'open' ? (
+              <Banknote className="h-5 w-5 text-emerald-400" />
+            ) : activeTab === 'cashflow' ? (
+              <Wallet className="h-5 w-5 text-sky-400" />
+            ) : (
+              <Lock className="h-5 w-5 text-amber-400" />
+            )}
+            <div>
+              <h2 className="font-bold text-base">
+                {activeTab === 'open'
+                  ? 'Buka Sesi Kasir'
+                  : activeTab === 'cashflow'
+                    ? 'Kas Masuk / Keluar Shift (Petty Cash & Cash Drop)'
+                    : 'Tutup Sesi & Rekonsiliasi Z-Report Shift'}
+              </h2>
+              <p className="text-xs text-slate-400">
+                Cabang / Outlet: {kodeCabang} {activeSession ? `• Sesi #${activeSession.id_sesi}` : ''}
+              </p>
+            </div>
+          </div>
+          {!required && (
+            <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300">
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Mode Switcher Tabs when session is active */}
+        {activeSession && !closeResult && activeTab !== 'open' && (
+          <div className="grid grid-cols-2 gap-1.5 p-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('cashflow');
+                setError(null);
+              }}
+              className={`rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                activeTab === 'cashflow'
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+              }`}
+            >
+              <Wallet className="h-3.5 w-3.5" /> Kas Masuk / Keluar Shift
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('close');
+                setError(null);
+              }}
+              className={`rounded-xl py-2 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                activeTab === 'close'
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5" /> Z-Report &amp; Tutup Shift
+            </button>
+          </div>
+        )}
+
+        <div className="overflow-y-auto flex-1">
+          {closeResult ? (
+            <div className="p-6 space-y-4">
+              <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl px-4 py-3 text-sm font-medium">
+                <CheckCircle2 className="h-5 w-5 shrink-0" />
+                Sesi kasir #{closeResult.closing_receipt.id_sesi} berhasil ditutup secara atomik.
+              </div>
+
+              <div
+                id="thermal-receipt-print"
+                className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 space-y-2 text-xs tabular-nums"
+              >
+                <div className="text-center border-b border-dashed border-slate-300 dark:border-slate-700 pb-2">
+                  <div className="font-bold text-sm">Z-REPORT CLOSING SHIFT KASIR</div>
+                  <div className="text-slate-500">
+                    {closeResult.closing_receipt.kode_cabang} • {closeResult.closing_receipt.cashier_user_name}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {formatDateTime(closeResult.closing_receipt.waktu_tutup)}
+                  </div>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Modal Awal</span>
+                  <span className="font-semibold">{formatCurrency(closeResult.closing_receipt.modal_awal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Penjualan Tunai (Laci)</span>
+                  <span className="font-semibold">{formatCurrency(closeResult.closing_receipt.cash_sales_total ?? closeResult.closing_receipt.total_penjualan_sistem)}</span>
+                </div>
+                {(closeResult.closing_receipt.non_cash_total ?? 0) > 0 && (
+                  <div className="flex justify-between text-indigo-600 dark:text-indigo-400">
+                    <span>Penjualan Non-Tunai (QRIS/Bank/Deduksi)</span>
+                    <span className="font-semibold">{formatCurrency(closeResult.closing_receipt.non_cash_total ?? 0)}</span>
+                  </div>
+                )}
+                {(closeResult.closing_receipt.cash_in_total ?? 0) > 0 && (
+                  <div className="flex justify-between text-emerald-600">
+                    <span>Kas Masuk Shift</span>
+                    <span className="font-semibold">+{formatCurrency(closeResult.closing_receipt.cash_in_total ?? 0)}</span>
+                  </div>
+                )}
+                {(closeResult.closing_receipt.cash_out_total ?? 0) > 0 && (
+                  <div className="flex justify-between text-rose-600">
+                    <span>Kas Keluar / Cash Drop</span>
+                    <span className="font-semibold">-{formatCurrency(closeResult.closing_receipt.cash_out_total ?? 0)}</span>
+                  </div>
+                )}
+                {(closeResult.closing_receipt.payment_breakdown?.length ?? 0) > 0 && (
+                  <div className="border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 space-y-1">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">Rincian Per Metode Bayar</div>
+                    {closeResult.closing_receipt.payment_breakdown?.map((pb) => (
+                      <div key={pb.payment_method} className="flex justify-between text-[11px]">
+                        <span>{payMethodLabel(pb.payment_method)} ({pb.tx_count} trx)</span>
+                        <span className="font-semibold">{formatCurrency(pb.total_amount)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex justify-between border-t border-slate-200 dark:border-slate-800 pt-2 font-semibold">
+                  <span>Kas Tunai Seharusnya di Laci</span>
+                  <span>{formatCurrency(closeResult.closing_receipt.expected_cash)}</span>
+                </div>
+                <div className="flex justify-between font-semibold">
+                  <span>Uang Fisik Dihitung</span>
+                  <span>{formatCurrency(closeResult.closing_receipt.total_uang_fisik)}</span>
+                </div>
+                <div className="flex justify-between border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 font-bold text-sm">
+                  <span>Selisih ({closeResult.closing_receipt.variance_status})</span>
+                  <span
+                    className={
+                      closeResult.closing_receipt.selisih === 0
+                        ? 'text-emerald-600'
+                        : closeResult.closing_receipt.selisih > 0
+                          ? 'text-indigo-600'
+                          : 'text-rose-600'
+                    }
+                  >
+                    {formatCurrency(closeResult.closing_receipt.selisih)}
+                  </span>
+                </div>
+              </div>
+
+              {printStatus && <p className="text-xs text-slate-500">{printStatus}</p>}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handlePrintClosing('bridge')}
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 py-2.5 px-3 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="h-4 w-4 text-emerald-600" />
+                  Print Bridge
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handlePrintClosing('bluetooth')}
+                  className="rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 py-2.5 px-3 text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Bluetooth className="h-4 w-4 text-sky-500" />
+                  Cetak BT
+                </button>
+                <button
+                  type="button"
+                  onClick={onSuccess}
+                  className="rounded-xl bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 text-white py-2.5 px-3 text-xs sm:text-sm font-semibold"
+                >
+                  Selesai
+                </button>
+              </div>
+            </div>
+          ) : activeTab === 'cashflow' ? (
+            /* TAB KAS MASUK / KELUAR SHIFT (public.t_arus_kas) */
+            <div className="p-6 space-y-5">
+              {error && (
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                  {error}
+                </div>
+              )}
+              {cfSavedMsg && (
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                  {cfSavedMsg}
+                </div>
+              )}
+
+              <form onSubmit={handleSaveCashFlow} className="space-y-3.5 text-xs">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCfType('KELUAR');
+                      setCfCategory('Petty Cash / Cash Drop');
+                    }}
+                    className={`rounded-xl border-2 py-2.5 px-3 font-bold flex items-center justify-center gap-2 transition ${
+                      cfType === 'KELUAR'
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <ArrowUpCircle className="h-4 w-4" /> Kas Keluar / Cash Drop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCfType('MASUK');
+                      setCfCategory('Tambah Uang Pecahan / Modal');
+                    }}
+                    className={`rounded-xl border-2 py-2.5 px-3 font-bold flex items-center justify-center gap-2 transition ${
+                      cfType === 'MASUK'
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <ArrowDownCircle className="h-4 w-4" /> Kas Masuk / Tambah Pecahan
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Kategori</label>
+                    <select
+                      value={cfCategory}
+                      onChange={(e) => setCfCategory(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs"
+                    >
+                      {cfType === 'KELUAR' ? (
+                        <>
+                          <option value="Petty Cash / Cash Drop">Petty Cash / Operasional</option>
+                          <option value="Setor Brankas (Cash Drop)">Setor Brankas (Cash Drop)</option>
+                          <option value="Ongkir / Kurir">Ongkir / Kurir</option>
+                          <option value="Perlengkapan Toko">Perlengkapan Toko (Plastik/Kertas)</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="Tambah Uang Pecahan / Modal">Tambah Uang Pecahan / Modal</option>
+                          <option value="Titipan Kas">Titipan Kas Lainnya</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Nominal (Rp) *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={cfAmount}
+                      onChange={(e) => setCfAmount(e.target.value)}
+                      placeholder="50000"
+                      className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-bold text-right tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-600 dark:text-slate-300 mb-1">Keterangan</label>
+                  <input
+                    type="text"
+                    value={cfNote}
+                    onChange={(e) => setCfNote(e.target.value)}
+                    placeholder="Contoh: Beli kantong belanja / setor brankas siang"
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white py-2.5 font-bold"
+                >
+                  {loading ? 'Menyimpan...' : `Catat Kas ${cfType === 'MASUK' ? 'Masuk' : 'Keluar'}`}
+                </button>
+              </form>
+
+              {/* Shift Cash Flow History */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex justify-between text-[11px] font-bold text-slate-500">
+                  <span>Mutasi Arus Kas Shift Ini (public.t_arus_kas)</span>
+                  <span className="tabular-nums">
+                    Masuk: {formatCurrency(shiftSummary?.cash_in_total ?? 0)} | Keluar: {formatCurrency(shiftSummary?.cash_out_total ?? 0)}
+                  </span>
+                </div>
+                <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                  {(shiftSummary?.cash_flows ?? []).length === 0 ? (
+                    <div className="p-4 text-center text-slate-400">Belum ada kas masuk/keluar pada shift ini.</div>
+                  ) : (
+                    (shiftSummary?.cash_flows ?? []).map((cf) => (
+                      <div key={cf.id_arus} className="px-3.5 py-2 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold">
+                            <span
+                              className={`mr-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                cf.jenis_transaksi === 'MASUK'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-rose-100 text-rose-700'
+                              }`}
+                            >
+                              {cf.jenis_transaksi}
+                            </span>
+                            {cf.kategori}
+                          </div>
+                          {cf.keterangan && <div className="text-[11px] text-slate-400">{cf.keterangan}</div>}
+                        </div>
+                        <div className="font-bold tabular-nums">
+                          {cf.jenis_transaksi === 'MASUK' ? '+' : '-'}
+                          {formatCurrency(cf.jumlah)}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* TAB OPEN / CLOSE Z-REPORT WITH DENOMINATION CALCULATOR */
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              {error && (
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-sm text-rose-700 dark:text-rose-300">
+                  {error}
+                </div>
+              )}
+
+              {activeTab === 'close' && activeSession && (
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 text-xs space-y-2 tabular-nums">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Waktu Buka Shift</span>
+                    <span className="font-mono">{formatDateTime(activeSession.waktu_buka)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Modal Awal</span>
+                    <span className="font-semibold">{formatCurrency(activeSession.modal_awal)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Penjualan Tunai (Masuk Laci)</span>
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                      +{formatCurrency(shiftSummary?.cash_sales_total ?? activeSession.total_penjualan_sistem)}
+                    </span>
+                  </div>
+                  {(shiftSummary?.non_cash_total ?? 0) > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Penjualan Non-Tunai (QRIS / Bank / Deduksi)</span>
+                      <span className="font-semibold text-indigo-700 dark:text-indigo-400">
+                        {formatCurrency(shiftSummary?.non_cash_total ?? 0)}
+                      </span>
+                    </div>
+                  )}
+                  {(shiftSummary?.cash_in_total ?? 0) > 0 && (
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Kas Masuk Shift</span>
+                      <span className="font-semibold">+{formatCurrency(shiftSummary?.cash_in_total ?? 0)}</span>
+                    </div>
+                  )}
+                  {(shiftSummary?.cash_out_total ?? 0) > 0 && (
+                    <div className="flex justify-between text-rose-600">
+                      <span>Kas Keluar / Cash Drop</span>
+                      <span className="font-semibold">-{formatCurrency(shiftSummary?.cash_out_total ?? 0)}</span>
+                    </div>
+                  )}
+
+                  {(shiftSummary?.payment_breakdown?.length ?? 0) > 0 && (
+                    <div className="border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 space-y-1">
+                      <div className="text-[10px] font-bold uppercase text-slate-400">Breakdown Per Metode Bayar Shift Ini</div>
+                      {shiftSummary?.payment_breakdown.map((pb) => (
+                        <div key={pb.payment_method} className="flex justify-between text-[11px]">
+                          <span>{payMethodLabel(pb.payment_method)} ({pb.tx_count} trx)</span>
+                          <span className="font-semibold">{formatCurrency(pb.total_amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex justify-between border-t border-slate-200 dark:border-slate-800 pt-2 font-bold text-sm">
+                    <span>Kas Tunai Diharapkan di Laci</span>
+                    <span className="text-indigo-700 dark:text-indigo-400">{formatCurrency(expectedCashLive)}</span>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    {activeTab === 'open' ? 'Modal Awal Kasir (Rp)' : 'Total Uang Fisik di Laci (Rp)'}
+                  </label>
+                  {activeTab === 'close' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowDenomCalc((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      <Calculator className="h-3.5 w-3.5" />
+                      {showDenomCalc ? 'Sembunyikan Hitung Pecahan' : 'Hitung Pecahan Uang'}
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  autoFocus
+                  required
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-lg font-bold tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none"
+                />
+              </div>
+
+              {/* Rupiah Denomination Counter */}
+              {activeTab === 'close' && showDenomCalc && (
+                <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/25 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-indigo-800 dark:text-indigo-300">
+                    <span>Kalkulator Pecahan Uang Fisik</span>
+                    <span>Total Hitung: {formatCurrency(denomTotal)}</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    {DENOMINATIONS.map((d) => (
+                      <div key={d} className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2">
+                        <div className="text-[10px] font-bold text-slate-500">{formatCurrency(d)}</div>
+                        <input
+                          type="number"
+                          min={0}
+                          value={denomCounts[d] ?? ''}
+                          onChange={(e) => applyDenomCount(d, Number(e.target.value))}
+                          placeholder="0 lbr"
+                          className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-right font-mono font-bold text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex gap-2.5 pt-2">
+                {!required && (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white py-2.5 text-sm font-semibold shadow-sm"
+                >
+                  {loading
+                    ? 'Menyimpan...'
+                    : activeTab === 'open'
+                      ? 'Buka Sesi & Mulai Kasir'
+                      : 'Tutup Sesi & Cetak Z-Report'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

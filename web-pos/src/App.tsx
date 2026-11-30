@@ -1,0 +1,238 @@
+import { lazy, Suspense, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useAuthStore } from './store/authStore';
+import {
+  canRoleAccessBackoffice,
+  canRoleAccessCashier,
+  isAdminOrDeveloperRole,
+  resolveSessionRoleId,
+} from './lib/roleAccess';
+import { LoginPage } from './pages/LoginPage';
+import { LoadingSpinner } from './components/common/LoadingSpinner';
+import { CommandPalette } from './components/common/CommandPalette';
+
+// Code-split POS Cashier, Backoffice & Display routes so mobile/WFA initial bundle stays tiny (< 90 kB gzip)
+const POSCashierPage = lazy(() =>
+  import('./pages/POSCashierPage').then((m) => ({ default: m.POSCashierPage })),
+);
+const CustomerDisplayPage = lazy(() =>
+  import('./pages/CustomerDisplayPage').then((m) => ({ default: m.CustomerDisplayPage })),
+);
+const CustomerFeedbackPage = lazy(() =>
+  import('./pages/CustomerFeedbackPage').then((m) => ({ default: m.CustomerFeedbackPage })),
+);
+const BackofficeLayout = lazy(() =>
+  import('./components/BackofficeLayout').then((m) => ({ default: m.BackofficeLayout })),
+);
+const BackofficeDashboardPage = lazy(() =>
+  import('./pages/backoffice/BackofficeDashboardPage').then((m) => ({ default: m.BackofficeDashboardPage })),
+);
+const PenjualanPameranPage = lazy(() =>
+  import('./pages/backoffice/PenjualanPameranPage').then((m) => ({ default: m.PenjualanPameranPage })),
+);
+const MasterProductsPage = lazy(() =>
+  import('./pages/backoffice/MasterProductsPage').then((m) => ({ default: m.MasterProductsPage })),
+);
+const OutletsPameranPage = lazy(() =>
+  import('./pages/backoffice/OutletsPameranPage').then((m) => ({ default: m.OutletsPameranPage })),
+);
+const PromosEventsPage = lazy(() =>
+  import('./pages/backoffice/PromosEventsPage').then((m) => ({ default: m.PromosEventsPage })),
+);
+const UsersRbacPage = lazy(() =>
+  import('./pages/backoffice/UsersRbacPage').then((m) => ({ default: m.UsersRbacPage })),
+);
+const SalesReportPage = lazy(() =>
+  import('./pages/backoffice/SalesReportPage').then((m) => ({ default: m.SalesReportPage })),
+);
+const MasterMenuPage = lazy(() =>
+  import('./pages/backoffice/MasterMenuPage').then((m) => ({ default: m.MasterMenuPage })),
+);
+const RoleAccessMatrixPage = lazy(() =>
+  import('./pages/backoffice/RoleAccessMatrixPage').then((m) => ({ default: m.RoleAccessMatrixPage })),
+);
+const CompanySetupPage = lazy(() =>
+  import('./pages/backoffice/CompanySetupPage').then((m) => ({ default: m.CompanySetupPage })),
+);
+const PrintTagPricePage = lazy(() =>
+  import('./pages/backoffice/PrintTagPricePage').then((m) => ({ default: m.PrintTagPricePage })),
+);
+const MasterEntitiesPage = lazy(() =>
+  import('./pages/backoffice/MasterEntitiesPage').then((m) => ({ default: m.MasterEntitiesPage })),
+);
+const InventoryOpsPage = lazy(() =>
+  import('./pages/backoffice/InventoryOpsPage').then((m) => ({ default: m.InventoryOpsPage })),
+);
+const SettingsToolsPage = lazy(() =>
+  import('./pages/backoffice/SettingsToolsPage').then((m) => ({ default: m.SettingsToolsPage })),
+);
+
+const SupplierSalesReportPage = lazy(() =>
+  import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
+    default: m.SupplierSalesReportPage,
+  })),
+);
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 45_000,
+      gcTime: 1000 * 60 * 30,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: true,
+      networkMode: 'offlineFirst',
+      retry: 1,
+    },
+  },
+});
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const token = useAuthStore((s) => s.accessToken);
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
+  return <>{children}</>;
+}
+
+function RequireCashierPortal({ children }: { children: ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+  const scopes = useAuthStore((s) => s.scopes);
+  const menus = useAuthStore((s) => s.menus);
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  if (!canRoleAccessCashier(roleId, role, menus?.length ?? 0)) {
+    return <Navigate to="/backoffice" replace />;
+  }
+  return <>{children}</>;
+}
+
+function RequireBackofficePortal({ children }: { children: ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+  const scopes = useAuthStore((s) => s.scopes);
+  const menus = useAuthStore((s) => s.menus);
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  if (!canRoleAccessBackoffice(roleId, role, menus?.length ?? 0)) {
+    return <Navigate to="/pos" replace />;
+  }
+  return <>{children}</>;
+}
+
+/**
+ * Strict numeric role_id guard per README §3 (Role Isolation):
+ * Cashier (role_id = 2) and non-admin roles are strictly denied access to User/Role/Menu/Org management.
+ */
+function RequireAdminOrDeveloper({ children }: { children: ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+  const scopes = useAuthStore((s) => s.scopes);
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+
+  if (!isAdminOrDeveloperRole(roleId)) {
+    return <Navigate to="/pos" replace />;
+  }
+  return <>{children}</>;
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <CommandPalette />
+        <Suspense fallback={<LoadingSpinner fullscreen label="Memuat modul SYSPro POS..." />}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route
+              path="/pos"
+              element={
+                <RequireAuth>
+                  <RequireCashierPortal>
+                    <POSCashierPage />
+                  </RequireCashierPortal>
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/backoffice"
+              element={
+                <RequireAuth>
+                  <RequireBackofficePortal>
+                    <BackofficeLayout />
+                  </RequireBackofficePortal>
+                </RequireAuth>
+              }
+            >
+              <Route index element={<BackofficeDashboardPage />} />
+              <Route path="produk" element={<MasterProductsPage />} />
+              <Route path="print-tag-price" element={<PrintTagPricePage />} />
+              <Route path="master/:entity" element={<MasterEntitiesPage />} />
+
+              <Route
+                path="company/:level"
+                element={
+                  <RequireAdminOrDeveloper>
+                    <CompanySetupPage />
+                  </RequireAdminOrDeveloper>
+                }
+              />
+              <Route
+                path="outlets"
+                element={
+                  <RequireAdminOrDeveloper>
+                    <OutletsPameranPage />
+                  </RequireAdminOrDeveloper>
+                }
+              />
+
+              <Route path="promos" element={<PromosEventsPage />} />
+              <Route path="penjualan-pameran" element={<PenjualanPameranPage />} />
+              <Route path="transaksi/pembelian" element={<InventoryOpsPage view="pembelian" />} />
+              <Route path="transaksi/retur" element={<InventoryOpsPage view="retur" />} />
+              <Route path="transaksi/stok-opname" element={<InventoryOpsPage view="stok-opname" />} />
+              <Route path="transaksi/paket" element={<InventoryOpsPage view="paket" />} />
+
+              <Route path="reports" element={<SalesReportPage />} />
+              <Route path="reports/supplier-sales" element={<SupplierSalesReportPage />} />
+              <Route path="reports/stok" element={<InventoryOpsPage view="stok" />} />
+              <Route path="reports/history-stok" element={<InventoryOpsPage view="history-stok" />} />
+
+              <Route
+                path="menus"
+                element={
+                  <RequireAdminOrDeveloper>
+                    <MasterMenuPage />
+                  </RequireAdminOrDeveloper>
+                }
+              />
+              <Route
+                path="users"
+                element={
+                  <RequireAdminOrDeveloper>
+                    <UsersRbacPage />
+                  </RequireAdminOrDeveloper>
+                }
+              />
+              <Route
+                path="role-access"
+                element={
+                  <RequireAdminOrDeveloper>
+                    <RoleAccessMatrixPage />
+                  </RequireAdminOrDeveloper>
+                }
+              />
+              <Route path="settings/:section" element={<SettingsToolsPage />} />
+              <Route path="*" element={<Navigate to="/backoffice" replace />} />
+            </Route>
+            <Route path="/display/:terminalId" element={<CustomerDisplayPage />} />
+            <Route path="/rate/:kodePenjualan" element={<CustomerFeedbackPage />} />
+            <Route path="/rate" element={<CustomerFeedbackPage />} />
+            <Route path="*" element={<Navigate to="/pos" replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </QueryClientProvider>
+  );
+}
+
+export default App;

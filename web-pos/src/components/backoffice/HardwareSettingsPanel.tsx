@@ -1,0 +1,1253 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import {
+  Barcode,
+  CheckCircle2,
+  ImagePlus,
+  Inbox,
+  Monitor,
+  Printer,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { APIError, posApi, type HardwareSettingConfig } from '../../lib/api';
+import { backofficeApi } from '../../lib/backofficeApi';
+import { cacheHardwareConfig, kickCashDrawer, listLocalBridgePrinters, printReceipt } from '../../lib/printBridge';
+import { useAuthStore } from '../../store/authStore';
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+
+function resolveLogoUrl(url?: string | null): string {
+  const trimmed = (url ?? '').trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/uploads/') && API_BASE) {
+    return `${API_BASE}${trimmed}`;
+  }
+  return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+}
+
+function buildPrinterOptions(currentVal: string, installed: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const p of installed) {
+    const t = p.trim();
+    if (t && !seen.has(t)) {
+      seen.add(t);
+      out.push(t);
+    }
+  }
+  const cur = currentVal.trim();
+  if (cur && !seen.has(cur)) {
+    out.unshift(cur);
+  }
+  return out;
+}
+
+type HardwareTabKey = 'cfd' | 'printer' | 'label' | 'drawer';
+
+interface LabelPreset {
+  name: string;
+  sensor: 'GAP' | 'BLACKMARK' | 'CONTINUOUS';
+  cols: number;
+  width: number;
+  height: number;
+  gapCol: number;
+  gapRow: number;
+  bmOffset: number;
+  darkness: number;
+  barcodeHeight: number;
+}
+
+const LABEL_PRESETS: LabelPreset[] = [
+  { name: '33 x 15 mm (2 Kolom - Xprinter)', sensor: 'GAP', cols: 2, width: 33, height: 15, gapCol: 2, gapRow: 2, bmOffset: 0, darkness: 8, barcodeHeight: 40 },
+  { name: '33 x 15 mm (3 Kolom - XP-420B)', sensor: 'GAP', cols: 3, width: 33, height: 15, gapCol: 2, gapRow: 2, bmOffset: 0, darkness: 8, barcodeHeight: 40 },
+  { name: '40 x 30 mm (2 Kolom)', sensor: 'GAP', cols: 2, width: 40, height: 30, gapCol: 2, gapRow: 2, bmOffset: 0, darkness: 8, barcodeHeight: 64 },
+  { name: '50 x 30 mm (1 Kolom)', sensor: 'GAP', cols: 1, width: 50, height: 30, gapCol: 0, gapRow: 2, bmOffset: 0, darkness: 8, barcodeHeight: 72 },
+  { name: '60 x 40 mm (1 Kolom - Karton Selip Rak Black Mark)', sensor: 'BLACKMARK', cols: 1, width: 60, height: 40, gapCol: 0, gapRow: 3, bmOffset: 0, darkness: 10, barcodeHeight: 76 },
+  { name: '40 x 60 mm (1 Kolom - Hang Tag Black Mark)', sensor: 'BLACKMARK', cols: 1, width: 40, height: 60, gapCol: 0, gapRow: 3, bmOffset: 0, darkness: 10, barcodeHeight: 84 },
+  { name: '100 x 150 mm (Resi Pengiriman)', sensor: 'GAP', cols: 1, width: 100, height: 150, gapCol: 0, gapRow: 3, bmOffset: 0, darkness: 8, barcodeHeight: 100 },
+  { name: 'Custom (Atur Manual)', sensor: 'GAP', cols: 2, width: 33, height: 15, gapCol: 2, gapRow: 2, bmOffset: 0, darkness: 8, barcodeHeight: 44 },
+];
+
+function createDefaultHardware(terminalId: string): HardwareSettingConfig {
+  const term = terminalId || 'TERM-01';
+  return {
+    setting_id: 0,
+    terminal_name: term,
+    display_mode: 'Universal Web/HDMI',
+    customer_display_port: `/display/${term}`,
+    display_pairing_code: `SEC-${Math.floor(1000 + Math.random() * 9000)}`,
+    is_show_display: true,
+    is_show_ads: true,
+    printer_name: 'Default Thermal Printer',
+    report_printer_name: '',
+    paper_size: '80mm',
+    print_mode: 1,
+    printer_connection_type: 0,
+    is_auto_cut: true,
+    is_auto_print: true,
+    raw_print_line_count: 4,
+    footer_message: 'Terima kasih telah berbelanja!',
+    shop_name_header: 'SYAAMIL STORE',
+    shop_address_header: '',
+    logo_url: '',
+    label_printer_name: '',
+    label_protocol: 'TSPL',
+    label_media_sensor: 'GAP',
+    label_preset_name: '33 x 15 mm (2 Kolom - Xprinter)',
+    label_cols: 2,
+    label_width_mm: 33,
+    label_height_mm: 15,
+    label_gap_col_mm: 2,
+    label_gap_row_mm: 2,
+    label_bm_offset_mm: 0,
+    label_offset_x_mm: 1.5,
+    label_offset_y_mm: 1.0,
+    label_dpi: 203,
+    label_darkness: 8,
+    label_speed: 4,
+    label_barcode_height: 44,
+    label_show_name: true,
+    label_show_price: true,
+    cash_drawer_port: 'Printer Driven',
+    is_auto_open_drawer: true,
+  };
+}
+
+/**
+ * Migrasi penuh frmSettingHardware.vb (4 Tab Perangkat Lokal Kasir):
+ * 1. Customer Display (CFD)
+ * 2. Printer Kasir (Printer Nota) + Identitas Toko & Logo pada Nota
+ * 3. Printer Label / Barcode (TSPL / ZPL / Windows + Preset Stiker & Sensor)
+ * 4. Cash Drawer
+ */
+export function HardwareSettingsPanel() {
+  const navigate = useNavigate();
+  const { terminalId, setTerminalId } = useAuthStore();
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [activeTab, setActiveTab] = useState<HardwareTabKey>('printer');
+  const [hwDraft, setHwDraft] = useState<HardwareSettingConfig>(() => createDefaultHardware(terminalId));
+  const [localLogoPreview, setLocalLogoPreview] = useState<string>('');
+  const [saving, setSaving] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const hwSettingQ = useQuery({
+    queryKey: ['pos-hardware-setting', terminalId],
+    queryFn: () => posApi.getHardwareSetting(terminalId),
+  });
+
+  const hwListQ = useQuery({
+    queryKey: ['bo-hardware-settings'],
+    queryFn: backofficeApi.listHardwareSettings,
+  });
+
+  const printersQ = useQuery({
+    queryKey: ['bo-system-printers'],
+    queryFn: async (): Promise<{ printers: string[]; source: string }> => {
+      // 1. Prioritize Local Print Bridge (127.0.0.1:9100/printers) on the cashier's local Windows terminal
+      const localPrinters = await listLocalBridgePrinters();
+      if (localPrinters && localPrinters.length > 0) {
+        return { printers: localPrinters, source: 'Local Terminal (Print Bridge)' };
+      }
+      // 2. Fallback to Backend Windows Spooler API
+      const res = await backofficeApi.listSystemPrinters();
+      return { printers: res.printers ?? [], source: 'Windows Spooler (Server)' };
+    },
+    staleTime: 60_000,
+  });
+
+  const installedPrinters = printersQ.data?.printers ?? [];
+  const printerSource = printersQ.data?.source ?? '';
+  const effectiveLogoSrc = localLogoPreview || resolveLogoUrl(hwDraft.logo_url);
+
+  useEffect(() => {
+    if (hwSettingQ.data) {
+      setHwDraft(hwSettingQ.data);
+      setLocalLogoPreview('');
+      cacheHardwareConfig(hwSettingQ.data);
+    }
+  }, [hwSettingQ.data]);
+
+  const totalRollWidthMM = useMemo(() => {
+    const cols = Math.max(1, hwDraft.label_cols || 1);
+    const w = Math.max(10, hwDraft.label_width_mm || 33);
+    const gap = cols > 1 ? Math.max(0, hwDraft.label_gap_col_mm || 0) : 0;
+    return cols * w + (cols - 1) * gap;
+  }, [hwDraft.label_cols, hwDraft.label_width_mm, hwDraft.label_gap_col_mm]);
+
+  const isLabelRaw = hwDraft.label_protocol !== 'WINDOWS';
+  const isLabelBlackMark = hwDraft.label_media_sensor === 'BLACKMARK';
+  const isLabelContinuous = hwDraft.label_media_sensor === 'CONTINUOUS';
+
+  const handleApplyLabelPreset = (presetName: string) => {
+    const preset = LABEL_PRESETS.find((p) => p.name === presetName);
+    if (!preset || presetName === 'Custom (Atur Manual)') {
+      setHwDraft((prev) => ({ ...prev, label_preset_name: presetName }));
+      return;
+    }
+    setHwDraft((prev) => ({
+      ...prev,
+      label_preset_name: preset.name,
+      label_media_sensor: preset.sensor,
+      label_cols: preset.cols,
+      label_width_mm: preset.width,
+      label_height_mm: preset.height,
+      label_gap_col_mm: preset.gapCol,
+      label_gap_row_mm: preset.gapRow,
+      label_bm_offset_mm: preset.bmOffset,
+      label_darkness: preset.darkness,
+      label_barcode_height: preset.barcodeHeight,
+    }));
+  };
+
+  const handleLogoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // 1. Instant local preview so both thumbnail & Live Receipt Preview update immediately
+    const dataUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+    if (dataUrl) {
+      setLocalLogoPreview(dataUrl);
+    }
+
+    setUploadingLogo(true);
+    setFeedback(null);
+    try {
+      const res = await backofficeApi.uploadReceiptLogo(file);
+      const nextDraft: HardwareSettingConfig = {
+        ...hwDraft,
+        logo_url: res.logo_url,
+        terminal_name: hwDraft.terminal_name.trim() || terminalId || 'TERM-01',
+      };
+      setHwDraft(nextDraft);
+      // Auto-persist logo_url to t_terminal_setting so it survives page refresh
+      const saved = await backofficeApi.saveHardwareSetting(nextDraft);
+      setHwDraft(saved);
+      void hwSettingQ.refetch();
+      void hwListQ.refetch();
+      setFeedback({ type: 'ok', text: `Logo nota berhasil diunggah (${res.logo_url}) dan disimpan ke database!` });
+    } catch (err) {
+      // Fallback: if upload endpoint failed (e.g. backend needs restart), keep dataUrl in draft if small enough
+      if (dataUrl && dataUrl.length <= 200_000) {
+        setHwDraft((prev) => ({ ...prev, logo_url: dataUrl }));
+      }
+      setFeedback({
+        type: 'err',
+        text:
+          err instanceof APIError
+            ? `Upload ke server gagal (${err.message}). Pastikan backend-go sudah di-restart agar endpoint upload logo aktif.`
+            : 'Gagal mengunggah logo ke server. Preview lokal tetap ditampilkan.',
+      });
+    } finally {
+      setUploadingLogo(false);
+      if (logoInputRef.current) logoInputRef.current.value = '';
+    }
+  };
+
+  const handleSave = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const saved = await backofficeApi.saveHardwareSetting({
+        ...hwDraft,
+        terminal_name: hwDraft.terminal_name.trim() || terminalId || 'TERM-01',
+      });
+      setHwDraft(saved);
+      setTerminalId(saved.terminal_name);
+      cacheHardwareConfig(saved);
+      localStorage.setItem('syspro_paper_width', saved.paper_size === '58mm' ? '58mm' : '80mm');
+      void hwSettingQ.refetch();
+      void hwListQ.refetch();
+      setFeedback({
+        type: 'ok',
+        text: `Pengaturan Hardware (CFD, Printer Nota + Logo, Printer Label, Cash Drawer) untuk "${saved.terminal_name}" tersimpan!`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal menyimpan pengaturan hardware.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTestReceiptPrint = async () => {
+    if (!hwDraft.printer_name.trim()) {
+      setFeedback({ type: 'err', text: 'Pilih Printer Kasir Utama (Driver Windows) terlebih dahulu sebelum Test Print.' });
+      return;
+    }
+    const res = await printReceipt(
+      {
+        kode_penjualan: 'TEST-PRINT-001',
+        tanggal: new Date().toISOString().slice(0, 10),
+        waktu: new Date().toLocaleTimeString('id-ID'),
+        status: 'N',
+        cashier_name: 'TEST HARDWARE',
+        currency_symbol: 'Rp',
+        header_lines: [
+          hwDraft.shop_name_header || 'SYAAMIL STORE',
+          ...(hwDraft.shop_address_header ? hwDraft.shop_address_header.split('\n').filter(Boolean) : []),
+        ],
+        footer_lines: [hwDraft.footer_message || 'Terima kasih telah berbelanja!'],
+        customer_name: 'Pelanggan Uji Coba',
+        items: [
+          {
+            kode_penjualan: 'TEST-PRINT-001',
+            seq: 1,
+            kode_produk: 'TEST01',
+            nama_produk: `Test ${hwDraft.printer_name} (${hwDraft.paper_size})`,
+            jumlah: 1,
+            harga: 10000,
+            diskon_persen: 0,
+            diskon_angka: 0,
+            harga_net: 10000,
+            total: 10000,
+            payment_method: 'cash',
+          },
+        ],
+        subtotal: 10000,
+        total_discount: 0,
+        grand_total: 10000,
+        uang_diterima: 10000,
+        kembalian: 0,
+        payments: [{ payment_method: 'cash', amount: 10000 }],
+      },
+      {
+        openDrawer: false,
+        printerName: hwDraft.printer_name,
+        paperSize: hwDraft.paper_size,
+        printMode: hwDraft.print_mode,
+        isAutoCut: hwDraft.is_auto_cut,
+        rawPrintLineCount: hwDraft.raw_print_line_count,
+        logoUrl: effectiveLogoSrc || hwDraft.logo_url,
+        allowBrowserFallback: false,
+      },
+    );
+    setFeedback({ type: res.message.startsWith('Gagal') || res.message.includes('tidak aktif') ? 'err' : 'ok', text: res.message });
+  };
+
+  const tabs: Array<{ key: HardwareTabKey; label: string; icon: typeof Printer }> = [
+    { key: 'cfd', label: '1. Customer Display (CFD)', icon: Monitor },
+    { key: 'printer', label: '2. Printer Kasir (Nota & Logo)', icon: Printer },
+    { key: 'label', label: '3. Printer Label / Barcode', icon: Barcode },
+    { key: 'drawer', label: '4. Cash Drawer', icon: Inbox },
+  ];
+
+  return (
+    <div className="max-w-6xl space-y-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-extrabold flex items-center gap-2 text-slate-900 dark:text-white">
+            <Printer className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+            Pengaturan Hardware &amp; Perangkat Kasir (frmSettingHardware)
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Konfigurasi lokal per terminal kasir (<code className="font-mono">t_terminal_setting</code>): Customer Display, Printer Nota + Identitas &amp; Logo Toko, Printer Label Barcode, dan Cash Drawer.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs">
+            <span className="font-semibold text-slate-500 dark:text-slate-400">Terminal:</span>
+            <input
+              value={hwDraft.terminal_name}
+              onChange={(e) => setHwDraft((p) => ({ ...p, terminal_name: e.target.value }))}
+              className="w-28 bg-transparent font-mono font-bold text-indigo-600 dark:text-indigo-400 focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-4 py-2 text-xs font-bold shadow-sm"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {saving ? 'Menyimpan...' : 'Simpan Semua Tab'}
+          </button>
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+          }`}
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* 4-Tab Bar mirroring legacy frmSettingHardware */}
+      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900 p-1.5">
+        {tabs.map((t) => {
+          const Icon = t.icon;
+          const active = activeTab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setActiveTab(t.key)}
+              className={`flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${
+                active
+                  ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm ring-1 ring-slate-200 dark:ring-slate-700'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-4 text-xs">
+        {/* TAB 1: CUSTOMER DISPLAY (CFD) */}
+        {activeTab === 'cfd' && (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">Pengaturan Customer Display (CFD)</h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Pilih mode layar kedua (Universal Web/HDMI via WebSocket atau VFD Serial COM) serta kode pairing dan iklan idle.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  ● WebSocket Siap: /ws/display/{hwDraft.terminal_name || terminalId}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="font-semibold text-slate-600 dark:text-slate-300">Mode Display</label>
+                <select
+                  value={hwDraft.display_mode}
+                  onChange={(e) => {
+                    const mode = e.target.value;
+                    setHwDraft((p) => ({
+                      ...p,
+                      display_mode: mode,
+                      customer_display_port: mode === 'VFD Customer Display' ? 'COM2' : `/display/${p.terminal_name || terminalId}`,
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                >
+                  <option value="Universal Web/HDMI">Universal Web/HDMI (Dual Screen / Tablet)</option>
+                  <option value="VFD Customer Display">VFD Customer Display (Pole Display Serial)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-600 dark:text-slate-300">
+                  {hwDraft.display_mode === 'VFD Customer Display' ? 'Port Serial (COM)' : 'Endpoint / Port Display'}
+                </label>
+                <input
+                  value={hwDraft.customer_display_port}
+                  onChange={(e) => setHwDraft((p) => ({ ...p, customer_display_port: e.target.value }))}
+                  placeholder={hwDraft.display_mode === 'VFD Customer Display' ? 'COM2' : `/display/${hwDraft.terminal_name}`}
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-600 dark:text-slate-300">Kode Pairing Display</label>
+                <div className="mt-1 flex gap-1.5">
+                  <input
+                    disabled={hwDraft.display_mode === 'VFD Customer Display'}
+                    value={hwDraft.display_pairing_code}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, display_pairing_code: e.target.value }))}
+                    placeholder="SEC-1024"
+                    className="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 px-3 py-2 font-mono"
+                  />
+                  <button
+                    type="button"
+                    disabled={hwDraft.display_mode === 'VFD Customer Display'}
+                    onClick={() =>
+                      setHwDraft((p) => ({ ...p, display_pairing_code: `SEC-${Math.floor(1000 + Math.random() * 9000)}` }))
+                    }
+                    title="Generate Kode Pairing Baru"
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 px-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <div>
+                  <div className="font-bold">Aktifkan Customer Display (`is_show_display`)</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Tampilkan rincian keranjang, QRIS, dan kembalian secara real-time di layar pelanggan.</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={hwDraft.is_show_display}
+                  onChange={(e) => setHwDraft((p) => ({ ...p, is_show_display: e.target.checked }))}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <div>
+                  <div className="font-bold">Tampilkan Iklan &amp; Promo saat Idle (`is_show_ads`)</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Putar carousel banner iklan (`t_cfd_ads`) dan running text saat kasir standby.</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={hwDraft.is_show_ads}
+                  onChange={(e) => setHwDraft((p) => ({ ...p, is_show_ads: e.target.checked }))}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() =>
+                  window.open(
+                    `/display/${encodeURIComponent(hwDraft.terminal_name || terminalId)}`,
+                    `syspro-display-${hwDraft.terminal_name || terminalId}`,
+                    'noopener',
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 font-bold"
+              >
+                <Monitor className="h-3.5 w-3.5" /> Buka &amp; Test Customer Display
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/backoffice/settings/cfd')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Kelola Konten Iklan &amp; Ticker CFD
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: PRINTER KASIR (PRINTER NOTA) + IDENTITAS TOKO & LOGO NOTA */}
+        {activeTab === 'printer' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2 space-y-4">
+              {/* Group A: Printer Nota */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Konfigurasi Printer Kasir (Printer Nota)
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => void printersQ.refetch()}
+                    title={printerSource ? `Sumber: ${printerSource}` : 'Muat ulang daftar driver printer Windows'}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${printersQ.isFetching ? 'animate-spin' : ''}`} />
+                    Segarkan Driver ({installedPrinters.length}{printerSource ? ` · ${printerSource}` : ''})
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-300">Printer Kasir Utama (Driver Windows)</label>
+                    <select
+                      value={hwDraft.printer_name}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, printer_name: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                    >
+                      <option value="">-- Pilih Printer Kasir Windows --</option>
+                      {buildPrinterOptions(hwDraft.printer_name, installedPrinters).map((prn) => (
+                        <option key={prn} value={prn}>
+                          {prn}
+                          {!installedPrinters.includes(prn) ? ' (Tersimpan)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-300">Printer Laporan (Driver Windows / Opsional)</label>
+                    <select
+                      value={hwDraft.report_printer_name}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, report_printer_name: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                    >
+                      <option value="">-- Tidak Dipilih (Default Browser/PDF) --</option>
+                      {buildPrinterOptions(hwDraft.report_printer_name, installedPrinters).map((prn) => (
+                        <option key={prn} value={prn}>
+                          {prn}
+                          {!installedPrinters.includes(prn) ? ' (Tersimpan)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-300">Ukuran Kertas</label>
+                    <select
+                      value={hwDraft.paper_size}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, paper_size: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                    >
+                      <option value="58mm">58mm (Mini Thermal)</option>
+                      <option value="76mm">76mm (Dot Matrix / Thermal)</option>
+                      <option value="80mm">80mm (Standar Retail)</option>
+                      <option value="A4">A4</option>
+                      <option value="Letter">Letter</option>
+                      <option value="Continuous Form">Continuous Form</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-300">Mode Cetak (`print_mode`)</label>
+                    <select
+                      value={hwDraft.print_mode}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, print_mode: Number(e.target.value) }))}
+                      className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                    >
+                      <option value={1}>1 — RAW ESC/POS (Thermal Cepat)</option>
+                      <option value={2}>2 — Graphic / Windows Driver (Dengan Logo)</option>
+                      <option value={3}>3 — Hybrid</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-300">Koneksi Printer</label>
+                    <select
+                      value={hwDraft.printer_connection_type}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, printer_connection_type: Number(e.target.value) }))}
+                      className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                    >
+                      <option value={0}>USB / Local Print Bridge (127.0.0.1:9100)</option>
+                      <option value={1}>LAN / TCP-IP</option>
+                      <option value={2}>Bluetooth / Serial</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-600 dark:text-slate-300">Jumlah Baris Feed Akhir (`raw_print_line_count`)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={20}
+                      value={hwDraft.raw_print_line_count}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, raw_print_line_count: Number(e.target.value) || 0 }))}
+                      className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-5 pt-1">
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hwDraft.is_auto_cut}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, is_auto_cut: e.target.checked }))}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    Auto Cutter Kertas (`chk_AutoCut`)
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hwDraft.is_auto_print}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, is_auto_print: e.target.checked }))}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    Cetak Nota Otomatis Setelah Bayar
+                  </label>
+                </div>
+              </div>
+
+              {/* Group B: Identitas Toko & Logo pada Nota */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Identitas Toko &amp; Logo pada Nota (Printer Kasir)
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Logo, nama toko, alamat, dan pesan footer di bawah ini dicetak langsung pada header &amp; footer struk belanja kasir.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
+                  {/* Logo Upload Box */}
+                  <div className="space-y-2">
+                    <label className="font-semibold text-slate-600 dark:text-slate-300 block">Logo Nota</label>
+                    <div className="h-28 w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-center overflow-hidden p-2">
+                      {effectiveLogoSrc ? (
+                        <img src={effectiveLogoSrc} alt="Logo Nota" className="max-h-full max-w-full object-contain" />
+                      ) : (
+                        <span className="text-[11px] text-slate-400 text-center">Belum ada logo</span>
+                      )}
+                    </div>
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/bmp,image/svg+xml"
+                      onChange={handleLogoUpload}
+                      className="hidden"
+                    />
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        disabled={uploadingLogo}
+                        onClick={() => logoInputRef.current?.click()}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 text-white py-1.5 font-semibold"
+                      >
+                        <ImagePlus className="h-3.5 w-3.5" />
+                        {uploadingLogo ? 'Mengunggah...' : 'Pilih Logo'}
+                      </button>
+                      {effectiveLogoSrc && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocalLogoPreview('');
+                            setHwDraft((p) => ({ ...p, logo_url: '' }));
+                          }}
+                          title="Hapus Logo"
+                          className="rounded-lg border border-rose-200 dark:border-rose-800 px-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Nama Toko, Alamat, Footer */}
+                  <div className="md:col-span-2 space-y-3">
+                    <div>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300">Nama Toko Header Nota (`shop_name_header`)</label>
+                      <input
+                        value={hwDraft.shop_name_header}
+                        onChange={(e) => setHwDraft((p) => ({ ...p, shop_name_header: e.target.value }))}
+                        placeholder="SYAAMIL STORE BANDUNG"
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300">Alamat &amp; Telepon Toko pada Nota (`shop_address_header`)</label>
+                      <textarea
+                        rows={2}
+                        value={hwDraft.shop_address_header}
+                        onChange={(e) => setHwDraft((p) => ({ ...p, shop_address_header: e.target.value }))}
+                        placeholder="Jl. Babakan Sari I No. 71, Bandung | Telp: 022-7208298"
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 dark:text-slate-300">Pesan Footer Nota (`footer_message`)</label>
+                      <textarea
+                        rows={2}
+                        value={hwDraft.footer_message}
+                        onChange={(e) => setHwDraft((p) => ({ ...p, footer_message: e.target.value }))}
+                        placeholder="Terima kasih telah berbelanja! Barang yang sudah dibeli tidak dapat ditukar."
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => void handleTestReceiptPrint()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950 px-4 py-2 font-bold"
+                  >
+                    <Printer className="h-3.5 w-3.5" /> Test Print Printer Kasir
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Live Thermal Receipt Preview */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 p-4 flex flex-col items-center">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">
+                Live Preview Nota ({hwDraft.paper_size})
+              </div>
+              <div
+                className={`bg-white text-slate-900 rounded-lg shadow-md border border-slate-200 p-4 font-mono text-[11px] leading-snug ${
+                  hwDraft.paper_size === '58mm' ? 'w-56' : 'w-72'
+                }`}
+              >
+                <div className="text-center space-y-1">
+                  {effectiveLogoSrc && (
+                    <img
+                      src={effectiveLogoSrc}
+                      alt="Logo Preview"
+                      className="mx-auto max-h-14 max-w-[160px] object-contain mb-1.5"
+                    />
+                  )}
+                  <div className="font-bold text-xs uppercase">{hwDraft.shop_name_header || 'SYAAMIL STORE'}</div>
+                  {hwDraft.shop_address_header && (
+                    <div className="text-[10px] text-slate-600 whitespace-pre-line">{hwDraft.shop_address_header}</div>
+                  )}
+                </div>
+                <div className="border-t border-dashed border-slate-400 my-2.5" />
+                <div className="flex justify-between text-[10px]">
+                  <span>No: POS-0001</span>
+                  <span>{hwDraft.terminal_name}</span>
+                </div>
+                <div className="border-t border-dashed border-slate-400 my-2" />
+                <div className="space-y-1">
+                  <div className="flex justify-between">
+                    <span>Al-Quran Tikrar A5</span>
+                    <span>99.000</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500">1 x 99.000</div>
+                </div>
+                <div className="border-t border-dashed border-slate-400 my-2.5" />
+                <div className="flex justify-between font-bold">
+                  <span>TOTAL</span>
+                  <span>Rp 99.000</span>
+                </div>
+                <div className="flex justify-between text-[10px]">
+                  <span>TUNAI</span>
+                  <span>Rp 100.000</span>
+                </div>
+                <div className="flex justify-between text-[10px]">
+                  <span>KEMBALI</span>
+                  <span>Rp 1.000</span>
+                </div>
+                <div className="border-t border-dashed border-slate-400 my-2.5" />
+                <div className="text-center text-[10px] text-slate-700 whitespace-pre-line">
+                  {hwDraft.footer_message || 'Terima kasih telah berbelanja!'}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: PRINTER LABEL / BARCODE */}
+        {activeTab === 'label' && (
+          <div className="space-y-4">
+            {/* Group 1: Perangkat Printer, Format Stiker & Sensor Media */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
+                1. Perangkat Printer, Format Stiker &amp; Sensor Media
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="font-semibold text-slate-600 dark:text-slate-300">Printer Label (Driver Windows)</label>
+                    <button
+                      type="button"
+                      onClick={() => void printersQ.refetch()}
+                      className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      Segarkan
+                    </button>
+                  </div>
+                  <select
+                    value={hwDraft.label_printer_name}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_printer_name: e.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                  >
+                    <option value="">-- Pilih Printer Label Windows --</option>
+                    {buildPrinterOptions(hwDraft.label_printer_name, installedPrinters).map((prn) => (
+                      <option key={prn} value={prn}>
+                        {prn}
+                        {!installedPrinters.includes(prn) ? ' (Tersimpan)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Protokol / Tipe</label>
+                  <select
+                    value={hwDraft.label_protocol}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_protocol: e.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                  >
+                    <option value="TSPL">TSPL (Xprinter / TSC / Blueprint / Gprinter)</option>
+                    <option value="ZPL">ZPL (Zebra / Honeywell)</option>
+                    <option value="WINDOWS">WINDOWS (Universal Driver / A4 / Lainnya)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Preset Stiker</label>
+                  <select
+                    value={hwDraft.label_preset_name}
+                    onChange={(e) => handleApplyLabelPreset(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                  >
+                    {LABEL_PRESETS.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Sensor Media</label>
+                  <select
+                    disabled={!isLabelRaw}
+                    value={hwDraft.label_media_sensor}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_media_sensor: e.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 px-3 py-2"
+                  >
+                    <option value="GAP">GAP (Stiker Tempel / Celah)</option>
+                    <option value="BLACKMARK">BLACKMARK (Garis Hitam / Karton Selip Rak)</option>
+                    <option value="CONTINUOUS">CONTINUOUS (Kertas Roll Polos)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Jumlah Kolom (1–5)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={hwDraft.label_cols}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_cols: Math.max(1, Math.min(5, Number(e.target.value) || 1)) }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Resolusi DPI</label>
+                  <select
+                    disabled={!isLabelRaw}
+                    value={hwDraft.label_dpi}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_dpi: Number(e.target.value) }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 px-3 py-2"
+                  >
+                    <option value={203}>203 DPI (8 dots/mm)</option>
+                    <option value={300}>300 DPI (12 dots/mm)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Group 2: Dimensi Label (mm), Kalibrasi & Tampilan */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
+                2. Dimensi Label (mm), Kalibrasi &amp; Tampilan
+              </h2>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Lebar (mm)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={10}
+                    max={200}
+                    value={hwDraft.label_width_mm}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_width_mm: Number(e.target.value) || 33 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Tinggi (mm)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={8}
+                    max={200}
+                    value={hwDraft.label_height_mm}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_height_mm: Number(e.target.value) || 15 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Gap Kolom (mm)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={30}
+                    disabled={hwDraft.label_cols <= 1}
+                    value={hwDraft.label_gap_col_mm}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_gap_col_mm: Number(e.target.value) || 0 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">
+                    {isLabelBlackMark ? 'Tebal Mark (mm)' : 'Gap Baris (mm)'}
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={30}
+                    disabled={isLabelContinuous}
+                    value={hwDraft.label_gap_row_mm}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_gap_row_mm: Number(e.target.value) || 0 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 px-3 py-2 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Offset X (mm)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={-10}
+                    max={30}
+                    value={hwDraft.label_offset_x_mm}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_offset_x_mm: Number(e.target.value) || 0 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Offset Y (mm)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={-10}
+                    max={30}
+                    value={hwDraft.label_offset_y_mm}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_offset_y_mm: Number(e.target.value) || 0 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Kepekatan (1–15)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={15}
+                    disabled={!isLabelRaw}
+                    value={hwDraft.label_darkness}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_darkness: Number(e.target.value) || 8 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Speed (1–5)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5}
+                    disabled={!isLabelRaw}
+                    value={hwDraft.label_speed}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_speed: Number(e.target.value) || 4 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 px-3 py-2 font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Tinggi Barcode (dots)</label>
+                  <input
+                    type="number"
+                    min={20}
+                    max={150}
+                    value={hwDraft.label_barcode_height}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_barcode_height: Number(e.target.value) || 44 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-600 dark:text-slate-300">Offset BlackMark (mm)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    disabled={!isLabelBlackMark || !isLabelRaw}
+                    value={hwDraft.label_bm_offset_mm}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, label_bm_offset_mm: Number(e.target.value) || 0 }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div className="col-span-2 flex flex-wrap items-center gap-5 pt-4">
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hwDraft.label_show_name}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, label_show_name: e.target.checked }))}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    Tampilkan Nama Produk
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hwDraft.label_show_price}
+                      onChange={(e) => setHwDraft((p) => ({ ...p, label_show_price: e.target.checked }))}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    Tampilkan Harga Jual
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 px-4 py-2.5">
+                <div className="font-bold text-indigo-700 dark:text-indigo-300">
+                  Ringkasan: {hwDraft.label_protocol} | Sensor: {hwDraft.label_media_sensor} | {hwDraft.label_cols} Kolom (
+                  {hwDraft.label_width_mm} × {hwDraft.label_height_mm} mm) | Lebar Roll: {totalRollWidthMM.toFixed(1)} mm |{' '}
+                  {hwDraft.label_dpi} DPI
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/backoffice/print-tag-price')}
+                  className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 font-bold"
+                >
+                  Buka Cetak Label Barcode
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: CASH DRAWER */}
+        {activeTab === 'drawer' && (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5 shadow-sm max-w-2xl">
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">Pengaturan Cash Drawer (Laci Uang)</h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Hubungkan laci kasir RJ11 lewat Printer Nota (Printer Driven / Local Print Bridge) atau port Serial COM langsung.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="font-semibold text-slate-600 dark:text-slate-300">Port / Jalur Cash Drawer (`cash_drawer_port`)</label>
+                <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={['Printer Driven', 'http://127.0.0.1:9100', 'COM1', 'COM2', 'COM3', 'COM4'].includes(hwDraft.cash_drawer_port) ? hwDraft.cash_drawer_port : 'CUSTOM'}
+                    onChange={(e) => {
+                      if (e.target.value !== 'CUSTOM') setHwDraft((p) => ({ ...p, cash_drawer_port: e.target.value }));
+                    }}
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                  >
+                    <option value="Printer Driven">Printer Driven (RJ11 via Printer Nota)</option>
+                    <option value="http://127.0.0.1:9100">Local Print Bridge (127.0.0.1:9100)</option>
+                    <option value="COM1">Serial COM1</option>
+                    <option value="COM2">Serial COM2</option>
+                    <option value="COM3">Serial COM3</option>
+                    <option value="COM4">Serial COM4</option>
+                    <option value="CUSTOM">Custom Port / URL...</option>
+                  </select>
+                  <input
+                    value={hwDraft.cash_drawer_port}
+                    onChange={(e) => setHwDraft((p) => ({ ...p, cash_drawer_port: e.target.value }))}
+                    placeholder="Printer Driven / COM1 / http://..."
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <div>
+                  <div className="font-bold">Buka Laci Kasir Otomatis (`is_auto_open_drawer`)</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Kirim pulsa ESC/POS pembuka laci secara otomatis setiap kali pembayaran tunai selesai.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={hwDraft.is_auto_open_drawer}
+                  onChange={(e) => setHwDraft((p) => ({ ...p, is_auto_open_drawer: e.target.checked }))}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+              </label>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await kickCashDrawer(hwDraft.printer_name);
+                  setFeedback({
+                    type: ok ? 'ok' : 'err',
+                    text: ok
+                      ? `Sinyal buka Cash Drawer terkirim ke ${hwDraft.cash_drawer_port || 'Local Print Bridge (127.0.0.1:9100)'}.`
+                      : 'Local Print Bridge (127.0.0.1:9100) belum aktif di PC ini.',
+                  });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 font-bold"
+              >
+                <Inbox className="h-3.5 w-3.5" /> Test Buka Laci Kasir (ESC/POS)
+              </button>
+            </div>
+          </div>
+        )}
+      </form>
+
+      {/* Daftar Terminal Hardware Terkonfigurasi */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm text-xs">
+        <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 font-bold text-slate-600 dark:text-slate-300">
+          TERMINAL HARDWARE TERKONFIGURASI (`public.t_terminal_setting`: {hwListQ.data?.count ?? 0})
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead className="bg-slate-50/70 dark:bg-slate-800/50 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                <th className="py-2 pl-4 text-left">Terminal</th>
+                <th className="py-2 text-left">Identitas Toko Nota</th>
+                <th className="py-2 text-left">Printer Nota</th>
+                <th className="py-2 text-left">Printer Label</th>
+                <th className="py-2 text-center">CFD / Drawer</th>
+                <th className="py-2 pr-4 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {(hwListQ.data?.items ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-5 text-center text-slate-400">
+                    Belum ada terminal tersimpan di `t_terminal_setting`. Klik Simpan Semua Tab untuk menyimpan konfigurasi terminal ini.
+                  </td>
+                </tr>
+              ) : (
+                hwListQ.data!.items.map((item) => (
+                  <tr key={item.setting_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="py-2 pl-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">{item.terminal_name}</td>
+                    <td className="py-2">
+                      <div className="flex items-center gap-2">
+                        {item.logo_url && (
+                          <img
+                            src={resolveLogoUrl(item.logo_url)}
+                            alt=""
+                            className="h-5 w-5 rounded object-contain bg-white border border-slate-200"
+                          />
+                        )}
+                        <span className="font-semibold">{item.shop_name_header || '-'}</span>
+                      </div>
+                    </td>
+                    <td className="py-2">
+                      {item.printer_name || '-'} <span className="text-slate-400">({item.paper_size})</span>
+                    </td>
+                    <td className="py-2">
+                      {item.label_printer_name || '-'} <span className="text-slate-400">({item.label_protocol})</span>
+                    </td>
+                    <td className="py-2 text-center text-[11px]">
+                      {item.is_show_display ? 'CFD On' : 'CFD Off'} · {item.cash_drawer_port || '-'}
+                    </td>
+                    <td className="py-2 pr-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLocalLogoPreview('');
+                          setHwDraft(item);
+                          setTerminalId(item.terminal_name);
+                        }}
+                        className="rounded-lg px-2.5 py-1 font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950"
+                      >
+                        Muat &amp; Edit
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

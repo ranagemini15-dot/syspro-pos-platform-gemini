@@ -1,0 +1,681 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Globe,
+  Monitor,
+  Pencil,
+  Plus,
+  Save,
+  ScrollText,
+  ShieldAlert,
+  SlidersHorizontal,
+  Store,
+} from 'lucide-react';
+import { backofficeApi, type AuditLogRow, type TerminalRow } from '../../lib/backofficeApi';
+import { APIError, type POSSettingsConfig } from '../../lib/api';
+import { isAdminOrDeveloperRole, isDeveloperRole, resolveSessionRoleId } from '../../lib/roleAccess';
+import { useAuthStore } from '../../store/authStore';
+import type { DataGridColumn } from '../../hooks/useDataGrid';
+import { DataGridTable } from '../../components/common/DataGridTable';
+import { HardwareSettingsPanel } from '../../components/backoffice/HardwareSettingsPanel';
+import { CommunicationSettingsPanel } from '../../components/backoffice/CommunicationSettingsPanel';
+import { CFDSettingsStudio } from '../../components/backoffice/CFDSettingsStudio';
+import { SystemLogConsolePanel } from '../../components/backoffice/SystemLogConsolePanel';
+import { ChangePasswordPanel } from '../../components/backoffice/ChangePasswordPanel';
+import {
+  SuperAdminConsolePanel,
+  type SuperAdminSection,
+} from '../../components/backoffice/SuperAdminConsolePanel';
+
+/**
+ * Pengaturan & Tools migrated from t_menu (menu_id: 8 & 9) + frmMDI.vb SUPER ADMIN CONSOLE (role_id = 99):
+ * - Local hardware & Change Password: allowed for Cashier (2), Administrator (1), Developer (99)
+ * - Terminal / Store / Global settings: strictly Administrator (1) & Developer (99)
+ * - Super Admin Console / System Log / SQL Query Console / Reset / Backup / Restore / Updater: strictly Developer (99) ONLY!
+ */
+export function SettingsToolsPage() {
+  const { section = 'hardware' } = useParams<{ section: string }>();
+  const { user, role, scopes } = useAuthStore();
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  const isDev = isDeveloperRole(roleId);
+  const isAdmin = isAdminOrDeveloperRole(roleId);
+
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const isDevSection =
+    section === 'super-console' ||
+    section === 'system-log' ||
+    section === 'query-console' ||
+    section === 'reset-transactions' ||
+    section === 'backup' ||
+    section === 'restore' ||
+    section === 'updater';
+  const isAdminSection =
+    section === 'terminal' ||
+    section === 'toko' ||
+    section === 'global' ||
+    section === 'kasir' ||
+    section === 'cfd' ||
+    section === 'audit' ||
+    section === 'communication';
+
+  // Terminal CRUD state (frmMasterTerminal)
+  const [termFormOpen, setTermFormOpen] = useState(false);
+  const [termForm, setTermForm] = useState({
+    terminal_id: 0,
+    terminal_code: '',
+    terminal_name: '',
+    outlet_id: 0,
+    machine_name: '',
+    ip_address: '',
+    is_active: true,
+  });
+
+  // POS / Store / Global settings draft (t_app_config)
+  const [cfgDraft, setCfgDraft] = useState<POSSettingsConfig | null>(null);
+
+  const auditQ = useQuery({
+    queryKey: ['bo-audit-logs'],
+    queryFn: () => backofficeApi.listAuditLogs({ limit: 150 }),
+    enabled: section === 'audit' && isAdmin,
+  });
+
+  const terminalsQ = useQuery({
+    queryKey: ['bo-terminals'],
+    queryFn: backofficeApi.listTerminals,
+    enabled: section === 'terminal' && isAdmin,
+  });
+
+  const outletsQ = useQuery({
+    queryKey: ['bo-outlets'],
+    queryFn: backofficeApi.listOutlets,
+    enabled: section === 'terminal' && isAdmin,
+  });
+
+  const posSettingsQ = useQuery({
+    queryKey: ['bo-pos-settings'],
+    queryFn: backofficeApi.getPOSSettings,
+    enabled: isAdmin && (section === 'kasir' || section === 'global' || section === 'toko'),
+  });
+
+  useEffect(() => {
+    if (posSettingsQ.data) {
+      setCfgDraft(posSettingsQ.data);
+    }
+  }, [posSettingsQ.data]);
+
+  // Enforce README §3 Role Isolation visually & functionally
+  if (isDevSection && !isDev) {
+    return (
+      <div className="rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 p-6 text-rose-800 dark:text-rose-200 space-y-2">
+        <div className="flex items-center gap-2 font-bold text-sm">
+          <ShieldAlert className="h-5 w-5" />
+          Akses Ditolak — Khusus Developer (role_id = 99)
+        </div>
+        <p className="text-xs">
+          Sesuai standar keamanan Role Isolation, modul Maintenance / System Log / Backup Database hanya dapat diakses oleh role_id = 99.
+        </p>
+      </div>
+    );
+  }
+
+  if (isAdminSection && !isAdmin) {
+    return (
+      <div className="rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-6 text-amber-800 dark:text-amber-200 space-y-2">
+        <div className="flex items-center gap-2 font-bold text-sm">
+          <ShieldAlert className="h-5 w-5" />
+          Akses Ditolak — Khusus Administrator (role_id = 1) atau Developer (99)
+        </div>
+        <p className="text-xs">
+          Role Kasir (role_id = 2) hanya diizinkan mengakses pengaturan perangkat lokal kasir dan ganti password pribadi.
+        </p>
+      </div>
+    );
+  }
+
+  if (section === 'password') {
+    return <ChangePasswordPanel />;
+  }
+
+  if (section === 'terminal') {
+    const outlets = outletsQ.data?.items ?? [];
+    const outletMap = new Map(outlets.map((o) => [o.outlet_id, `${o.outlet_code} — ${o.outlet_name}`]));
+
+    const openNewTerminal = () => {
+      setFeedback(null);
+      setTermForm({
+        terminal_id: 0,
+        terminal_code: '',
+        terminal_name: '',
+        outlet_id: outlets[0]?.outlet_id ?? 1,
+        machine_name: '',
+        ip_address: '',
+        is_active: true,
+      });
+      setTermFormOpen(true);
+    };
+
+    const openEditTerminal = (t: TerminalRow) => {
+      setFeedback(null);
+      setTermForm({
+        terminal_id: t.terminal_id,
+        terminal_code: t.terminal_code,
+        terminal_name: t.terminal_name,
+        outlet_id: t.outlet_id ?? outlets[0]?.outlet_id ?? 1,
+        machine_name: t.machine_name ?? '',
+        ip_address: t.ip_address ?? '',
+        is_active: t.is_active,
+      });
+      setTermFormOpen(true);
+    };
+
+    const saveTerminal = async (e: FormEvent) => {
+      e.preventDefault();
+      setSaving(true);
+      setFeedback(null);
+      try {
+        await backofficeApi.upsertTerminal({
+          terminal_id: termForm.terminal_id,
+          terminal_code: termForm.terminal_code.trim().toUpperCase(),
+          terminal_name: termForm.terminal_name.trim(),
+          outlet_id: termForm.outlet_id,
+          machine_name: termForm.machine_name.trim() || undefined,
+          ip_address: termForm.ip_address.trim() || undefined,
+          is_active: termForm.is_active,
+        });
+        setFeedback({ type: 'ok', text: `Terminal "${termForm.terminal_code}" berhasil disimpan.` });
+        setTermFormOpen(false);
+        void terminalsQ.refetch();
+      } catch (err) {
+        setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal menyimpan terminal.' });
+      } finally {
+        setSaving(false);
+      }
+    };
+
+    const cols: DataGridColumn<TerminalRow>[] = [
+      { key: 'terminal_code', header: 'Kode Terminal', render: (t) => <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{t.terminal_code}</span> },
+      { key: 'terminal_name', header: 'Nama Terminal', render: (t) => <span className="font-semibold">{t.terminal_name}</span> },
+      {
+        key: 'outlet_id',
+        header: 'Outlet / Cabang',
+        accessor: (t) => (t.outlet_id ? outletMap.get(t.outlet_id) ?? `Outlet #${t.outlet_id}` : '-'),
+      },
+      { key: 'machine_name', header: 'Nama PC', accessor: (t) => t.machine_name ?? '-' },
+      { key: 'ip_address', header: 'IP Address', accessor: (t) => t.ip_address ?? '-' },
+      {
+        key: 'is_active',
+        header: 'Status',
+        align: 'center',
+        render: (t) => (
+          <button
+            type="button"
+            onClick={async (e) => {
+              e.stopPropagation();
+              await backofficeApi.setTerminalStatus(t.terminal_id, !t.is_active);
+              void terminalsQ.refetch();
+            }}
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+              t.is_active
+                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+            }`}
+          >
+            {t.is_active ? 'Aktif' : 'Non-Aktif'}
+          </button>
+        ),
+      },
+      {
+        key: '_actions',
+        header: 'Aksi',
+        align: 'right',
+        sortable: false,
+        filterable: false,
+        render: (t) => (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openEditTerminal(t);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950"
+          >
+            <Pencil className="h-3 w-3" /> Edit
+          </button>
+        ),
+      },
+    ];
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-extrabold flex items-center gap-2">
+              <Monitor className="h-5 w-5 text-indigo-600" />
+              Master Terminal POS (frmMasterTerminal)
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Daftarkan terminal kasir (`t_terminal`), kaitkan ke outlet, dan gunakan `terminal_code` untuk sinkronisasi Customer Display.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={openNewTerminal}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-xs font-bold shadow-sm"
+          >
+            <Plus className="h-3.5 w-3.5" /> Tambah Terminal
+          </button>
+        </div>
+
+        {feedback && (
+          <div
+            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+              feedback.type === 'ok'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        {termFormOpen && (
+          <form
+            onSubmit={saveTerminal}
+            className="rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 p-5 space-y-4 text-xs shadow-sm"
+          >
+            <div className="font-bold text-sm text-indigo-700 dark:text-indigo-300">
+              {termForm.terminal_id ? `Edit Terminal #${termForm.terminal_id}` : 'Tambah Terminal Kasir Baru'}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="font-semibold">Kode Terminal *</label>
+                <input
+                  required
+                  value={termForm.terminal_code}
+                  onChange={(e) => setTermForm((f) => ({ ...f, terminal_code: e.target.value.toUpperCase() }))}
+                  placeholder="TERM-01"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Nama Terminal *</label>
+                <input
+                  required
+                  value={termForm.terminal_name}
+                  onChange={(e) => setTermForm((f) => ({ ...f, terminal_name: e.target.value }))}
+                  placeholder="Kasir Utama 1"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Outlet *</label>
+                <select
+                  value={termForm.outlet_id}
+                  onChange={(e) => setTermForm((f) => ({ ...f, outlet_id: Number(e.target.value) }))}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                >
+                  {outlets.map((o) => (
+                    <option key={o.outlet_id} value={o.outlet_id}>
+                      {o.outlet_code} — {o.outlet_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold">Nama PC / Hostname</label>
+                <input
+                  value={termForm.machine_name}
+                  onChange={(e) => setTermForm((f) => ({ ...f, machine_name: e.target.value }))}
+                  placeholder="KASIR-PC-01"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">IP Address</label>
+                <input
+                  value={termForm.ip_address}
+                  onChange={(e) => setTermForm((f) => ({ ...f, ip_address: e.target.value }))}
+                  placeholder="192.168.1.50"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                />
+              </div>
+              <div className="flex items-end pb-2">
+                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={termForm.is_active}
+                    onChange={(e) => setTermForm((f) => ({ ...f, is_active: e.target.checked }))}
+                    className="rounded border-slate-300 text-indigo-600"
+                  />
+                  Terminal Aktif
+                </label>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setTermFormOpen(false)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-semibold"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 font-bold"
+              >
+                <Save className="h-3.5 w-3.5" /> {saving ? 'Menyimpan...' : 'Simpan Terminal'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <DataGridTable
+          rows={terminalsQ.data?.items ?? []}
+          columns={cols}
+          getRowId={(t) => t.terminal_id}
+          loading={terminalsQ.isLoading}
+          exportTitle="Master Terminal POS"
+          exportFileName="master-terminal-pos"
+        />
+      </div>
+    );
+  }
+
+  if (section === 'cfd') {
+    return <CFDSettingsStudio />;
+  }
+
+  if (section === 'audit') {
+    const cols: DataGridColumn<AuditLogRow>[] = [
+      { key: 'action_timestamp', header: 'Waktu', width: 150 },
+      { key: 'user_id', header: 'User' },
+      { key: 'action_type', header: 'Aksi', render: (r) => <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{r.action_type}</span> },
+      { key: 'table_name', header: 'Tabel', render: (r) => <span className="font-mono">{r.table_name}</span> },
+      { key: 'record_id', header: 'Record ID', render: (r) => <span className="font-mono">{r.record_id}</span> },
+      { key: 'notes', header: 'Catatan' },
+      { key: 'ip_address', header: 'IP' },
+    ];
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-extrabold flex items-center gap-2">
+              <ScrollText className="h-5 w-5 text-indigo-600" />
+              Enterprise Audit Trail (<span className="font-mono text-sm">t_audit_log</span>)
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Rekaman otomatis perubahan sensitif (Retur, Stok Opname, Pembelian, Paket Bundling, Komisi PIC) lengkap dengan IP &amp; nilai sebelum/sesudah.
+            </p>
+          </div>
+          <button type="button" onClick={() => void auditQ.refetch()} className="rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold">
+            Refresh
+          </button>
+        </div>
+        <DataGridTable
+          rows={auditQ.data?.items ?? []}
+          columns={cols}
+          getRowId={(r) => r.log_id}
+          loading={auditQ.isLoading}
+          exportTitle="Enterprise Audit Trail"
+          exportFileName="enterprise-audit-trail"
+        />
+      </div>
+    );
+  }
+
+  if (section === 'system-log') {
+    return <SystemLogConsolePanel />;
+  }
+
+  if (isDevSection) {
+    return <SuperAdminConsolePanel mode={section as SuperAdminSection} />;
+  }
+
+  // Dedicated POS / Store / Global Configuration Forms (frmSettingCashier, frmSettingToko, frmSettingGlobal)
+  if (isAdmin && (section === 'kasir' || section === 'toko' || section === 'global')) {
+    const cfg: POSSettingsConfig = cfgDraft ?? {
+      allow_negative_stock: true,
+      require_shift_open: false,
+      auto_print_receipt: true,
+      auto_kick_drawer: true,
+      allow_manual_discount: true,
+      max_cashier_discount_pct: 100,
+      store_display_name: 'Syaamil Store',
+      store_address: '',
+      store_phone: '',
+      receipt_header: '',
+      receipt_footer: 'Terima kasih telah berbelanja!',
+      default_tax_ppn_pct: 0,
+      tax_inclusive: true,
+      enable_loyalty_points: true,
+      cfd_idle_interval_sec: 6,
+    };
+
+    const saveConfig = async (e: FormEvent) => {
+      e.preventDefault();
+      setSaving(true);
+      setFeedback(null);
+      try {
+        const saved = await backofficeApi.savePOSSettings(cfg);
+        setCfgDraft(saved);
+        void posSettingsQ.refetch();
+        setFeedback({ type: 'ok', text: `Pengaturan (${section.toUpperCase()}) berhasil disimpan ke t_app_config.` });
+      } catch (err) {
+        setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal menyimpan pengaturan.' });
+      } finally {
+        setSaving(false);
+      }
+    };
+
+    const sectionMeta =
+      section === 'kasir'
+        ? { title: 'Pengaturan Kebijakan Kasir (frmSettingCashier)', icon: SlidersHorizontal }
+        : section === 'toko'
+          ? { title: 'Pengaturan Identitas & Struk Toko (frmSettingToko)', icon: Store }
+          : { title: 'Pengaturan Global Sistem (frmSettingGlobal)', icon: Globe };
+    const HeaderIcon = sectionMeta.icon;
+
+    return (
+      <div className="max-w-3xl space-y-4">
+        <h1 className="text-xl font-extrabold flex items-center gap-2">
+          <HeaderIcon className="h-5 w-5 text-indigo-600" />
+          {sectionMeta.title}
+        </h1>
+        {feedback && (
+          <div
+            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+              feedback.type === 'ok'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        <form onSubmit={saveConfig} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 text-xs shadow-sm">
+          {section === 'kasir' && (
+            <div className="space-y-3">
+              {[
+                {
+                  key: 'allow_negative_stock' as const,
+                  title: 'Izinkan Transaksi Saat Stok Kosong / Minus',
+                  desc: 'Jika aktif, kasir dapat langsung menjual produk dengan stok 0/minus atau qty > stok tanpa modal PIN Supervisor.',
+                },
+                {
+                  key: 'require_shift_open' as const,
+                  title: 'Wajibkan Buka Shift Kasir Sebelum Transaksi',
+                  desc: 'Mengingatkan / mewajibkan kasir membuka sesi shift kasir terlebih dahulu sebelum checkout.',
+                },
+                {
+                  key: 'auto_print_receipt' as const,
+                  title: 'Cetak Struk Otomatis Setelah Pembayaran',
+                  desc: 'Otomatis memicu cetak struk ESC/POS (atau browser print) begitu transaksi sukses.',
+                },
+                {
+                  key: 'auto_kick_drawer' as const,
+                  title: 'Buka Laci Kasir Otomatis (Transaksi Tunai)',
+                  desc: 'Mengirim sinyal buka Cash Drawer ke Local Print Bridge saat pembayaran tunai selesai.',
+                },
+                {
+                  key: 'allow_manual_discount' as const,
+                  title: 'Izinkan Diskon Manual di Layar Kasir',
+                  desc: 'Memungkinkan kasir memberi diskon manual per item atau diskon global (sesuai batas maksimum di bawah).',
+                },
+              ].map((item) => (
+                <label
+                  key={item.key}
+                  className="flex items-start justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                >
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">{item.title}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{item.desc}</div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(cfg[item.key])}
+                    onChange={(e) => setCfgDraft({ ...cfg, [item.key]: e.target.checked })}
+                    className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600"
+                  />
+                </label>
+              ))}
+              <div className="pt-1">
+                <label className="font-semibold">Batas Maksimum Diskon Manual Kasir (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={cfg.max_cashier_discount_pct}
+                  onChange={(e) => setCfgDraft({ ...cfg, max_cashier_discount_pct: Number(e.target.value) || 0 })}
+                  className="mt-1 w-40 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                />
+              </div>
+            </div>
+          )}
+
+          {section === 'toko' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="font-semibold">Nama Toko (Header Struk &amp; Display)</label>
+                <input
+                  value={cfg.store_display_name}
+                  onChange={(e) => setCfgDraft({ ...cfg, store_display_name: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Telepon Toko</label>
+                <input
+                  value={cfg.store_phone}
+                  onChange={(e) => setCfgDraft({ ...cfg, store_phone: e.target.value })}
+                  placeholder="022-..."
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="font-semibold">Alamat Toko</label>
+                <textarea
+                  rows={2}
+                  value={cfg.store_address}
+                  onChange={(e) => setCfgDraft({ ...cfg, store_address: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="font-semibold">Catatan Header Struk (Opsional)</label>
+                <input
+                  value={cfg.receipt_header}
+                  onChange={(e) => setCfgDraft({ ...cfg, receipt_header: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="font-semibold">Catatan Footer Struk</label>
+                <input
+                  value={cfg.receipt_footer}
+                  onChange={(e) => setCfgDraft({ ...cfg, receipt_footer: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                />
+              </div>
+            </div>
+          )}
+
+          {section === 'global' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="font-semibold">Tarif PPN Default (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    value={cfg.default_tax_ppn_pct}
+                    onChange={(e) => setCfgDraft({ ...cfg, default_tax_ppn_pct: Number(e.target.value) || 0 })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Interval Slide Iklan CFD (Detik)</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={60}
+                    value={cfg.cfd_idle_interval_sec}
+                    onChange={(e) => setCfgDraft({ ...cfg, cfd_idle_interval_sec: Number(e.target.value) || 6 })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 cursor-pointer">
+                <div>
+                  <div className="font-bold">Harga Produk Sudah Termasuk Pajak (PPN Inklusif)</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Standar retail Indonesia: harga katalog sudah final termasuk PPN.</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={cfg.tax_inclusive}
+                  onChange={(e) => setCfgDraft({ ...cfg, tax_inclusive: e.target.checked })}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 cursor-pointer">
+                <div>
+                  <div className="font-bold">Aktifkan Program Poin &amp; Cashback Member</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Izinkan perolehan dan penukaran poin member saat checkout di POS.</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={cfg.enable_loyalty_points}
+                  onChange={(e) => setCfgDraft({ ...cfg, enable_loyalty_points: e.target.checked })}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+              </label>
+            </div>
+          )}
+
+          <div className="pt-2 flex justify-end">
+            <button
+              type="submit"
+              disabled={saving || posSettingsQ.isLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2.5 text-xs font-bold shadow-sm"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? 'Menyimpan...' : 'Simpan Pengaturan'}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  if (section === 'communication') {
+    return <CommunicationSettingsPanel />;
+  }
+
+  // Default: Local Cashier Hardware & Display Settings (frmSettingHardware 4-Tab -> public.t_terminal_setting)
+  return <HardwareSettingsPanel />;
+}

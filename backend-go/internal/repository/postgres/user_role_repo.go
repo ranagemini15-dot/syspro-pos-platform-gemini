@@ -1,0 +1,796 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
+
+	"syspro-pos/backend/internal/database"
+	"syspro-pos/backend/internal/domain"
+)
+
+func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.OrgHierarchyResult, error) {
+	res := &domain.OrgHierarchyResult{
+		Tenants:  []domain.OrgTenantOption{},
+		Entities: []domain.OrgEntityOption{},
+		Branches: []domain.OrgBranchOption{},
+		Outlets:  []domain.OrgOutletOption{},
+	}
+
+	if rows, err := r.pool.Query(ctx, `
+		SELECT tenant_id, COALESCE(tenant_code, ''), COALESCE(tenant_name, '')
+		FROM public.t_org_tenant
+		WHERE `+sqlBoolExpr("is_active")+`
+		ORDER BY tenant_name ASC
+	`); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var t domain.OrgTenantOption
+			if rows.Scan(&t.TenantID, &t.TenantCode, &t.TenantName) == nil {
+				res.Tenants = append(res.Tenants, t)
+			}
+		}
+	}
+
+	if rows, err := r.pool.Query(ctx, `
+		SELECT entity_id, tenant_id, COALESCE(entity_code, ''), COALESCE(entity_name, '')
+		FROM public.t_org_entity
+		WHERE `+sqlBoolExpr("is_active")+`
+		ORDER BY entity_name ASC
+	`); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var e domain.OrgEntityOption
+			if rows.Scan(&e.EntityID, &e.TenantID, &e.EntityCode, &e.EntityName) == nil {
+				res.Entities = append(res.Entities, e)
+			}
+		}
+	}
+
+	if rows, err := r.pool.Query(ctx, `
+		SELECT branch_id, entity_id, COALESCE(branch_code, ''), COALESCE(branch_name, '')
+		FROM public.t_org_branch
+		WHERE `+sqlBoolExpr("is_active")+`
+		ORDER BY branch_name ASC
+	`); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var b domain.OrgBranchOption
+			if rows.Scan(&b.BranchID, &b.EntityID, &b.BranchCode, &b.BranchName) == nil {
+				res.Branches = append(res.Branches, b)
+			}
+		}
+	}
+
+	if rows, err := r.pool.Query(ctx, `
+		SELECT outlet_id, branch_id, COALESCE(outlet_code, ''), COALESCE(outlet_name, '')
+		FROM public.t_org_outlet
+		WHERE `+sqlBoolExpr("is_active")+`
+		ORDER BY outlet_name ASC
+	`); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var o domain.OrgOutletOption
+			if rows.Scan(&o.OutletID, &o.BranchID, &o.OutletCode, &o.OutletName) == nil {
+				res.Outlets = append(res.Outlets, o)
+			}
+		}
+	}
+
+	return res, nil
+}
+
+func (r *BackofficeRepository) ListUserScopes(ctx context.Context, userID int64) ([]domain.UserScopeDetail, error) {
+	query := fmt.Sprintf(`
+		SELECT
+			s.scope_id,
+			%s,
+			s.tenant_id,
+			COALESCE(t.tenant_name, '-'),
+			s.entity_id,
+			COALESCE(e.entity_name, '- SEMUA ENTITY -'),
+			s.branch_id,
+			COALESCE(b.branch_name, '- SEMUA BRANCH -'),
+			s.outlet_id,
+			COALESCE(o.outlet_name, '- SEMUA OUTLET -'),
+			s.role_id,
+			COALESCE(rl.role_name, '-')
+		FROM public.t_user_scope s
+		LEFT JOIN public.t_org_tenant t ON s.tenant_id = t.tenant_id
+		LEFT JOIN public.t_org_entity e ON s.entity_id = e.entity_id
+		LEFT JOIN public.t_org_branch b ON s.branch_id = b.branch_id
+		LEFT JOIN public.t_org_outlet o ON s.outlet_id = o.outlet_id
+		LEFT JOIN public.t_user_role rl ON s.role_id = rl.role_id
+		WHERE BTRIM(s.user_id::text) = $1
+		ORDER BY t.tenant_name ASC NULLS FIRST, e.entity_name ASC NULLS FIRST, b.branch_name ASC NULLS FIRST, s.scope_id ASC
+	`, sqlInt64Expr("s.user_id"))
+
+	rows, err := r.pool.Query(ctx, query, strconv.FormatInt(userID, 10))
+	if err != nil {
+		return nil, fmt.Errorf("list user scopes: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]domain.UserScopeDetail, 0)
+	for rows.Next() {
+		var item domain.UserScopeDetail
+		if err := rows.Scan(
+			&item.ScopeID, &item.UserID,
+			&item.TenantID, &item.TenantName,
+			&item.EntityID, &item.EntityName,
+			&item.BranchID, &item.BranchName,
+			&item.OutletID, &item.OutletName,
+			&item.RoleID, &item.RoleName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func isSixDigitPin(pin string) bool {
+	if len(pin) != 6 {
+		return false
+	}
+	for i := 0; i < len(pin); i++ {
+		if pin[i] < '0' || pin[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.BackofficeUserRow, error) {
+	query := fmt.Sprintf(`
+		WITH scope_agg AS (
+			SELECT
+				BTRIM(s.user_id::text) AS uid_key,
+				COUNT(*)::int AS scope_count,
+				STRING_AGG(
+					DISTINCT COALESCE(o.outlet_name, b.branch_name, e.entity_name, t.tenant_name, 'Global'),
+					', '
+				) AS scope_summary
+			FROM public.t_user_scope s
+			LEFT JOIN public.t_org_tenant t ON s.tenant_id = t.tenant_id
+			LEFT JOIN public.t_org_entity e ON s.entity_id = e.entity_id
+			LEFT JOIN public.t_org_branch b ON s.branch_id = b.branch_id
+			LEFT JOIN public.t_org_outlet o ON s.outlet_id = o.outlet_id
+			GROUP BY BTRIM(s.user_id::text)
+		)
+		SELECT
+			%s,
+			u.user_name,
+			COALESCE(NULLIF(u.full_name, ''), u.name),
+			u.email,
+			u.phone,
+			%s,
+			u.role_id,
+			COALESCE(r.role_name, '-'),
+			u.user_scope_level,
+			(u.pin_code IS NOT NULL AND BTRIM(u.pin_code) <> ''),
+			COALESCE(sa.scope_count, 0),
+			COALESCE(sa.scope_summary, ''),
+			u.branch_id,
+			u.outlet_id,
+			COALESCE(u.is_login, false),
+			CASE WHEN u.last_login IS NOT NULL THEN TO_CHAR(u.last_login AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') ELSE NULL END,
+			u.last_login_terminal
+		FROM public.t_user u
+		LEFT JOIN public.t_user_role r ON r.role_id = u.role_id
+		LEFT JOIN scope_agg sa ON sa.uid_key = BTRIM(u.user_id::text)
+		ORDER BY u.user_name ASC
+	`, sqlInt64Expr("u.user_id"), sqlBoolExpr("u.active"))
+
+	rows, err := r.pool.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]domain.BackofficeUserRow, 0)
+	for rows.Next() {
+		var u domain.BackofficeUserRow
+		if err := rows.Scan(
+			&u.UserID, &u.UserName, &u.FullName, &u.Email, &u.Phone,
+			&u.Active, &u.RoleID, &u.RoleName, &u.UserScopeLevel,
+			&u.HasPin, &u.ScopeCount, &u.ScopeSummary,
+			&u.BranchID, &u.OutletID, &u.IsLogin, &u.LastLogin, &u.LastLoginTerminal,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, u)
+	}
+	return items, rows.Err()
+}
+
+// UpsertUser ports frmMasterUser.vb bt_Save_Data atomically (t_user + t_user_scope + derived user_scope_level).
+func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.BackofficeUserUpsertInput, actor string) (*domain.BackofficeUserRow, error) {
+	uname := clampUTF8(strings.TrimSpace(in.UserName), 30)
+	fullName := clampUTF8(strings.TrimSpace(in.FullName), 50)
+	shortName := clampUTF8(fullName, 45)
+	email := clampUTF8(strings.TrimSpace(in.Email), 50)
+	phone := clampUTF8(strings.TrimSpace(in.Phone), 15)
+	if uname == "" || fullName == "" {
+		return nil, fmt.Errorf("%w: username dan nama lengkap wajib diisi", domain.ErrInvalidInput)
+	}
+	if in.UserID == 0 && strings.ContainsAny(uname, " \t\r\n") {
+		return nil, fmt.Errorf("%w: username tidak boleh mengandung spasi", domain.ErrInvalidInput)
+	}
+
+	pin := strings.TrimSpace(in.PinCode)
+	if !in.ClearPin && pin != "" && !isSixDigitPin(pin) {
+		return nil, fmt.Errorf("%w: PIN harus tepat 6 digit angka (0-9)", domain.ErrInvalidInput)
+	}
+
+	var hashStr string
+	if pw := strings.TrimSpace(in.Password); pw != "" {
+		if len(pw) < 4 {
+			return nil, fmt.Errorf("%w: password minimal 4 karakter", domain.ErrInvalidInput)
+		}
+		b, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+		if err != nil {
+			return nil, err
+		}
+		hashStr = string(b)
+	}
+
+	activeFlag := "0"
+	if in.Active {
+		activeFlag = "1"
+	}
+
+	// Derive primary hierarchy & user_scope_level from scopes[0] (frmMasterUser.vb:481-520)
+	primaryRole := in.RoleID
+	var primaryTenant *int64
+	var primaryEntity *int64
+	primaryBranch := in.BranchID
+	primaryOutlet := in.OutletID
+	scopeLevel := "OUTLET"
+
+	if len(in.Scopes) > 0 {
+		s0 := in.Scopes[0]
+		if s0.RoleID > 0 {
+			rID := s0.RoleID
+			primaryRole = &rID
+		}
+		if s0.TenantID > 0 {
+			tID := s0.TenantID
+			primaryTenant = &tID
+		}
+		hasEntity := s0.EntityID != nil && *s0.EntityID > 0
+		hasBranch := s0.BranchID != nil && *s0.BranchID > 0
+		hasOutlet := s0.OutletID != nil && *s0.OutletID > 0
+		if hasEntity {
+			primaryEntity = s0.EntityID
+		} else {
+			primaryEntity = nil
+		}
+		if hasBranch {
+			primaryBranch = s0.BranchID
+		} else {
+			primaryBranch = nil
+		}
+		if hasOutlet {
+			primaryOutlet = s0.OutletID
+		} else {
+			primaryOutlet = nil
+		}
+
+		switch {
+		case !hasEntity:
+			scopeLevel = "TENANT"
+		case !hasBranch:
+			scopeLevel = "ENTITY"
+		case !hasOutlet:
+			scopeLevel = "BRANCH"
+		default:
+			scopeLevel = "OUTLET"
+		}
+	}
+
+	var savedUserID int64
+	var hasPinAfter bool
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if in.UserID > 0 {
+			savedUserID = in.UserID
+			uidStr := strconv.FormatInt(in.UserID, 10)
+			tag, err := tx.Exec(ctx, `
+				UPDATE public.t_user
+				SET name = $2,
+				    full_name = $3,
+				    email = NULLIF($4, ''),
+				    phone = NULLIF($5, ''),
+				    password_hash = CASE WHEN $6::text <> '' THEN $6::text ELSE password_hash END,
+				    password = CASE WHEN $6::text <> '' THEN LEFT($6::text, 60) ELSE password END,
+				    pin_code = CASE
+				        WHEN $8::boolean THEN NULL
+				        WHEN $7::text <> '' THEN LEFT($7::text, 6)
+				        ELSE pin_code
+				    END,
+				    role_id = $9,
+				    tenant_id = COALESCE($10, tenant_id),
+				    entity_id = $11,
+				    branch_id = $12,
+				    outlet_id = $13,
+				    user_scope_level = $14,
+				    active = $15,
+				    updated_by = $16,
+				    updated_at = NOW()
+				WHERE BTRIM(user_id::text) = $1
+			`, uidStr, shortName, fullName, email, phone,
+				hashStr, pin, in.ClearPin, primaryRole, primaryTenant, primaryEntity, primaryBranch, primaryOutlet,
+				scopeLevel, activeFlag, truncateString(actor, 50))
+			if err != nil {
+				return fmt.Errorf("update t_user: %w", err)
+			}
+			if tag.RowsAffected() == 0 {
+				return domain.ErrNotFound
+			}
+			_ = tx.QueryRow(ctx, `SELECT (pin_code IS NOT NULL AND BTRIM(pin_code) <> '') FROM public.t_user WHERE BTRIM(user_id::text) = $1`, uidStr).Scan(&hasPinAfter)
+		} else {
+			if hashStr == "" {
+				return fmt.Errorf("%w: password wajib diisi untuk user baru", domain.ErrInvalidInput)
+			}
+
+			// Prevent duplicate username
+			var dup bool
+			_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.t_user WHERE LOWER(user_name) = LOWER($1))`, uname).Scan(&dup)
+			if dup {
+				return fmt.Errorf("%w: username %q sudah digunakan", domain.ErrInvalidInput, uname)
+			}
+
+			var nextID int64
+			_ = tx.QueryRow(ctx, `SELECT COALESCE(MAX(`+sqlInt64Expr("user_id")+`), 0) + 1 FROM public.t_user`).Scan(&nextID)
+			savedUserID = nextID
+			nextIDStr := strconv.FormatInt(nextID, 10)
+			if in.ClearPin {
+				pin = ""
+			}
+			hasPinAfter = pin != ""
+
+			_, err := tx.Exec(ctx, `
+				INSERT INTO public.t_user (
+					user_id, user_name, name, full_name, email, phone,
+					password, password_hash, pin_code,
+					role_id, tenant_id, entity_id, branch_id, outlet_id,
+					user_scope_level, pameran_id, active, is_login, created_by, created_at
+				)
+				VALUES (
+					$1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''),
+					LEFT($7::text, 60), $7::text, NULLIF($8, ''),
+					$9, $10, $11, $12, $13,
+					$14, (SELECT pameran_id FROM public.t_pameran WHERE `+sqlBoolExpr("is_current_event")+` LIMIT 1),
+					$15, false, $16, NOW()
+				)
+			`, nextIDStr, uname, shortName, fullName, email, phone,
+				hashStr, pin, primaryRole, primaryTenant, primaryEntity, primaryBranch, primaryOutlet,
+				scopeLevel, activeFlag, truncateString(actor, 50))
+			if err != nil {
+				return fmt.Errorf("insert t_user: %w", err)
+			}
+		}
+
+		// Replace t_user_scope rows atomically when requested (or when scopes are provided)
+		if in.ReplaceScopes || len(in.Scopes) > 0 {
+			if _, err := tx.Exec(ctx, `DELETE FROM public.t_user_scope WHERE BTRIM(user_id::text) = $1`, strconv.FormatInt(savedUserID, 10)); err != nil {
+				return fmt.Errorf("clear t_user_scope: %w", err)
+			}
+			for _, sc := range in.Scopes {
+				var entPtr, brPtr, outPtr *int64
+				if sc.EntityID != nil && *sc.EntityID > 0 {
+					entPtr = sc.EntityID
+				}
+				if sc.BranchID != nil && *sc.BranchID > 0 {
+					brPtr = sc.BranchID
+				}
+				if sc.OutletID != nil && *sc.OutletID > 0 {
+					outPtr = sc.OutletID
+				}
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO public.t_user_scope (user_id, tenant_id, entity_id, branch_id, outlet_id, role_id, created_by, created_at)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+				`, savedUserID, sc.TenantID, entPtr, brPtr, outPtr, sc.RoleID, truncateString(actor, 50)); err != nil {
+					return fmt.Errorf("insert t_user_scope: %w", err)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &domain.BackofficeUserRow{
+		UserID:         savedUserID,
+		UserName:       uname,
+		FullName:       &fullName,
+		Active:         in.Active,
+		RoleID:         primaryRole,
+		UserScopeLevel: &scopeLevel,
+		HasPin:         hasPinAfter,
+		ScopeCount:     len(in.Scopes),
+	}, nil
+}
+
+// SetUserStatus quickly activates or deactivates a user without touching scopes or credentials.
+func (r *BackofficeRepository) SetUserStatus(ctx context.Context, userID int64, active bool, actor string) error {
+	uidStr := strconv.FormatInt(userID, 10)
+	var uname string
+	if err := r.pool.QueryRow(ctx, `SELECT user_name FROM public.t_user WHERE BTRIM(user_id::text) = $1 LIMIT 1`, uidStr).Scan(&uname); err != nil {
+		if err == pgx.ErrNoRows {
+			return domain.ErrNotFound
+		}
+		return err
+	}
+	if !active && strings.EqualFold(strings.TrimSpace(uname), "admin") {
+		return fmt.Errorf("%w: user ADMIN tidak boleh dinonaktifkan", domain.ErrForbidden)
+	}
+	flag := "0"
+	if active {
+		flag = "1"
+	}
+	_, err := r.pool.Exec(ctx, `
+		UPDATE public.t_user
+		SET active = $2, updated_by = $3, updated_at = NOW()
+		WHERE BTRIM(user_id::text) = $1
+	`, uidStr, flag, truncateString(actor, 50))
+	if err != nil {
+		return fmt.Errorf("set user status: %w", err)
+	}
+	return nil
+}
+
+// ResetUserCredentials resets a user's password and/or 6-digit PIN without modifying scopes or profile.
+func (r *BackofficeRepository) ResetUserCredentials(ctx context.Context, userID int64, in domain.BackofficeUserResetCredentialsInput, actor string) (bool, error) {
+	pw := strings.TrimSpace(in.Password)
+	pin := strings.TrimSpace(in.PinCode)
+	if pw == "" && pin == "" && !in.ClearPin {
+		return false, fmt.Errorf("%w: isi password baru, PIN 6 digit baru, atau pilih hapus PIN", domain.ErrInvalidInput)
+	}
+	if pw != "" && len(pw) < 4 {
+		return false, fmt.Errorf("%w: password baru minimal 4 karakter", domain.ErrInvalidInput)
+	}
+	if !in.ClearPin && pin != "" && !isSixDigitPin(pin) {
+		return false, fmt.Errorf("%w: PIN harus tepat 6 digit angka (0-9)", domain.ErrInvalidInput)
+	}
+
+	var hashStr string
+	if pw != "" {
+		b, err := bcrypt.GenerateFromPassword([]byte(pw), bcrypt.DefaultCost)
+		if err != nil {
+			return false, err
+		}
+		hashStr = string(b)
+	}
+
+	uidStr := strconv.FormatInt(userID, 10)
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE public.t_user
+		SET password_hash = CASE WHEN $2::text <> '' THEN $2::text ELSE password_hash END,
+		    password = CASE WHEN $2::text <> '' THEN LEFT($2::text, 60) ELSE password END,
+		    pin_code = CASE
+		        WHEN $4::boolean THEN NULL
+		        WHEN $3::text <> '' THEN LEFT($3::text, 6)
+		        ELSE pin_code
+		    END,
+		    updated_by = $5,
+		    updated_at = NOW()
+		WHERE BTRIM(user_id::text) = $1
+	`, uidStr, hashStr, pin, in.ClearPin, truncateString(actor, 50))
+	if err != nil {
+		return false, fmt.Errorf("reset user credentials: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, domain.ErrNotFound
+	}
+	var hasPin bool
+	_ = r.pool.QueryRow(ctx, `SELECT (pin_code IS NOT NULL AND BTRIM(pin_code) <> '') FROM public.t_user WHERE BTRIM(user_id::text) = $1`, uidStr).Scan(&hasPin)
+	return hasPin, nil
+}
+
+// GetUserRoleID returns numeric role_id for a user (used by strict Role Isolation checks, README §3).
+func (r *BackofficeRepository) GetUserRoleID(ctx context.Context, userID int64) (int64, error) {
+	var roleID int64
+	err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(role_id, 0)
+		FROM public.t_user
+		WHERE BTRIM(user_id::text) = $1
+		LIMIT 1
+	`, strconv.FormatInt(userID, 10)).Scan(&roleID)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return 0, domain.ErrNotFound
+		}
+		return 0, err
+	}
+	return roleID, nil
+}
+
+// DeleteUser ports frmMasterUser.vb bt_Delete_Data (protects 'admin' and deletes t_user_scope + t_user atomically).
+func (r *BackofficeRepository) DeleteUser(ctx context.Context, userID int64) error {
+	uidStr := strconv.FormatInt(userID, 10)
+	return database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var uname string
+		if err := tx.QueryRow(ctx, `SELECT user_name FROM public.t_user WHERE BTRIM(user_id::text) = $1 FOR UPDATE`, uidStr).Scan(&uname); err != nil {
+			if err == pgx.ErrNoRows {
+				return domain.ErrNotFound
+			}
+			return err
+		}
+		if strings.EqualFold(strings.TrimSpace(uname), "admin") {
+			return fmt.Errorf("%w: user ADMIN tidak boleh dihapus", domain.ErrForbidden)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM public.t_user_scope WHERE BTRIM(user_id::text) = $1`, uidStr); err != nil {
+			return fmt.Errorf("delete t_user_scope: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM public.t_user WHERE BTRIM(user_id::text) = $1`, uidStr); err != nil {
+			return fmt.Errorf("delete t_user: %w", err)
+		}
+		return nil
+	})
+}
+
+func (r *BackofficeRepository) ListRoles(ctx context.Context) ([]domain.UserRole, error) {
+	query := fmt.Sprintf(`
+		SELECT
+			role_id, COALESCE(role_name, ''), COALESCE(description, ''),
+			COALESCE(access_mode, 'BOTH'), COALESCE(default_landing, 'POS'),
+			%s, %s, %s, %s, %s, %s, %s, %s, %s
+		FROM public.t_user_role
+		ORDER BY role_id ASC
+	`,
+		sqlBoolExpr("can_cancel_transaction"),
+		sqlBoolExpr("can_edit_transaction"),
+		sqlBoolExpr("can_give_discount"),
+		sqlBoolExpr("can_issue_refund"),
+		sqlBoolExpr("can_manage_inventory"),
+		sqlBoolExpr("can_manage_users"),
+		sqlBoolExpr("can_view_reports"),
+		sqlBoolExpr("can_override_price"),
+		sqlBoolExpr("can_process_membership"),
+	)
+	rows, err := r.pool.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	roles := make([]domain.UserRole, 0)
+	for rows.Next() {
+		var rl domain.UserRole
+		if err := rows.Scan(
+			&rl.RoleID, &rl.RoleName, &rl.Description,
+			&rl.AccessMode, &rl.DefaultLanding,
+			&rl.CanCancelTransaction, &rl.CanEditTransaction, &rl.CanGiveDiscount,
+			&rl.CanIssueRefund, &rl.CanManageInventory, &rl.CanManageUsers,
+			&rl.CanViewReports, &rl.CanOverridePrice, &rl.CanProcessMembership,
+		); err != nil {
+			return nil, err
+		}
+		rl.AccessMode, rl.DefaultLanding = domain.NormalizeRolePortalMode(rl.RoleID, rl.AccessMode, rl.DefaultLanding)
+		roles = append(roles, rl)
+	}
+	return roles, rows.Err()
+}
+
+func presetFormsForRole(preset string) []string {
+	switch strings.ToLower(strings.TrimSpace(preset)) {
+	case "gudang":
+		return []string{
+			"frmproduk", "frmprinttagprice", "frmmasterkategori", "frmmastersuplier",
+			"frmpembelian", "frmstokopname", "frmmasterpaket", "frmmasterpaketbundling",
+			"frmreportstok", "frmhistorystok", "frmchangepassword",
+		}
+	case "kasir":
+		return []string{
+			"frmpenjualanpameran", "frmsettinghardware", "frmchangepassword",
+		}
+	case "finance":
+		return []string{
+			"frmdashboard", "frmreportpenjualan", "frmreportprofit", "frmreportstok", "frmhistorystok",
+			"frmpenjualanpameran", "frmpembelian", "frmreturpameran",
+			"frmmasterbank", "frmsettingpayment", "frmchangepassword",
+		}
+	case "supervisor":
+		return []string{
+			"frmdashboard", "frmproduk", "frmprinttagprice", "frmmasterkategori", "frmmastermember",
+			"frmmastersuplier", "frmmasterwiraniaga", "frmmasterbank", "frmsettingpayment",
+			"frmmasterpromosinew", "frmmasterevent",
+			"frmpenjualanpameran", "frmpembelian", "frmreturpameran", "frmstokopname", "frmmasterpaket", "frmmasterpaketbundling",
+			"frmreportpenjualan", "frmreportprofit", "frmreportstok", "frmhistorystok",
+			"frmsettinghardware", "frmsettingcfd", "frmchangepassword",
+		}
+	default:
+		return nil
+	}
+}
+
+// UpsertRole creates a new custom role (e.g. Gudang, Supervisor, Finance) or updates an existing role in public.t_user_role.
+// Enforces README §3 Role Isolation: role_id = 99 is strictly reserved for Developer.
+func (r *BackofficeRepository) UpsertRole(ctx context.Context, in domain.RoleUpsertInput, callerIsDev bool, actor string) (*domain.UserRole, error) {
+	roleName := clampUTF8(strings.TrimSpace(in.RoleName), 30)
+	if roleName == "" {
+		return nil, fmt.Errorf("%w: nama role wajib diisi", domain.ErrInvalidInput)
+	}
+	if in.RoleID == domain.RoleIDDeveloper && !callerIsDev {
+		return nil, domain.ErrForbidden
+	}
+
+	var savedID int64
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		// Prevent duplicate role_name across roles
+		var dupID int64
+		dupErr := tx.QueryRow(ctx, `
+			SELECT role_id FROM public.t_user_role
+			WHERE LOWER(BTRIM(role_name)) = LOWER($1) AND role_id <> $2
+			LIMIT 1
+		`, roleName, in.RoleID).Scan(&dupID)
+		if dupErr == nil && dupID > 0 {
+			return fmt.Errorf("%w: nama role '%s' sudah digunakan (role_id: %d)", domain.ErrInvalidInput, roleName, dupID)
+		}
+
+		if in.RoleID > 0 {
+			savedID = in.RoleID
+			accessMode, defaultLanding := domain.NormalizeRolePortalMode(
+				in.RoleID,
+				strings.ToUpper(strings.TrimSpace(in.AccessMode)),
+				strings.ToUpper(strings.TrimSpace(in.DefaultLanding)),
+			)
+			tag, err := tx.Exec(ctx, `
+				UPDATE public.t_user_role
+				SET role_name = $2,
+				    description = NULLIF($3, ''),
+				    access_mode = $4,
+				    default_landing = $5,
+				    can_cancel_transaction = $6,
+				    can_edit_transaction = $7,
+				    can_give_discount = $8,
+				    can_issue_refund = $9,
+				    can_manage_inventory = $10,
+				    can_manage_users = $11,
+				    can_view_reports = $12,
+				    can_override_price = $13,
+				    can_process_membership = $14
+				WHERE role_id = $1
+			`,
+				in.RoleID, roleName, strings.TrimSpace(in.Description),
+				accessMode, defaultLanding,
+				in.CanCancelTransaction, in.CanEditTransaction, in.CanGiveDiscount,
+				in.CanIssueRefund, in.CanManageInventory, in.CanManageUsers,
+				in.CanViewReports, in.CanOverridePrice, in.CanProcessMembership,
+			)
+			if err != nil {
+				return fmt.Errorf("update t_user_role: %w", err)
+			}
+			if tag.RowsAffected() == 0 {
+				return domain.ErrNotFound
+			}
+			return nil
+		}
+
+		// Create new role with clean auto-incremented role_id (skipping reserved Developer role_id = 99)
+		var nextID int64
+		if err := tx.QueryRow(ctx, `
+			SELECT COALESCE(MAX(role_id), 2) + 1
+			FROM public.t_user_role
+			WHERE role_id <> $1
+		`, domain.RoleIDDeveloper).Scan(&nextID); err != nil {
+			return fmt.Errorf("compute next role_id: %w", err)
+		}
+		if nextID == domain.RoleIDDeveloper {
+			nextID = 100
+		}
+		for {
+			var exists bool
+			_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.t_user_role WHERE role_id = $1)`, nextID).Scan(&exists)
+			if !exists && nextID != domain.RoleIDDeveloper {
+				break
+			}
+			nextID++
+		}
+		savedID = nextID
+		accessMode, defaultLanding := domain.NormalizeRolePortalMode(
+			savedID,
+			strings.ToUpper(strings.TrimSpace(in.AccessMode)),
+			strings.ToUpper(strings.TrimSpace(in.DefaultLanding)),
+		)
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO public.t_user_role (
+				role_id, role_name, description, access_mode, default_landing,
+				can_cancel_transaction, can_edit_transaction, can_give_discount,
+				can_issue_refund, can_manage_inventory, can_manage_users,
+				can_view_reports, can_override_price, can_process_membership,
+				created_at, created_by
+			)
+			VALUES ($1, $2, NULLIF($3, ''), $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW(), $15)
+		`,
+			savedID, roleName, strings.TrimSpace(in.Description), accessMode, defaultLanding,
+			in.CanCancelTransaction, in.CanEditTransaction, in.CanGiveDiscount,
+			in.CanIssueRefund, in.CanManageInventory, in.CanManageUsers,
+			in.CanViewReports, in.CanOverridePrice, in.CanProcessMembership,
+			clampUTF8(actor, 50),
+		); err != nil {
+			return fmt.Errorf("insert t_user_role: %w", err)
+		}
+
+		// Seed initial t_role_menu_access rows either by cloning another role or applying a built-in role preset
+		if in.CloneMenuFromRoleID > 0 && (callerIsDev || in.CloneMenuFromRoleID != domain.RoleIDDeveloper) {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO public.t_role_menu_access (role_id, menu_id, can_view, can_add, can_edit, can_delete)
+				SELECT $1, menu_id, can_view, can_add, can_edit, can_delete
+				FROM public.t_role_menu_access
+				WHERE role_id = $2
+			`, savedID, in.CloneMenuFromRoleID); err != nil {
+				return fmt.Errorf("clone t_role_menu_access: %w", err)
+			}
+		} else if forms := presetFormsForRole(in.MenuPreset); len(forms) > 0 {
+			// Grant view/add/edit on matching leaf menus + view on their parent folder groups
+			if _, err := tx.Exec(ctx, `
+				WITH matched AS (
+					SELECT menu_id, parent_id
+					FROM public.t_menu
+					WHERE LOWER(COALESCE(NULLIF(BTRIM(form_name), ''), SUBSTRING(BTRIM(COALESCE(menu_url, '')) FROM '[^.]+$'), '')) = ANY($2)
+				),
+				parents AS (
+					SELECT DISTINCT parent_id AS menu_id FROM matched WHERE parent_id IS NOT NULL
+				)
+				INSERT INTO public.t_role_menu_access (role_id, menu_id, can_view, can_add, can_edit, can_delete)
+				SELECT $1, m.menu_id, TRUE, TRUE, TRUE, FALSE FROM matched m
+				UNION
+				SELECT $1, p.menu_id, TRUE, FALSE, FALSE, FALSE FROM parents p
+				WHERE NOT EXISTS (SELECT 1 FROM matched m2 WHERE m2.menu_id = p.menu_id)
+			`, savedID, forms); err != nil {
+				return fmt.Errorf("seed preset t_role_menu_access: %w", err)
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	roles, err := r.ListRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range roles {
+		if roles[i].RoleID == savedID {
+			return &roles[i], nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+
+// DeleteRole safely deletes a custom role (protecting system roles 1, 2, 99 and roles still assigned to users).
+func (r *BackofficeRepository) DeleteRole(ctx context.Context, roleID int64, callerIsDev bool) error {
+	if roleID == domain.RoleIDAdmin || roleID == domain.RoleIDCashier || roleID == domain.RoleIDDeveloper {
+		return fmt.Errorf("%w: role sistem bawaan (Administrator / Kasir / Super Admin) tidak boleh dihapus", domain.ErrInvalidInput)
+	}
+	if roleID == domain.RoleIDDeveloper && !callerIsDev {
+		return domain.ErrForbidden
+	}
+
+	var assignedUsers int64
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_user WHERE role_id = $1`, roleID).Scan(&assignedUsers); err != nil {
+		return fmt.Errorf("check role users: %w", err)
+	}
+	if assignedUsers > 0 {
+		return fmt.Errorf("%w: role ini masih digunakan oleh %d user. Pindahkan role user tersebut terlebih dahulu", domain.ErrInvalidInput, assignedUsers)
+	}
+
+	tag, err := r.pool.Exec(ctx, `DELETE FROM public.t_user_role WHERE role_id = $1`, roleID)
+	if err != nil {
+		return fmt.Errorf("delete t_user_role: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}

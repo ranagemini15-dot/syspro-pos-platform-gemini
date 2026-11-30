@@ -1,0 +1,584 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"syspro-pos/backend/internal/database"
+	"syspro-pos/backend/internal/domain"
+)
+
+// ExtractFormKey strips legacy VB.NET assembly prefixes (e.g. "Retail.", "Reatil.") from t_menu.menu_url or form_name.
+func ExtractFormKey(menuURL, formName *string) string {
+	raw := ""
+	if formName != nil && strings.TrimSpace(*formName) != "" {
+		raw = strings.TrimSpace(*formName)
+	} else if menuURL != nil && strings.TrimSpace(*menuURL) != "" {
+		raw = strings.TrimSpace(*menuURL)
+	}
+	if raw == "" {
+		return ""
+	}
+	if idx := strings.LastIndex(raw, "."); idx >= 0 {
+		raw = raw[idx+1:]
+	}
+	return strings.TrimSpace(raw)
+}
+
+// ResolveMenuWebRoute maps legacy VB.NET form names stored in t_menu.menu_url to canonical web-pos routes.
+func ResolveMenuWebRoute(formKey string) string {
+	switch strings.ToLower(strings.TrimSpace(formKey)) {
+	case "":
+		return ""
+	case "frmdashboard":
+		return "/backoffice"
+	case "frmproduk":
+		return "/backoffice/produk"
+	case "frmprinttagprice":
+		return "/backoffice/print-tag-price"
+	case "frmmasterkategori":
+		return "/backoffice/master/kategori"
+	case "frmmastermember":
+		return "/backoffice/master/pelanggan"
+	case "frmmastersuplier":
+		return "/backoffice/master/supplier"
+	case "frmmasterbank":
+		return "/backoffice/master/bank"
+	case "frmsettingpayment":
+		return "/backoffice/master/payment"
+	case "frmmasterwiraniaga":
+		return "/backoffice/master/karyawan"
+	case "frmmastertenant":
+		return "/backoffice/company/tenant"
+	case "frmmasterentity":
+		return "/backoffice/company/entity"
+	case "frmmasterbranch":
+		return "/backoffice/company/branch"
+	case "frmmasteroutlet":
+		return "/backoffice/outlets"
+	case "frmmasterpromosinew":
+		return "/backoffice/promos"
+	case "frmmasterevent":
+		return "/backoffice/promos?tab=events"
+	case "frmpenjualanpameran":
+		return "/backoffice/penjualan-pameran"
+	case "frmmasterpaketbundling", "frmmasterpaket":
+		return "/backoffice/transaksi/paket"
+	case "frmpembelian":
+		return "/backoffice/transaksi/pembelian"
+	case "frmreturpameran":
+		return "/backoffice/transaksi/retur"
+	case "frmstokopname":
+		return "/backoffice/transaksi/stok-opname"
+	case "frmreportpenjualan":
+		return "/backoffice/reports"
+	case "frmreportpenjualandetail":
+		return "/backoffice/reports?view=detail"
+	case "frmreportpenjualantotal":
+		return "/backoffice/reports?view=total"
+	case "frmreportpenjualanavg":
+		return "/backoffice/reports?view=avg"
+	case "frmreportprofit":
+		return "/backoffice/reports?view=profit"
+	case "frmreporthutang":
+		return "/backoffice/reports?view=hutang"
+	case "frmreportstok":
+		return "/backoffice/reports/stok"
+	case "frmhistorystok":
+		return "/backoffice/reports/history-stok"
+	case "frmmastermenu":
+		return "/backoffice/menus"
+	case "frmmasteruser":
+		return "/backoffice/users"
+	case "frmsettingakses":
+		return "/backoffice/role-access"
+	case "frmsettingtoko":
+		return "/backoffice/settings/toko"
+	case "frmsettingglobal":
+		return "/backoffice/settings/global"
+	case "frmsettinghardware":
+		return "/backoffice/settings/hardware"
+	case "frmsettingcfd":
+		return "/backoffice/settings/cfd"
+	case "frmmasterterminal":
+		return "/backoffice/settings/terminal"
+	case "frmadminsettingkasir":
+		return "/backoffice/settings/kasir"
+	case "frmchangepassword":
+		return "/backoffice/settings/password"
+	case "frmauditlog":
+		return "/backoffice/settings/audit"
+	case "frmbackupdb":
+		return "/backoffice/settings/backup"
+	case "frmrestoredb":
+		return "/backoffice/settings/restore"
+	case "frmsystemlog":
+		return "/backoffice/settings/system-log"
+	case "frmentryupdate":
+		return "/backoffice/settings/updater"
+	case "frmqueryconsole":
+		return "/backoffice/settings/query-console"
+	default:
+		return "/backoffice/module/" + formKey
+	}
+}
+
+func isDeveloperOnlyForm(formKey string) bool {
+	switch strings.ToLower(strings.TrimSpace(formKey)) {
+	case "frmbackupdb", "frmrestoredb", "frmsystemlog", "frmentryupdate", "frmqueryconsole":
+		return true
+	default:
+		return false
+	}
+}
+
+func isAdminBlockedForCashierForm(formKey string) bool {
+	switch strings.ToLower(strings.TrimSpace(formKey)) {
+	case "frmmasteruser", "frmsettingakses", "frmmastermenu", "frmauditlog",
+		"frmsettingglobal", "frmadminsettingkasir", "frmmasterterminal",
+		"frmbackupdb", "frmrestoredb", "frmsystemlog", "frmentryupdate", "frmqueryconsole",
+		"frmmastertenant", "frmmasterentity", "frmmasterbranch", "frmmasteroutlet":
+		return true
+	default:
+		return false
+	}
+}
+
+func strPtrNonEmpty(s string) *string {
+	t := strings.TrimSpace(s)
+	if t == "" {
+		return nil
+	}
+	return &t
+}
+
+// ListNavigationMenus returns the active t_menu hierarchy filtered by t_role_menu_access
+// and strict numeric role_id isolation (README §3). Reads web_route directly from public.t_menu.
+func (r *BackofficeRepository) ListNavigationMenus(ctx context.Context, roleID int64, isDeveloper bool) ([]domain.BackofficeMenuItem, error) {
+	if !isDeveloper && roleID != domain.RoleIDAdmin {
+		var accessMode string
+		_ = r.pool.QueryRow(ctx, `SELECT COALESCE(access_mode, 'BOTH') FROM public.t_user_role WHERE role_id = $1 LIMIT 1`, roleID).Scan(&accessMode)
+		normMode, _ := domain.NormalizeRolePortalMode(roleID, strings.ToUpper(strings.TrimSpace(accessMode)), "")
+		if normMode == domain.RoleAccessCashierOnly {
+			return []domain.BackofficeMenuItem{}, nil
+		}
+	}
+
+	query := fmt.Sprintf(`
+		SELECT
+			a.menu_id,
+			a.parent_id,
+			b.menu_name,
+			a.menu_name,
+			a.menu_caption,
+			a.menu_icon,
+			a.menu_url,
+			a.form_name,
+			COALESCE(BTRIM(a.web_route), ''),
+			COALESCE(a.is_web_enabled, true),
+			COALESCE(a.menu_order, 0),
+			%s,
+			COALESCE(r.can_view, false),
+			COALESCE(r.can_add, false),
+			COALESCE(r.can_edit, false),
+			COALESCE(r.can_delete, false)
+		FROM public.t_menu a
+		LEFT JOIN public.t_menu b ON a.parent_id = b.menu_id
+		LEFT JOIN public.t_role_menu_access r ON r.menu_id = a.menu_id AND r.role_id = $1
+		WHERE %s
+		  AND COALESCE(a.is_web_enabled, true) = true
+		ORDER BY a.parent_id NULLS FIRST, COALESCE(a.menu_order, 0) ASC, a.menu_id ASC
+	`, sqlBoolExpr("a.is_active"), sqlBoolExpr("a.is_active"))
+
+	rows, err := r.pool.Query(ctx, query, roleID)
+	if err != nil {
+		return nil, fmt.Errorf("list navigation menus: %w", err)
+	}
+	defer rows.Close()
+
+	var all []domain.BackofficeMenuItem
+	hasRoleRows := false
+	for rows.Next() {
+		var m domain.BackofficeMenuItem
+		if err := rows.Scan(
+			&m.MenuID, &m.ParentID, &m.ParentName, &m.MenuName,
+			&m.MenuCaption, &m.MenuIcon, &m.MenuURL, &m.FormName,
+			&m.WebRoute, &m.IsWebEnabled,
+			&m.MenuOrder, &m.IsActive,
+			&m.CanView, &m.CanAdd, &m.CanEdit, &m.CanDelete,
+		); err != nil {
+			return nil, err
+		}
+		fk := ExtractFormKey(m.MenuURL, m.FormName)
+		if fk != "" && (m.FormName == nil || strings.TrimSpace(*m.FormName) == "") {
+			fkCopy := fk
+			m.FormName = &fkCopy
+		}
+		if m.WebRoute == "" {
+			m.WebRoute = ResolveMenuWebRoute(fk)
+		}
+		if m.CanView || m.CanAdd || m.CanEdit || m.CanDelete {
+			hasRoleRows = true
+		}
+		all = append(all, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	filtered := make([]domain.BackofficeMenuItem, 0, len(all))
+	for _, m := range all {
+		fk := ExtractFormKey(m.MenuURL, m.FormName)
+		if isDeveloper {
+			m.CanView, m.CanAdd, m.CanEdit, m.CanDelete = true, true, true, true
+			filtered = append(filtered, m)
+			continue
+		}
+
+		if isDeveloperOnlyForm(fk) {
+			continue
+		}
+		if roleID != domain.RoleIDAdmin && isAdminBlockedForCashierForm(fk) {
+			continue
+		}
+
+		if hasRoleRows {
+			if m.CanView || m.ParentID == nil {
+				filtered = append(filtered, m)
+			}
+		} else if roleID == domain.RoleIDAdmin {
+			m.CanView, m.CanAdd, m.CanEdit, m.CanDelete = true, true, true, true
+			filtered = append(filtered, m)
+		} else {
+			lowerFk := strings.ToLower(fk)
+			if m.ParentID == nil || lowerFk == "frmpenjualanpameran" || lowerFk == "frmsettinghardware" || lowerFk == "frmchangepassword" {
+				m.CanView = true
+				filtered = append(filtered, m)
+			}
+		}
+	}
+
+	return filtered, nil
+}
+
+// ListAllMenus ports frmMasterMenu.vb bt_Refresh_Data (all rows in t_menu including web_route & is_web_enabled).
+func (r *BackofficeRepository) ListAllMenus(ctx context.Context) ([]domain.BackofficeMenuItem, error) {
+	query := fmt.Sprintf(`
+		SELECT
+			a.menu_id,
+			a.parent_id,
+			b.menu_name,
+			a.menu_name,
+			a.menu_caption,
+			a.menu_icon,
+			a.menu_url,
+			a.form_name,
+			COALESCE(BTRIM(a.web_route), ''),
+			COALESCE(a.is_web_enabled, true),
+			COALESCE(a.menu_order, 0),
+			%s
+		FROM public.t_menu a
+		LEFT JOIN public.t_menu b ON a.parent_id = b.menu_id
+		ORDER BY a.parent_id NULLS FIRST, COALESCE(a.menu_order, 0) ASC, a.menu_id ASC
+	`, sqlBoolExpr("a.is_active"))
+
+	rows, err := r.pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("list all menus: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]domain.BackofficeMenuItem, 0)
+	for rows.Next() {
+		var m domain.BackofficeMenuItem
+		if err := rows.Scan(
+			&m.MenuID, &m.ParentID, &m.ParentName, &m.MenuName,
+			&m.MenuCaption, &m.MenuIcon, &m.MenuURL, &m.FormName,
+			&m.WebRoute, &m.IsWebEnabled,
+			&m.MenuOrder, &m.IsActive,
+		); err != nil {
+			return nil, err
+		}
+		fk := ExtractFormKey(m.MenuURL, m.FormName)
+		if fk != "" && (m.FormName == nil || strings.TrimSpace(*m.FormName) == "") {
+			fkCopy := fk
+			m.FormName = &fkCopy
+		}
+		if m.WebRoute == "" {
+			m.WebRoute = ResolveMenuWebRoute(fk)
+		}
+		items = append(items, m)
+	}
+	return items, rows.Err()
+}
+
+// UpsertMenu ports frmMasterMenu.vb bt_Save_Data and persists web_route + is_web_enabled in public.t_menu.
+func (r *BackofficeRepository) UpsertMenu(ctx context.Context, in domain.MenuUpsertInput, actor string) (*domain.BackofficeMenuItem, error) {
+	name := strings.TrimSpace(in.MenuName)
+	if name == "" {
+		return nil, fmt.Errorf("%w: menu_name is required", domain.ErrInvalidInput)
+	}
+	formName := strings.TrimSpace(in.FormName)
+	menuURL := strings.TrimSpace(in.MenuURL)
+	if menuURL == "" && formName != "" {
+		menuURL = "Retail." + formName
+	}
+	if formName == "" && menuURL != "" {
+		formName = ExtractFormKey(&menuURL, nil)
+	}
+	webRoute := strings.TrimSpace(in.WebRoute)
+	if webRoute == "" && formName != "" {
+		webRoute = ResolveMenuWebRoute(formName)
+	}
+	isWebEnabled := true
+	if in.IsWebEnabled != nil {
+		isWebEnabled = *in.IsWebEnabled
+	}
+
+	var parentPtr *int64
+	if in.ParentID != nil && *in.ParentID > 0 {
+		parentPtr = in.ParentID
+	}
+
+	var savedID int64
+	if in.MenuID > 0 {
+		savedID = in.MenuID
+		if parentPtr != nil && *parentPtr == in.MenuID {
+			return nil, fmt.Errorf("%w: menu cannot be its own parent", domain.ErrInvalidInput)
+		}
+		tag, err := r.pool.Exec(ctx, `
+			UPDATE public.t_menu
+			SET menu_name = $2,
+			    form_name = NULLIF($3, ''),
+			    menu_url = NULLIF($4, ''),
+			    web_route = NULLIF($5, ''),
+			    is_web_enabled = $6,
+			    parent_id = $7,
+			    menu_order = $8,
+			    is_active = $9,
+			    menu_icon = NULLIF($10, ''),
+			    updated_by = $11,
+			    updated_at = NOW()
+			WHERE menu_id = $1
+		`, in.MenuID, name, formName, menuURL, webRoute, isWebEnabled, parentPtr, in.MenuOrder, in.IsActive, strings.TrimSpace(in.MenuIcon), truncateString(actor, 50))
+		if err != nil {
+			return nil, fmt.Errorf("update t_menu: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil, domain.ErrNotFound
+		}
+	} else {
+		err := r.pool.QueryRow(ctx, `
+			INSERT INTO public.t_menu (menu_name, form_name, menu_url, web_route, is_web_enabled, parent_id, menu_order, is_active, menu_icon, created_by, created_at)
+			VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, NULLIF($9, ''), $10, NOW())
+			RETURNING menu_id
+		`, name, formName, menuURL, webRoute, isWebEnabled, parentPtr, in.MenuOrder, in.IsActive, strings.TrimSpace(in.MenuIcon), truncateString(actor, 50)).Scan(&savedID)
+		if err != nil {
+			return nil, fmt.Errorf("insert t_menu: %w", err)
+		}
+	}
+
+	return &domain.BackofficeMenuItem{
+		MenuID:       savedID,
+		ParentID:     parentPtr,
+		MenuName:     name,
+		FormName:     strPtrNonEmpty(formName),
+		MenuURL:      strPtrNonEmpty(menuURL),
+		WebRoute:     webRoute,
+		IsWebEnabled: isWebEnabled,
+		MenuOrder:    in.MenuOrder,
+		IsActive:     in.IsActive,
+	}, nil
+}
+
+// StandardizeMenus re-normalizes sequential menu_order (1..N) per parent group and fixes canonical parent_id/web_route mappings.
+func (r *BackofficeRepository) StandardizeMenus(ctx context.Context, actor string) (int, error) {
+	canonicalParentByForm := map[string]int64{
+		"frmproduk": 5, "frmmasterkategori": 5, "frmmasterpaketbundling": 5, "frmmasterpaket": 5,
+		"frmprinttagprice": 5, "frmmastermember": 5, "frmmastersuplier": 5, "frmmasterwiraniaga": 5,
+		"frmmasterbank": 5, "frmsettingpayment": 5,
+		"frmmasterpromosinew": 35, "frmmasterevent": 35,
+		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6,
+		"frmdashboard": 7, "frmreportpenjualan": 7, "frmreportpenjualandetail": 7,
+		"frmreportpenjualantotal": 7, "frmreportpenjualanavg": 7, "frmreportprofit": 7,
+		"frmreporthutang": 7, "frmreportstok": 7, "frmhistorystok": 7,
+		"frmmastertenant": 40, "frmmasterentity": 40, "frmmasterbranch": 40, "frmmasteroutlet": 40,
+		"frmsettingtoko": 8, "frmsettingglobal": 8, "frmadminsettingkasir": 8, "frmmasterterminal": 8,
+		"frmsettingcfd": 8, "frmsettingcommunication": 8, "frmsettinghardware": 8, "frmchangepassword": 8,
+		"frmmasteruser": 9, "frmsettingakses": 9, "frmmastermenu": 9, "frmauditlog": 9,
+		"frmsystemlog": 9, "frmqueryconsole": 9, "frmentryupdate": 9, "frmbackupdb": 9, "frmrestoredb": 9,
+	}
+
+	var updated int
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			SELECT menu_id, parent_id, menu_url, form_name, COALESCE(BTRIM(web_route), '')
+			FROM public.t_menu
+			WHERE is_active = TRUE
+			ORDER BY parent_id NULLS FIRST, COALESCE(menu_order, 0) ASC, menu_id ASC
+		`)
+		if err != nil {
+			return err
+		}
+		type rowInfo struct {
+			id     int64
+			parent *int64
+			url    *string
+			form   *string
+			route  string
+		}
+		var list []rowInfo
+		for rows.Next() {
+			var ri rowInfo
+			if err := rows.Scan(&ri.id, &ri.parent, &ri.url, &ri.form, &ri.route); err != nil {
+				rows.Close()
+				return err
+			}
+			list = append(list, ri)
+		}
+		rows.Close()
+
+		byGroup := make(map[int64][]int64)
+		for _, ri := range list {
+			fk := strings.ToLower(ExtractFormKey(ri.url, ri.form))
+			targetParent := ri.parent
+			if fk != "" {
+				if cp, ok := canonicalParentByForm[fk]; ok {
+					cpCopy := cp
+					targetParent = &cpCopy
+				}
+				cleanForm := ExtractFormKey(ri.url, ri.form)
+				cleanURL := "Retail." + cleanForm
+				cleanRoute := ResolveMenuWebRoute(fk)
+				if cleanRoute != "" && !strings.HasPrefix(cleanRoute, "/backoffice/module/") {
+					_, _ = tx.Exec(ctx, `
+						UPDATE public.t_menu
+						SET parent_id = $2, form_name = $3, menu_url = $4, web_route = $5, updated_by = $6, updated_at = NOW()
+						WHERE menu_id = $1
+					`, ri.id, targetParent, cleanForm, cleanURL, cleanRoute, truncateString(actor, 50))
+					updated++
+				}
+			}
+			gKey := int64(0)
+			if targetParent != nil {
+				gKey = *targetParent
+			}
+			byGroup[gKey] = append(byGroup[gKey], ri.id)
+		}
+
+		for _, ids := range byGroup {
+			for idx, mid := range ids {
+				_, _ = tx.Exec(ctx, `UPDATE public.t_menu SET menu_order = $2 WHERE menu_id = $1`, mid, idx+1)
+			}
+		}
+		return nil
+	})
+	return updated, err
+}
+
+// DeleteMenu ports frmMasterMenu.vb bt_Delete_Data atomically (clears child & role access references).
+func (r *BackofficeRepository) DeleteMenu(ctx context.Context, menuID int64) error {
+	return database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		_, _ = tx.Exec(ctx, `DELETE FROM public.t_role_menu_access WHERE menu_id = $1 OR menu_id IN (SELECT menu_id FROM public.t_menu WHERE parent_id = $1)`, menuID)
+		_, _ = tx.Exec(ctx, `DELETE FROM public.t_menu WHERE parent_id = $1`, menuID)
+		tag, err := tx.Exec(ctx, `DELETE FROM public.t_menu WHERE menu_id = $1`, menuID)
+		if err != nil {
+			return fmt.Errorf("delete t_menu: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		return nil
+	})
+}
+
+// GetRoleMenuAccessMatrix ports frmSettingAkses.vb LoadMenuAccess.
+func (r *BackofficeRepository) GetRoleMenuAccessMatrix(ctx context.Context, roleID int64) ([]domain.BackofficeMenuItem, error) {
+	query := fmt.Sprintf(`
+		SELECT
+			m.menu_id,
+			m.parent_id,
+			p.menu_name,
+			m.menu_name,
+			m.menu_url,
+			m.form_name,
+			COALESCE(BTRIM(m.web_route), ''),
+			COALESCE(m.is_web_enabled, true),
+			COALESCE(m.menu_order, 0),
+			%s,
+			COALESCE(r.can_view, false),
+			COALESCE(r.can_add, false),
+			COALESCE(r.can_edit, false),
+			COALESCE(r.can_delete, false)
+		FROM public.t_menu m
+		LEFT JOIN public.t_menu p ON p.menu_id = m.parent_id
+		LEFT JOIN public.t_role_menu_access r ON m.menu_id = r.menu_id AND r.role_id = $1
+		WHERE %s
+		ORDER BY m.parent_id NULLS FIRST, COALESCE(m.menu_order, 0) ASC, m.menu_id ASC
+	`, sqlBoolExpr("m.is_active"), sqlBoolExpr("m.is_active"))
+
+	rows, err := r.pool.Query(ctx, query, roleID)
+	if err != nil {
+		return nil, fmt.Errorf("get role menu access matrix: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]domain.BackofficeMenuItem, 0)
+	for rows.Next() {
+		var m domain.BackofficeMenuItem
+		if err := rows.Scan(
+			&m.MenuID, &m.ParentID, &m.ParentName, &m.MenuName,
+			&m.MenuURL, &m.FormName, &m.WebRoute, &m.IsWebEnabled, &m.MenuOrder, &m.IsActive,
+			&m.CanView, &m.CanAdd, &m.CanEdit, &m.CanDelete,
+		); err != nil {
+			return nil, err
+		}
+		if m.WebRoute == "" {
+			fk := ExtractFormKey(m.MenuURL, m.FormName)
+			m.WebRoute = ResolveMenuWebRoute(fk)
+		}
+		items = append(items, m)
+	}
+	return items, rows.Err()
+}
+
+// SaveRoleMenuAccessMatrix ports frmSettingAkses.vb bt_Save_Data atomically (plus optional access_mode & default_landing).
+func (r *BackofficeRepository) SaveRoleMenuAccessMatrix(ctx context.Context, roleID int64, in domain.SaveRoleMenuAccessInput, actor string) error {
+	return database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if strings.TrimSpace(in.AccessMode) != "" {
+			mode, landing := domain.NormalizeRolePortalMode(
+				roleID,
+				strings.ToUpper(strings.TrimSpace(in.AccessMode)),
+				strings.ToUpper(strings.TrimSpace(in.DefaultLanding)),
+			)
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.t_user_role
+				SET access_mode = $2,
+				    default_landing = $3
+				WHERE role_id = $1
+			`, roleID, mode, landing); err != nil {
+				return fmt.Errorf("update role portal mode: %w", err)
+			}
+		}
+
+		if _, err := tx.Exec(ctx, `DELETE FROM public.t_role_menu_access WHERE role_id = $1`, roleID); err != nil {
+			return fmt.Errorf("clear t_role_menu_access: %w", err)
+		}
+		for _, it := range in.Items {
+			canView := it.CanView || it.CanAdd || it.CanEdit || it.CanDelete
+			if !canView {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO public.t_role_menu_access (role_id, menu_id, can_view, can_add, can_edit, can_delete, created_at, created_by)
+				VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)
+			`, roleID, it.MenuID, canView, it.CanAdd, it.CanEdit, it.CanDelete, truncateString(actor, 50)); err != nil {
+				return fmt.Errorf("insert t_role_menu_access: %w", err)
+			}
+		}
+		return nil
+	})
+}

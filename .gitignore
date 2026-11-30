@@ -31,3 +31,8 @@ backend-go/uploads/*
 !backend-go/uploads/.gitkeep
 web-pos/tsconfig.tsbuildinfo
 *.tsbuildinfo
+# Local backup archives
+*.rar
+*.zip
+*.7z
+*.bak

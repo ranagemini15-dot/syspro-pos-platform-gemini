@@ -1,34 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  ArrowLeftRight,
-  Barcode,
-  Bluetooth,
-  Camera,
-  Clock,
-  CreditCard,
-  LayoutDashboard,
-  LayoutGrid,
-  LogOut,
-  Maximize2,
-  Menu,
-  MessageCircle,
-  Minimize2,
-  Monitor,
-  MonitorOff,
-  Printer,
-  ReceiptText,
-  Search,
-  ShoppingCart,
-  Sparkles,
-  Store,
-  Users,
-  Volume2,
-  VolumeX,
-  Wallet,
-} from 'lucide-react';
+import { AlertTriangle, Barcode, Camera, Clock, Search, Sparkles } from 'lucide-react';
 import { APIError, posApi } from '../lib/api';
 import { broadcastCFDClose } from '../lib/cfdMedia';
 import { formatCurrency } from '../lib/format';
@@ -48,11 +21,16 @@ import { useAuthStore } from '../store/authStore';
 import { useCartStore } from '../store/cartStore';
 import { useThemeStore } from '../store/themeStore';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner';
+import { useCartRepricingSync } from '../hooks/useCartRepricingSync';
 import { BREAKPOINTS, useIsDesktop, useMediaQuery } from '../hooks/useMediaQuery';
 import { useWakeLock } from '../hooks/useWakeLock';
-import { ThemeMenuDropdown } from '../components/layout/ThemeMenuDropdown';
-import { PWAInstallBanner } from '../components/PWAInstallBanner';
 import type { PromoCatalogItem } from '../components/pos/PromoCatalogStrip';
+import { CashierTopBar } from '../components/pos/CashierTopBar';
+import {
+  CashierMobileBottomBar,
+  CashierShortcutFooter,
+  type CashierMobileTab,
+} from '../components/pos/CashierBottomBars';
 import { CashierQuickCatalogPanel, type PosPaketItem } from '../components/pos/CashierQuickCatalogPanel';
 import { CashierCartTablePanel } from '../components/pos/CashierCartTablePanel';
 import { CashierOrderSidebar } from '../components/pos/CashierOrderSidebar';
@@ -176,7 +154,6 @@ export function POSCashierPage() {
   const scanInputRef = useRef<HTMLInputElement>(null);
   const qtyInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const displayWinRef = useRef<Window | null>(null);
-  const hadItemsRef = useRef(false);
 
   const [scanInput, setScanInput] = useState('');
   const [toast, setToast] = useState<{ type: 'info' | 'error' | 'success'; text: string } | null>(null);
@@ -195,7 +172,7 @@ export function POSCashierPage() {
   const isDesktop = useIsDesktop();
   const isTablet = useMediaQuery(BREAKPOINTS.md) && !isDesktop;
   useWakeLock(true);
-  const [mobileTab, setMobileTab] = useState<'keranjang' | 'katalog' | 'detail'>('keranjang');
+  const [mobileTab, setMobileTab] = useState<CashierMobileTab>('keranjang');
   const [showCameraScanner, setShowCameraScanner] = useState(false);
   const [showMobilePrintModal, setShowMobilePrintModal] = useState(false);
   const [showMobileMenuSheet, setShowMobileMenuSheet] = useState(false);
@@ -281,7 +258,7 @@ export function POSCashierPage() {
       setIsOnline(false);
       setToast({
         type: 'info',
-        text: 'Mode Offline aktif â€” transaksi masuk antrean IndexedDB lokal & otomatis tersinkron saat online.',
+        text: 'Mode Offline aktif — transaksi masuk antrean IndexedDB lokal & otomatis tersinkron saat online.',
       });
     };
     window.addEventListener('online', handleOnline);
@@ -548,77 +525,9 @@ export function POSCashierPage() {
   }, [unseenPromoPrompts.length, showPaymentModal, mustOpenSession, customerModalMode, showEventModal]);
 
   // Order-Independent Reactive Cart Repricing
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      if (lines.length === 0) {
-        setPriced(null, null);
-        if (hadItemsRef.current) {
-          hadItemsRef.current = false;
-          void posApi
-            .repriceCart(
-              {
-                kode_pameran: kodePameran,
-                kode_cabang: kodeCabang,
-                terminal_id: terminalId,
-                cust_kode: customer?.kode_customer ?? '',
-                is_employee: isEmployee,
-                employee_discount_percent: employeeDiscountPercent,
-                event_code: eventCode,
-                promo_code: promoCode,
-                items: [],
-              },
-              controller.signal,
-            )
-            .catch(() => { });
-        }
-        return;
-      }
-
-      hadItemsRef.current = true;
-      setIsRepricing(true);
-      try {
-        const result = await posApi.repriceCart(
-          {
-            kode_pameran: kodePameran,
-            kode_cabang: kodeCabang,
-            terminal_id: terminalId,
-            cust_kode: customer?.kode_customer ?? '',
-            is_employee: isEmployee,
-            employee_discount_percent: employeeDiscountPercent,
-            global_discount_percent: globalDiscountPercent,
-            global_discount_amount: globalDiscountAmount,
-            event_code: eventCode,
-            promo_code: promoCode,
-            items: lines.map((l) => ({
-              kode_produk: l.kode_produk,
-              qty: l.qty,
-              override_price: l.override_price,
-              manual_discount_percent: l.manual_discount_percent,
-            })),
-          },
-          controller.signal,
-        );
-        if (!controller.signal.aborted) {
-          setPriced(result, null);
-        }
-      } catch (err) {
-        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-          return;
-        }
-        setPriced(null, err instanceof APIError ? err.message : 'Gagal menghitung ulang keranjang.');
-      } finally {
-        if (!controller.signal.aborted) setIsRepricing(false);
-      }
-    }, 100);
-
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [
+  useCartRepricingSync({
     lines,
-    customer,
+    custKode: customer?.kode_customer ?? '',
     isEmployee,
     employeeDiscountPercent,
     globalDiscountPercent,
@@ -630,7 +539,7 @@ export function POSCashierPage() {
     terminalId,
     setPriced,
     setIsRepricing,
-  ]);
+  });
 
   const tryAddWithStockCheck = useCallback(
     (kodeProduk: string, qty: number, namaProduk: string, qtyAvailable?: number | null) => {
@@ -853,7 +762,7 @@ export function POSCashierPage() {
     const ok = await kickCashDrawer();
     logPosSecurityEvent(
       'CASH_DRAWER_NO_SALE',
-      `Buka laci kasir manual (No-Sale) di ${kodePameran || kodeCabang} â€¢ Terminal ${terminalId} â€¢ Isi keranjang: ${lines.length} baris â€¢ Status bridge: ${ok ? 'OK' : 'Offline'}`,
+      `Buka laci kasir manual (No-Sale) di ${kodePameran || kodeCabang} • Terminal ${terminalId} • Isi keranjang: ${lines.length} baris • Status bridge: ${ok ? 'OK' : 'Offline'}`,
     );
     showToast(ok ? 'success' : 'info', ok ? 'Laci kasir terbuka.' : 'Local Print Bridge (127.0.0.1:9100) belum aktif.');
   };
@@ -892,7 +801,7 @@ export function POSCashierPage() {
         case 'F12':
           if (priced && priced.items.length > 0) {
             if (isEventMode && !eventCode) {
-              showToast('error', 'Mode Event aktif â€” pilih Event penjualan terlebih dahulu.');
+              showToast('error', 'Mode Event aktif — pilih Event penjualan terlebih dahulu.');
               setShowEventModal(true);
             } else if (selectedEventExpired) {
               showToast('error', 'Event terpilih sudah berakhir. Ganti event aktif atau kembali ke mode Store.');
@@ -951,7 +860,7 @@ export function POSCashierPage() {
         if (num !== currentPrice) {
           logPosSecurityEvent(
             'PRICE_OVERRIDE',
-            `Override harga ${kodeProduk}: ${formatCurrency(currentPrice)} â†’ ${formatCurrency(num)} di ${kodePameran || kodeCabang}`,
+            `Override harga ${kodeProduk}: ${formatCurrency(currentPrice)} → ${formatCurrency(num)} di ${kodePameran || kodeCabang}`,
           );
         }
       }
@@ -1122,12 +1031,11 @@ export function POSCashierPage() {
       const storeType = salesTypes.find((st) => !st.is_event) ?? salesTypes[0];
       const eventType = salesTypes.find((st) => st.is_event);
 
-      // Toggle off jika klik ulang event yang sudah terpilih
       if (isEventMode && eventCode === ev.kode_event) {
         if (storeType) {
           setSalesType(storeType.id, storeType.name, false);
         }
-        showToast('info', 'Mode Event dinonaktifkan â€” kembali ke penjualan Store.');
+        showToast('info', 'Mode Event dinonaktifkan — kembali ke penjualan Store.');
         if (isDesktop) scanInputRef.current?.focus();
         return;
       }
@@ -1139,7 +1047,7 @@ export function POSCashierPage() {
       const slot = formatEventTimeSlot(ev);
       showToast(
         'success',
-        `Event aktif: ${ev.nama_event} (${slot})${ev.pic_name ? ` â€¢ PIC: ${ev.pic_name}` : ''}${ev.promotion_name ? ` â€¢ Promo: ${ev.promotion_name}` : ''}`,
+        `Event aktif: ${ev.nama_event} (${slot})${ev.pic_name ? ` • PIC: ${ev.pic_name}` : ''}${ev.promotion_name ? ` • Promo: ${ev.promotion_name}` : ''}`,
       );
       if (isDesktop) scanInputRef.current?.focus();
     },
@@ -1165,12 +1073,12 @@ export function POSCashierPage() {
   const handleOpenCheckout = () => {
     if (!priced || priced.items.length === 0 || isRepricing) return;
     if (isEventMode && !eventCode) {
-      showToast('error', 'Mode Event aktif â€” pilih Event penjualan terlebih dahulu.');
+      showToast('error', 'Mode Event aktif — pilih Event penjualan terlebih dahulu.');
       setShowEventModal(true);
       return;
     }
     if (selectedEventExpired) {
-      showToast('error', 'Event terpilih sudah berakhir â€” pilih Event yang aktif atau kembali ke mode Store.');
+      showToast('error', 'Event terpilih sudah berakhir — pilih Event yang aktif atau kembali ke mode Store.');
       setShowEventModal(true);
       return;
     }
@@ -1179,7 +1087,7 @@ export function POSCashierPage() {
 
   const handleManualOfflineSync = async () => {
     if (!isOnline) {
-      showToast('info', `Offline â€” ${offlineStats.total} transaksi menunggu koneksi internet.`);
+      showToast('info', `Offline — ${offlineStats.total} transaksi menunggu koneksi internet.`);
       return;
     }
     if (offlineStats.conflict > 0) {
@@ -1192,7 +1100,7 @@ export function POSCashierPage() {
     } else if (res.conflicts > 0) {
       showToast('error', `${res.conflicts} transaksi offline gagal validasi server (konflik).`);
     } else {
-      showToast('success', 'Koneksi Online â€¢ Semua data tersinkron.');
+      showToast('success', 'Koneksi Online • Semua data tersinkron.');
     }
   };
 
@@ -1200,254 +1108,47 @@ export function POSCashierPage() {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
-      {/* Top Cockpit Header */}
-      <header className="h-14 bg-slate-900 text-white px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0 border-b border-slate-800 pt-safe">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shrink-0 shadow">
-            <Store className="h-4 w-4 text-white" />
-          </div>
-          <div className="leading-tight hidden md:block">
-            <div className="font-bold text-sm tracking-tight">SYSPro POS</div>
-            <div className="text-[10px] text-slate-400 font-mono">
-              {terminalId} â€¢ {nowClock.toLocaleTimeString('id-ID')}
-            </div>
-          </div>
-
-          {accessibleOutlets.length > 0 && (
-            <select
-              value={activeOutlet?.outlet_id ?? ''}
-              onChange={(e) => {
-                const found = accessibleOutlets.find((o) => String(o.outlet_id) === e.target.value) ?? null;
-                setActiveOutlet(found);
-              }}
-              className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-400 max-w-[135px] sm:max-w-[200px] truncate"
-            >
-              {accessibleOutlets.map((o) => (
-                <option key={o.outlet_id} value={o.outlet_id}>
-                  {o.outlet_code} â€” {o.outlet_name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          {accessiblePameran.length > 0 && (
-            <select
-              value={activePameran?.kode_pameran ?? ''}
-              onChange={(e) => {
-                const found = accessiblePameran.find((p) => p.kode_pameran === e.target.value) ?? null;
-                setActivePameran(found);
-              }}
-              className="rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-400 hidden xl:block"
-            >
-              <option value="">Tanpa Pameran</option>
-              {accessiblePameran.map((p) => (
-                <option key={p.kode_pameran} value={p.kode_pameran}>
-                  Pameran: {p.kode_pameran} â€” {p.nama_pameran}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          <PWAInstallBanner compact />
-
-          <button
-            type="button"
-            onClick={() => setShowQuickCatalog((v) => !v)}
-            title="Toggle Panel Katalog Cepat"
-            className={`hidden lg:flex px-2.5 py-1.5 rounded-lg text-xs font-semibold items-center gap-1.5 transition ${showQuickCatalog ? 'bg-indigo-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-              }`}
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            <span>Katalog</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowCameraScanner(true)}
-            title="Scan Barcode via Kamera HP / Tablet"
-            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs"
-          >
-            <Camera className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Scan</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowMobilePrintModal(true)}
-            title="Pengaturan Printer Bluetooth, Print Bridge LAN & E-Receipt"
-            className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400"
-          >
-            <Bluetooth className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleReprintLast()}
-            disabled={!lastReceipt}
-            title={lastReceipt ? `Cetak ulang ${lastReceipt.kode_penjualan}` : 'Belum ada struk terakhir'}
-            className="hidden md:flex px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-xs font-medium text-slate-200 items-center gap-1.5"
-          >
-            <Printer className="h-3.5 w-3.5 text-emerald-400" />
-            <span className="hidden xl:inline">Struk Terakhir</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowShiftHistoryModal(true)}
-            title="Riwayat Transaksi Shift Hari Ini (F4)"
-            className="hidden md:flex px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-indigo-300 items-center gap-1.5"
-          >
-            <ReceiptText className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Riwayat (F4)</span>
-          </button>
-
-          {lastReceipt && (
-            <button
-              type="button"
-              onClick={() => openWhatsAppReceipt(lastReceiptPhone || customer?.telepon_customer, lastReceipt)}
-              title={`Kirim struk ${lastReceipt.kode_penjualan} via WhatsApp`}
-              className="hidden sm:flex px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/30 text-xs font-semibold text-emerald-300 items-center gap-1"
-            >
-              <MessageCircle className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">WA</span>
-            </button>
-          )}
-
-          {sessionInfo?.has_active_session && (
-            <button
-              type="button"
-              onClick={() => setSessionModalMode('cashflow')}
-              title="Catat Kas Masuk / Kas Keluar / Setor Brankas (t_arus_kas)"
-              className="hidden lg:flex px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-sky-300 items-center gap-1.5"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-              <span>Kas Shift</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void handleManualOfflineSync()}
-            title="Status Koneksi PWA & Antrean Offline IndexedDB"
-            className={`px-2 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 border ${isOnline
-              ? offlineStats.conflict > 0
-                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                : offlineStats.total > 0
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
-                  : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-              : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-              }`}
-          >
-            <span className={`h-2 w-2 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-rose-400 animate-pulse'}`} />
-            <span className="hidden xl:inline">{isOnline ? 'Online' : 'Offline'}</span>
-            {offlineStats.total > 0 && (
-              <span
-                className={`px-1 rounded ${offlineStats.conflict > 0 ? 'bg-rose-500 text-white' : 'bg-amber-500 text-slate-950'
-                  }`}
-              >
-                {offlineStats.total}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSessionModalMode(sessionInfo?.has_active_session ? 'close' : 'open')}
-            className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition ${sessionInfo?.has_active_session
-              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30'
-              : 'bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:bg-amber-500/30'
-              }`}
-          >
-            <Wallet className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">
-              {sessionInfo?.has_active_session ? `Shift #${sessionInfo.session?.id_sesi}` : 'Buka Shift'}
-            </span>
-          </button>
-
-          {showBackofficeShortcut && (
-            <button
-              type="button"
-              onClick={() => navigate('/backoffice')}
-              title="Buka Backoffice"
-              className="hidden lg:flex px-2.5 py-1.5 rounded-lg bg-indigo-600/90 hover:bg-indigo-600 text-xs font-semibold text-white items-center gap-1.5"
-            >
-              <LayoutDashboard className="h-3.5 w-3.5" />
-              <span>Backoffice</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleOpenCustomerDisplay}
-            title="Buka Customer Display (F11)"
-            className="hidden lg:inline-flex p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-400"
-          >
-            <Monitor className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCloseCustomerDisplay()}
-            title="Tutup Customer Display"
-            className="hidden lg:inline-flex p-2 rounded-lg bg-slate-800 hover:bg-rose-600 text-rose-400 hover:text-white transition"
-          >
-            <MonitorOff className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void toggleFullscreen()}
-            title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh (Kiosk)'}
-            className="hidden md:inline-flex p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
-          >
-            {isFullscreen ? (
-              <Minimize2 className="h-3.5 w-3.5 text-amber-400" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMuted((v) => !v)}
-            title={muted ? 'Nyalakan suara scan' : 'Matikan suara scan'}
-            className="hidden lg:inline-flex p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
-          >
-            {muted ? (
-              <VolumeX className="h-3.5 w-3.5 text-rose-400" />
-            ) : (
-              <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
-            )}
-          </button>
-
-          <ThemeMenuDropdown />
-
-          <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-slate-700">
-            <div className="text-right leading-tight">
-              <div className="text-xs font-semibold">{user?.user_name}</div>
-              <div className="text-[10px] text-slate-400">{role?.role_name ?? 'Kasir'}</div>
-            </div>
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Keluar"
-              className="p-2 rounded-lg hover:bg-rose-500/20 text-slate-300 hover:text-rose-300"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowMobileMenuSheet(true)}
-            className="lg:hidden p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
-            aria-label="Menu Kasir Lainnya"
-          >
-            <Menu className="h-4 w-4" />
-          </button>
-        </div>
-      </header>
+      <CashierTopBar
+        terminalId={terminalId}
+        nowClock={nowClock}
+        accessibleOutlets={accessibleOutlets}
+        activeOutlet={activeOutlet}
+        onSelectOutlet={setActiveOutlet}
+        accessiblePameran={accessiblePameran}
+        activePameran={activePameran}
+        onSelectPameran={setActivePameran}
+        showQuickCatalog={showQuickCatalog}
+        onToggleQuickCatalog={() => setShowQuickCatalog((v) => !v)}
+        onOpenCameraScanner={() => setShowCameraScanner(true)}
+        onOpenMobilePrintModal={() => setShowMobilePrintModal(true)}
+        hasLastReceipt={Boolean(lastReceipt)}
+        lastReceiptCode={lastReceipt?.kode_penjualan ?? null}
+        onReprintLast={() => void handleReprintLast()}
+        onOpenShiftHistory={() => setShowShiftHistoryModal(true)}
+        onSendWhatsAppReceipt={() => {
+          if (lastReceipt) openWhatsAppReceipt(lastReceiptPhone || customer?.telepon_customer, lastReceipt);
+        }}
+        hasActiveSession={Boolean(sessionInfo?.has_active_session)}
+        activeSessionId={sessionInfo?.session?.id_sesi ?? null}
+        onOpenCashflowModal={() => setSessionModalMode('cashflow')}
+        onOpenSessionModal={() => setSessionModalMode(sessionInfo?.has_active_session ? 'close' : 'open')}
+        isOnline={isOnline}
+        offlineTotal={offlineStats.total}
+        offlineConflict={offlineStats.conflict}
+        onManualOfflineSync={() => void handleManualOfflineSync()}
+        showBackofficeShortcut={showBackofficeShortcut}
+        onNavigateBackoffice={() => navigate('/backoffice')}
+        onOpenCustomerDisplay={handleOpenCustomerDisplay}
+        onCloseCustomerDisplay={() => void handleCloseCustomerDisplay()}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={() => void toggleFullscreen()}
+        muted={muted}
+        onToggleMuted={() => setMuted((v) => !v)}
+        userName={user?.user_name}
+        roleName={role?.role_name}
+        onLogout={handleLogout}
+        onOpenMobileMenuSheet={() => setShowMobileMenuSheet(true)}
+      />
 
       {/* Main Split Workspace */}
       <div className="flex-1 flex overflow-hidden">
@@ -1573,10 +1274,10 @@ export function POSCashierPage() {
             {toast && (
               <div
                 className={`rounded-xl px-4 py-2 text-xs font-semibold shrink-0 flex items-center justify-between border ${toast.type === 'error'
-                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                  : toast.type === 'success'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                    : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800'
+                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                    : toast.type === 'success'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800'
                   }`}
               >
                 <span>{toast.text}</span>
@@ -1594,7 +1295,7 @@ export function POSCashierPage() {
               <div className="space-y-1.5 shrink-0 max-h-24 overflow-y-auto">
                 {priced.alerts.map((al, idx) => {
                   const tone =
-                    al.type === 'EMPLOYEE_QUOTA'
+                    al.type === 'EMPLOYEE_QUOTA' || al.type === 'TIER_SPLIT'
                       ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800 text-sky-900 dark:text-sky-200'
                       : al.type === 'APPLIED' || al.type === 'CART_BENEFIT'
                         ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
@@ -1717,130 +1418,21 @@ export function POSCashierPage() {
         )}
       </div>
 
-      {/* Mobile & Tablet Sticky Checkout Bar + Bottom Navigation (< lg) */}
-      <div className="lg:hidden bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 shrink-0 pb-safe">
-        {displayItems.length > 0 && (
-          <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-3 border-b border-slate-800">
-            <div className="min-w-0 tabular-nums">
-              <div className="text-[10px] text-slate-400">
-                {totalQty} pcs {customer ? `â€¢ ${customer.nama_customer}` : ''}
-                {(priced?.total_saved ?? 0) > 0 ? ` â€¢ Hemat ${formatCurrency(priced?.total_saved ?? 0)}` : ''}
-              </div>
-              <div className="text-lg font-extrabold leading-tight truncate">
-                {formatCurrency(priced?.grand_total ?? 0)}
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={!priced || priced.items.length === 0 || isRepricing}
-              onClick={handleOpenCheckout}
-              className="rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 disabled:opacity-40 text-slate-950 px-5 py-2.5 text-sm font-extrabold flex items-center gap-1.5 shadow shrink-0"
-            >
-              <CreditCard className="h-4 w-4" />
-              BAYAR
-            </button>
-          </div>
-        )}
+      <CashierMobileBottomBar
+        displayItemsCount={displayItems.length}
+        totalQty={totalQty}
+        customerName={customer?.nama_customer ?? null}
+        totalSaved={priced?.total_saved ?? 0}
+        grandTotal={priced?.grand_total ?? 0}
+        canCheckout={Boolean(priced && priced.items.length > 0 && !isRepricing)}
+        onOpenCheckout={handleOpenCheckout}
+        isTablet={isTablet}
+        mobileTab={mobileTab}
+        onChangeMobileTab={setMobileTab}
+        hasDetailBadge={Boolean(customer || isEventMode || promoCode || heldCount > 0)}
+      />
 
-        <div className={`grid ${isTablet ? 'grid-cols-2' : 'grid-cols-3'} text-[11px] font-bold`}>
-          {!isTablet && (
-            <button
-              type="button"
-              onClick={() => setMobileTab('katalog')}
-              className={`py-2.5 flex flex-col items-center justify-center gap-0.5 transition ${mobileTab === 'katalog'
-                ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/60 dark:bg-indigo-950/30'
-                : 'text-slate-500 dark:text-slate-400'
-                }`}
-            >
-              <LayoutGrid className="h-4 w-4" />
-              <span>Katalog</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setMobileTab('keranjang')}
-            className={`py-2.5 flex flex-col items-center justify-center gap-0.5 relative transition ${(isTablet ? mobileTab !== 'detail' : mobileTab === 'keranjang')
-              ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/60 dark:bg-indigo-950/30'
-              : 'text-slate-500 dark:text-slate-400'
-              }`}
-          >
-            <div className="relative">
-              <ShoppingCart className="h-4 w-4" />
-              {totalQty > 0 && (
-                <span className="absolute -top-1.5 -right-3 px-1.5 rounded-full bg-emerald-600 text-white text-[9px] font-extrabold tabular-nums">
-                  {totalQty}
-                </span>
-              )}
-            </div>
-            <span>{isTablet ? 'Kasir & Katalog' : 'Keranjang'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileTab('detail')}
-            className={`py-2.5 flex flex-col items-center justify-center gap-0.5 relative transition ${mobileTab === 'detail'
-              ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/60 dark:bg-indigo-950/30'
-              : 'text-slate-500 dark:text-slate-400'
-              }`}
-          >
-            <div className="relative">
-              <Users className="h-4 w-4" />
-              {(customer || isEventMode || promoCode || heldCount > 0) && (
-                <span className="absolute -top-0.5 -right-1.5 h-2 w-2 rounded-full bg-amber-500" />
-              )}
-            </div>
-            <span>Member &amp; Promo</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Shortcut Legend Footer (Desktop Only) */}
-      <footer className="hidden lg:flex h-8 bg-slate-200/90 dark:bg-slate-900 border-t border-slate-300 dark:border-slate-800 px-4 items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 shrink-0">
-        <div className="flex items-center gap-3 overflow-x-auto">
-          <span>
-            <kbd className="font-mono font-bold">F2</kbd> Scan
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F3</kbd> Cari Produk
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F4</kbd> Riwayat
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F6</kbd> Member
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F7</kbd> Karyawan
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F8</kbd> Hold
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F9</kbd> Recall
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F10</kbd> Shift
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F11</kbd> Display
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">F12</kbd> Bayar
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">â†‘â†“/Q/Del</kbd> Baris
-          </span>
-          <span>
-            <kbd className="font-mono font-bold">Ctrl+K</kbd> Menu Cepat
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={resetCartAndDisplay}
-          className="text-rose-600 dark:text-rose-400 hover:underline font-semibold shrink-0 ml-2"
-        >
-          Reset Keranjang
-        </button>
-      </footer>
+      <CashierShortcutFooter onResetCart={resetCartAndDisplay} />
 
       {/* Lazy-Loaded Modals */}
       <Suspense fallback={null}>
@@ -1904,7 +1496,7 @@ export function POSCashierPage() {
               const slot = formatEventTimeSlot(ev);
               showToast(
                 'success',
-                `Event aktif: ${ev.nama_event} (${slot})${ev.pic_name ? ` â€¢ PIC: ${ev.pic_name}` : ''}${ev.promotion_name ? ` â€¢ Promo: ${ev.promotion_name}` : ''}`,
+                `Event aktif: ${ev.nama_event} (${slot})${ev.pic_name ? ` • PIC: ${ev.pic_name}` : ''}${ev.promotion_name ? ` • Promo: ${ev.promotion_name}` : ''}`,
               );
             }}
             onRefreshEvents={() => void refetchSalesContext()}
@@ -1992,7 +1584,7 @@ export function POSCashierPage() {
               setShowPaymentModal(false);
               clearCart();
               void refetchSession();
-              showToast('success', 'Transaksi selesai â€” siap melayani pelanggan berikutnya.');
+              showToast('success', 'Transaksi selesai — siap melayani pelanggan berikutnya.');
               scanInputRef.current?.focus();
             }}
             onClose={() => setShowPaymentModal(false)}

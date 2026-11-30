@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"syspro-pos/backend/internal/domain"
@@ -101,7 +102,7 @@ func (s *SessionService) OpenSession(ctx context.Context, userID int64, input Op
 	if branchCode == "" {
 		return nil, fmt.Errorf("%w: kode_cabang is required", domain.ErrInvalidInput)
 	}
-	if input.ModalAwal < 0 {
+	if input.ModalAwal < 0 || math.IsNaN(input.ModalAwal) || math.IsInf(input.ModalAwal, 0) {
 		return nil, fmt.Errorf("%w: modal_awal cannot be negative", domain.ErrInvalidInput)
 	}
 
@@ -117,7 +118,7 @@ func (s *SessionService) CloseSession(
 	if actor == nil {
 		return nil, domain.ErrForbidden
 	}
-	if input.TotalUangFisik < 0 {
+	if input.TotalUangFisik < 0 || math.IsNaN(input.TotalUangFisik) || math.IsInf(input.TotalUangFisik, 0) {
 		return nil, fmt.Errorf("%w: total_uang_fisik cannot be negative", domain.ErrInvalidInput)
 	}
 
@@ -173,15 +174,33 @@ func (s *SessionService) RecordCashFlow(ctx context.Context, userID int64, input
 	if !ok {
 		return nil, fmt.Errorf("%w: cash flow recording not supported", domain.ErrInvalidInput)
 	}
-	targetID := input.IDSesi
+
 	branch := strings.TrimSpace(input.KodeCabang)
-	if targetID <= 0 && branch != "" {
-		if active, err := s.sessionRepo.FindActiveSession(ctx, userID, branch); err == nil && active != nil {
-			targetID = active.IDSesi
-		}
-	}
 	if branch == "" {
 		return nil, fmt.Errorf("%w: kode_cabang wajib diisi", domain.ErrInvalidInput)
 	}
-	return prov.RecordCashFlow(ctx, targetID, branch, input.JenisTransaksi, input.Kategori, input.Jumlah, input.Keterangan)
+
+	jenis := strings.ToUpper(strings.TrimSpace(input.JenisTransaksi))
+	if jenis != "MASUK" && jenis != "KELUAR" {
+		return nil, fmt.Errorf("%w: jenis_transaksi harus MASUK atau KELUAR", domain.ErrInvalidInput)
+	}
+	if input.Jumlah <= 0 || math.IsNaN(input.Jumlah) || math.IsInf(input.Jumlah, 0) {
+		return nil, fmt.Errorf("%w: jumlah arus kas harus lebih besar dari 0", domain.ErrInvalidInput)
+	}
+
+	targetID := input.IDSesi
+	if targetID <= 0 {
+		active, err := s.sessionRepo.FindActiveSession(ctx, userID, branch)
+		if err != nil {
+			return nil, fmt.Errorf("%w: tidak ada sesi kasir aktif untuk mencatat kas masuk/keluar", domain.ErrNotFound)
+		}
+		if active != nil {
+			targetID = active.IDSesi
+		}
+	}
+	if targetID <= 0 {
+		return nil, fmt.Errorf("%w: id_sesi aktif wajib tersedia", domain.ErrInvalidInput)
+	}
+
+	return prov.RecordCashFlow(ctx, targetID, branch, jenis, strings.TrimSpace(input.Kategori), input.Jumlah, strings.TrimSpace(input.Keterangan))
 }

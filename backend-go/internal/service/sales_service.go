@@ -77,7 +77,8 @@ func NewSalesService(
 
 // CreateFinalSale deterministically reprices the cart server-side, applies automatic Cash-Only Rounding
 // strictly for cash payment components (keeping QRIS/Transfer/Card/Deduksi exact to Rp 1),
-// validates payment sufficiency, persists atomically into PostgreSQL, and broadcasts TX_DONE.
+// validates payment sufficiency & employee payroll eligibility strictly against DB truth,
+// persists atomically into PostgreSQL, and broadcasts TX_DONE.
 func (s *SalesService) CreateFinalSale(
 	ctx context.Context,
 	actor *domain.AuthClaims,
@@ -89,6 +90,13 @@ func (s *SalesService) CreateFinalSale(
 	}
 	if len(input.Items) == 0 {
 		return nil, domain.ErrEmptyCart
+	}
+
+	// Tolak leg pembayaran bernilai <= 0 sebelum kalkulasi uang berjalan
+	for i, leg := range input.Payments {
+		if leg.Amount <= 0 || math.IsNaN(leg.Amount) || math.IsInf(leg.Amount, 0) {
+			return nil, fmt.Errorf("%w: nominal metode pembayaran ke-%d harus lebih besar dari 0", domain.ErrInvalidInput, i+1)
+		}
 	}
 
 	priced, err := s.repricing.Reprice(ctx, domain.RepriceCartInput{
@@ -157,12 +165,30 @@ func (s *SalesService) CreateFinalSale(
 		primaryMethod = domain.PaymentMethodCash
 	}
 
+	paymentsForSave := make([]domain.SalePaymentInput, len(input.Payments))
+	copy(paymentsForSave, input.Payments)
+
+	// Enforce payroll deduction (Deduksi / Potong Gaji) strictly against DB t_customer.is_employee = true.
+	usesDeduksi := isDeduksiPaymentMethod(primaryMethod)
+	for _, leg := range paymentsForSave {
+		if isDeduksiPaymentMethod(leg.PaymentMethod) {
+			usesDeduksi = true
+			break
+		}
+	}
+	if usesDeduksi {
+		isEmpCustomer := priced.Customer != nil && priced.Customer.IsEmployee
+		if strings.TrimSpace(input.CustKode) == "" || !isEmpCustomer {
+			return nil, fmt.Errorf("%w: pembayaran Deduksi (Potong Gaji) wajib memilih pelanggan berstatus Karyawan terdaftar di master", domain.ErrInvalidInput)
+		}
+	}
+
 	// Cash-Only Rounding: pembulatan otomatis khusus porsi Tunai; Non-Tunai tetap eksak sampai Rp 1.
 	exactTotal := math.Round(priced.GrandTotal)
 	hasCashLeg := false
 	nonCashSum := 0.0
-	if len(input.Payments) > 0 {
-		for _, leg := range input.Payments {
+	if len(paymentsForSave) > 0 {
+		for _, leg := range paymentsForSave {
 			if isCashPaymentMethod(leg.PaymentMethod) {
 				hasCashLeg = true
 			} else {
@@ -181,19 +207,14 @@ func (s *SalesService) CreateFinalSale(
 			rMode, rUnit = s.repricing.ResolveCashRounding(ctx, input.KodePameran, input.KodeCabang)
 		}
 		rawCashDue := math.Max(0, exactTotal-nonCashSum)
-		roundedCashDue, rDiff := applyCashRounding(rawCashDue, rMode, rUnit)
+		_, rDiff := applyCashRounding(rawCashDue, rMode, rUnit)
 		roundingAmount = rDiff
-		finalGrandTotal = roundMoney(nonCashSum + roundedCashDue)
+		finalGrandTotal = roundMoney(exactTotal + rDiff)
 	}
 	priced.RoundingAmount = roundingAmount
 	priced.GrandTotal = finalGrandTotal
 
-	paymentsForSave := make([]domain.SalePaymentInput, len(input.Payments))
-	copy(paymentsForSave, input.Payments)
-	if len(paymentsForSave) == 1 && isCashPaymentMethod(paymentsForSave[0].PaymentMethod) {
-		paymentsForSave[0].Amount = finalGrandTotal
-	}
-
+	// Hitung total pembayaran aktual SEBELUM normalisasi leg tunai agar kurang bayar tidak pernah lolos.
 	totalPaid := input.Uang
 	if len(paymentsForSave) > 0 {
 		var legsSum float64
@@ -208,7 +229,20 @@ func (s *SalesService) CreateFinalSale(
 		return nil, fmt.Errorf("%w: paid %.2f < grand_total %.2f", domain.ErrInsufficientPayment, totalPaid, priced.GrandTotal)
 	}
 
+	// Setelah validasi kecukupan bayar lulus, simpan nominal settlement bersih pada single cash leg.
+	if len(paymentsForSave) == 1 && isCashPaymentMethod(paymentsForSave[0].PaymentMethod) {
+		paymentsForSave[0].Amount = finalGrandTotal
+	}
+
 	change := roundMoney(totalPaid - priced.GrandTotal)
+	// Pure payroll deduction never returns cash change.
+	if usesDeduksi && len(paymentsForSave) <= 1 && isDeduksiPaymentMethod(primaryMethod) {
+		totalPaid = priced.GrandTotal
+		change = 0
+		if len(paymentsForSave) == 1 {
+			paymentsForSave[0].Amount = priced.GrandTotal
+		}
+	}
 
 	custName := strings.TrimSpace(input.CustName)
 	custPhone := strings.TrimSpace(input.CustPhone)
@@ -224,26 +258,6 @@ func (s *SalesService) CreateFinalSale(
 	deviceID := strings.TrimSpace(input.DeviceID)
 	if deviceID == "" {
 		deviceID = strings.TrimSpace(input.TerminalID)
-	}
-
-	// Enforce payroll deduction (Deduksi / Potong Gaji) strictly for employees (t_customer.is_employee = true).
-	usesDeduksi := isDeduksiPaymentMethod(primaryMethod)
-	for _, leg := range paymentsForSave {
-		if isDeduksiPaymentMethod(leg.PaymentMethod) {
-			usesDeduksi = true
-			break
-		}
-	}
-	if usesDeduksi {
-		isEmpCustomer := priced.Customer != nil && priced.Customer.IsEmployee
-		if strings.TrimSpace(input.CustKode) == "" || (!isEmpCustomer && !input.IsEmployee) {
-			return nil, fmt.Errorf("%w: pembayaran Deduksi (Potong Gaji) wajib memilih pelanggan berstatus Karyawan (NIK/Kode Karyawan)", domain.ErrInvalidInput)
-		}
-		// Pure payroll deduction never returns cash change.
-		if len(paymentsForSave) <= 1 && isDeduksiPaymentMethod(primaryMethod) {
-			totalPaid = priced.GrandTotal
-			change = 0
-		}
 	}
 
 	txResult, err := s.salesRepo.CreateFinalSale(ctx, domain.SaveSaleParams{
@@ -347,6 +361,7 @@ func (s *SalesService) CreateHoldSale(ctx context.Context, actor *domain.AuthCla
 		KodeSalesType: input.KodeSalesType,
 		EventCode:     input.EventCode,
 		PromoCodeID:   priced.AppliedPromoID,
+		PicEventID:    input.PicEventID,
 		CustKode:      input.CustKode,
 		CustName:      custName,
 		CustPhone:     custPhone,

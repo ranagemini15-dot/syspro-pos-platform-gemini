@@ -281,7 +281,7 @@ export function POSCashierPage() {
       setIsOnline(false);
       setToast({
         type: 'info',
-        text: 'Mode Offline aktif — transaksi masuk antrean IndexedDB lokal & otomatis tersinkron saat online.',
+        text: 'Mode Offline aktif â€” transaksi masuk antrean IndexedDB lokal & otomatis tersinkron saat online.',
       });
     };
     window.addEventListener('online', handleOnline);
@@ -853,7 +853,7 @@ export function POSCashierPage() {
     const ok = await kickCashDrawer();
     logPosSecurityEvent(
       'CASH_DRAWER_NO_SALE',
-      `Buka laci kasir manual (No-Sale) di ${kodePameran || kodeCabang} • Terminal ${terminalId} • Isi keranjang: ${lines.length} baris • Status bridge: ${ok ? 'OK' : 'Offline'}`,
+      `Buka laci kasir manual (No-Sale) di ${kodePameran || kodeCabang} â€¢ Terminal ${terminalId} â€¢ Isi keranjang: ${lines.length} baris â€¢ Status bridge: ${ok ? 'OK' : 'Offline'}`,
     );
     showToast(ok ? 'success' : 'info', ok ? 'Laci kasir terbuka.' : 'Local Print Bridge (127.0.0.1:9100) belum aktif.');
   };
@@ -892,7 +892,7 @@ export function POSCashierPage() {
         case 'F12':
           if (priced && priced.items.length > 0) {
             if (isEventMode && !eventCode) {
-              showToast('error', 'Mode Event aktif — pilih Event penjualan terlebih dahulu.');
+              showToast('error', 'Mode Event aktif â€” pilih Event penjualan terlebih dahulu.');
               setShowEventModal(true);
             } else if (selectedEventExpired) {
               showToast('error', 'Event terpilih sudah berakhir. Ganti event aktif atau kembali ke mode Store.');
@@ -951,7 +951,7 @@ export function POSCashierPage() {
         if (num !== currentPrice) {
           logPosSecurityEvent(
             'PRICE_OVERRIDE',
-            `Override harga ${kodeProduk}: ${formatCurrency(currentPrice)} → ${formatCurrency(num)} di ${kodePameran || kodeCabang}`,
+            `Override harga ${kodeProduk}: ${formatCurrency(currentPrice)} â†’ ${formatCurrency(num)} di ${kodePameran || kodeCabang}`,
           );
         }
       }
@@ -1127,7 +1127,7 @@ export function POSCashierPage() {
         if (storeType) {
           setSalesType(storeType.id, storeType.name, false);
         }
-        showToast('info', 'Mode Event dinonaktifkan — kembali ke penjualan Store.');
+        showToast('info', 'Mode Event dinonaktifkan â€” kembali ke penjualan Store.');
         if (isDesktop) scanInputRef.current?.focus();
         return;
       }
@@ -1139,7 +1139,7 @@ export function POSCashierPage() {
       const slot = formatEventTimeSlot(ev);
       showToast(
         'success',
-        `Event aktif: ${ev.nama_event} (${slot})${ev.pic_name ? ` • PIC: ${ev.pic_name}` : ''}${ev.promotion_name ? ` • Promo: ${ev.promotion_name}` : ''}`,
+        `Event aktif: ${ev.nama_event} (${slot})${ev.pic_name ? ` â€¢ PIC: ${ev.pic_name}` : ''}${ev.promotion_name ? ` â€¢ Promo: ${ev.promotion_name}` : ''}`,
       );
       if (isDesktop) scanInputRef.current?.focus();
     },
@@ -1165,12 +1165,12 @@ export function POSCashierPage() {
   const handleOpenCheckout = () => {
     if (!priced || priced.items.length === 0 || isRepricing) return;
     if (isEventMode && !eventCode) {
-      showToast('error', 'Mode Event aktif — pilih Event penjualan terlebih dahulu.');
+      showToast('error', 'Mode Event aktif â€” pilih Event penjualan terlebih dahulu.');
       setShowEventModal(true);
       return;
     }
     if (selectedEventExpired) {
-      showToast('error', 'Event terpilih sudah berakhir — pilih Event yang aktif atau kembali ke mode Store.');
+      showToast('error', 'Event terpilih sudah berakhir â€” pilih Event yang aktif atau kembali ke mode Store.');
       setShowEventModal(true);
       return;
     }
@@ -1179,7 +1179,7 @@ export function POSCashierPage() {
 
   const handleManualOfflineSync = async () => {
     if (!isOnline) {
-      showToast('info', `Offline — ${offlineStats.total} transaksi menunggu koneksi internet.`);
+      showToast('info', `Offline â€” ${offlineStats.total} transaksi menunggu koneksi internet.`);
       return;
     }
     if (offlineStats.conflict > 0) {
@@ -1192,7 +1192,7 @@ export function POSCashierPage() {
     } else if (res.conflicts > 0) {
       showToast('error', `${res.conflicts} transaksi offline gagal validasi server (konflik).`);
     } else {
-      showToast('success', 'Koneksi Online • Semua data tersinkron.');
+      showToast('success', 'Koneksi Online â€¢ Semua data tersinkron.');
     }
   };
 
@@ -1209,7 +1209,7 @@ export function POSCashierPage() {
           <div className="leading-tight hidden md:block">
             <div className="font-bold text-sm tracking-tight">SYSPro POS</div>
             <div className="text-[10px] text-slate-400 font-mono">
-              {terminalId} • {nowClock.toLocaleTimeString('id-ID')}
+              {terminalId} â€¢ {nowClock.toLocaleTimeString('id-ID')}
             </div>
           </div>
 
@@ -1224,7 +1224,7 @@ export function POSCashierPage() {
             >
               {accessibleOutlets.map((o) => (
                 <option key={o.outlet_id} value={o.outlet_id}>
-                  {o.outlet_code} — {o.outlet_name}
+                  {o.outlet_code} â€” {o.outlet_name}
                 </option>
               ))}
             </select>
@@ -1242,7 +1242,7 @@ export function POSCashierPage() {
               <option value="">Tanpa Pameran</option>
               {accessiblePameran.map((p) => (
                 <option key={p.kode_pameran} value={p.kode_pameran}>
-                  Pameran: {p.kode_pameran} — {p.nama_pameran}
+                  Pameran: {p.kode_pameran} â€” {p.nama_pameran}
                 </option>
               ))}
             </select>
@@ -1723,8 +1723,8 @@ export function POSCashierPage() {
           <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-3 border-b border-slate-800">
             <div className="min-w-0 tabular-nums">
               <div className="text-[10px] text-slate-400">
-                {totalQty} pcs {customer ? `• ${customer.nama_customer}` : ''}
-                {(priced?.total_saved ?? 0) > 0 ? ` • Hemat ${formatCurrency(priced?.total_saved ?? 0)}` : ''}
+                {totalQty} pcs {customer ? `â€¢ ${customer.nama_customer}` : ''}
+                {(priced?.total_saved ?? 0) > 0 ? ` â€¢ Hemat ${formatCurrency(priced?.total_saved ?? 0)}` : ''}
               </div>
               <div className="text-lg font-extrabold leading-tight truncate">
                 {formatCurrency(priced?.grand_total ?? 0)}
@@ -1827,7 +1827,7 @@ export function POSCashierPage() {
             <kbd className="font-mono font-bold">F12</kbd> Bayar
           </span>
           <span>
-            <kbd className="font-mono font-bold">↑↓/Q/Del</kbd> Baris
+            <kbd className="font-mono font-bold">â†‘â†“/Q/Del</kbd> Baris
           </span>
           <span>
             <kbd className="font-mono font-bold">Ctrl+K</kbd> Menu Cepat
@@ -1904,7 +1904,7 @@ export function POSCashierPage() {
               const slot = formatEventTimeSlot(ev);
               showToast(
                 'success',
-                `Event aktif: ${ev.nama_event} (${slot})${ev.pic_name ? ` • PIC: ${ev.pic_name}` : ''}${ev.promotion_name ? ` • Promo: ${ev.promotion_name}` : ''}`,
+                `Event aktif: ${ev.nama_event} (${slot})${ev.pic_name ? ` â€¢ PIC: ${ev.pic_name}` : ''}${ev.promotion_name ? ` â€¢ Promo: ${ev.promotion_name}` : ''}`,
               );
             }}
             onRefreshEvents={() => void refetchSalesContext()}
@@ -1992,7 +1992,7 @@ export function POSCashierPage() {
               setShowPaymentModal(false);
               clearCart();
               void refetchSession();
-              showToast('success', 'Transaksi selesai — siap melayani pelanggan berikutnya.');
+              showToast('success', 'Transaksi selesai â€” siap melayani pelanggan berikutnya.');
               scanInputRef.current?.focus();
             }}
             onClose={() => setShowPaymentModal(false)}

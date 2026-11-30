@@ -149,6 +149,9 @@ type DiscountRuleUpsertInput struct {
 	StartTime              string   `json:"discount_start_time"`
 	EndTime                string   `json:"discount_end_time"`
 	ExcludedTargets        []string `json:"excluded_targets"`
+	Tier2TriggerType       string   `json:"tier2_trigger_type"`
+	Tier2TriggerValue      float64  `json:"tier2_trigger_value"`
+	Tier2ApplyMode         string   `json:"tier2_apply_mode"`
 	IsActive               bool     `json:"is_active"`
 }
 

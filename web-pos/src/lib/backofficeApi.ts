@@ -106,6 +106,15 @@ export interface PenjualanPameranListResult {
   sum_grand_total: number;
 }
 
+export type Tier2TriggerType =
+  | 'none'
+  | 'qty_exceeds'
+  | 'qty_history_quota'
+  | 'amount_lte'
+  | 'amount_gt';
+
+export type Tier2ApplyMode = 'slab' | 'override';
+
 export interface DiscountRuleItem {
   discount_id: number;
   discount_name: string;
@@ -135,6 +144,9 @@ export interface DiscountRuleItem {
   discount_start_time?: string | null;
   discount_end_time?: string | null;
   excluded_targets?: string[];
+  tier2_trigger_type?: Tier2TriggerType | string;
+  tier2_trigger_value?: number;
+  tier2_apply_mode?: Tier2ApplyMode | string;
 }
 
 export interface EventItem {
@@ -896,6 +908,9 @@ export const backofficeApi = {
     discount_start_time?: string;
     discount_end_time?: string;
     excluded_targets?: string[];
+    tier2_trigger_type?: Tier2TriggerType;
+    tier2_trigger_value?: number;
+    tier2_apply_mode?: Tier2ApplyMode;
     is_active: boolean;
   }) =>
     boFetch<DiscountRuleItem>('/api/v1/backoffice/promos', {

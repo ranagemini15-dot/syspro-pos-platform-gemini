@@ -33,6 +33,9 @@ type DiscountRule struct {
 	StartTime              *string    `json:"discount_start_time,omitempty"`
 	EndTime                *string    `json:"discount_end_time,omitempty"`
 	ExcludedTargets        []string   `json:"excluded_targets,omitempty"`
+	Tier2TriggerType       string     `json:"tier2_trigger_type,omitempty"`
+	Tier2TriggerValue      float64    `json:"tier2_trigger_value,omitempty"`
+	Tier2ApplyMode         string     `json:"tier2_apply_mode,omitempty"`
 	LinkedProductIDs       []string   `json:"linked_product_ids,omitempty"`
 	BogoProductID          *string    `json:"bogo_product_id,omitempty"`
 }

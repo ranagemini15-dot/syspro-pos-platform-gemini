@@ -723,6 +723,28 @@ func (r *BackofficeRepository) UpsertOutlet(ctx context.Context, in domain.Outle
 	return oRepo.FindByCodeOrID(ctx, code, &outletID)
 }
 
+func normalizeDiscountTier2Trigger(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "qty_exceeds":
+		return "qty_exceeds"
+	case "qty_history_quota":
+		return "qty_history_quota"
+	case "amount_lte":
+		return "amount_lte"
+	case "amount_gt":
+		return "amount_gt"
+	default:
+		return "none"
+	}
+}
+
+func normalizeDiscountTier2Mode(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "override") {
+		return "override"
+	}
+	return "slab"
+}
+
 func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.DiscountRule, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT
@@ -758,7 +780,10 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 			dr.discount_end_date,
 			dr.discount_start_time::text,
 			dr.discount_end_time::text,
-			COALESCE(dr.excluded_targets, '[]'::jsonb)::text
+			COALESCE(dr.excluded_targets, '[]'::jsonb)::text,
+			COALESCE(dr.tier2_trigger_type, 'none'),
+			COALESCE(dr.tier2_trigger_value, 0)::float8,
+			COALESCE(dr.tier2_apply_mode, 'slab')
 		FROM public.t_discount_rules dr
 		ORDER BY COALESCE(dr.priority, 1) ASC, dr.discount_id DESC
 		LIMIT 150
@@ -780,6 +805,7 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 			&dr.UsageLimit, &dr.UsedCount, &dr.CustomerGroup,
 			&dr.DiscountDay, &dr.IsStackable, &dr.Priority, &dr.IsActive,
 			&dr.StartDate, &dr.EndDate, &dr.StartTime, &dr.EndTime, &excludedText,
+			&dr.Tier2TriggerType, &dr.Tier2TriggerValue, &dr.Tier2ApplyMode,
 		); err != nil {
 			return nil, fmt.Errorf("scan t_discount_rules: %w", err)
 		}
@@ -827,6 +853,23 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 	}
 	excludedJSON, _ := json.Marshal(excluded)
 
+	tier2TriggerType := normalizeDiscountTier2Trigger(in.Tier2TriggerType)
+	tier2ApplyMode := normalizeDiscountTier2Mode(in.Tier2ApplyMode)
+	tier2TriggerValue := in.Tier2TriggerValue
+	if strings.EqualFold(strings.TrimSpace(in.DiscountType), "buy_x_get_y") || in.SecondaryDiscountValue <= 0 {
+		tier2TriggerType = "none"
+		tier2TriggerValue = 0
+		tier2ApplyMode = "slab"
+	} else {
+		if tier2TriggerType == "none" && (in.IsEmployeeOnly || strings.EqualFold(custGroup, "employee")) {
+			tier2TriggerType = "qty_history_quota"
+		}
+		if (tier2TriggerType == "qty_exceeds" || tier2TriggerType == "qty_history_quota") &&
+			tier2TriggerValue <= 0 && in.MaxQuantity != nil && *in.MaxQuantity > 0 {
+			tier2TriggerValue = float64(*in.MaxQuantity)
+		}
+	}
+
 	var id int64
 	if in.DiscountID > 0 {
 		tag, err := r.pool.Exec(ctx, `
@@ -854,8 +897,11 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			    discount_start_time      = NULLIF($22, '')::time,
 			    discount_end_time        = NULLIF($23, '')::time,
 			    excluded_targets         = $24::jsonb,
-			    is_active                = $25,
-			    updated_by               = $26,
+			    tier2_trigger_type       = $25,
+			    tier2_trigger_value      = $26,
+			    tier2_apply_mode         = $27,
+			    is_active                = $28,
+			    updated_by               = $29,
 			    updated_at               = NOW()
 			WHERE discount_id = $1
 		`,
@@ -883,6 +929,9 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			strings.TrimSpace(in.StartTime),
 			strings.TrimSpace(in.EndTime),
 			string(excludedJSON),
+			tier2TriggerType,
+			tier2TriggerValue,
+			tier2ApplyMode,
 			in.IsActive,
 			truncateString(actor, 50),
 		)
@@ -901,7 +950,8 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 				applies_to, target_id, is_employee_only, is_first_purchase, discount_code,
 				usage_limit, customer_group, discount_day, is_stackable, priority,
 				discount_start_date, discount_end_date, discount_start_time, discount_end_time,
-				excluded_targets, is_active, created_by
+				excluded_targets, tier2_trigger_type, tier2_trigger_value, tier2_apply_mode,
+				is_active, created_by
 			)
 			VALUES (
 				$1, $2, $3, $4,
@@ -909,7 +959,8 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 				$9, NULLIF($10, ''), $11, $12, NULLIF($13, ''),
 				$14, $15, $16, $17, $18,
 				NULLIF($19, '')::date, NULLIF($20, '')::date, NULLIF($21, '')::time, NULLIF($22, '')::time,
-				$23::jsonb, $24, $25
+				$23::jsonb, $24, $25, $26,
+				$27, $28
 			)
 			RETURNING discount_id
 		`,
@@ -936,6 +987,9 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			strings.TrimSpace(in.StartTime),
 			strings.TrimSpace(in.EndTime),
 			string(excludedJSON),
+			tier2TriggerType,
+			tier2TriggerValue,
+			tier2ApplyMode,
 			in.IsActive,
 			truncateString(actor, 50),
 		).Scan(&id)
@@ -963,6 +1017,9 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 		Priority:               priority,
 		IsActive:               in.IsActive,
 		ExcludedTargets:        excluded,
+		Tier2TriggerType:       tier2TriggerType,
+		Tier2TriggerValue:      tier2TriggerValue,
+		Tier2ApplyMode:         tier2ApplyMode,
 	}, nil
 }
 

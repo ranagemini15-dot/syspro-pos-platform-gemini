@@ -84,6 +84,9 @@ func (r *PromoRepository) FindActiveDiscountRules(
 			to_char(dr.discount_start_time, 'HH24:MI:SS'),
 			to_char(dr.discount_end_time, 'HH24:MI:SS'),
 			COALESCE(dr.excluded_targets, '[]'::jsonb),
+			COALESCE(dr.tier2_trigger_type, 'none'),
+			COALESCE(dr.tier2_trigger_value, 0)::float8,
+			COALESCE(dr.tier2_apply_mode, 'slab'),
 			COALESCE((
 				SELECT ARRAY_AGG(DISTINCT pp.product_id)
 				FROM public.t_promotion_products pp
@@ -226,6 +229,9 @@ func (r *PromoRepository) FindActiveDiscountRules(
 			&rule.StartTime,
 			&rule.EndTime,
 			&excludedRaw,
+			&rule.Tier2TriggerType,
+			&rule.Tier2TriggerValue,
+			&rule.Tier2ApplyMode,
 			&rule.LinkedProductIDs,
 			&rule.BogoProductID,
 		); err != nil {

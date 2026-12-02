@@ -7,6 +7,26 @@ export interface LocalCartLine extends CartItemInput {
   qty_available?: number | null;
 }
 
+function consolidateQty(lines: LocalCartLine[], kodeProduk: string, nextQty: number): LocalCartLine[] {
+  const cleanQty = Math.round(nextQty * 1000) / 1000;
+  if (cleanQty <= 0) {
+    return lines.filter((l) => l.kode_produk !== kodeProduk);
+  }
+  let replaced = false;
+  const result: LocalCartLine[] = [];
+  for (const line of lines) {
+    if (line.kode_produk === kodeProduk && !line.is_promo_bonus) {
+      if (!replaced) {
+        result.push({ ...line, qty: cleanQty });
+        replaced = true;
+      }
+    } else {
+      result.push(line);
+    }
+  }
+  return result;
+}
+
 interface CartState {
   lines: LocalCartLine[];
   customer: Customer | null;
@@ -32,6 +52,7 @@ interface CartState {
   lastReceipt: ReceiptPayload | null;
 
   addItem: (kodeProduk: string, qty: number, namaProduk?: string, qtyAvailable?: number | null) => void;
+  adjustQty: (kodeProduk: string, delta: number) => void;
   updateQty: (kodeProduk: string, qty: number) => void;
   removeItem: (kodeProduk: string) => void;
   setOverridePrice: (kodeProduk: string, price: number) => void;
@@ -57,134 +78,153 @@ export const useCartStore = create<CartState>()(
   persist(
     (set) => ({
       lines: [],
-  customer: null,
-  isEmployee: false,
-  employeeDiscountPercent: 0,
-  globalDiscountPercent: 0,
-  globalDiscountAmount: 0,
-
-  salesTypeId: 18,
-  salesTypeName: 'Store',
-  isEventMode: false,
-  selectedEvent: null,
-  picEventId: null,
-  picEventName: '',
-  eventCode: '',
-  promoCode: '',
-
-  notes: '',
-  priced: null,
-  isRepricing: false,
-  repriceError: null,
-  lastReceipt: null,
-
-  addItem: (kodeProduk, qty, namaProduk, qtyAvailable) =>
-    set((state) => {
-      const idx = state.lines.findIndex((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
-      if (idx >= 0) {
-        const next = [...state.lines];
-        next[idx] = {
-          ...next[idx],
-          qty: next[idx].qty + qty,
-          qty_available: qtyAvailable !== undefined ? qtyAvailable : next[idx].qty_available,
-        };
-        return { lines: next };
-      }
-      return {
-        lines: [...state.lines, { kode_produk: kodeProduk, qty, nama_produk: namaProduk, qty_available: qtyAvailable }],
-      };
-    }),
-
-  updateQty: (kodeProduk, qty) =>
-    set((state) => {
-      if (qty <= 0) {
-        return { lines: state.lines.filter((l) => l.kode_produk !== kodeProduk) };
-      }
-      return {
-        lines: state.lines.map((l) => (l.kode_produk === kodeProduk ? { ...l, qty } : l)),
-      };
-    }),
-
-  removeItem: (kodeProduk) =>
-    set((state) => ({
-      lines: state.lines.filter((l) => l.kode_produk !== kodeProduk),
-    })),
-
-  setOverridePrice: (kodeProduk, price) =>
-    set((state) => ({
-      lines: state.lines.map((l) =>
-        l.kode_produk === kodeProduk ? { ...l, override_price: price } : l,
-      ),
-    })),
-
-  setManualDiscount: (kodeProduk, percent) =>
-    set((state) => ({
-      lines: state.lines.map((l) =>
-        l.kode_produk === kodeProduk ? { ...l, manual_discount_percent: percent } : l,
-      ),
-    })),
-
-  setCustomer: (customer) =>
-    set({
-      customer,
-      isEmployee: customer ? customer.is_employee : false,
-    }),
-
-  setIsEmployee: (isEmployee) => set({ isEmployee }),
-  setEmployeeDiscountPercent: (employeeDiscountPercent) => set({ employeeDiscountPercent }),
-  setGlobalDiscount: (globalDiscountPercent, globalDiscountAmount) =>
-    set({ globalDiscountPercent, globalDiscountAmount }),
-
-  setSalesType: (salesTypeId, salesTypeName, isEventMode) =>
-    set((state) => ({
-      salesTypeId,
-      salesTypeName,
-      isEventMode,
-      // When switching back to Store default, clear event-specific fields
-      selectedEvent: isEventMode ? state.selectedEvent : null,
-      eventCode: isEventMode ? state.eventCode : '',
-      picEventId: isEventMode ? state.picEventId : null,
-      picEventName: isEventMode ? state.picEventName : '',
-    })),
-
-  setSelectedEvent: (ev) =>
-    set({
-      selectedEvent: ev,
-      eventCode: ev?.kode_event ?? '',
-      picEventId: ev?.event_sls_id ?? null,
-      picEventName: ev?.pic_name ?? '',
-      promoCode: ev?.promotion_name ?? '',
-    }),
-
-  setPicEvent: (picEventId, picEventName) => set({ picEventId, picEventName }),
-  setEventCode: (eventCode) => set({ eventCode }),
-  setPromoCode: (promoCode) => set({ promoCode }),
-  setNotes: (notes) => set({ notes }),
-  setPriced: (priced, repriceError = null) => set({ priced, repriceError }),
-  setIsRepricing: (isRepricing) => set({ isRepricing }),
-  setLastReceipt: (lastReceipt) => set({ lastReceipt }),
-
-  loadFromHold: (items) =>
-    set({
-      lines: items,
-      priced: null,
-      repriceError: null,
-    }),
-
-  // Preserves active Store/Event/PIC session context & lastReceipt for high-speed consecutive checkout
-  clearCart: () =>
-    set((state) => ({
-      lines: [],
       customer: null,
       isEmployee: false,
       employeeDiscountPercent: 0,
       globalDiscountPercent: 0,
       globalDiscountAmount: 0,
-      promoCode: state.isEventMode ? (state.selectedEvent?.promotion_name ?? '') : '',
+
+      salesTypeId: 18,
+      salesTypeName: 'Store',
+      isEventMode: false,
+      selectedEvent: null,
+      picEventId: null,
+      picEventName: '',
+      eventCode: '',
+      promoCode: '',
+
       notes: '',
       priced: null,
+      isRepricing: false,
       repriceError: null,
-    })),
+      lastReceipt: null,
+
+      addItem: (kodeProduk, qty, namaProduk, qtyAvailable) =>
+        set((state) => {
+          const matching = state.lines.filter((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
+          if (matching.length > 0) {
+            const currentTotal = matching.reduce((sum, l) => sum + l.qty, 0);
+            const nextQty = Math.round((currentTotal + qty) * 1000) / 1000;
+            let replaced = false;
+            const next: LocalCartLine[] = [];
+            for (const line of state.lines) {
+              if (line.kode_produk === kodeProduk && !line.is_promo_bonus) {
+                if (!replaced) {
+                  next.push({
+                    ...line,
+                    qty: nextQty,
+                    qty_available: qtyAvailable !== undefined ? qtyAvailable : line.qty_available,
+                  });
+                  replaced = true;
+                }
+              } else {
+                next.push(line);
+              }
+            }
+            return { lines: next };
+          }
+          return {
+            lines: [
+              ...state.lines,
+              { kode_produk: kodeProduk, qty, nama_produk: namaProduk, qty_available: qtyAvailable },
+            ],
+          };
+        }),
+
+      adjustQty: (kodeProduk, delta) =>
+        set((state) => {
+          if (delta === 0) return state;
+          const matching = state.lines.filter((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
+          if (matching.length === 0) return state;
+          const currentTotal = matching.reduce((sum, l) => sum + l.qty, 0);
+          return { lines: consolidateQty(state.lines, kodeProduk, currentTotal + delta) };
+        }),
+
+      updateQty: (kodeProduk, qty) =>
+        set((state) => ({
+          lines: consolidateQty(state.lines, kodeProduk, qty),
+        })),
+
+      removeItem: (kodeProduk) =>
+        set((state) => ({
+          lines: state.lines.filter((l) => l.kode_produk !== kodeProduk),
+        })),
+
+      setOverridePrice: (kodeProduk, price) =>
+        set((state) => ({
+          lines: state.lines.map((l) =>
+            l.kode_produk === kodeProduk ? { ...l, override_price: price } : l,
+          ),
+        })),
+
+      setManualDiscount: (kodeProduk, percent) =>
+        set((state) => ({
+          lines: state.lines.map((l) =>
+            l.kode_produk === kodeProduk ? { ...l, manual_discount_percent: percent } : l,
+          ),
+        })),
+
+      setCustomer: (customer) =>
+        set({
+          customer,
+          isEmployee: customer ? customer.is_employee : false,
+        }),
+
+      setIsEmployee: (isEmployee) => set({ isEmployee }),
+      setEmployeeDiscountPercent: (employeeDiscountPercent) => set({ employeeDiscountPercent }),
+      setGlobalDiscount: (globalDiscountPercent, globalDiscountAmount) =>
+        set({ globalDiscountPercent, globalDiscountAmount }),
+
+      setSalesType: (salesTypeId, salesTypeName, isEventMode) =>
+        set((state) => ({
+          salesTypeId,
+          salesTypeName,
+          isEventMode,
+          // When switching back to Store default, clear event-specific fields
+          selectedEvent: isEventMode ? state.selectedEvent : null,
+          eventCode: isEventMode ? state.eventCode : '',
+          picEventId: isEventMode ? state.picEventId : null,
+          picEventName: isEventMode ? state.picEventName : '',
+        })),
+
+      setSelectedEvent: (ev) =>
+        set({
+          selectedEvent: ev,
+          eventCode: ev?.kode_event ?? '',
+          picEventId: ev?.event_sls_id ?? null,
+          picEventName: ev?.pic_name ?? '',
+          promoCode: ev?.promotion_name ?? '',
+        }),
+
+      setPicEvent: (picEventId, picEventName) => set({ picEventId, picEventName }),
+      setEventCode: (eventCode) => set({ eventCode }),
+      setPromoCode: (promoCode) => set({ promoCode }),
+      setNotes: (notes) => set({ notes }),
+      setPriced: (priced, repriceError = null) => set({ priced, repriceError }),
+      setIsRepricing: (isRepricing) => set({ isRepricing }),
+      setLastReceipt: (lastReceipt) => set({ lastReceipt }),
+
+      loadFromHold: (items) =>
+        set({
+          lines: items,
+          priced: null,
+          repriceError: null,
+        }),
+
+      // Preserves active Store/Event/PIC session context & lastReceipt for high-speed consecutive checkout
+      clearCart: () =>
+        set((state) => ({
+          lines: [],
+          customer: null,
+          isEmployee: false,
+          employeeDiscountPercent: 0,
+          globalDiscountPercent: 0,
+          globalDiscountAmount: 0,
+          promoCode: state.isEventMode ? (state.selectedEvent?.promotion_name ?? '') : '',
+          notes: '',
+          priced: null,
+          repriceError: null,
+        })),
     }),
     {
       name: 'syspro-pos-cart-draft',

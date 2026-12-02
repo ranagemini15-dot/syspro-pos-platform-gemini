@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   Barcode,
   CheckCircle2,
+  Copy,
+  Download,
   ImagePlus,
   Inbox,
   Monitor,
@@ -15,10 +17,37 @@ import {
 } from 'lucide-react';
 import { APIError, posApi, type HardwareSettingConfig } from '../../lib/api';
 import { backofficeApi } from '../../lib/backofficeApi';
-import { cacheHardwareConfig, kickCashDrawer, listLocalBridgePrinters, printReceipt } from '../../lib/printBridge';
+import {
+  cacheHardwareConfig,
+  getPrintBridgeCandidates,
+  kickCashDrawer,
+  listLocalBridgePrinters,
+  getReceiptShowLogo,
+  printReceipt,
+  resolveReceiptHeaderLines,
+  setReceiptShowLogo,
+} from '../../lib/printBridge';
 import { useAuthStore } from '../../store/authStore';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const INSTALLER_URL_STORAGE_KEY = 'syspro_print_bridge_installer_url';
+
+function resolveMacInstallerUrl(winUrl: string): string {
+  const clean = (winUrl ?? '').trim();
+  if (clean && /SYSPro-PrintBridge-Setup\.(zip|exe)$/i.test(clean)) {
+    return clean.replace(/SYSPro-PrintBridge-Setup\.(zip|exe)$/i, 'SYSPro-PrintBridge-Mac.zip');
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/downloads/SYSPro-PrintBridge-Mac.zip`;
+  }
+  return 'https://syspropos.sygmacorp.com/downloads/SYSPro-PrintBridge-Mac.zip';
+}
+function getDefaultInstallerUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/downloads/SYSPro-PrintBridge-Setup.zip`;
+  }
+  return 'https://syspropos.sygmacorp.com/downloads/SYSPro-PrintBridge-Setup.zip';
+}
 
 function resolveLogoUrl(url?: string | null): string {
   const trimmed = (url ?? '').trim();
@@ -125,13 +154,6 @@ function createDefaultHardware(terminalId: string): HardwareSettingConfig {
   };
 }
 
-/**
- * Migrasi penuh frmSettingHardware.vb (4 Tab Perangkat Lokal Kasir):
- * 1. Customer Display (CFD)
- * 2. Printer Kasir (Printer Nota) + Identitas Toko & Logo pada Nota
- * 3. Printer Label / Barcode (TSPL / ZPL / Windows + Preset Stiker & Sensor)
- * 4. Cash Drawer
- */
 export function HardwareSettingsPanel() {
   const navigate = useNavigate();
   const { terminalId, setTerminalId } = useAuthStore();
@@ -140,9 +162,25 @@ export function HardwareSettingsPanel() {
   const [activeTab, setActiveTab] = useState<HardwareTabKey>('printer');
   const [hwDraft, setHwDraft] = useState<HardwareSettingConfig>(() => createDefaultHardware(terminalId));
   const [localLogoPreview, setLocalLogoPreview] = useState<string>('');
+  const [showLogoOnReceipt, setShowLogoOnReceipt] = useState<boolean>(() => getReceiptShowLogo());
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Status Print Bridge (ON / OFF) & Alamat Downloader Installer
+  const [bridgeStatus, setBridgeStatus] = useState<'checking' | 'on' | 'off'>('checking');
+  const [activeBridgeUrl, setActiveBridgeUrl] = useState<string>('http://127.0.0.1:9100');
+  const [installerUrl, setInstallerUrl] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(INSTALLER_URL_STORAGE_KEY)?.trim();
+      if (saved && !saved.endsWith('SYSPro-PrintBridge-Setup.zip')) {
+        return saved;
+      }
+      return getDefaultInstallerUrl();
+    } catch {
+      return getDefaultInstallerUrl();
+    }
+  });
 
   const hwSettingQ = useQuery({
     queryKey: ['pos-hardware-setting', terminalId],
@@ -157,12 +195,10 @@ export function HardwareSettingsPanel() {
   const printersQ = useQuery({
     queryKey: ['bo-system-printers'],
     queryFn: async (): Promise<{ printers: string[]; source: string }> => {
-      // 1. Prioritize Local Print Bridge (127.0.0.1:9100/printers) on the cashier's local Windows terminal
       const localPrinters = await listLocalBridgePrinters();
       if (localPrinters && localPrinters.length > 0) {
         return { printers: localPrinters, source: 'Local Terminal (Print Bridge)' };
       }
-      // 2. Fallback to Backend Windows Spooler API
       const res = await backofficeApi.listSystemPrinters();
       return { printers: res.printers ?? [], source: 'Windows Spooler (Server)' };
     },
@@ -172,6 +208,38 @@ export function HardwareSettingsPanel() {
   const installedPrinters = printersQ.data?.printers ?? [];
   const printerSource = printersQ.data?.source ?? '';
   const effectiveLogoSrc = localLogoPreview || resolveLogoUrl(hwDraft.logo_url);
+  const resolvedPreviewHeaders = resolveReceiptHeaderLines(hwDraft);
+
+  const checkLocalBridgeStatus = async (autoRefreshDrivers = false) => {
+    const candidates = getPrintBridgeCandidates();
+    for (const baseUrl of candidates) {
+      try {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 1400);
+        const res = await fetch(`${baseUrl}/health`, { signal: controller.signal });
+        window.clearTimeout(timer);
+        if (res.ok) {
+          setBridgeStatus('on');
+          setActiveBridgeUrl(baseUrl);
+          if (autoRefreshDrivers) {
+            void printersQ.refetch();
+          }
+          return;
+        }
+      } catch {
+        // coba kandidat berikutnya
+      }
+    }
+    setBridgeStatus('off');
+  };
+
+  useEffect(() => {
+    void checkLocalBridgeStatus(true);
+    const timer = window.setInterval(() => {
+      void checkLocalBridgeStatus(false);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (hwSettingQ.data) {
@@ -217,7 +285,6 @@ export function HardwareSettingsPanel() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // 1. Instant local preview so both thumbnail & Live Receipt Preview update immediately
     const dataUrl = await new Promise<string>((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
@@ -238,14 +305,12 @@ export function HardwareSettingsPanel() {
         terminal_name: hwDraft.terminal_name.trim() || terminalId || 'TERM-01',
       };
       setHwDraft(nextDraft);
-      // Auto-persist logo_url to t_terminal_setting so it survives page refresh
       const saved = await backofficeApi.saveHardwareSetting(nextDraft);
       setHwDraft(saved);
       void hwSettingQ.refetch();
       void hwListQ.refetch();
       setFeedback({ type: 'ok', text: `Logo nota berhasil diunggah (${res.logo_url}) dan disimpan ke database!` });
     } catch (err) {
-      // Fallback: if upload endpoint failed (e.g. backend needs restart), keep dataUrl in draft if small enough
       if (dataUrl && dataUrl.length <= 200_000) {
         setHwDraft((prev) => ({ ...prev, logo_url: dataUrl }));
       }
@@ -253,7 +318,7 @@ export function HardwareSettingsPanel() {
         type: 'err',
         text:
           err instanceof APIError
-            ? `Upload ke server gagal (${err.message}). Pastikan backend-go sudah di-restart agar endpoint upload logo aktif.`
+            ? `Upload ke server gagal (${err.message}).`
             : 'Gagal mengunggah logo ke server. Preview lokal tetap ditampilkan.',
       });
     } finally {
@@ -267,6 +332,14 @@ export function HardwareSettingsPanel() {
     setSaving(true);
     setFeedback(null);
     try {
+      const cleanInstallerUrl = installerUrl.trim() || getDefaultInstallerUrl();
+      setInstallerUrl(cleanInstallerUrl);
+      try {
+        localStorage.setItem(INSTALLER_URL_STORAGE_KEY, cleanInstallerUrl);
+      } catch {
+        // ignore
+      }
+
       const saved = await backofficeApi.saveHardwareSetting({
         ...hwDraft,
         terminal_name: hwDraft.terminal_name.trim() || terminalId || 'TERM-01',
@@ -279,7 +352,7 @@ export function HardwareSettingsPanel() {
       void hwListQ.refetch();
       setFeedback({
         type: 'ok',
-        text: `Pengaturan Hardware (CFD, Printer Nota + Logo, Printer Label, Cash Drawer) untuk "${saved.terminal_name}" tersimpan!`,
+        text: `Pengaturan Hardware & Alamat Installer Print Bridge untuk "${saved.terminal_name}" tersimpan!`,
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal menyimpan pengaturan hardware.' });
@@ -301,10 +374,7 @@ export function HardwareSettingsPanel() {
         status: 'N',
         cashier_name: 'TEST HARDWARE',
         currency_symbol: 'Rp',
-        header_lines: [
-          hwDraft.shop_name_header || 'SYAAMIL STORE',
-          ...(hwDraft.shop_address_header ? hwDraft.shop_address_header.split('\n').filter(Boolean) : []),
-        ],
+        header_lines: resolvedPreviewHeaders,
         footer_lines: [hwDraft.footer_message || 'Terima kasih telah berbelanja!'],
         customer_name: 'Pelanggan Uji Coba',
         items: [
@@ -336,11 +406,72 @@ export function HardwareSettingsPanel() {
         printMode: hwDraft.print_mode,
         isAutoCut: hwDraft.is_auto_cut,
         rawPrintLineCount: hwDraft.raw_print_line_count,
-        logoUrl: effectiveLogoSrc || hwDraft.logo_url,
+        logoUrl: showLogoOnReceipt ? (effectiveLogoSrc || hwDraft.logo_url) : '',
         allowBrowserFallback: false,
       },
     );
     setFeedback({ type: res.message.startsWith('Gagal') || res.message.includes('tidak aktif') ? 'err' : 'ok', text: res.message });
+  };
+
+  const handleTestLabelPrint = async () => {
+    if (!hwDraft.label_printer_name.trim()) {
+      setFeedback({ type: 'err', text: 'Pilih Printer Label (Driver Windows) terlebih dahulu.' });
+      return;
+    }
+    const cols = Math.max(1, hwDraft.label_cols || 2);
+    const labelW = hwDraft.label_width_mm || 33;
+    const labelH = hwDraft.label_height_mm || 15;
+    const gapCol = cols > 1 ? hwDraft.label_gap_col_mm || 2 : 0;
+    const gapRow = hwDraft.label_gap_row_mm || 2;
+    const rollW = cols * labelW + (cols - 1) * gapCol;
+    const dpm = hwDraft.label_dpi === 300 ? 12 : 8;
+    const labelWDots = Math.round(labelW * dpm);
+    const gapColDots = Math.round(gapCol * dpm);
+
+    const lines = [
+      `SIZE ${rollW} mm,${labelH} mm`,
+      hwDraft.label_media_sensor === 'BLACKMARK'
+        ? `BLINE ${Math.max(1, gapRow)} mm,${hwDraft.label_bm_offset_mm || 0} mm`
+        : hwDraft.label_media_sensor === 'CONTINUOUS'
+          ? 'GAP 0 mm,0 mm'
+          : `GAP ${gapRow} mm,0 mm`,
+      'OFFSET 0 mm',
+      `SPEED ${hwDraft.label_speed || 4}`,
+      `DENSITY ${hwDraft.label_darkness || 8}`,
+      'DIRECTION 1,0',
+      'SET TEAR ON',
+      'REFERENCE 0,0',
+      'CLS',
+    ];
+    for (let c = 0; c < cols; c++) {
+      const xBase = c * (labelWDots + gapColDots);
+      lines.push(`TEXT ${xBase + 16},14,"1",0,1,1,"TEST LABEL SYSPRO"`);
+      lines.push(`BARCODE ${xBase + 22},30,"128",${hwDraft.label_barcode_height || 40},0,0,2,4,"12345678"`);
+      lines.push(`TEXT ${xBase + 40},74,"1",0,1,1,"12345678"`);
+      lines.push(`TEXT ${xBase + 28},90,"2",0,1,1,"Rp 10.000"`);
+    }
+    lines.push('PRINT 1,1');
+
+    try {
+      const res = await fetch(`${activeBridgeUrl}/print/label`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          printer_name: hwDraft.label_printer_name,
+          raw_text: lines.join('\r\n') + '\r\n',
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error || `HTTP ${res.status}`);
+      }
+      setFeedback({ type: 'ok', text: `Test Print Label TSPL berhasil dikirim ke "${hwDraft.label_printer_name}".` });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: `Gagal Test Print Label ke "${hwDraft.label_printer_name}": ${err instanceof Error ? err.message : 'Pastikan Print Bridge ON'}`,
+      });
+    }
   };
 
   const tabs: Array<{ key: HardwareTabKey; label: string; icon: typeof Printer }> = [
@@ -385,20 +516,122 @@ export function HardwareSettingsPanel() {
         </div>
       </div>
 
+      {/* Status Local Print Bridge (ON/OFF) & Alamat Downloader Installer */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div
+              className={`mt-0.5 sm:mt-0 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold border shrink-0 ${bridgeStatus === 'on'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                : bridgeStatus === 'off'
+                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                }`}
+            >
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${bridgeStatus === 'on'
+                  ? 'bg-emerald-500 animate-pulse'
+                  : bridgeStatus === 'off'
+                    ? 'bg-rose-500'
+                    : 'bg-slate-400'
+                  }`}
+              />
+              <span>
+                Print Bridge: {bridgeStatus === 'on' ? 'ON' : bridgeStatus === 'off' ? 'OFF' : 'MEMERIKSA...'}
+              </span>
+            </div>
+
+            <div>
+              <div className="font-bold text-slate-900 dark:text-white">
+                {bridgeStatus === 'on'
+                  ? `Terhubung ke ${activeBridgeUrl} (Startup System Aktif)`
+                  : 'Layanan Print Bridge Belum Terpasang / Tidak Aktif di PC Kasir Ini'}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {bridgeStatus === 'on'
+                  ? 'Printer Kasir (ESC/POS + Logo), Printer Label Barcode (TSPL), dan Cash Drawer siap digunakan.'
+                  : 'Unduh file ZIP sesuai OS, ekstrak, lalu jalankan SYSPro-PrintBridge-Setup.exe (Windows) atau klik kanan -> Open pada Install-SYSPro-PrintBridge.command (macOS).'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 mr-1.5">Installer:</span>
+              <input
+                value={installerUrl}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setInstallerUrl(val);
+                  try {
+                    localStorage.setItem(INSTALLER_URL_STORAGE_KEY, val);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="w-64 sm:w-80 bg-transparent font-mono text-[11px] text-slate-800 dark:text-slate-200 focus:outline-none"
+                placeholder="https://syspropos.sygmacorp.com/downloads/SYSPro-PrintBridge-Setup.zip"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(installerUrl);
+                  setFeedback({ type: 'ok', text: `Alamat installer disalin: ${installerUrl}` });
+                }}
+                title="Salin Link Download Installer (.ZIP)"
+                className="ml-1.5 rounded-lg p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="inline-flex flex-wrap items-center gap-2">
+                <a
+                  href={installerUrl}
+                  download="SYSPro-PrintBridge-Setup.zip"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 font-bold shadow-sm"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Windows (.ZIP)
+                </a>
+                <a
+                  href={resolveMacInstallerUrl(installerUrl)}
+                  download="SYSPro-PrintBridge-Mac.zip"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white px-3.5 py-2 font-bold shadow-sm"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download macOS (.ZIP)
+                </a>
+              </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setBridgeStatus('checking');
+                void checkLocalBridgeStatus(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${bridgeStatus === 'checking' ? 'animate-spin' : ''}`} />
+              Cek Status
+            </button>
+          </div>
+        </div>
+      </div>
+
       {feedback && (
         <div
-          className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ${
-            feedback.type === 'ok'
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
-          }`}
+          className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ${feedback.type === 'ok'
+            ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+            : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+            }`}
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{feedback.text}</span>
         </div>
       )}
 
-      {/* 4-Tab Bar mirroring legacy frmSettingHardware */}
+      {/* 4-Tab Bar */}
       <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900 p-1.5">
         {tabs.map((t) => {
           const Icon = t.icon;
@@ -408,11 +641,10 @@ export function HardwareSettingsPanel() {
               key={t.key}
               type="button"
               onClick={() => setActiveTab(t.key)}
-              className={`flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${
-                active
-                  ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm ring-1 ring-slate-200 dark:ring-slate-700'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
+              className={`flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${active
+                ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm ring-1 ring-slate-200 dark:ring-slate-700'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
             >
               <Icon className="h-4 w-4" />
               {t.label}
@@ -552,7 +784,6 @@ export function HardwareSettingsPanel() {
         {activeTab === 'printer' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 space-y-4">
-              {/* Group A: Printer Nota */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
                   <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
@@ -610,7 +841,8 @@ export function HardwareSettingsPanel() {
                     >
                       <option value="58mm">58mm (Mini Thermal)</option>
                       <option value="76mm">76mm (Dot Matrix / Thermal)</option>
-                      <option value="80mm">80mm (Standar Retail)</option>
+                      <option value="78mm">78mm (Dot Matrix / 40 Kolom)</option>
+                    <option value="80mm">80mm (Standar Retail)</option>
                       <option value="A4">A4</option>
                       <option value="Letter">Letter</option>
                       <option value="Continuous Form">Continuous Form</option>
@@ -623,7 +855,7 @@ export function HardwareSettingsPanel() {
                       onChange={(e) => setHwDraft((p) => ({ ...p, print_mode: Number(e.target.value) }))}
                       className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                     >
-                      <option value={1}>1 — RAW ESC/POS (Thermal Cepat)</option>
+                      <option value={1}>1 — RAW ESC/POS (Thermal Cepat + Logo)</option>
                       <option value={2}>2 — Graphic / Windows Driver (Dengan Logo)</option>
                       <option value={3}>3 — Hybrid</option>
                     </select>
@@ -687,7 +919,6 @@ export function HardwareSettingsPanel() {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
-                  {/* Logo Upload Box */}
                   <div className="space-y-2">
                     <label className="font-semibold text-slate-600 dark:text-slate-300 block">Logo Nota</label>
                     <div className="h-28 w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-center overflow-hidden p-2">
@@ -728,16 +959,28 @@ export function HardwareSettingsPanel() {
                         </button>
                       )}
                     </div>
+                    <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={showLogoOnReceipt}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setShowLogoOnReceipt(checked);
+                          setReceiptShowLogo(checked);
+                        }}
+                        className="rounded border-slate-300 text-indigo-600"
+                      />
+                      Tampilkan Logo di Nota
+                    </label>
                   </div>
 
-                  {/* Nama Toko, Alamat, Footer */}
                   <div className="md:col-span-2 space-y-3">
                     <div>
                       <label className="font-semibold text-slate-600 dark:text-slate-300">Nama Toko Header Nota (`shop_name_header`)</label>
                       <input
                         value={hwDraft.shop_name_header}
                         onChange={(e) => setHwDraft((p) => ({ ...p, shop_name_header: e.target.value }))}
-                        placeholder="SYAAMIL STORE BANDUNG"
+                        placeholder="Kosongkan untuk otomatis pakai nama Pameran / Outlet aktif"
                         className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-bold"
                       />
                     </div>
@@ -747,7 +990,7 @@ export function HardwareSettingsPanel() {
                         rows={2}
                         value={hwDraft.shop_address_header}
                         onChange={(e) => setHwDraft((p) => ({ ...p, shop_address_header: e.target.value }))}
-                        placeholder="Jl. Babakan Sari I No. 71, Bandung | Telp: 022-7208298"
+                        placeholder="Kosongkan untuk otomatis pakai alamat & telepon Pameran / Outlet aktif"
                         className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                       />
                     </div>
@@ -782,12 +1025,11 @@ export function HardwareSettingsPanel() {
                 Live Preview Nota ({hwDraft.paper_size})
               </div>
               <div
-                className={`bg-white text-slate-900 rounded-lg shadow-md border border-slate-200 p-4 font-mono text-[11px] leading-snug ${
-                  hwDraft.paper_size === '58mm' ? 'w-56' : 'w-72'
-                }`}
+                className={`bg-white text-slate-900 rounded-lg shadow-md border border-slate-200 p-4 font-mono text-[11px] leading-snug ${hwDraft.paper_size === '58mm' ? 'w-56' : 'w-72'
+                  }`}
               >
                 <div className="text-center space-y-1">
-                  {effectiveLogoSrc && (
+                  {showLogoOnReceipt && effectiveLogoSrc && (
                     <img
                       src={effectiveLogoSrc}
                       alt="Logo Preview"
@@ -837,7 +1079,6 @@ export function HardwareSettingsPanel() {
         {/* TAB 3: PRINTER LABEL / BARCODE */}
         {activeTab === 'label' && (
           <div className="space-y-4">
-            {/* Group 1: Perangkat Printer, Format Stiker & Sensor Media */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
               <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
                 1. Perangkat Printer, Format Stiker &amp; Sensor Media
@@ -934,7 +1175,6 @@ export function HardwareSettingsPanel() {
               </div>
             </div>
 
-            {/* Group 2: Dimensi Label (mm), Kalibrasi & Tampilan */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
               <h2 className="text-sm font-extrabold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
                 2. Dimensi Label (mm), Kalibrasi &amp; Tampilan
@@ -1092,13 +1332,22 @@ export function HardwareSettingsPanel() {
                   {hwDraft.label_width_mm} × {hwDraft.label_height_mm} mm) | Lebar Roll: {totalRollWidthMM.toFixed(1)} mm |{' '}
                   {hwDraft.label_dpi} DPI
                 </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/backoffice/print-tag-price')}
-                  className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 font-bold"
-                >
-                  Buka Cetak Label Barcode
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleTestLabelPrint()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-400 dark:border-indigo-600 bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 px-3 py-1.5 font-bold"
+                  >
+                    <Barcode className="h-3.5 w-3.5" /> Test Print Label (TSPL)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/backoffice/print-tag-price')}
+                    className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 font-bold"
+                  >
+                    Buka Cetak Label Barcode
+                  </button>
+                </div>
               </div>
             </div>
           </div>

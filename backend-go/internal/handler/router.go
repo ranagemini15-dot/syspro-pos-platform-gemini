@@ -129,6 +129,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 						txGroup.GET("/hold", deps.SalesHandler.ListHeldTransactions)
 						txGroup.POST("/:id/void", deps.SalesHandler.VoidTransaction)
 						txGroup.GET("/:id/receipt", deps.SalesHandler.GetReceipt)
+						txGroup.POST("/:id/reprint", deps.SalesHandler.ReprintReceipt)
 					}
 				}
 			}

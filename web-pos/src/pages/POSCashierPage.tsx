@@ -131,6 +131,7 @@ export function POSCashierPage() {
     repriceError,
     lastReceipt,
     addItem,
+    adjustQty,
     updateQty,
     removeItem,
     setOverridePrice,
@@ -544,13 +545,15 @@ export function POSCashierPage() {
   const tryAddWithStockCheck = useCallback(
     (kodeProduk: string, qty: number, namaProduk: string, qtyAvailable?: number | null) => {
       const currentLines = useCartStore.getState().lines;
-      const existing = currentLines.find((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
-      const effAvail = qtyAvailable !== undefined ? qtyAvailable : existing?.qty_available;
-      const nextTotal = (existing?.qty ?? 0) + qty;
+      const matching = currentLines.filter((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
+      const currentTotal = matching.reduce((sum, l) => sum + l.qty, 0);
+      const effAvail =
+        qtyAvailable !== undefined ? qtyAvailable : matching.find((l) => l.qty_available !== undefined)?.qty_available;
+      const nextTotal = Math.round((currentTotal + qty) * 1000) / 1000;
       if (!allowNegativeStock && effAvail !== null && effAvail !== undefined && nextTotal > effAvail) {
         setStockWarning({
           kode_produk: kodeProduk,
-          nama_produk: namaProduk || existing?.nama_produk || kodeProduk,
+          nama_produk: namaProduk || matching[0]?.nama_produk || kodeProduk,
           requested_qty: nextTotal,
           available_qty: effAvail,
           mode: 'add',
@@ -576,24 +579,29 @@ export function POSCashierPage() {
     [addItem, muted, showToast, allowNegativeStock],
   );
 
-  const tryUpdateQtyWithStockCheck = useCallback(
-    (kodeProduk: string, nextQty: number, namaProduk?: string) => {
+  const tryAdjustQtyWithStockCheck = useCallback(
+    (kodeProduk: string, delta: number, namaProduk?: string) => {
+      if (delta === 0) return;
       const currentLines = useCartStore.getState().lines;
-      const existing = currentLines.find((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
-      const effAvail = existing?.qty_available;
-      if (!allowNegativeStock && effAvail !== null && effAvail !== undefined && nextQty > effAvail) {
-        setStockWarning({
-          kode_produk: kodeProduk,
-          nama_produk: namaProduk || existing?.nama_produk || kodeProduk,
-          requested_qty: nextQty,
-          available_qty: effAvail,
-          mode: 'set',
-        });
-        return;
+      const matching = currentLines.filter((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
+      const currentTotal = matching.reduce((sum, l) => sum + l.qty, 0);
+      const nextTotal = Math.round((currentTotal + delta) * 1000) / 1000;
+      if (delta > 0) {
+        const effAvail = matching.find((l) => l.qty_available !== undefined)?.qty_available;
+        if (!allowNegativeStock && effAvail !== null && effAvail !== undefined && nextTotal > effAvail) {
+          setStockWarning({
+            kode_produk: kodeProduk,
+            nama_produk: namaProduk || matching[0]?.nama_produk || kodeProduk,
+            requested_qty: nextTotal,
+            available_qty: effAvail,
+            mode: 'set',
+          });
+          return;
+        }
       }
-      updateQty(kodeProduk, nextQty);
+      adjustQty(kodeProduk, delta);
     },
-    [updateQty, allowNegativeStock],
+    [adjustQty, allowNegativeStock],
   );
 
   const handleScanCode = useCallback(
@@ -962,23 +970,28 @@ export function POSCashierPage() {
         if (cur.is_promo_bonus) return;
         if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
-          removeItem(cur.kode_produk);
-          showToast('info', `${cur.nama_produk} dihapus dari keranjang.`);
+          if (cur.is_split_line) {
+            adjustQty(cur.kode_produk, -cur.qty);
+            showToast('info', `Mengurangi ${cur.qty} pcs (${cur.nama_produk}).`);
+          } else {
+            removeItem(cur.kode_produk);
+            showToast('info', `${cur.nama_produk} dihapus dari keranjang.`);
+          }
         } else if (e.key.toLowerCase() === 'q') {
           e.preventDefault();
-          qtyInputRefs.current[cur.kode_produk]?.focus();
+          qtyInputRefs.current[`${cur.seq}-${cur.kode_produk}`]?.focus();
         } else if (e.key === '+' || e.key === '=') {
           e.preventDefault();
-          tryUpdateQtyWithStockCheck(cur.kode_produk, cur.qty + 1, cur.nama_produk);
+          tryAdjustQtyWithStockCheck(cur.kode_produk, 1, cur.nama_produk);
         } else if (e.key === '-') {
           e.preventDefault();
-          updateQty(cur.kode_produk, cur.qty - 1);
+          tryAdjustQtyWithStockCheck(cur.kode_produk, -1, cur.nama_produk);
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [anyModalOpen, displayItems, selectedRowIdx, removeItem, updateQty, tryUpdateQtyWithStockCheck, showToast]);
+  }, [anyModalOpen, displayItems, selectedRowIdx, removeItem, adjustQty, tryAdjustQtyWithStockCheck, showToast]);
 
   const handleOpenGlobalDiscount = () => {
     const openModal = () => {
@@ -1274,10 +1287,10 @@ export function POSCashierPage() {
             {toast && (
               <div
                 className={`rounded-xl px-4 py-2 text-xs font-semibold shrink-0 flex items-center justify-between border ${toast.type === 'error'
-                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                    : toast.type === 'success'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                      : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800'
+                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                  : toast.type === 'success'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800'
                   }`}
               >
                 <span>{toast.text}</span>
@@ -1350,8 +1363,7 @@ export function POSCashierPage() {
               selectedRowIdx={selectedRowIdx}
               onSelectRow={setSelectedRowIdx}
               qtyInputRefs={qtyInputRefs}
-              onUpdateQty={updateQty}
-              onUpdateQtyWithStockCheck={tryUpdateQtyWithStockCheck}
+              onAdjustQty={tryAdjustQtyWithStockCheck}
               onRemoveItem={removeItem}
               onRequestPriceOverride={handleRequestPriceOverride}
               onRequestManualDiscount={handleRequestManualDiscount}

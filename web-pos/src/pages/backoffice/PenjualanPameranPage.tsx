@@ -40,6 +40,7 @@ export function PenjualanPameranPage() {
   const [activeSubTab, setActiveSubTab] = useState('items');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [voidTarget, setVoidTarget] = useState<PenjualanPameranRow | null>(null);
+  const [reprintPinTarget, setReprintPinTarget] = useState<PenjualanPameranRow | null>(null);
   const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
 
   const kodePameran = ext.filter.extra.kode_pameran ?? '';
@@ -72,15 +73,27 @@ export function PenjualanPameranPage() {
     enabled: Boolean(selectedTx?.kode_penjualan),
   });
 
-  const handleReprintThermal = async (row: PenjualanPameranRow) => {
+  const executeReprintThermal = async (row: PenjualanPameranRow, supervisorPin?: string) => {
     setFeedback(null);
     try {
-      const receipt = await posApi.getReceipt(row.kode_penjualan, row.kode_pameran ?? '');
-      const res = await printReceipt(receipt, { openDrawer: false });
-      setFeedback({ type: 'ok', text: `Struk ${row.kode_penjualan}: ${res.message}` });
+      const rep = await posApi.reprintReceipt(row.kode_penjualan, {
+        kodeCabang: row.kode_pameran ?? '',
+        source: 'Backoffice',
+        supervisorPin,
+      });
+      const res = await printReceipt(rep.receipt, { openDrawer: false });
+      setFeedback({ type: 'ok', text: `Copy #${rep.reprint_count} ${row.kode_penjualan}: ${res.message}` });
     } catch (err) {
+      if (err instanceof APIError && err.status === 403 && !supervisorPin) {
+        setReprintPinTarget(row);
+        return;
+      }
       setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal memuat data struk.' });
     }
+  };
+
+  const handleReprintThermal = async (row: PenjualanPameranRow) => {
+    await executeReprintThermal(row);
   };
 
   const handleOpenDocumentPreview = () => {
@@ -297,11 +310,11 @@ export function PenjualanPameranPage() {
         sidebarHistory={
           selectedTx
             ? [
-                { label: 'No. Faktur', value: selectedTx.kode_penjualan },
-                { label: 'Kasir', value: selectedTx.user_entry },
-                { label: 'Pembayaran', value: selectedTx.kode_payment_name.toUpperCase() },
-                { label: 'Grand Total', value: formatCurrency(selectedTx.grand_total) },
-              ]
+              { label: 'No. Faktur', value: selectedTx.kode_penjualan },
+              { label: 'Kasir', value: selectedTx.user_entry },
+              { label: 'Pembayaran', value: selectedTx.kode_payment_name.toUpperCase() },
+              { label: 'Grand Total', value: formatCurrency(selectedTx.grand_total) },
+            ]
             : [{ label: 'Total Faktur', value: String(masterData?.total_count ?? 0) }]
         }
         headerFilterSlot={
@@ -357,11 +370,10 @@ export function PenjualanPameranPage() {
 
             {feedback && (
               <div
-                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
-                  feedback.type === 'ok'
+                className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${feedback.type === 'ok'
                     ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
                     : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                }`}
+                  }`}
               >
                 {feedback.text}
               </div>
@@ -506,6 +518,19 @@ export function PenjualanPameranPage() {
         }}
         helpSummary="Modul Penjualan Pameran memantau transaksi Master-Detail secara real-time dengan dukungan PrintDocumentViewer (A4/A5) dan Void atomik."
       />
+
+      {reprintPinTarget && (
+        <SupervisorPinModal
+          title={`Otorisasi Cetak Ulang Copy - ${reprintPinTarget.kode_penjualan}`}
+          requiredPermission="can_cancel_transaction"
+          onClose={() => setReprintPinTarget(null)}
+          onAuthorized={(_spvName, pinCode) => {
+            const target = reprintPinTarget;
+            setReprintPinTarget(null);
+            void executeReprintThermal(target, pinCode);
+          }}
+        />
+      )}
 
       {voidTarget && (
         <SupervisorPinModal

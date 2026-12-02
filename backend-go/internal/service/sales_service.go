@@ -500,3 +500,83 @@ func isDeduksiPaymentMethod(raw string) bool {
 		strings.Contains(s, "payroll") ||
 		strings.Contains(s, "gaji")
 }
+
+// ReprintReceipt increments reprint_count for a sale, enforces supervisor PIN on Copy #2+,
+// and returns a copy-marked ReceiptPayload stamped with server reprint time and actor.
+func (s *SalesService) ReprintReceipt(
+	ctx context.Context,
+	actor *domain.AuthClaims,
+	authSvc *AuthService,
+	input domain.ReprintReceiptInput,
+) (*domain.ReprintReceiptResult, error) {
+	if actor == nil {
+		return nil, domain.ErrForbidden
+	}
+	code := strings.TrimSpace(input.KodePenjualan)
+	if code == "" {
+		return nil, fmt.Errorf("%w: kode_penjualan is required", domain.ErrInvalidInput)
+	}
+
+	existingSale, err := s.salesRepo.GetSaleByCode(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+
+	nextCopyNumber := existingSale.Master.ReprintCount + 1
+	printedBy := strings.TrimSpace(actor.UserName)
+	if printedBy == "" && actor.UserID > 0 {
+		printedBy = fmt.Sprintf("user-%d", actor.UserID)
+	}
+	if printedBy == "" {
+		printedBy = "kasir"
+	}
+
+	// Copy #1 diizinkan langsung oleh kasir; Copy #2 ke atas wajib otorisasi PIN Supervisor
+	if nextCopyNumber >= 2 {
+		pin := strings.TrimSpace(input.SupervisorPIN)
+		if pin == "" {
+			return nil, fmt.Errorf("%w: pencetakan Copy #%d memerlukan otorisasi PIN Supervisor", domain.ErrForbidden, nextCopyNumber)
+		}
+		if authSvc != nil {
+			pinRes, pinErr := authSvc.VerifySupervisorPIN(ctx, VerifyPINInput{
+				PinCode:            pin,
+				RequiredPermission: domain.PermCancelTransaction,
+			})
+			if pinErr != nil || pinRes == nil || !pinRes.Authorized {
+				return nil, fmt.Errorf("%w: PIN Supervisor tidak valid atau tidak memiliki hak otorisasi", domain.ErrInvalidPIN)
+			}
+			if strings.TrimSpace(pinRes.Supervisor.UserName) != "" {
+				printedBy = fmt.Sprintf("%s (SPV: %s)", printedBy, strings.TrimSpace(pinRes.Supervisor.UserName))
+			}
+		}
+	}
+
+	count, reprintedAt, err := s.salesRepo.RecordReprint(ctx, code, printedBy)
+	if err != nil {
+		return nil, err
+	}
+
+	receipt, err := s.GetReceipt(ctx, code, input.KodeCabang)
+	if err != nil {
+		return nil, err
+	}
+
+	srcLabel := strings.TrimSpace(input.Source)
+	if srcLabel == "" {
+		srcLabel = "POS"
+	}
+	tCopy := reprintedAt
+	receipt.IsCopy = true
+	receipt.ReprintCount = count
+	receipt.ReprintedAt = &tCopy
+	receipt.ReprintedBy = printedBy
+	receipt.ReprintSource = srcLabel
+
+	return &domain.ReprintReceiptResult{
+		Receipt:      receipt,
+		ReprintCount: count,
+		ReprintedAt:  tCopy,
+		ReprintedBy:  printedBy,
+		Source:       srcLabel,
+	}, nil
+}

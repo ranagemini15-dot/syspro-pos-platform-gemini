@@ -233,3 +233,32 @@ func newUUIDv4() string {
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
 		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
+
+func (r *SalesRepository) RecordReprint(ctx context.Context, kodePenjualan string, actorName string) (int, time.Time, error) {
+code := strings.TrimSpace(kodePenjualan)
+if code == "" {
+return 0, time.Time{}, fmt.Errorf("%w: kode_penjualan is required", domain.ErrInvalidInput)
+}
+actor := strings.TrimSpace(actorName)
+if actor == "" {
+actor = "system"
+}
+
+var count int
+var reprintedAt time.Time
+err := r.pool.QueryRow(ctx, `
+UPDATE public.t_penjualan_master
+SET reprint_count = COALESCE(reprint_count, 0) + 1,
+    last_reprint_at = NOW(),
+    last_reprint_by = $2
+WHERE LOWER(BTRIM(kode_penjualan)) = LOWER(BTRIM($1))
+RETURNING COALESCE(reprint_count, 1), COALESCE(last_reprint_at, NOW())
+`, code, truncateString(actor, 64)).Scan(&count, &reprintedAt)
+if err != nil {
+if errors.Is(err, pgx.ErrNoRows) {
+return 0, time.Time{}, domain.ErrNotFound
+}
+return 0, time.Time{}, fmt.Errorf("record reprint (%s): %w", code, err)
+}
+return count, reprintedAt, nil
+}

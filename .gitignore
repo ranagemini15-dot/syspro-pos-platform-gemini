@@ -36,3 +36,8 @@ web-pos/tsconfig.tsbuildinfo
 *.zip
 *.7z
 *.bak
+# Build & deploy artifacts
+backend-go/.env
+deploy-package/
+backend-go/syspro-pos-api
+backend-go/cmd/print-bridge-installer/print-bridge.exe

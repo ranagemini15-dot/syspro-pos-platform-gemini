@@ -5,7 +5,7 @@ import { APIError, posApi } from '../lib/api';
 interface SupervisorPinModalProps {
   title: string;
   requiredPermission: string;
-  onAuthorized: (supervisorUserName: string) => void;
+  onAuthorized: (supervisorUserName: string, pinCode?: string) => void;
   onClose: () => void;
 }
 
@@ -27,7 +27,7 @@ export function SupervisorPinModal({
     try {
       const res = await posApi.verifyPin(pinCode, requiredPermission, supervisorUserName);
       if (res.authorized) {
-        onAuthorized(res.supervisor.user_name);
+        onAuthorized(res.supervisor.user_name, pinCode);
       }
     } catch (err) {
       setError(err instanceof APIError ? err.message : 'Verifikasi PIN gagal.');

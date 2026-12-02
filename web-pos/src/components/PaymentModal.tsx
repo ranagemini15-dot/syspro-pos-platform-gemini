@@ -8,6 +8,7 @@ import {
     getCachedHardwareConfig,
     kickCashDrawer,
     printReceipt,
+    resolveReceiptHeaderLines,
     shareDigitalReceipt,
 } from '../lib/printBridge';
 import { enqueueOfflineTransaction } from '../lib/offlineQueue';
@@ -442,18 +443,11 @@ export function PaymentModal({
             }
 
             const hw = getCachedHardwareConfig();
-            if (hw?.shop_name_header?.trim()) {
+            const resolvedHeaders = resolveReceiptHeaderLines(hw);
+            if (resolvedHeaders.length > 0) {
                 finalReceipt = {
                     ...finalReceipt,
-                    header_lines: [
-                        hw.shop_name_header.trim(),
-                        ...(hw.shop_address_header
-                            ? hw.shop_address_header
-                                .split('\n')
-                                .map((s) => s.trim())
-                                .filter(Boolean)
-                            : []),
-                    ],
+                    header_lines: resolvedHeaders,
                 };
             }
             if (hw?.footer_message?.trim()) {
@@ -503,7 +497,10 @@ export function PaymentModal({
                     cashier_name: 'Kasir (Antrean Offline)',
                     kode_pameran: kodePameran,
                     currency_symbol: 'Rp',
-                    header_lines: ['SYSPro Point of Sales', 'MODE OFFLINE (AKAN DISINKRON OTOMATIS)'],
+                    header_lines: [
+                        ...resolveReceiptHeaderLines(getCachedHardwareConfig()),
+                        'MODE OFFLINE (AKAN DISINKRON OTOMATIS)',
+                    ],
                     footer_lines: ['Transaksi tersimpan aman di antrean lokal.'],
                     customer_code: effCustomer?.kode_customer ?? null,
                     customer_name: effCustomer?.nama_customer ?? null,
@@ -557,7 +554,29 @@ export function PaymentModal({
         if (!receipt) return;
         const hw = getCachedHardwareConfig();
         const hasCash = receipt.payments?.some((p) => p.payment_method === 'cash') ?? false;
-        const res = await printReceipt(receipt, {
+        let targetReceipt = receipt;
+        try {
+            const rep = await posApi.reprintReceipt(receipt.kode_penjualan, {
+                kodeCabang,
+                source: 'Checkout Ulang',
+            });
+            targetReceipt = {
+                ...receipt,
+                ...rep.receipt,
+                header_lines: receipt.header_lines?.length ? receipt.header_lines : rep.receipt.header_lines,
+                footer_lines: receipt.footer_lines?.length ? receipt.footer_lines : rep.receipt.footer_lines,
+            };
+            setReceipt(targetReceipt);
+        } catch (err) {
+            if (err instanceof APIError && err.status === 403) {
+                setPrintMessage('Copy #2 ke atas memerlukan PIN Supervisor melalui tombol Struk Terakhir atau Riwayat (F4).');
+                return;
+            }
+        }
+        const res = await printReceipt(targetReceipt, {
+            payrollPeriod,
+            payrollTenor,
+            printDualDeduksi: false,
             openDrawer: forceChannel !== 'bluetooth' && hasCash && hw?.is_auto_open_drawer !== false,
             printerName: hw?.printer_name,
             paperSize: hw?.paper_size,
@@ -649,8 +668,8 @@ export function PaymentModal({
                                 setSplitLegs([]);
                             }}
                             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold border transition ${splitMode
-                                    ? 'bg-indigo-600 text-white border-indigo-500'
-                                    : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+                                ? 'bg-indigo-600 text-white border-indigo-500'
+                                : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
                                 }`}
                         >
                             <Layers className="w-3.5 h-3.5" />

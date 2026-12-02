@@ -7,6 +7,7 @@ import {
   printBluetoothReceipt,
 } from './bluetoothPrinter';
 import { buildWhatsAppReceiptText } from './whatsappReceipt';
+import { isReceiptDeduksi, type DeduksiSlipRole } from './receiptLayout';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 const DEFAULT_BRIDGE_URL = (
@@ -16,6 +17,7 @@ const DEFAULT_BRIDGE_URL = (
 const HW_CACHE_KEY = 'syspro_hardware_config';
 const CUSTOM_BRIDGE_KEY = 'syspro_print_bridge_url';
 const MOBILE_PRINT_MODE_KEY = 'syspro_mobile_print_mode';
+const RECEIPT_SHOW_LOGO_KEY = 'syspro_receipt_show_logo';
 
 export type MobilePrintMode = 'auto' | 'bluetooth' | 'bridge' | 'ereceipt';
 
@@ -155,6 +157,10 @@ export async function probePrintBridgeHealth(urlOverride?: string): Promise<{ ok
 }
 
 export interface PrintReceiptOptions {
+  deduksiSlipRole?: DeduksiSlipRole;
+  payrollPeriod?: string;
+  payrollTenor?: number;
+  printDualDeduksi?: boolean;
   openDrawer?: boolean;
   printerName?: string;
   paperSize?: string;
@@ -174,6 +180,42 @@ export async function printReceipt(
   receipt: ReceiptPayload,
   options: PrintReceiptOptions = {},
 ): Promise<PrintResult> {
+  // Khusus transaksi Deduksi asli: cetak otomatis 2 kali (1. Arsip Admin + TTD, 2. Untuk Karyawan)
+  const shouldDualDeduksi =
+    options.printDualDeduksi === true ||
+    (options.printDualDeduksi !== false &&
+      options.deduksiSlipRole === undefined &&
+      !receipt.is_copy &&
+      isReceiptDeduksi(receipt));
+  if (shouldDualDeduksi) {
+    const first = await printReceipt(receipt, {
+      ...options,
+      openDrawer: false,
+      deduksiSlipRole: 'admin',
+      printDualDeduksi: false,
+    });
+    const firstRec = first as unknown as Record<string, unknown>;
+    if (firstRec.printed === false || firstRec.success === false || firstRec.ok === false) {
+      return first;
+    }
+    await new Promise((r) => setTimeout(r, 700));
+    const second = await printReceipt(receipt, {
+      ...options,
+      openDrawer: false,
+      deduksiSlipRole: 'employee',
+      printDualDeduksi: false,
+    });
+    const secondRec = second as unknown as Record<string, unknown>;
+    const secondFailed =
+      secondRec.printed === false || secondRec.success === false || secondRec.ok === false;
+    return {
+      ...second,
+      message: secondFailed
+        ? `Slip Admin tercetak, namun Slip Karyawan gagal: ${second.message}`
+        : 'Cetak 2x Deduksi berhasil (1. Arsip Admin + TTD, 2. Untuk Karyawan).',
+    };
+  }
+
   const mode = options.forceChannel ?? getMobilePrintMode();
 
   // E-Receipt-only preference when auto-triggered after checkout
@@ -212,17 +254,37 @@ export async function printReceipt(
   const printMode = options.printMode ?? cached?.print_mode ?? 1;
   const isAutoCut = options.isAutoCut ?? cached?.is_auto_cut ?? true;
   const rawPrintLineCount = options.rawPrintLineCount ?? cached?.raw_print_line_count ?? 4;
-  const logoUrl = options.logoUrl ?? cached?.logo_url ?? '';
+  const rawLogoUrl = options.logoUrl ?? cached?.logo_url ?? '';
+  const logoUrl = getReceiptShowLogo() ? rawLogoUrl : '';
+
+  const resolvedHeaders = resolveReceiptHeaderLines(cached);
+  const currentHeaders = Array.isArray(receipt.header_lines) ? receipt.header_lines.filter(Boolean) : [];
+  const effectiveReceipt: ReceiptPayload = {
+    ...receipt,
+    header_lines:
+      currentHeaders.length === 0 ||
+        (currentHeaders.length === 1 && currentHeaders[0] === 'SYSPro Point of Sales') ||
+        !(cached?.shop_name_header ?? '').trim() ||
+        !(cached?.shop_address_header ?? '').trim()
+        ? resolvedHeaders
+        : currentHeaders,
+  };
 
   const bodyObj = {
-    receipt,
+    receipt: effectiveReceipt,
     open_drawer: Boolean(options.openDrawer),
     printer_name: printerName,
     paper_size: paperSize,
     print_mode: printMode,
     is_auto_cut: isAutoCut,
     raw_print_line_count: rawPrintLineCount,
-    logo_url: logoUrl,
+    logo_url:
+      logoUrl && logoUrl.startsWith('/')
+        ? `${API_BASE || (typeof window !== 'undefined' ? window.location.origin : '')}${logoUrl}`
+        : logoUrl,
+    deduksi_slip_role: options.deduksiSlipRole ?? '',
+    payroll_period: options.payrollPeriod ?? '',
+    payroll_tenor: options.payrollTenor ?? 0,
   };
 
   // 2. Local or LAN Print Bridge (:9100)
@@ -239,8 +301,8 @@ export async function printReceipt(
       window.clearTimeout(timeout);
 
       const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok) {
-        const target = json?.result?.printer_name || printerName || 'Print Bridge';
+      if (res.ok && (json?.ok || json?.status === 'ok')) {
+        const target = json?.result?.printer_name || json?.printer_name || printerName || 'Print Bridge';
         const viaHost = bridgeUrl.includes('127.0.0.1') ? 'Local Print Bridge' : `Print Bridge LAN (${bridgeUrl})`;
         return {
           via: 'bridge',
@@ -549,4 +611,81 @@ export async function kickCashDrawer(printerNameOverride?: string): Promise<bool
     }
   }
   return false;
+}
+
+export function getReceiptShowLogo(): boolean {
+  try {
+    const v = localStorage.getItem(RECEIPT_SHOW_LOGO_KEY);
+    if (v === 'false' || v === '0') return false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
+export function setReceiptShowLogo(show: boolean): void {
+  try {
+    localStorage.setItem(RECEIPT_SHOW_LOGO_KEY, show ? 'true' : 'false');
+  } catch {
+    // ignore
+  }
+}
+
+export function resolveReceiptHeaderLines(hw?: Partial<HardwareSettingConfig> | null): string[] {
+  const state = useAuthStore.getState();
+  const pam = (state.activePameran ?? state.accessiblePameran?.[0] ?? null) as unknown as Record<string, unknown> | null;
+  const out = (state.activeOutlet ?? state.accessibleOutlets?.[0] ?? null) as unknown as Record<string, unknown> | null;
+
+  const pickStr = (obj: Record<string, unknown> | null, keys: string[]): string => {
+    if (!obj) return '';
+    for (const k of keys) {
+      const val = obj[k];
+      if (typeof val === 'string' && val.trim()) return val.trim();
+    }
+    return '';
+  };
+
+  // 1. Nama Toko Header (kosong -> ambil dari Pameran/Toko atau Outlet aktif)
+  const shopName =
+    (hw?.shop_name_header ?? '').trim() ||
+    pickStr(pam, ['header_struk', 'nama_pameran', 'pameran_name', 'store_name']) ||
+    pickStr(out, ['receipt_header', 'outlet_name', 'nama_outlet']) ||
+    'SYAAMIL STORE';
+
+  // 2. Alamat & Telepon (kosong -> ambil dari Pameran/Toko atau Outlet aktif)
+  const rawAddr = (hw?.shop_address_header ?? '').trim();
+  const addrLines: string[] = [];
+
+  if (rawAddr) {
+    for (const ln of rawAddr.split('\n')) {
+      const t = ln.trim();
+      if (t) addrLines.push(t);
+    }
+  } else {
+    const h2 =
+      pickStr(pam, ['header_struk_2']) ||
+      pickStr(out, ['receipt_header_2']);
+    const street =
+      pickStr(pam, ['alamat', 'address', 'address_line1']) ||
+      pickStr(out, ['address_line1', 'alamat', 'address']);
+    const city =
+      pickStr(pam, ['kota', 'city']) ||
+      pickStr(out, ['city', 'kota']);
+    const phone =
+      pickStr(pam, ['telepon', 'phone', 'no_telp']) ||
+      pickStr(out, ['phone', 'telepon', 'no_telp']);
+
+    if (h2) addrLines.push(h2);
+    if (street) addrLines.push(street);
+    if (city) addrLines.push(city);
+    if (phone) {
+      addrLines.push(phone.toLowerCase().startsWith('telp') ? phone : `Telp: ${phone}`);
+    }
+  }
+
+  const result: string[] = [shopName];
+  for (const line of addrLines) {
+    if (!result.includes(line)) result.push(line);
+  }
+  return result;
 }

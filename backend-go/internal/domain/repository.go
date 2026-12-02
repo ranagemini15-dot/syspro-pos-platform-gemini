@@ -111,6 +111,7 @@ type SalesRepository interface {
 	ListHeldSales(ctx context.Context, kodePameran string, userEntry string, limit int) ([]SaleTransaction, error)
 	VoidSale(ctx context.Context, params VoidSaleParams) (*SaleTransaction, *TransactionCancel, error)
 	GetSaleByCode(ctx context.Context, kodePenjualan string) (*SaleTransaction, error)
+	RecordReprint(ctx context.Context, kodePenjualan string, actorName string) (reprintCount int, reprintedAt time.Time, err error)
 }
 
 // HealthChecker verifies backing dependency availability.

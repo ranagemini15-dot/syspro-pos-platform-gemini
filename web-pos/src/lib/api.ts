@@ -353,6 +353,24 @@ export const posApi = {
       body: JSON.stringify(payload),
     }),
 
+  reprintReceipt: (
+    kodePenjualan: string,
+    opts?: { kodeCabang?: string; source?: string; supervisorPin?: string },
+  ) =>
+    rawFetch<{
+      receipt: ReceiptPayload;
+      reprint_count: number;
+      reprinted_at: string;
+      reprinted_by: string;
+      source: string;
+    }>(`/api/v1/pos/transactions/${encodeURIComponent(kodePenjualan)}/reprint`, {
+      method: 'POST',
+      body: JSON.stringify({
+        kode_cabang: opts?.kodeCabang ?? '',
+        source: opts?.source ?? 'POS',
+        supervisor_pin: opts?.supervisorPin ?? '',
+      }),
+    }),
   getReceipt: (kodePenjualan: string, kodeCabang?: string) => {
     const qs = new URLSearchParams();
     if (kodeCabang) qs.set('kode_cabang', kodeCabang);

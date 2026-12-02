@@ -6,16 +6,22 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"syspro-pos/backend/internal/domain"
 	"syspro-pos/backend/internal/middleware"
 	"syspro-pos/backend/internal/service"
 )
 
 type SalesHandler struct {
 	salesService *service.SalesService
+	authService  *service.AuthService
 }
 
-func NewSalesHandler(salesService *service.SalesService) *SalesHandler {
-	return &SalesHandler{salesService: salesService}
+func NewSalesHandler(salesService *service.SalesService, authService ...*service.AuthService) *SalesHandler {
+	var auth *service.AuthService
+	if len(authService) > 0 {
+		auth = authService[0]
+	}
+	return &SalesHandler{salesService: salesService, authService: auth}
 }
 
 // CreateTransaction handles POST /api/v1/pos/transactions (protected by X-Idempotency-Key).
@@ -137,4 +143,43 @@ func (h *SalesHandler) GetReceipt(c *gin.Context) {
 	}
 
 	respondOK(c, receipt)
+}
+
+type reprintReceiptRequest struct {
+	KodeCabang    string `json:"kode_cabang"`
+	Source        string `json:"source"`
+	SupervisorPIN string `json:"supervisor_pin"`
+}
+
+// ReprintReceipt handles POST /api/v1/pos/transactions/:id/reprint
+func (h *SalesHandler) ReprintReceipt(c *gin.Context) {
+	claims, ok := middleware.GetAuthClaims(c)
+	if !ok {
+		respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+		return
+	}
+	kodePenjualan := strings.TrimSpace(c.Param("id"))
+	if kodePenjualan == "" {
+		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "transaction id (kode_penjualan) is required")
+		return
+	}
+
+	var req reprintReceiptRequest
+	_ = c.ShouldBindJSON(&req)
+	if strings.TrimSpace(req.KodeCabang) == "" {
+		req.KodeCabang = strings.TrimSpace(c.Query("kode_cabang"))
+	}
+
+	res, err := h.salesService.ReprintReceipt(c.Request.Context(), claims, h.authService, domain.ReprintReceiptInput{
+		KodePenjualan: kodePenjualan,
+		KodeCabang:    req.KodeCabang,
+		Source:        req.Source,
+		SupervisorPIN: req.SupervisorPIN,
+	})
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+
+	respondOK(c, res)
 }

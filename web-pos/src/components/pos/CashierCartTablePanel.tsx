@@ -22,10 +22,12 @@ type CartDisplayItem = RepriceCartResult['items'][number];
 
 function CartQtyInput({
     qty,
+    syncKey,
     inputRef,
     onCommit,
 }: {
     qty: number;
+    syncKey?: number;
     inputRef?: (el: HTMLInputElement | null) => void;
     onCommit: (nextQty: number) => void;
 }) {
@@ -33,7 +35,7 @@ function CartQtyInput({
 
     useEffect(() => {
         setDraft(String(qty));
-    }, [qty]);
+    }, [qty, syncKey]);
 
     const commit = () => {
         const trimmed = draft.trim();
@@ -58,6 +60,7 @@ function CartQtyInput({
             min={0}
             step={1}
             value={draft}
+            onClick={(e) => e.stopPropagation()}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={commit}
@@ -87,8 +90,7 @@ interface CashierCartTablePanelProps {
     selectedRowIdx: number | null;
     onSelectRow: (idx: number) => void;
     qtyInputRefs: MutableRefObject<Record<string, HTMLInputElement | null>>;
-    onUpdateQty: (kodeProduk: string, nextQty: number) => void;
-    onUpdateQtyWithStockCheck: (kodeProduk: string, nextQty: number, namaProduk: string) => void;
+    onAdjustQty: (kodeProduk: string, delta: number, namaProduk: string) => void;
     onRemoveItem: (kodeProduk: string) => void;
     onRequestPriceOverride: (kodeProduk: string, currentPrice: number) => void;
     onRequestManualDiscount: (kodeProduk: string, currentPct: number) => void;
@@ -128,8 +130,7 @@ export function CashierCartTablePanel({
     selectedRowIdx,
     onSelectRow,
     qtyInputRefs,
-    onUpdateQty,
-    onUpdateQtyWithStockCheck,
+    onAdjustQty,
     onRemoveItem,
     onRequestPriceOverride,
     onRequestManualDiscount,
@@ -256,7 +257,18 @@ export function CashierCartTablePanel({
                                             {!item.is_promo_bonus && (
                                                 <button
                                                     type="button"
-                                                    onClick={() => onRemoveItem(item.kode_produk)}
+                                                    title={
+                                                        item.is_split_line
+                                                            ? `Hapus baris split ini (-${item.qty} pcs)`
+                                                            : 'Hapus item dari keranjang'
+                                                    }
+                                                    onClick={() => {
+                                                        if (item.is_split_line) {
+                                                            onAdjustQty(item.kode_produk, -item.qty, item.nama_produk);
+                                                        } else {
+                                                            onRemoveItem(item.kode_produk);
+                                                        }
+                                                    }}
                                                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
                                                 >
                                                     <Trash2 className="h-4 w-4" />
@@ -272,18 +284,21 @@ export function CashierCartTablePanel({
                                                 <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
                                                     <button
                                                         type="button"
-                                                        onClick={() => onUpdateQty(item.kode_produk, item.qty - 1)}
+                                                        onClick={() => onAdjustQty(item.kode_produk, -1, item.nama_produk)}
                                                         className="p-2 text-slate-700 dark:text-slate-200 active:bg-slate-200 dark:active:bg-slate-700 rounded-l-xl"
                                                     >
                                                         <Minus className="h-3.5 w-3.5" />
                                                     </button>
                                                     <CartQtyInput
                                                         qty={item.qty}
-                                                        onCommit={(nextQty) => onUpdateQtyWithStockCheck(item.kode_produk, nextQty, item.nama_produk)}
+                                                        syncKey={totalQty}
+                                                        onCommit={(nextQty) =>
+                                                            onAdjustQty(item.kode_produk, nextQty - item.qty, item.nama_produk)
+                                                        }
                                                     />
                                                     <button
                                                         type="button"
-                                                        onClick={() => onUpdateQtyWithStockCheck(item.kode_produk, item.qty + 1, item.nama_produk)}
+                                                        onClick={() => onAdjustQty(item.kode_produk, 1, item.nama_produk)}
                                                         className="p-2 text-slate-700 dark:text-slate-200 active:bg-slate-200 dark:active:bg-slate-700 rounded-r-xl"
                                                     >
                                                         <Plus className="h-3.5 w-3.5" />
@@ -316,16 +331,17 @@ export function CashierCartTablePanel({
                                 {displayItems.map((item, idx) => {
                                     const stackedLogs = itemDiscountLogsBySeq.get(item.seq) ?? [];
                                     const layerBadge = resolveLayerBadge(item);
+                                    const rowRefKey = `${item.seq}-${item.kode_produk}`;
 
                                     return (
                                         <tr
                                             key={`${item.seq}-${item.kode_produk}-${item.is_promo_bonus ? 'bonus' : item.is_split_line ? 'split' : 'paid'}`}
                                             onClick={() => onSelectRow(idx)}
                                             className={`cursor-pointer transition ${selectedRowIdx === idx
-                                                    ? 'bg-indigo-50/90 dark:bg-indigo-950/50 ring-1 ring-inset ring-indigo-400/70'
-                                                    : item.is_promo_bonus
-                                                        ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
-                                                        : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
+                                                ? 'bg-indigo-50/90 dark:bg-indigo-950/50 ring-1 ring-inset ring-indigo-400/70'
+                                                : item.is_promo_bonus
+                                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                                                    : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50'
                                                 }`}
                                         >
                                             <td className="py-3 pl-4 text-xs text-slate-400 font-mono">{item.seq}</td>
@@ -376,21 +392,30 @@ export function CashierCartTablePanel({
                                                     <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
                                                         <button
                                                             type="button"
-                                                            onClick={() => onUpdateQty(item.kode_produk, item.qty - 1)}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                onAdjustQty(item.kode_produk, -1, item.nama_produk);
+                                                            }}
                                                             className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
                                                         >
                                                             <Minus className="h-3.5 w-3.5" />
                                                         </button>
                                                         <CartQtyInput
                                                             qty={item.qty}
+                                                            syncKey={totalQty}
                                                             inputRef={(el) => {
-                                                                qtyInputRefs.current[item.kode_produk] = el;
+                                                                qtyInputRefs.current[rowRefKey] = el;
                                                             }}
-                                                            onCommit={(nextQty) => onUpdateQtyWithStockCheck(item.kode_produk, nextQty, item.nama_produk)}
+                                                            onCommit={(nextQty) =>
+                                                                onAdjustQty(item.kode_produk, nextQty - item.qty, item.nama_produk)
+                                                            }
                                                         />
                                                         <button
                                                             type="button"
-                                                            onClick={() => onUpdateQtyWithStockCheck(item.kode_produk, item.qty + 1, item.nama_produk)}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                onAdjustQty(item.kode_produk, 1, item.nama_produk);
+                                                            }}
                                                             className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
                                                         >
                                                             <Plus className="h-3.5 w-3.5" />
@@ -442,7 +467,19 @@ export function CashierCartTablePanel({
                                                 {!item.is_promo_bonus && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => onRemoveItem(item.kode_produk)}
+                                                        title={
+                                                            item.is_split_line
+                                                                ? `Hapus baris split ini (-${item.qty} pcs)`
+                                                                : 'Hapus item dari keranjang'
+                                                        }
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            if (item.is_split_line) {
+                                                                onAdjustQty(item.kode_produk, -item.qty, item.nama_produk);
+                                                            } else {
+                                                                onRemoveItem(item.kode_produk);
+                                                            }
+                                                        }}
                                                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
                                                     >
                                                         <Trash2 className="h-4 w-4" />
@@ -486,10 +523,10 @@ export function CashierCartTablePanel({
                                             : `Klik untuk tautkan transaksi ke ${ev.nama_event} • Sesi: ${slot}${start ? ` (${start} s/d ${end || start})` : ''}${ev.pic_name ? ` • PIC: ${ev.pic_name}` : ''}`
                                     }
                                     className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border transition shrink-0 ${isPicked
-                                            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
-                                            : timeStatus === 'LIVE'
-                                                ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-emerald-400/80 dark:border-emerald-700 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/40'
-                                                : 'bg-white/75 dark:bg-slate-900/75 text-slate-500 dark:text-slate-400 border-slate-300/80 dark:border-slate-700 hover:border-amber-400'
+                                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
+                                        : timeStatus === 'LIVE'
+                                            ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-emerald-400/80 dark:border-emerald-700 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/40'
+                                            : 'bg-white/75 dark:bg-slate-900/75 text-slate-500 dark:text-slate-400 border-slate-300/80 dark:border-slate-700 hover:border-amber-400'
                                         }`}
                                 >
                                     {isPicked ? (
@@ -506,12 +543,12 @@ export function CashierCartTablePanel({
                                     {isTimed && (
                                         <span
                                             className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-extrabold ${isPicked
-                                                    ? 'bg-slate-950/20 text-slate-950'
-                                                    : timeStatus === 'LIVE'
-                                                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                                        : timeStatus === 'UPCOMING'
-                                                            ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
-                                                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                                                ? 'bg-slate-950/20 text-slate-950'
+                                                : timeStatus === 'LIVE'
+                                                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                                    : timeStatus === 'UPCOMING'
+                                                        ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
+                                                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
                                                 }`}
                                         >
                                             {slot}
@@ -521,8 +558,8 @@ export function CashierCartTablePanel({
                                     {ev.promotion_name && (
                                         <span
                                             className={`text-[9px] px-1.5 py-0.2 rounded font-extrabold ${isPicked
-                                                    ? 'bg-slate-950/20 text-slate-950'
-                                                    : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                                                ? 'bg-slate-950/20 text-slate-950'
+                                                : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
                                                 }`}
                                         >
                                             PROMO

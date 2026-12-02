@@ -107,8 +107,9 @@ func (s *spyBroadcaster) Broadcast(_ string, eventType string, _ any) error {
 }
 
 type mockSalesRepo struct {
-	lastSave domain.SaveSaleParams
-	voided   bool
+	lastSave     domain.SaveSaleParams
+	voided       bool
+	reprintCount int
 }
 
 func (m *mockSalesRepo) CreateFinalSale(_ context.Context, params domain.SaveSaleParams) (*domain.SaleTransaction, error) {
@@ -142,6 +143,11 @@ func (m *mockSalesRepo) VoidSale(_ context.Context, params domain.VoidSaleParams
 
 func (m *mockSalesRepo) GetSaleByCode(_ context.Context, kode string) (*domain.SaleTransaction, error) {
 	return &domain.SaleTransaction{Master: domain.SaleMaster{KodePenjualan: kode}}, nil
+}
+
+func (m *mockSalesRepo) RecordReprint(_ context.Context, _ string, _ string) (int, time.Time, error) {
+	m.reprintCount++
+	return m.reprintCount, time.Now(), nil
 }
 
 func TestParseScanInput(t *testing.T) {

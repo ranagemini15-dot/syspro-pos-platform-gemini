@@ -58,6 +58,9 @@ type SaleMaster struct {
 	PaidAmount     float64    `json:"paid_amount"`
 	PaidAt         *time.Time `json:"paid_at,omitempty"`
 	IdempotencyKey *string    `json:"idempotency_key,omitempty"`
+	ReprintCount   int        `json:"reprint_count"`
+	ReprintedAt    *time.Time `json:"reprinted_at,omitempty"`
+	ReprintedBy    *string    `json:"reprinted_by,omitempty"`
 }
 
 // SaleDetail maps to public.t_penjualan_detail.
@@ -139,6 +142,11 @@ type ReceiptPayload struct {
 	GrandTotal       float64              `json:"grand_total"`
 	UangDiterima     float64              `json:"uang_diterima"`
 	Kembalian        float64              `json:"kembalian"`
+	IsCopy           bool                 `json:"is_copy,omitempty"`
+	ReprintCount     int                  `json:"reprint_count,omitempty"`
+	ReprintedAt      *time.Time           `json:"reprinted_at,omitempty"`
+	ReprintedBy      string               `json:"reprinted_by,omitempty"`
+	ReprintSource    string               `json:"reprint_source,omitempty"`
 }
 
 // QRISGenerateResult is returned by POST /api/v1/pos/qris/generate.
@@ -149,4 +157,19 @@ type QRISGenerateResult struct {
 	TerminalID  string    `json:"terminal_id,omitempty"`
 	GeneratedAt time.Time `json:"generated_at"`
 	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+type ReprintReceiptInput struct {
+	KodePenjualan string `json:"kode_penjualan"`
+	KodeCabang    string `json:"kode_cabang"`
+	Source        string `json:"source"`
+	SupervisorPIN string `json:"supervisor_pin,omitempty"`
+}
+
+type ReprintReceiptResult struct {
+	Receipt      *ReceiptPayload `json:"receipt"`
+	ReprintCount int             `json:"reprint_count"`
+	ReprintedAt  time.Time       `json:"reprinted_at"`
+	ReprintedBy  string          `json:"reprinted_by"`
+	Source       string          `json:"source"`
 }

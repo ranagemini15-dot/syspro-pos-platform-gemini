@@ -457,6 +457,11 @@ export interface ReceiptPayload {
   grand_total: number;
   uang_diterima: number;
   kembalian: number;
+  is_copy?: boolean;
+  reprint_count?: number;
+  reprinted_at?: string | null;
+  reprinted_by?: string;
+  reprint_source?: string;
 }
 
 export interface DisplayWSMessage {

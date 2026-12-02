@@ -273,7 +273,7 @@ export const inventoryMasterApi = {
         }),
 
     listCustomers: (q = '') =>
-        boFetch<{ items: Customer[]; count: number }>(`/api/v1/backoffice/customers?q=${encodeURIComponent(q)}&limit=500`),
+        boFetch<{ items: Customer[]; count: number }>(`/api/v1/backoffice/customers?q=${encodeURIComponent(q)}&limit=1500`),
     upsertCustomer: (payload: {
         customer_id?: number;
         kode_customer: string;

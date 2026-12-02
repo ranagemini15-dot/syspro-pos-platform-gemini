@@ -90,7 +90,7 @@ func main() {
 		AuthHandler:        handler.NewAuthHandler(authService),
 		SessionHandler:     handler.NewSessionHandler(sessionService),
 		POSHandler:         handler.NewPOSHandler(productService, repricingEngine, qrisService),
-		SalesHandler:       handler.NewSalesHandler(salesService),
+		SalesHandler:       handler.NewSalesHandler(salesService, authService),
 		BackofficeHandler:  handler.NewBackofficeHandler(backofficeRepo),
 		DisplayWSHandler:   displayWSHandler,
 	})

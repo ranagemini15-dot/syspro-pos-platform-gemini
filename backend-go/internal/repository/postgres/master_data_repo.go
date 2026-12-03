@@ -155,9 +155,15 @@ func (r *BackofficeRepository) UpsertCustomer(ctx context.Context, in domain.Cus
 		id = in.CustomerID
 		_, err := r.pool.Exec(ctx, `
 			UPDATE public.t_customer
-			SET kode_customer = $2, nama_customer = $3, alamat_customer = NULLIF($4, ''),
-			    telepon_customer = NULLIF($5, ''), is_employee = $6, is_institution = $7,
-			    is_member = $8, remark = NULLIF($9, ''), updated_by = $10, updated_at = NOW()
+			SET kode_customer = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN kode_customer ELSE $2 END,
+			    nama_customer = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN nama_customer ELSE $3 END,
+			    alamat_customer = NULLIF($4, ''),
+			    telepon_customer = NULLIF($5, ''),
+			    is_employee = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN is_employee ELSE $6 END,
+			    is_institution = $7,
+			    is_member = $8,
+			    remark = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN remark ELSE NULLIF($9, '') END,
+			    updated_by = $10, updated_at = NOW()
 			WHERE customer_id = $1
 		`, id, strings.TrimSpace(in.KodeCustomer), strings.TrimSpace(in.NamaCustomer),
 			strings.TrimSpace(in.AlamatCustomer), strings.TrimSpace(in.TeleponCustomer),

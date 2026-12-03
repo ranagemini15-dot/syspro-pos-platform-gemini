@@ -1,0 +1,33 @@
+# Indeks Dokumentasi Teknis — SYSPro Point of Sales
+
+Seluruh dokumentasi proyek diklasifikasikan ke dalam **3 kategori utama** agar mudah dirawat oleh tim developer maupun dirujuk otomatis oleh agen AI (**Antigravity**).
+
+---
+
+## 01. Arsitektur, Skema Database & Refactoring (`docs/01-architecture/`)
+
+* **[`system-blueprint-and-migration.md`](01-architecture/system-blueprint-and-migration.md)**
+  Spesifikasi arsitektur target (`backend-go`, `web-pos`, `mobile-pos`, `print-bridge`), referensi migrasi `PointOfSales2022WebApiCorlabVer2NullMeansAll`, catatan anomali tipe data PostgreSQL aktual, daftar migrasi SQL aditif (`000001`–`000023`), serta pemetaan lengkap menu `public.t_menu` → `web_route`.
+* **[`modular-refactoring-history.md`](01-architecture/modular-refactoring-history.md)**
+  Peta dekomposisi modular (*god-file refactoring* Fase 4A–4K) untuk `repricing_engine.go`, `backoffice_repo.go`, `sales_repo.go`, `POSCashierPage.tsx`, `PaymentModal.tsx`, `UsersRbacPage.tsx`, `SalesReportPage.tsx`, `InventoryOpsPage.tsx`, `backofficeApi.ts`, `RoleAccessMatrixPage.tsx`, dan `CFDSettingsStudio.tsx`.
+
+---
+
+## 02. Kontrak API & Integrasi Eksternal (`docs/02-api-integrations/`)
+
+* **[`pos-and-backoffice-api.md`](02-api-integrations/pos-and-backoffice-api.md)**
+  Kontrak lengkap seluruh endpoint REST API dan WebSocket:
+  * **Bagian 1:** Pondasi, Auth, Compact JWT (`mp` bitmask), RBAC, Sesi Kasir (`t_sesi_kasir`), & Customer Display WS (`/ws/display/:terminal_id`).
+  * **Bagian 2:** Core POS Engine (Scan Barcode `qty*barcode`, Reactive Repricing 6-tabel, QRIS EMVCo CRC16-CCITT, Checkout Atomik, Hold/Recall, Void + Rollback Stok).
+  * **Bagian 3:** Backoffice Dinamis (`t_menu`), `frmPenjualanPameran`, Company Setup (`NullMeansAll`), Pembayaran Dinamis (`t_pay_methode`), Bank/QRIS (`t_bank`), Stok, Laporan, & System Logs.
+* **[`open-integration-hub-hris.md`](02-api-integrations/open-integration-hub-hris.md)**
+  Spesifikasi arsitektur **Open Integration Hub (Multi-Tenant API-First)** untuk menghubungkan sistem pihak ketiga (HRIS, ERP, E-Commerce, CRM) melalui autentikasi `X-API-Key` per `tenant_id`, idempotensi `X-Idempotency-Key`, sinkronisasi karyawan aktif/resign HRIS (`POST /api/v1/integrations/hris/employees/sync`), dan *outbound webhook* transaksi deduksi potong gaji.
+
+---
+
+## 03. Operasional, Git & Rilis Produksi (`docs/03-operations-deploy/`)
+
+* **[`git-workflow-and-commit.md`](03-operations-deploy/git-workflow-and-commit.md)**
+  Aturan keamanan `.gitignore`, standar *Conventional Commits*, perintah Git harian, dan skrip PowerShell otomatis untuk verifikasi + *staging guard* + *push* ke GitHub.
+* **[`production-deploy-and-distribution.md`](03-operations-deploy/production-deploy-and-distribution.md)**
+  Pemisahan environment `DEV` vs `PROD`, skrip PowerShell lengkap 6-tahap untuk kompilasi binary Go (`linux/amd64`), Print Bridge Windows & macOS (`.zip` berizin `0755`), build frontend `web-pos`, pengemasan `dist/`, serta aktivasi rilis di server Linux Virtualmin (`syspropos.sygmacorp.com`).

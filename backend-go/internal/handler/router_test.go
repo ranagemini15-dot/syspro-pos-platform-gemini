@@ -199,3 +199,89 @@ func TestRouter_HealthSessionsAndBlueprintAliases(t *testing.T) {
 		t.Fatalf("expected 0 clients after unregister, got %d", count)
 	}
 }
+
+func TestRouter_RoleIsolationBackofficeAndTenants(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	jwtMgr := service.NewJWTManager("unit-test-secret-32-chars-minimum", time.Hour)
+	router := NewRouter(RouterDeps{
+		AppEnv:             "test",
+		CORSAllowedOrigins: []string{"*"},
+		JWTManager:         jwtMgr,
+		HealthHandler:      NewHealthHandler(&stubHealthChecker{}),
+		AuthHandler:        NewAuthHandler(service.NewAuthService(nil, nil, nil, jwtMgr, nil)),
+		BackofficeHandler:  &BackofficeHandler{},
+	})
+
+	cashierRole := domain.RoleIDCashier
+	adminRole := domain.RoleIDAdmin
+	devRole := domain.RoleIDDeveloper
+
+	cashierToken, _, err := jwtMgr.Generate(domain.AuthClaims{
+		UserID:   2,
+		UserName: "kasir_test",
+		RoleID:   &cashierRole,
+	})
+	if err != nil {
+		t.Fatalf("generate cashier jwt: %v", err)
+	}
+	adminToken, _, err := jwtMgr.Generate(domain.AuthClaims{
+		UserID:   1,
+		UserName: "admin_test",
+		RoleID:   &adminRole,
+	})
+	if err != nil {
+		t.Fatalf("generate admin jwt: %v", err)
+	}
+	devToken, _, err := jwtMgr.Generate(domain.AuthClaims{
+		UserID:   99,
+		UserName: "dev_test",
+		RoleID:   &devRole,
+	})
+	if err != nil {
+		t.Fatalf("generate dev jwt: %v", err)
+	}
+
+	// Cashier (role_id = 2) must receive 403 FORBIDDEN on Backoffice operational GET routes and tenant/user management
+	cashierForbidden := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/backoffice/dashboard"},
+		{http.MethodGet, "/api/v1/backoffice/products"},
+		{http.MethodGet, "/api/v1/backoffice/penjualan-pameran"},
+		{http.MethodGet, "/api/v1/backoffice/customers"},
+		{http.MethodGet, "/api/v1/backoffice/stock-report"},
+		{http.MethodGet, "/api/v1/backoffice/users"},
+		{http.MethodPost, "/api/v1/backoffice/org/tenants"},
+	}
+	for _, tc := range cashierForbidden {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+cashierToken)
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("cashier %s %s: expected 403, got %d (%s)", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Administrator (role_id = 1) must receive 403 FORBIDDEN on POST /org/tenants (Developer role_id = 99 only)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/backoffice/org/tenants", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("admin POST /org/tenants: expected 403, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Developer (role_id = 99) passes RBAC middleware on POST /org/tenants (reaches payload validation -> 400)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/backoffice/org/tenants", strings.NewReader(`{}`))
+	req.Header.Set("Authorization", "Bearer "+devToken)
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("developer POST /org/tenants with empty payload: expected 400 (passed RBAC), got %d (%s)", rec.Code, rec.Body.String())
+	}
+}

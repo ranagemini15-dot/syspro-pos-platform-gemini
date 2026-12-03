@@ -59,6 +59,11 @@ type Customer struct {
 	TotalSpent         float64    `json:"total_spent"`
 	TotalPoints        float64    `json:"total_points"`
 	CashbackBalance    float64    `json:"cashback_balance"`
+
+	// Open Integration Hub (HRIS) sync metadata from public.t_customer
+	SyncSource         *string    `json:"sync_source,omitempty"`
+	ExternalEmployeeID *string    `json:"external_employee_id,omitempty"`
+	LastSyncedAt       *time.Time `json:"last_synced_at,omitempty"`
 }
 
 // QuickAddMemberInput ports frmMemberQuickAdd.vb for cashier-side CRM member registration.

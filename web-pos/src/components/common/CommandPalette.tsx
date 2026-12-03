@@ -64,6 +64,7 @@ export function CommandPalette() {
       { id: 'bo-stok', label: 'Laporan Stok Lokasi & History Mutasi', hint: '/backoffice/reports/stok', category: 'Laporan', route: '/backoffice/reports/stok', adminOnly: true, icon: Package },
       { id: 'bo-cust', label: 'Master Pelanggan, Member & Karyawan', hint: '/backoffice/master/pelanggan', category: 'Backoffice', route: '/backoffice/master/pelanggan', adminOnly: true, icon: Users },
       { id: 'bo-cfd', label: 'Smart CFD Signage & Broadcast Pusat', hint: '/backoffice/settings/cfd', category: 'Pengaturan', route: '/backoffice/settings/cfd', adminOnly: true, icon: Monitor },
+      { id: 'bo-int', label: 'Open Integration Hub & API Key HRIS', hint: '/backoffice/settings/integrations', category: 'Pengaturan', route: '/backoffice/settings/integrations', adminOnly: true, icon: Sparkles },
       { id: 'bo-audit', label: 'Audit Trail Operasional (t_audit_log)', hint: '/backoffice/settings/audit', category: 'Pengaturan', route: '/backoffice/settings/audit', adminOnly: true, icon: ScrollText },
     ];
     return list.filter((a) => {

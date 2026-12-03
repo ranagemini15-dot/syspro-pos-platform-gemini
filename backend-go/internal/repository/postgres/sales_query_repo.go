@@ -54,12 +54,14 @@ func (r *SalesRepository) GetSaleByCode(ctx context.Context, kodePenjualan strin
 		return nil, domain.ErrNotFound
 	}
 
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 	query := saleMasterSelectSQL("'N'", "'OPEN'") + `
 		WHERE kode_penjualan = $1
+		  AND ($2::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $2)
 		LIMIT 1
 	`
 
-	master, err := scanSaleMaster(r.pool.QueryRow(ctx, query, code))
+	master, err := scanSaleMaster(r.pool.QueryRow(ctx, query, code, tenantFilter))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrNotFound

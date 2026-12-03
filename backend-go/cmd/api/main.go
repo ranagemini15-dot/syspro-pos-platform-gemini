@@ -54,6 +54,7 @@ func main() {
 	promoRepo := postgres.NewPromoRepository(pool)
 	salesRepo := postgres.NewSalesRepository(pool)
 	backofficeRepo := postgres.NewBackofficeRepository(pool, salesRepo)
+	integrationRepo := postgres.NewIntegrationRepository(pool)
 
 	// Wire asynchronous DB system logger (public.t_system_log -> frmSystemLog)
 	sysLogger := middleware.NewAsyncSystemLogger(backofficeRepo, logger)
@@ -77,6 +78,12 @@ func main() {
 	repricingEngine := service.NewRepricingEngine(productRepo, promoRepo, outletRepo, pameranRepo, displayHub)
 	qrisService := service.NewQRISService(displayHub)
 	salesService := service.NewSalesService(salesRepo, outletRepo, pameranRepo, repricingEngine, displayHub)
+	salesService.SetWebhookDispatcher(integrationRepo)
+
+	hrisConnector := service.NewHRISConnectorService(integrationRepo, cfg.JWTSecret, logger)
+	schedCtx, schedCancel := context.WithCancel(context.Background())
+	defer schedCancel()
+	go hrisConnector.StartScheduler(schedCtx)
 
 	// Wire HTTP handlers & router
 	router := handler.NewRouter(handler.RouterDeps{
@@ -92,6 +99,7 @@ func main() {
 		POSHandler:         handler.NewPOSHandler(productService, repricingEngine, qrisService),
 		SalesHandler:       handler.NewSalesHandler(salesService, authService),
 		BackofficeHandler:  handler.NewBackofficeHandler(backofficeRepo),
+		IntegrationHandler: handler.NewIntegrationHandler(integrationRepo, hrisConnector),
 		DisplayWSHandler:   displayWSHandler,
 	})
 

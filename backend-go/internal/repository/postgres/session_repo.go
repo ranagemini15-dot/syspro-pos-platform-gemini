@@ -41,15 +41,17 @@ const sessionSelectColumns = `
 // Because t_sesi_kasir.user_id is VARCHAR(50), userID is converted via strconv.FormatInt.
 func (r *SessionRepository) FindActiveSession(ctx context.Context, userID int64, kodeCabang string) (*domain.CashierSession, error) {
 	userIDStr := strconv.FormatInt(userID, 10)
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 	query := `SELECT ` + sessionSelectColumns + `
 		FROM public.t_sesi_kasir
 		WHERE user_id = $1
 		  AND kode_cabang = $2
 		  AND UPPER(status_sesi) = $3
+		  AND ($4::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $4)
 		ORDER BY waktu_buka DESC, id_sesi DESC
 		LIMIT 1`
 
-	s, err := scanSession(r.pool.QueryRow(ctx, query, userIDStr, strings.TrimSpace(kodeCabang), domain.SessionStatusOpen))
+	s, err := scanSession(r.pool.QueryRow(ctx, query, userIDStr, strings.TrimSpace(kodeCabang), domain.SessionStatusOpen, tenantFilter))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrNotFound
@@ -101,6 +103,14 @@ func (r *SessionRepository) OpenSession(ctx context.Context, userID int64, kodeC
 		created, err = scanSession(tx.QueryRow(ctx, insertQuery, branchCode, userIDStr, roundCurrency(modalAwal), domain.SessionStatusOpen))
 		if err != nil {
 			return fmt.Errorf("insert cashier session: %w", err)
+		}
+		if tenantWriteID := domain.EffectiveTenantWriteID(ctx); tenantWriteID != nil {
+			if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_sesi_tenant`); spErr == nil {
+				if _, uErr := tx.Exec(ctx, `UPDATE public.t_sesi_kasir SET tenant_id = $2 WHERE id_sesi = $1`, created.IDSesi, *tenantWriteID); uErr != nil {
+					_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sesi_tenant`)
+				}
+				_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sesi_tenant`)
+			}
 		}
 		return nil
 	})

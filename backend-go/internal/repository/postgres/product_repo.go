@@ -338,6 +338,7 @@ func (r *ProductRepository) FindByScanCode(ctx context.Context, code string, kod
 		return nil, domain.ErrNotFound
 	}
 	branch := strings.TrimSpace(kodeCabang)
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 
 	query := `SELECT ` + productSelectWithStock + `
 		FROM public.t_produk p
@@ -348,9 +349,10 @@ func (r *ProductRepository) FindByScanCode(ctx context.Context, code string, kod
 		  AND p.kode_barcode IS NOT NULL
 		  AND BTRIM(p.kode_barcode) <> ''
 		  AND BTRIM(p.kode_barcode) = $1
+		  AND ($3::bigint IS NULL OR p.tenant_id IS NULL OR p.tenant_id = $3)
 		LIMIT 1`
 
-	prod, err := scanProduct(r.pool.QueryRow(ctx, query, trimmed, branch))
+	prod, err := scanProduct(r.pool.QueryRow(ctx, query, trimmed, branch, tenantFilter))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrNotFound
@@ -578,7 +580,10 @@ const customerSelectColumns = `
 	cm.expires_at,
 	COALESCE(cm.total_spent, 0)::float8,
 	COALESCE(cm.total_points, 0)::float8,
-	COALESCE(cm.cashback_balance, 0)::float8
+	COALESCE(cm.cashback_balance, 0)::float8,
+	c.sync_source,
+	c.external_employee_id,
+	c.last_synced_at
 `
 
 // normalizeIndonesianPhoneDigits converts Indonesian phone numbers (e.g. "0812-3456-789") to "628123456789".
@@ -773,6 +778,9 @@ func scanCustomer(scanner interface{ Scan(dest ...any) error }) (domain.Customer
 		&c.TotalSpent,
 		&c.TotalPoints,
 		&c.CashbackBalance,
+		&c.SyncSource,
+		&c.ExternalEmployeeID,
+		&c.LastSyncedAt,
 	)
 	if err != nil {
 		return domain.Customer{}, err

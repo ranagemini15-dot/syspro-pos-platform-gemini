@@ -1,26 +1,23 @@
-# Panduan Build & Deploy Production — SYSPro Point of Sales
+# Panduan Build Distribusi & Deploy Production — SYSPro Point of Sales
 
-Dokumen ini merupakan panduan standar (*drop-in*) untuk melakukan kompilasi, pengemasan paket rilis, pengunggahan, hingga aktivasi aplikasi **SYSPro Point of Sales** ke server produksi (`syspropos.sygmacorp.com`).
+Dokumen ini merupakan panduan standar (*drop-in*) untuk kompilasi artefak lintas-platform (Backend Linux, Print Bridge Windows & macOS, Frontend PWA), pengemasan paket `dist/`, pengunggahan, hingga aktivasi aplikasi **SYSPro Point of Sales** ke server produksi (`syspropos.sygmacorp.com`).
 
 ---
 
 ## 1. Pemisahan Konfigurasi Environment (`DEV` vs `PROD`)
 
-Sistem dilengkapi mekanisme *auto-resolve* di `backend-go/internal/config/config.go` serta pengaman ganda pada `/api/v1/health` dan `MainLayout.tsx`:
-
 | Parameter | Development (`APP_ENV=development`) | Production (`APP_ENV=production`) |
 | :--- | :--- | :--- |
-| **Database Target (`DB_NAME`)** | `db_syaamil_store_20240308_20260520_new` *(atau lokal `db_syaamil_store_20240308_20260520`)* | `db_syaamil_store_20240307_comp` |
-| **Endpoint `/api/v1/health`** | Menampilkan `app_env`, `database.name`, dan `database.host` | Menyembunyikan `app_env` & `database.name` (`omitempty`) |
-| **Badge Database di Header** | Tampil otomatis saat `npm run dev` (amber = `DEV`, merah = alarm `PROD`) | **Hilang 100%** saat `npm run build` (`import.meta.env.DEV === false`) |
+| **Database Target (`DB_NAME`)** | `db_syaamil_store_20240308_20260520` *(atau `_new`)* | `db_syaamil_store_20240307_comp` |
+| **Endpoint `/api/v1/health`** | Menampilkan `app_env`, `database.name`, & `database.host` | Menyembunyikan `app_env` & `database.name` (`omitempty`) |
+| **Badge Database di Header** | Tampil saat `npm run dev` (amber = `DEV`, merah = `PROD`) | **Hilang 100%** saat `npm run build` (`import.meta.env.DEV === false`) |
 | **Lokasi File `.env`** | `backend-go/.env` (PC Lokal, di-ignore Git) | `/home/syspropos/backend/.env` (Server Linux, di luar `public_html`) |
 
 ---
 
 ## 2. BAGIAN 1: Build & Kemas Paket Rilis (PowerShell — PC Lokal Windows)
 
-> **Lokasi Eksekusi:** PowerShell di PC Lokal Windows (`D:\AntiGravity\syspro-pos-platform-gemini`).  
-> Skrip ini mengompilasi backend Linux (`amd64`), Print Bridge Windows & macOS, frontend produksi (`web-pos/dist`), serta **membuat file** `deploy-server.sh` untuk dijalankan di server.
+> **Lokasi Eksekusi:** PowerShell di PC Lokal Windows (`D:\AntiGravity\syspro-pos-platform-gemini`).
 
 ```powershell
 # ==============================================================================
@@ -41,22 +38,20 @@ function Assert-LastExit([string]$StepName) {
     }
 }
 
-# Bersihkan & buat struktur folder dist utama (PC Lokal)
 if (Test-Path $outDist) { Remove-Item -Recurse -Force $outDist }
 New-Item -ItemType Directory -Force -Path "$outDist\backend", "$outDist\public_html", $dlDir, "C:\SYSPro-PrintBridge" | Out-Null
 
 # ==============================================================================
-# [1/6] Verifikasi & Compile Backend Go API (linux/amd64) — POWERSHELL LOKAL
+# [1/6] Verifikasi & Compile Backend Go API (linux/amd64)
 # ==============================================================================
 Write-Host "[1/6] Verifikasi & compile backend Go (linux/amd64)..." -ForegroundColor Cyan
 Set-Location $goDir
 $apiPkg = if (Test-Path "$goDir\cmd\api\main.go") { "./cmd/api" } else { "." }
 
-# Pastikan config dev/prod & kode Go lolos vet dan unit test sebelum build produksi
 go vet ./...
 Assert-LastExit "go vet"
-go test ./internal/config/...
-Assert-LastExit "go test ./internal/config/..."
+go test -count=1 ./...
+Assert-LastExit "go test"
 
 $env:GOOS = "linux"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
 go build -ldflags="-s -w" -o "$outDist\backend\syspro-pos-api" $apiPkg
@@ -67,7 +62,7 @@ Copy-Item "$outDist\backend\syspro-pos-api" "$goDir\syspro-pos-api" -Force
 Write-Host "      -> OK: $outDist\backend\syspro-pos-api" -ForegroundColor Green
 
 # ==============================================================================
-# [2/6] Compile Print Bridge Windows + Installer .ZIP — POWERSHELL LOKAL
+# [2/6] Compile Print Bridge Windows + Installer .ZIP
 # ==============================================================================
 Write-Host "[2/6] Compile Print Bridge Windows (.zip)..." -ForegroundColor Cyan
 Get-NetTCPConnection -LocalPort 9100 -State Listen -ErrorAction SilentlyContinue |
@@ -101,7 +96,7 @@ Start-Process "C:\SYSPro-PrintBridge\print-bridge.exe"
 Write-Host "      -> OK: SYSPro-PrintBridge-Setup.zip" -ForegroundColor Green
 
 # ==============================================================================
-# [3/6] Compile Print Bridge macOS + Installer .ZIP (0755) — POWERSHELL LOKAL
+# [3/6] Compile Print Bridge macOS (Apple Silicon + Intel) + Installer .ZIP (0755)
 # ==============================================================================
 Write-Host "[3/6] Compile Print Bridge macOS (.zip)..." -ForegroundColor Cyan
 $macStage = "$env:TEMP\syspro-mac-dist-stage"
@@ -193,8 +188,7 @@ Remove-Item -Recurse -Force $macStage
 Write-Host "      -> OK: SYSPro-PrintBridge-Mac.zip" -ForegroundColor Green
 
 # ==============================================================================
-# [4/6] Build Frontend React (web-pos) — POWERSHELL LOKAL
-#       Catatan: npm run build otomatis menghapus badge DB DEV dari bundle dist/
+# [4/6] Build Frontend React (web-pos)
 # ==============================================================================
 Write-Host "[4/6] Build frontend web-pos..." -ForegroundColor Cyan
 Set-Location $webDir
@@ -204,12 +198,11 @@ Assert-LastExit "npm run build"
 Write-Host "      -> OK: web-pos/dist selesai dibuild" -ForegroundColor Green
 
 # ==============================================================================
-# [5/6] Kumpulkan Artefak & Buat File deploy-server.sh — POWERSHELL LOKAL
+# [5/6] Kumpulkan Artefak & Buat deploy-server.sh
 # ==============================================================================
 Write-Host "[5/6] Mengumpulkan seluruh file deploy ke $outDist..." -ForegroundColor Cyan
 Copy-Item "$webDir\dist\*" "$outDist\public_html\" -Recurse -Force
 
-# .htaccess Apache (LF murni, meneruskan /api/ dan /uploads/ ke backend Go :8080)
 $htaccess = @'
 RewriteEngine On
 
@@ -223,7 +216,6 @@ RewriteRule ^ index.html [L]
 '@ -replace "`r`n", "`n"
 [System.IO.File]::WriteAllText("$outDist\public_html\.htaccess", $htaccess, $utf8NoBom)
 
-# File migrasi SQL idempoten (copy struk)
 $sqlMigrasi = @'
 ALTER TABLE public.t_penjualan_master
   ADD COLUMN IF NOT EXISTS reprint_count INTEGER NOT NULL DEFAULT 0,
@@ -232,30 +224,25 @@ ALTER TABLE public.t_penjualan_master
 '@ -replace "`r`n", "`n"
 [System.IO.File]::WriteAllText("$outDist\migrasi-copy-struk.sql", $sqlMigrasi, $utf8NoBom)
 
-# ------------------------------------------------------------------------------
-# CATATAN: Blok teks $deploySh di bawah ini HANYA DISIMPAN sebagai file .sh oleh
-# PowerShell lokal, lalu akan DIJALANKAN DI SERVER LINUX (SSH) pada BAGIAN 3.
-# ------------------------------------------------------------------------------
 $deploySh = @'
 #!/bin/bash
-# [LOKASI EKSEKUSI: SERVER LINUX / SSH VIRTUALMIN — BUKAN POWERSHELL]
 set -e
 
-echo "=== [1/4] Aktivasi Binary Backend Go (DI SERVER) ==="
+echo "=== [1/4] Aktivasi Binary Backend Go ==="
 if [ -f /home/syspropos/backend/syspro-pos-api.new ]; then
   cp -f /home/syspropos/backend/syspro-pos-api /home/syspropos/backend/syspro-pos-api.bak 2>/dev/null || true
   mv -f /home/syspropos/backend/syspro-pos-api.new /home/syspropos/backend/syspro-pos-api
 fi
 chmod +x /home/syspropos/backend/syspro-pos-api
 
-echo "=== [2/4] Ekstrak public_html-deploy.zip (DI SERVER) ==="
+echo "=== [2/4] Ekstrak public_html-deploy.zip (jika ada) ==="
 if [ -f /home/syspropos/public_html/public_html-deploy.zip ]; then
   cd /home/syspropos/public_html
   unzip -o public_html-deploy.zip
   rm -f public_html-deploy.zip
 fi
 
-echo "=== [3/4] Pastikan .htaccess Aktif (DI SERVER) ==="
+echo "=== [3/4] Pastikan .htaccess Aktif ==="
 cat << 'HTEOF' > /home/syspropos/public_html/.htaccess
 RewriteEngine On
 
@@ -268,7 +255,7 @@ RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.html [L]
 HTEOF
 
-echo "=== [4/4] Kunci .env Produksi, Restart PM2 & Verifikasi (DI SERVER) ==="
+echo "=== [4/4] Kunci .env Produksi, Restart PM2 & Verifikasi ==="
 if [ -f /home/syspropos/backend/.env ]; then
   grep -q '^APP_ENV=' /home/syspropos/backend/.env \
     && sed -i 's/^APP_ENV=.*/APP_ENV=production/' /home/syspropos/backend/.env \
@@ -287,7 +274,7 @@ sleep 2
 pm2 status
 
 echo ""
-echo "=== Uji Endpoint Produksi (DI SERVER) ==="
+echo "=== Uji Endpoint Produksi ==="
 curl -s -o /dev/null -w "GET  /api/v1/health                  -> HTTP %{http_code}\n" https://syspropos.sygmacorp.com/api/v1/health
 echo -n "BODY /api/v1/health                  -> "
 curl -s https://syspropos.sygmacorp.com/api/v1/health && echo ""
@@ -298,7 +285,7 @@ curl -s -o /dev/null -w "HEAD /downloads/Mac.zip (macOS)    -> HTTP %{http_code}
 [System.IO.File]::WriteAllText("$outDist\deploy-server.sh", $deploySh, $utf8NoBom)
 
 # ==============================================================================
-# [6/6] Kemas public_html-deploy.zip (termasuk .htaccess) — POWERSHELL LOKAL
+# [6/6] Kemas public_html-deploy.zip (termasuk .htaccess)
 # ==============================================================================
 Write-Host "[6/6] Mengemas $outDist\public_html-deploy.zip..." -ForegroundColor Cyan
 $zipPublicGo = "$env:TEMP\pack_public_html_dist.go"
@@ -332,33 +319,14 @@ Remove-Item -Force $zipPublicGo
 
 Set-Location $rootDir
 Write-Host "`n=== SEMUA ARTEFAK DEPLOY TERKUMPUL DI: $outDist ===" -ForegroundColor Green
-Get-Item `
-  "$outDist\backend\syspro-pos-api", `
-  "$outDist\public_html-deploy.zip", `
-  "$outDist\public_html\.htaccess", `
-  "$outDist\public_html\downloads\SYSPro-PrintBridge-Setup.zip", `
-  "$outDist\public_html\downloads\SYSPro-PrintBridge-Mac.zip", `
-  "$outDist\migrasi-copy-struk.sql", `
-  "$outDist\deploy-server.sh" |
-  Select-Object Name, Length, LastWriteTime
 ```
 
 ---
 
-## 3. BAGIAN 2: Upload Paket ke Server (PowerShell / WinSCP — PC Lokal Windows)
-
-> **Lokasi Eksekusi:** PowerShell di PC Lokal Windows (atau *drag & drop* menggunakan WinSCP).
-
-| File Sumber (`D:\AntiGravity\syspro-pos-platform-gemini\dist\`) | Lokasi Tujuan di Server Linux |
-| :--- | :--- |
-| `dist\backend\syspro-pos-api` | `/home/syspropos/backend/syspro-pos-api.new` |
-| `dist\public_html-deploy.zip` | `/home/syspropos/public_html/public_html-deploy.zip` |
-| `dist\deploy-server.sh` | `/home/syspropos/deploy-server.sh` |
+## 3. BAGIAN 2 & 3: Upload ke Server & Aktivasi SSH
 
 ```powershell
-# ==============================================================================
-# [LOKASI EKSEKUSI: POWERSHELL DI PC LOKAL WINDOWS — ATAU DRAG & DROP VIA WINSCP]
-# ==============================================================================
+# [PC LOKAL WINDOWS — SCP]
 $server  = "syspropos@syspropos.sygmacorp.com"
 $outDist = "D:\AntiGravity\syspro-pos-platform-gemini\dist"
 
@@ -367,29 +335,14 @@ scp "$outDist\public_html-deploy.zip"  "${server}:/home/syspropos/public_html/pu
 scp "$outDist\deploy-server.sh"        "${server}:/home/syspropos/deploy-server.sh"
 ```
 
----
-
-## 4. BAGIAN 3: Aktivasi & Verifikasi Rilis (Terminal SSH — Server Linux Virtualmin)
-
-> **Lokasi Eksekusi:** Terminal SSH pada server Linux (`syspropos@webserver`).
-
 ```bash
-# ==============================================================================
-# [LOKASI EKSEKUSI: TERMINAL SSH DI SERVER LINUX / VIRTUALMIN]
-# ==============================================================================
+# [SERVER LINUX VIRTUALMIN — SSH]
 chmod +x /home/syspropos/deploy-server.sh
 /home/syspropos/deploy-server.sh
-
-# Cek log startup untuk memastikan koneksi DB aktif ke db_syaamil_store_20240307_comp (env: production)
 pm2 logs syspro-pos-api --lines 15 --nostream
 ```
 
----
-
-## 5. Checklist Verifikasi Pasca-Publish
-
-- [ ] `GET /api/v1/health` mengembalikan `HTTP 200` dengan `"status": "ok"` dan `"database": {"status": "up"}`.
-- [ ] Body JSON `/api/v1/health` **tidak** menampilkan field `"app_env"` maupun `"name"`.
-- [ ] Log PM2 (`pm2 logs syspro-pos-api`) mencatat `"database": "db_syaamil_store_20240307_comp"` dan `"env": "production"`.
-- [ ] Buka `https://syspropos.sygmacorp.com` lalu tekan **`Ctrl + Shift + R`** — pastikan badge database `DEV` tidak muncul di header.
-- [ ] Tautan unduhan `SYSPro-PrintBridge-Setup.zip` (Windows) dan `SYSPro-PrintBridge-Mac.zip` (macOS) merespons `HTTP 200`.
+### Checklist Verifikasi Pasca-Publish
+- [ ] `GET /api/v1/health` mengembalikan `HTTP 200` dengan `"status": "ok"` dan tidak menampilkan `"app_env"` maupun `"name"`.
+- [ ] Log PM2 mencatat `"database": "db_syaamil_store_20240307_comp"` dan `"env": "production"`.
+- [ ] Buka `https://syspropos.sygmacorp.com` (`Ctrl + Shift + R`) dan pastikan badge database `DEV` tidak muncul di header.

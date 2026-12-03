@@ -23,6 +23,7 @@ import { CommunicationSettingsPanel } from '../../components/backoffice/Communic
 import { CFDSettingsStudio } from '../../components/backoffice/CFDSettingsStudio';
 import { SystemLogConsolePanel } from '../../components/backoffice/SystemLogConsolePanel';
 import { ChangePasswordPanel } from '../../components/backoffice/ChangePasswordPanel';
+import { IntegrationHubPanel } from '../../components/backoffice/IntegrationHubPanel';
 import {
   SuperAdminConsolePanel,
   type SuperAdminSection,
@@ -59,7 +60,8 @@ export function SettingsToolsPage() {
     section === 'kasir' ||
     section === 'cfd' ||
     section === 'audit' ||
-    section === 'communication';
+    section === 'communication' ||
+    section === 'integrations';
 
   // Terminal CRUD state (frmMasterTerminal)
   const [termFormOpen, setTermFormOpen] = useState(false);
@@ -137,6 +139,10 @@ export function SettingsToolsPage() {
 
   if (section === 'password') {
     return <ChangePasswordPanel />;
+  }
+
+  if (section === 'integrations') {
+    return <IntegrationHubPanel />;
   }
 
   if (section === 'terminal') {

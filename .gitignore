@@ -41,3 +41,8 @@ backend-go/.env
 deploy-package/
 backend-go/syspro-pos-api
 backend-go/cmd/print-bridge-installer/print-bridge.exe
+
+# HRIS sync local secrets & DB backups
+.env.hris-sync
+backend-go/.env.hris-sync
+backups/

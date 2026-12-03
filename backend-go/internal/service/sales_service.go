@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"syspro-pos/backend/internal/domain"
 )
@@ -51,12 +52,21 @@ type VoidTransactionResult struct {
 	CancelLog   *domain.TransactionCancel `json:"cancel_log,omitempty"`
 }
 
+type DeduksiWebhookDispatcher interface {
+	DispatchDeduksiWebhook(ctx context.Context, evt domain.HRISDeduksiWebhookEvent)
+}
+
 type SalesService struct {
-	salesRepo   domain.SalesRepository
-	outletRepo  domain.OutletRepository
-	pameranRepo domain.PameranRepository
-	repricing   *RepricingEngine
-	broadcaster DisplayBroadcaster
+	salesRepo         domain.SalesRepository
+	outletRepo        domain.OutletRepository
+	pameranRepo       domain.PameranRepository
+	repricing         *RepricingEngine
+	broadcaster       DisplayBroadcaster
+	webhookDispatcher DeduksiWebhookDispatcher
+}
+
+func (s *SalesService) SetWebhookDispatcher(d DeduksiWebhookDispatcher) {
+	s.webhookDispatcher = d
 }
 
 func NewSalesService(
@@ -312,6 +322,39 @@ func (s *SalesService) CreateFinalSale(
 		})
 	}
 
+	if usesDeduksi && s.webhookDispatcher != nil {
+		var deduksiAmt float64
+		for _, leg := range paymentsForSave {
+			if isDeduksiPaymentMethod(leg.PaymentMethod) {
+				deduksiAmt += leg.Amount
+			}
+		}
+		if deduksiAmt <= 0 {
+			deduksiAmt = txResult.Master.GrandTotal
+		}
+		var tenantID int64
+		if actor.TenantID != nil {
+			tenantID = *actor.TenantID
+		} else if tid := domain.EffectiveTenantWriteID(ctx); tid != nil {
+			tenantID = *tid
+		}
+		var dept string
+		if priced.Customer != nil && priced.Customer.Remark != nil {
+			dept = strings.TrimSpace(*priced.Customer.Remark)
+		}
+		wib := time.FixedZone("WIB", 7*3600)
+		s.webhookDispatcher.DispatchDeduksiWebhook(ctx, domain.HRISDeduksiWebhookEvent{
+			Event:         "sale.deduksi.created",
+			TenantID:      tenantID,
+			KodePenjualan: txResult.Master.KodePenjualan,
+			EmployeeNIK:   strings.TrimSpace(input.CustKode),
+			EmployeeName:  custName,
+			Department:    dept,
+			Amount:        roundMoney(deduksiAmt),
+			TimestampWIB:  txResult.Master.Waktu.In(wib).Format(time.RFC3339),
+		})
+	}
+
 	return txResult, nil
 }
 
@@ -418,6 +461,40 @@ func (s *SalesService) VoidSale(
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if s.webhookDispatcher != nil && txRes != nil {
+		var deduksiAmt float64
+		for _, leg := range txRes.Payments {
+			if isDeduksiPaymentMethod(leg.PaymentMethod) {
+				deduksiAmt += leg.Amount
+			}
+		}
+		if deduksiAmt > 0 {
+			var tenantID int64
+			if actor.TenantID != nil {
+				tenantID = *actor.TenantID
+			} else if tid := domain.EffectiveTenantWriteID(ctx); tid != nil {
+				tenantID = *tid
+			}
+			var empNIK, empName string
+			if txRes.Master.CustKode != nil {
+				empNIK = strings.TrimSpace(*txRes.Master.CustKode)
+			}
+			if txRes.Master.CustName != nil {
+				empName = strings.TrimSpace(*txRes.Master.CustName)
+			}
+			wib := time.FixedZone("WIB", 7*3600)
+			s.webhookDispatcher.DispatchDeduksiWebhook(ctx, domain.HRISDeduksiWebhookEvent{
+				Event:         "sale.deduksi.voided",
+				TenantID:      tenantID,
+				KodePenjualan: txRes.Master.KodePenjualan,
+				EmployeeNIK:   empNIK,
+				EmployeeName:  empName,
+				Amount:        roundMoney(deduksiAmt),
+				TimestampWIB:  time.Now().In(wib).Format(time.RFC3339),
+			})
+		}
 	}
 
 	return &VoidTransactionResult{

@@ -155,6 +155,16 @@ func (r *SalesRepository) CreateFinalSale(ctx context.Context, params domain.Sav
 			}
 		}
 
+		// Stamp tenant_id from authenticated JWT context for strict multi-tenant isolation
+		if tenantWriteID := domain.EffectiveTenantWriteID(ctx); tenantWriteID != nil {
+			if _, err := tx.Exec(ctx, `SAVEPOINT sp_sale_tenant`); err == nil {
+				if _, uErr := tx.Exec(ctx, `UPDATE public.t_penjualan_master SET tenant_id = $2 WHERE kode_penjualan = $1`, invoiceNo, *tenantWriteID); uErr != nil {
+					_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sale_tenant`)
+				}
+				_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sale_tenant`)
+			}
+		}
+
 		// Snapshot PIC Event & nominal komisi setelah master tersimpan agar histori tidak bergeser
 		if strings.TrimSpace(params.EventCode) != "" {
 			snapshotPicCommissionTx(ctx, tx, invoiceNo)

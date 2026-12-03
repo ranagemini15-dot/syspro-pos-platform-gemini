@@ -47,6 +47,32 @@ func RequireAdminOrDeveloper() gin.HandlerFunc {
 	return RequireRoleIDs(domain.RoleIDDeveloper, domain.RoleIDAdmin)
 }
 
+// RequireBackofficeAccess denies Cashier-only (role_id = 2) and unassigned roles (role_id <= 0)
+// from Backoffice operational/reporting read endpoints while allowing Developer (99),
+// Administrator (1), and custom Backoffice roles (e.g., Supervisor=3, Warehouse=4, Manager=5, Finance=6).
+func RequireBackofficeAccess() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		claims, ok := GetAuthClaims(c)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error":   "UNAUTHORIZED",
+				"message": "authentication required",
+			})
+			return
+		}
+
+		roleID := claims.RoleIDValue()
+		if roleID <= 0 || roleID == domain.RoleIDCashier {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error":   "FORBIDDEN",
+				"message": "akses Backoffice ditolak untuk role Kasir (Role Isolation)",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
 // RequirePermission enforces that the authenticated user holds a specific t_user_role boolean flag.
 // Strictly Developer (role_id = 99) passes automatically.
 func RequirePermission(permission string) gin.HandlerFunc {

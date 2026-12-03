@@ -103,6 +103,8 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/settings/hardware"
 	case "frmsettingcfd":
 		return "/backoffice/settings/cfd"
+	case "frmintegrationhub":
+		return "/backoffice/settings/integrations"
 	case "frmmasterterminal":
 		return "/backoffice/settings/terminal"
 	case "frmadminsettingkasir":
@@ -138,7 +140,7 @@ func isDeveloperOnlyForm(formKey string) bool {
 func isAdminBlockedForCashierForm(formKey string) bool {
 	switch strings.ToLower(strings.TrimSpace(formKey)) {
 	case "frmmasteruser", "frmsettingakses", "frmmastermenu", "frmauditlog",
-		"frmsettingglobal", "frmadminsettingkasir", "frmmasterterminal",
+		"frmsettingglobal", "frmadminsettingkasir", "frmmasterterminal", "frmintegrationhub",
 		"frmbackupdb", "frmrestoredb", "frmsystemlog", "frmentryupdate", "frmqueryconsole",
 		"frmmastertenant", "frmmasterentity", "frmmasterbranch", "frmmasteroutlet":
 		return true

@@ -34,6 +34,9 @@ type CustomerExtended = Customer & {
   total_spent?: number;
   total_points?: number;
   cashback_balance?: number;
+  sync_source?: string | null;
+  external_employee_id?: string | null;
+  last_synced_at?: string | null;
 };
 
 interface ParsedImportRow {
@@ -530,6 +533,15 @@ export function CustomerMasterSection({ kind }: { kind: 'pelanggan' | 'karyawan'
               Karyawan
             </span>
           )}
+          {c.sync_source && (
+            <span
+              title={`Sumber: ${c.sync_source}${c.last_synced_at ? ` • Sinkron: ${new Date(c.last_synced_at).toLocaleString('id-ID')}` : ''}`}
+              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold"
+            >
+              <Lock className="h-2.5 w-2.5" />
+              Tersinkron HRIS
+            </span>
+          )}
           {c.is_member && (
             <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
               Member
@@ -579,6 +591,7 @@ export function CustomerMasterSection({ kind }: { kind: 'pelanggan' | 'karyawan'
 
   const phoneDigitsLen = custForm.telepon_customer.replace(/\D+/g, '').length;
   const phoneOk = phoneDigitsLen >= 9;
+  const isHrisSynced = Boolean(editingSource?.sync_source?.trim());
 
   const filterPills: Array<{ id: CustomerAuditFilter; label: string; count: number; warn?: boolean }> = [
     { id: 'all', label: 'Semua', count: stats.total },
@@ -685,6 +698,14 @@ export function CustomerMasterSection({ kind }: { kind: 'pelanggan' | 'karyawan'
         }
         renderForm={() => (
           <div className="space-y-5 text-xs">
+            {isHrisSynced && (
+              <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/50 px-3.5 py-2.5 text-indigo-800 dark:text-indigo-200 flex items-center gap-2">
+                <Lock className="h-4 w-4 shrink-0" />
+                <span>
+                  Data karyawan ini <strong>Tersinkron HRIS</strong> ({editingSource?.sync_source}). Kolom identitas HRIS (NIK/Kode, Nama, Divisi, Status Karyawan) dikunci <em>read-only</em> agar tetap selaras dengan HRIS.
+                </span>
+              </div>
+            )}
             {/* Blok 1: Segmen Pelanggan */}
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-2">
               <div className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
@@ -706,8 +727,11 @@ export function CustomerMasterSection({ kind }: { kind: 'pelanggan' | 'karyawan'
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCustForm((prev) => ({ ...prev, is_employee: !prev.is_employee }))}
+                  disabled={isHrisSynced}
+                  onClick={() => !isHrisSynced && setCustForm((prev) => ({ ...prev, is_employee: !prev.is_employee }))}
                   className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 font-bold transition ${
+                    isHrisSynced ? 'opacity-70 cursor-not-allowed ' : ''
+                  }${
                     custForm.is_employee
                       ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
                       : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
@@ -748,7 +772,7 @@ export function CustomerMasterSection({ kind }: { kind: 'pelanggan' | 'karyawan'
                     >
                       <Sparkles className="h-3 w-3" /> Auto-Kode
                     </button>
-                  ) : (
+                  ) : !isHrisSynced ? (
                     <button
                       type="button"
                       onClick={() => setCodeUnlocked((v) => !v)}
@@ -757,15 +781,19 @@ export function CustomerMasterSection({ kind }: { kind: 'pelanggan' | 'karyawan'
                       {codeUnlocked ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
                       {codeUnlocked ? 'Kunci Kode' : 'Ubah Kode/NIK'}
                     </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                      <Lock className="h-3 w-3" /> Kunci HRIS
+                    </span>
                   )}
                 </div>
                 <input
                   value={custForm.kode_customer}
-                  readOnly={custForm.customer_id > 0 && !codeUnlocked}
-                  onChange={(e) => setCustForm({ ...custForm, kode_customer: e.target.value })}
+                  readOnly={isHrisSynced || (custForm.customer_id > 0 && !codeUnlocked)}
+                  onChange={(e) => !isHrisSynced && setCustForm({ ...custForm, kode_customer: e.target.value })}
                   placeholder={custForm.is_employee ? 'Contoh: 5.20.0661' : 'CST-261200001'}
                   className={`mt-1 w-full rounded-lg border px-3 py-2 font-mono text-sm ${
-                    custForm.customer_id > 0 && !codeUnlocked
+                    isHrisSynced || (custForm.customer_id > 0 && !codeUnlocked)
                       ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 cursor-not-allowed'
                       : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800'
                   }`}
@@ -781,9 +809,14 @@ export function CustomerMasterSection({ kind }: { kind: 'pelanggan' | 'karyawan'
                 <label className="font-semibold text-slate-700 dark:text-slate-200">Nama Lengkap *</label>
                 <input
                   value={custForm.nama_customer}
-                  onChange={(e) => setCustForm({ ...custForm, nama_customer: e.target.value })}
+                  readOnly={isHrisSynced}
+                  onChange={(e) => !isHrisSynced && setCustForm({ ...custForm, nama_customer: e.target.value })}
                   placeholder="Nama tanpa NIK/kode"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm ${
+                    isHrisSynced
+                      ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 cursor-not-allowed'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800'
+                  }`}
                 />
               </div>
 
@@ -825,10 +858,15 @@ export function CustomerMasterSection({ kind }: { kind: 'pelanggan' | 'karyawan'
                 </div>
                 <input
                   maxLength={40}
+                  readOnly={isHrisSynced}
                   value={custForm.remark}
-                  onChange={(e) => setCustForm({ ...custForm, remark: e.target.value })}
+                  onChange={(e) => !isHrisSynced && setCustForm({ ...custForm, remark: e.target.value })}
                   placeholder={custForm.is_employee ? 'Contoh: Logistik SEG, Produksi, HC' : 'Catatan singkat (opsional)'}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm ${
+                    isHrisSynced
+                      ? 'border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 cursor-not-allowed'
+                      : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800'
+                  }`}
                 />
               </div>
 

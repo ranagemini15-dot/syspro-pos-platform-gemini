@@ -43,6 +43,16 @@ func JWTAuth(jwtManager *service.JWTManager) gin.HandlerFunc {
 		}
 
 		c.Set(authClaimsContextKey, claims)
+
+		var tenantID int64
+		if claims.TenantID != nil {
+			tenantID = *claims.TenantID
+		}
+		ctxWithTenant := domain.WithTenantContext(c.Request.Context(), domain.TenantContext{
+			TenantID:    tenantID,
+			IsDeveloper: claims.IsDeveloper(),
+		})
+		c.Request = c.Request.WithContext(ctxWithTenant)
 		c.Next()
 	}
 }

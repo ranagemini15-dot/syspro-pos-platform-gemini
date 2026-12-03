@@ -23,6 +23,7 @@ type RouterDeps struct {
 	POSHandler         *POSHandler
 	SalesHandler       *SalesHandler
 	BackofficeHandler  *BackofficeHandler
+	IntegrationHandler *IntegrationHandler
 	DisplayWSHandler   *DisplayWSHandler
 }
 
@@ -66,6 +67,18 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			v1.GET("/pos/cfd-signage", deps.BackofficeHandler.GetPublicCFDSignage)
 			v1.GET("/pos/cfd-receipt/:kode", deps.BackofficeHandler.GetPublicReceipt)
 			v1.POST("/pos/cfd-feedback", deps.BackofficeHandler.SubmitCFDFeedback)
+		}
+
+		// Open Integration Gateway (Multi-Tenant X-API-Key, docs/02-api-integrations/open-integration-hub-hris.md)
+		if deps.IntegrationHandler != nil {
+			integrations := v1.Group("/integrations")
+			{
+				integrations.POST(
+					"/hris/employees/sync",
+					middleware.APIKeyAuth(deps.IntegrationHandler.ClientFinder(), "hris:write"),
+					deps.IntegrationHandler.SyncHRISEmployees,
+				)
+			}
 		}
 
 		// Protected endpoints (JWT required)
@@ -138,35 +151,35 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			if deps.BackofficeHandler != nil {
 				bo := protected.Group("/backoffice")
 				{
-					bo.GET("/dashboard", deps.BackofficeHandler.Dashboard)
-					bo.GET("/penjualan-pameran", deps.BackofficeHandler.ListPenjualanPameran)
-					bo.GET("/penjualan-pameran/:id/details", deps.BackofficeHandler.GetPenjualanDetails)
+					bo.GET("/dashboard", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.Dashboard)
+					bo.GET("/penjualan-pameran", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPenjualanPameran)
+					bo.GET("/penjualan-pameran/:id/details", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetPenjualanDetails)
 
-					bo.GET("/products", deps.BackofficeHandler.ListProducts)
-					bo.GET("/products/next-barcode", deps.BackofficeHandler.NextProductBarcode)
+					bo.GET("/products", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListProducts)
+					bo.GET("/products/next-barcode", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.NextProductBarcode)
 					bo.POST("/products", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertProduct)
 					bo.POST("/products/:code/image", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UploadProductImage)
 					bo.PATCH("/products/:code/status", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.SetProductStatus)
 
-					bo.GET("/pameran", deps.BackofficeHandler.ListPameran)
+					bo.GET("/pameran", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPameran)
 					bo.POST("/pameran", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertPameran)
-					bo.GET("/outlets", deps.BackofficeHandler.ListOutlets)
+					bo.GET("/outlets", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListOutlets)
 					bo.POST("/outlets", middleware.RequirePermission("can_manage_users"), deps.BackofficeHandler.UpsertOutlet)
 
-					bo.GET("/promos", deps.BackofficeHandler.ListDiscountRules)
+					bo.GET("/promos", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListDiscountRules)
 					bo.POST("/promos", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateDiscountRule)
 					bo.PATCH("/promos/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.ToggleDiscountRule)
 
-					bo.GET("/promotion-programs", deps.BackofficeHandler.ListPromotionPrograms)
+					bo.GET("/promotion-programs", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPromotionPrograms)
 					bo.POST("/promotion-programs", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.UpsertPromotionProgram)
 					bo.PATCH("/promotion-programs/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetPromotionProgramStatus)
 
-					bo.GET("/events", deps.BackofficeHandler.ListEvents)
+					bo.GET("/events", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListEvents)
 					bo.POST("/events", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateEvent)
 					bo.PATCH("/events/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetEventStatus)
 
 					bo.GET("/org-hierarchy", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.OrgHierarchy)
-					bo.POST("/org/tenants", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertTenant)
+					bo.POST("/org/tenants", middleware.RequireDeveloper(), deps.BackofficeHandler.UpsertTenant)
 					bo.POST("/org/entities", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertEntity)
 					bo.POST("/org/branches", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBranch)
 
@@ -190,17 +203,17 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.PUT("/roles/:id/menus", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SaveRoleMenuAccess)
 
 					// Migrated t_menu master data, inventory, & settings/tools endpoints
-					bo.GET("/customers", deps.BackofficeHandler.ListCustomers)
+					bo.GET("/customers", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListCustomers)
 					bo.POST("/customers", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertCustomer)
-					bo.GET("/categories", deps.BackofficeHandler.ListCategories)
+					bo.GET("/categories", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListCategories)
 					bo.POST("/categories", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertCategory)
-					bo.GET("/suppliers", deps.BackofficeHandler.ListSuppliers)
+					bo.GET("/suppliers", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListSuppliers)
 					bo.POST("/suppliers", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertSupplier)
-					bo.GET("/banks", deps.BackofficeHandler.ListBanks)
-					bo.GET("/bank-codes", deps.BackofficeHandler.ListBankCodes)
+					bo.GET("/banks", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListBanks)
+					bo.GET("/bank-codes", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListBankCodes)
 					bo.POST("/banks", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBank)
 					bo.PATCH("/banks/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetBankStatus)
-					bo.GET("/payment-methods", deps.BackofficeHandler.ListPaymentMethods)
+					bo.GET("/payment-methods", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPaymentMethods)
 					bo.POST("/payment-methods", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertPaymentMethod)
 					bo.PATCH("/payment-methods/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetPaymentMethodStatus)
 					bo.GET("/terminals", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListTerminals)
@@ -215,15 +228,15 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/communication-settings", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.GetCommunicationSettings)
 					bo.POST("/communication-settings", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SaveCommunicationSettings)
 					bo.POST("/communication-settings/test-email", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.TestCommunicationEmail)
-					bo.GET("/stock-report", deps.BackofficeHandler.ListStockLocations)
+					bo.GET("/stock-report", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListStockLocations)
 					bo.POST("/stock-opname", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.RecordStockOpname)
-					bo.GET("/stock-history", deps.BackofficeHandler.ListStockHistory)
-					bo.GET("/purchases", deps.BackofficeHandler.ListPurchases)
+					bo.GET("/stock-history", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListStockHistory)
+					bo.GET("/purchases", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPurchases)
 					bo.POST("/purchases", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.CreatePurchase)
-					bo.GET("/returns", deps.BackofficeHandler.ListReturns)
+					bo.GET("/returns", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListReturns)
 					bo.POST("/returns", middleware.RequirePermission("can_issue_refund"), deps.BackofficeHandler.CreateReturn)
-					bo.GET("/returns/:nomor/details", deps.BackofficeHandler.GetReturnDetails)
-					bo.GET("/paket", deps.BackofficeHandler.ListPaketBundling)
+					bo.GET("/returns/:nomor/details", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetReturnDetails)
+					bo.GET("/paket", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPaketBundling)
 					bo.POST("/paket", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertPaketBundling)
 					bo.DELETE("/paket/:code", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.DeletePaketBundling)
 					bo.GET("/cfd", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ManageCFDSignage)
@@ -268,6 +281,17 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 					bo.GET("/reports/supplier-sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesReport)
 					bo.GET("/reports/supplier-sales/:kode_suplier/details", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesDetails)
+
+					if deps.IntegrationHandler != nil {
+						bo.GET("/integrations/clients", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.ListClients)
+						bo.POST("/integrations/clients", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.CreateClient)
+						bo.PATCH("/integrations/clients/:id/toggle", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.ToggleClient)
+						bo.GET("/integrations/logs", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.ListLogs)
+						bo.GET("/integrations/hris-config", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.GetHRISConfig)
+						bo.POST("/integrations/hris-config", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.SaveHRISConfig)
+						bo.POST("/integrations/hris-config/test", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.TestHRISConnection)
+						bo.POST("/integrations/hris-config/sync-now", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.RunHRISSyncNow)
+					}
 				}
 			}
 		}

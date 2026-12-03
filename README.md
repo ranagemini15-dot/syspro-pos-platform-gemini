@@ -1,62 +1,64 @@
-<<<<<<< HEAD
-# syspro-pos-platform-gemini
-Platform migrasi **SYSPro Point of Sales** dari aplikasi desktop VB.NET
-=======
-# SYSPro POS Platform
+# SYSPro Point of Sales — Multi-Tenant POS, Backoffice & Open Integration Platform
 
-Platform migrasi **SYSPro Point of Sales** dari aplikasi desktop VB.NET + PostgreSQL ke arsitektur **Web & Mobile** modern dengan backend **Golang**.
+**SYSPro Point of Sales** (`ranagemini15-dot/syspro-pos-platform-gemini`) adalah platform migrasi aplikasi kasir ritel & pameran dari desktop VB.NET + PostgreSQL menuju arsitektur modern **Multi-Tenant** berbasis **Backend Golang (`backend-go/`)**, **PostgreSQL**, **Web POS & Backoffice PWA (`web-pos/`)**, **Local Print Bridge Windows/macOS**, dan **Mobile POS (`mobile-pos/`)**.
 
-## Struktur Workspace
+---
 
+## 1. Struktur Monorepo, Sumber Referensi & Indeks Dokumentasi
+
+### A. Struktur Workspace
 ```text
-syspro-pos-platform/
-├── backend-go/   # REST API & WebSocket real-time hub (Golang + Gin + pgx/v5)
-├── web-pos/      # Aplikasi Web POS & Backoffice (React/Next.js + TypeScript)
-├── mobile-pos/   # Aplikasi Mobile POS Pameran (Flutter)
-└── docs/         # Dokumentasi arsitektur, kontrak API, dan skema DDL PostgreSQL
+D:\AntiGravity\syspro-pos-platform-gemini\
+├── README.md                                      # Panduan utama, standar bisnis & standar UI/UX proyek
+├── GEMINI.md                                      # Agent Skill & instruksi wajib workspace Antigravity
+├── backend-go/                                    # REST API, Repricing Engine, WebSocket CFD & Print Bridge (Go 1.23+ / Gin / pgx/v5)
+├── web-pos/                                       # Web POS Kasir & Backoffice (React + TypeScript + Vite PWA + Tailwind CSS)
+├── mobile-pos/                                    # Aplikasi Mobile POS Pameran (Flutter + Kamera ML Kit + Bluetooth ESC/POS + SQLite)
+└── docs/
+    ├── README.md                                  # Indeks navigasi seluruh dokumentasi teknis
+    ├── 01-architecture/                           # Blueprint migrasi, skema DB & riwayat refactoring modular Fase 4
+    ├── 02-api-integrations/                       # Kontrak REST API POS/Backoffice & Open Integration Hub (HRIS)
+    └── 03-operations-deploy/                      # Alur Git/GitHub, build paket distribusi & deploy produksi
 ```
 
-## Tahap 1 — Pondasi Backend & Auth/Sesi Kasir
-- Setup Clean Architecture di `backend-go/`
-- Koneksi `pgxpool` ke database PostgreSQL eksisting SYSPro (tanpa mengubah skema inti)
-- Modul Autentikasi, RBAC (`t_user_role`), Multi-Scope (`t_user_scope`), Outlet & Pameran (`t_org_outlet`, `t_pameran`), serta Sesi Kasir (`t_sesi_kasir`)
-- Lihat [docs/api-stage1.md](docs/api-stage1.md) untuk kontrak API Tahap 1.
-# SYSPro Point of Sales — Panduan Migrasi & Standar Bisnis (Web & Mobile)
+### B. Sumber Referensi Legacy Desktop (`syspro_net`)
+* **Lokasi Kode Referensi:**
+  * `D:\Rana Nugraha\Documents\Visual Studio 2022\PointOfSales2022WebApiCorlabVer2NullMeansAll` *(acuan utama aturan POS & semantik `NullMeansAll`)*
+  * `D:\Rana Nugraha\Documents\Visual Studio 2022\SYSPro_Manufacturing_WebAPI_de24_2026116` *(acuan standar ERP, template form & laporan)*
+* **Tech Stack Legacy:** Visual Basic .NET (.NET Framework 4.7.2), DevExpress WinForms, PostgreSQL.
+* **Peran:** Sumber rujukan *business logic*, rumus kalkulasi, alur approval dokumen, query SQL asli, dan tata letak struk/laporan.
 
-Dokumen ini menjadi panduan utama pengembangan dan migrasi **SYSPro Point of Sales** menuju arsitektur modern berbasis **Golang Backend + PostgreSQL + Web POS/Backoffice + Mobile POS**, lengkap dengan standar arsitektur, konfigurasi lingkungan, aturan bisnis, dan standar UI/UX komponen frontend.
-
----
-
-## 1. Arsitektur, Direktori Utama & Sumber Referensi
-
-### A. Struktur Monorepo Target
-* **`backend-go/` (`syspro-pos-api`):** REST API & WebSocket real-time hub menggunakan Go (`1.22+`), router `chi`/`gin`, dan driver `jackc/pgx/v5/pgxpool`.
-* **`web-pos/` (`syspro-pos-web`):** Aplikasi kasir Web & Backoffice (React + TypeScript + Vite PWA + Tailwind CSS + TanStack Query).
-* **`mobile-pos/` (`syspro-pos-mobile`):** Aplikasi kasir pameran/lapangan (Flutter dengan kamera barcode, cetak Bluetooth ESC/POS, dan antrean offline SQLite).
-* **`docs/`:** Spesifikasi arsitektur (`spesifikasi_migrasi_syspro_pos_antigravity_blueprint.md`) dan skema DDL PostgreSQL.
-
-### B. Sumber Referensi Legacy & Proses Bisnis
-1. **Legacy Desktop System (`syspro_net`):**
-   * **Lokasi Kode:** `D:\Rana Nugraha\Documents\Visual Studio 2022\PointOfSales2022WebApiCorlabVer2NullMeansAll`
-   * **Tech Stack:** Visual Basic .NET (.NET Framework 4.7.2), DevExpress WinForms, PostgreSQL.
-   * **Peran:** Sumber referensi utama *business logic*, rumus kalkulasi, alur approval dokumen, query SQL asli, dan desain layout laporan/struk yang direplikasi ke sistem Web & Mobile.
----
-
-## 2. Konfigurasi Database & Lingkungan Pengembangan
-
-Koneksi database PostgreSQL pengembangan dan migrasi diarahkan ke instance berikut:
-
-| Parameter | Nilai Konfigurasi | Keterangan |
+### C. Indeks Dokumentasi Teknis (`docs/`)
+| Kategori | Dokumen | Cakupan Utama |
 | :--- | :--- | :--- |
-| **DB Host** | `localhost` | Server database lokal |
-| **DB Port** | `5434` | Port PostgreSQL aktif |
-| **DB Name** | `db_syaamil_store_20240308_20260520` | Database target SYSPro POS |
-| **Username** | `postgres` | Superuser database pengembangan |
-| **Password** | `bangkar` | Kredensial autentikasi database |
+| **Arsitektur & Skema** | [`docs/01-architecture/system-blueprint-and-migration.md`](docs/01-architecture/system-blueprint-and-migration.md) | Blueprint migrasi, peta menu `t_menu`, catatan tipe data PostgreSQL, & migrasi aditif `000001`–`000023` |
+| **Arsitektur & Skema** | [`docs/01-architecture/modular-refactoring-history.md`](docs/01-architecture/modular-refactoring-history.md) | Dokumentasi dekomposisi modular (*god-file refactoring*) Fase 4A–4K di `backend-go` dan `web-pos` |
+| **API & Integrasi** | [`docs/02-api-integrations/pos-and-backoffice-api.md`](docs/02-api-integrations/pos-and-backoffice-api.md) | Kontrak lengkap endpoint Auth, Sesi Kasir, WebSocket CFD, POS Core, Repricing, QRIS, & Backoffice |
+| **API & Integrasi** | [`docs/02-api-integrations/open-integration-hub-hris.md`](docs/02-api-integrations/open-integration-hub-hris.md) | Spesifikasi Multi-Tenant Open API Gateway, `X-API-Key`, & sinkronisasi karyawan HRIS |
+| **Operasional & Deploy** | [`docs/03-operations-deploy/git-workflow-and-commit.md`](docs/03-operations-deploy/git-workflow-and-commit.md) | Aturan `.gitignore`, *Conventional Commits*, dan skrip PowerShell verifikasi + push GitHub |
+| **Operasional & Deploy** | [`docs/03-operations-deploy/production-deploy-and-distribution.md`](docs/03-operations-deploy/production-deploy-and-distribution.md) | Pemisahan `DEV`/`PROD`, build Print Bridge Win/macOS, pengemasan `dist/`, & deploy Virtualmin |
+
+---
+
+## 2. Arsitektur Multi-Tenant & Konfigurasi Database
+
+### A. Hierarki Multi-Tenant 4 Tingkat & `NullMeansAll`
+```text
+Tenant (t_org_tenant) ──▶ Entity (t_org_entity) ──▶ Branch (t_org_branch) ──▶ Outlet / Pameran (t_org_outlet / t_pameran)
+```
+* Setiap entitas bisnis dan kredensial integrasi eksternal (`t_integration_clients`) wajib terisolasi per `tenant_id`.
+* Dalam `public.t_user_scope`, nilai `NULL` pada `entity_id`, `branch_id`, atau `outlet_id` berarti akses penuh ke seluruh sub-unit di bawah level induknya **di dalam `tenant_id` yang sama** (*NullMeansAll*).
+
+### B. Konfigurasi Database Pengembangan Lokal (`backend-go/.env`)
+| Parameter | Nilai Konfigurasi (`DEV`) | Keterangan |
+| :--- | :--- | :--- |
+| **DB Host / Port** | `localhost` : `5434` *(atau `5449`)* | Server PostgreSQL lokal |
+| **DB Name** | `db_syaamil_store_20240308_20260520` | Database target pengembangan (`PROD`: `db_syaamil_store_20240307_comp`) |
+| **Username / Password** | `postgres` / `bangkar` | Kredensial database lokal |
 | **SSL Mode** | `disable` | Khusus lingkungan pengembangan lokal |
 
-**Contoh `DATABASE_URL` untuk `backend-go/.env`:**
 ```env
+APP_ENV=development
 APP_PORT=8080
 DB_HOST=localhost
 DB_PORT=5434
@@ -67,7 +69,7 @@ DATABASE_URL=postgres://postgres:bangkar@localhost:5434/db_syaamil_store_2024030
 ```
 
 > **Catatan Keselarasan Skema PostgreSQL:**
-> * `t_user.user_id` dan `t_user_scope.user_id` bertipe `INTEGER`, sedangkan `t_sesi_kasir.user_id` bertipe `VARCHAR(50)` (wajib konversi ke string saat query/insert sesi kasir).
+> * `t_user.user_id` dan `t_user_scope.user_id` bertipe `INTEGER`, sedangkan `t_sesi_kasir.user_id` bertipe `VARCHAR(50)` (wajib konversi eksplisit ke string saat query/insert sesi kasir).
 > * `t_pameran` menggunakan `kode_pameran` (`VARCHAR(50)`) sebagai `PRIMARY KEY` dan `pameran_id` (`INTEGER`) sebagai *unique index*.
 > * `t_promotion_assignment` menyimpan `promotion_id` pada kolom `kode_pameran` dan kode lokasi/cabang pada kolom `location_code`.
 
@@ -78,12 +80,12 @@ DATABASE_URL=postgres://postgres:bangkar@localhost:5434/db_syaamil_store_2024030
 Setiap endpoint API dan antarmuka Web/Mobile wajib memisahkan level otoritas secara ketat menggunakan nilai numerik `role_id` (dilarang mengandalkan pencocokan string nama role):
 
 1. **Developer / Super Admin (`role_id = 99`):**
-   * Satu-satunya role yang diizinkan mengakses **Developer Mode / Maintenance Console**, pengaturan teknis database/API sistem, serta mengelola entri role `99` di manajemen hak akses.
+   * Satu-satunya role yang diizinkan mengelola lintas-tenant, mengakses **Developer Mode / Maintenance Console**, pengaturan teknis database/API sistem, serta mengelola entri role `99` di manajemen hak akses.
    * Dilarang melakukan *hardcode* debug `role_id = 99` pada sesi login non-developer.
 2. **Administrator (`role_id = 1`):**
-   * Memiliki akses administrasi operasional (manajemen user/role non-developer, master data, laporan, serta pengaturan hardware & komunikasi), tetapi **tidak** memicu mode atau indikator *Super Developer Maintenance*.
+   * Memiliki akses administrasi operasional **di dalam tenant miliknya** (manajemen user/role non-developer, master data, laporan, API Key integrasi, serta pengaturan hardware & komunikasi), tetapi **tidak** memicu mode *Super Developer Maintenance*.
 3. **Kasir (`role_id = 2`) & Role Operasional Lainnya:**
-   * **Ditolak mutlak** dari halaman manajemen hak akses/user (`frmSettingAkses`) dan tab pengaturan teknis sistem/DB/accounting/komunikasi.
+   * **Ditolak mutlak (`403 FORBIDDEN`)** dari halaman manajemen hak akses/user (`frmSettingAkses`) dan tab pengaturan teknis sistem/DB/accounting/komunikasi.
    * Hanya diizinkan mengakses layar transaksi POS, sesi kasir miliknya, dan pengaturan perangkat lokal kasir (Printer Kasir, Printer Label, Customer Display, Cash Drawer).
 
 ---
@@ -96,30 +98,17 @@ Setiap endpoint API dan antarmuka Web/Mobile wajib memisahkan level otoritas sec
 
 ---
 
+## 5. Arsitektur & Aturan Pricing: Diskon, Promo, Event & Member
 
-##5. Arsitektur & Aturan Pricing: Diskon, Promo, Event & Member
+Evaluasi harga keranjang (`POST /api/v1/pos/cart/reprice`) bersifat **idempoten** dan **order-independent** menggunakan arsitektur **Bottom-Up Modular 3-Level**:
 
-Evaluasi harga keranjang (POST /api/v1/pos/cart/reprice) bersifat idempoten (menormalkan baris pecahan dan menghapus baris bonus otomatis sebelum menghitung ulang) menggunakan arsitektur Bottom-Up Modular yang memisahkan mesin hitung potongan harga dari wadah pemasaran dan jadwal kampanye.
+### A. Hierarki 3-Level (Bottom-Up Flow)
+1. **Level 1 — Aturan Diskon (`t_discount_rules`):** Mesin kalkulasi murni (*reusable*) berisi rumus potongan, syarat minimal belanja/kuantitas, target (`applies_to`: `'product'`, `'category'`, `'all'`, atau `'invoice'`), pemicu Tier 2, dan segmen pelanggan (`customer_group`). Tanggal/jam bersifat *nullable* (diisi hanya untuk diskon mandiri berbatas waktu).
+2. **Level 2 — Program Promo (`t_promotion` + `t_promotion_benefits`):** Wadah penawaran yang membungkus satu atau lebih aturan diskon via `t_promotion_benefits.discount_id`, mengatur jadwal *evergreen* (`end_date` nullable), hari berulang (`active_days` JSONB), jam *Flash Sale/Happy Hour* (`start_time`/`end_time`), dan lokasi via `t_promotion_assignment`.
+3. **Level 3 — Event (`t_event` + `t_event_promotion`):** Wadah kampanye dengan `event_start_date` dan `event_end_date` wajib (`NOT NULL`). Berlaku **Pewarisan Jadwal Mutlak (*Date Inheritance*)**: jika event berakhir atau nonaktif, promo di dalamnya otomatis berhenti meskipun `end_date` promo masih panjang.
 
-A. Hirarki & Alur Pembuatan (Bottom-Up Flow)
-
-Tampilkan Kode
-Download diagram SVG
-1. Level 1: Aturan Diskon (t_discount_rules) — Mesin Kalkulasi
-	• Berisi rumus murni potongan harga, syarat minimal belanja/kuantitas, target (applies_to: 'product', 'category', 'all', atau 'invoice'), dan segmen pelanggan (customer_group).
-	• Bersifat reusable dan dapat berjalan mandiri tanpa terikat promo maupun event.
-	• Kolom tanggal/jam (discount_start_date, discount_end_date, discount_start_time, discount_end_time) bersifat Nullable (diisi hanya untuk diskon mandiri yang berbatas waktu).
-2. Level 2: Promo (t_promotion + t_promotion_benefits) — Wadah Penawaran & Jadwal
-	• Membungkus satu atau lebih aturan diskon/benefit melalui tabel jembatan t_promotion_benefits (kolom discount_id merujuk ke t_discount_rules.discount_id untuk tipe 'discount'/'bogo', atau NULL untuk 'cashback'/'free_shipping'/'voucher').
-	• Mengatur jadwal spesifik: start_date (wajib), end_date (nullable; NULL berarti evergreen / berlaku terus-menerus), active_days (JSONB array hari berulang, misal ["FRI"]), start_time, dan end_time (Flash Sale / Happy Hour).
-	• Dapat berjalan mandiri (tanpa masuk ke t_event_promotion) atau dikaitkan ke dalam event, serta difilter berdasarkan lokasi/pameran melalui t_promotion_assignment.
-3. Level 3: Event (t_event + t_event_promotion) — Momentum & Tema Acara
-	• Wadah kampanye besar dengan event_start_date dan event_end_date yang wajib (NOT NULL).
-	• Pewarisan Jadwal Mutlak (Date Inheritance): Jika promo terikat pada event melalui t_event_promotion, jadwal event menjadi batas mutlak—jika event berakhir atau nonaktif, promo di dalamnya otomatis berhenti meskipun end_date promo masih panjang.
-
-B. Penyesuaian Skema DDL PostgreSQL
-
-sql
+### B. Penyesuaian Skema DDL PostgreSQL (Acuan 3-Level Modular)
+```sql
 -- 1. Primary Key & Mandatory Dates pada Event
 ALTER TABLE public.t_event
   ADD CONSTRAINT pk_t_event PRIMARY KEY (event_id),
@@ -157,96 +146,86 @@ ALTER TABLE public.t_promotion_benefits
 ALTER TABLE public.t_event_promotion
   ADD CONSTRAINT pk_t_event_promotion PRIMARY KEY (event_promo_id),
   ALTER COLUMN event_id SET NOT NULL,
-Gunakan kode dengan hati-hati.
-ADD CONSTRAINT fk_event_promo_event FOREIGN KEY (event_id)
-REFERENCES public.t_event(event_id)
-ON DELETE CASCADE ON UPDATE CASCADE,
-ADD CONSTRAINT uq_event_promotion_pair UNIQUE (event_id, promotion_id);
+  ADD CONSTRAINT fk_event_promo_event FOREIGN KEY (event_id)
+    REFERENCES public.t_event(event_id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  ADD CONSTRAINT uq_event_promotion_pair UNIQUE (event_id, promotion_id);
+```
 
 ### C. Urutan Evaluasi & Kalkulasi Keranjang (`cart/reprice`)
-
-1. **Profil Pelanggan & Riwayat Valid:**
-   * Memuat profil dari `t_customer` + `t_customer_membership` (`is_employee`, `is_member`, `is_institution`, `customer_group`, `total_points`, `cashback_balance`, serta cek transaksi pertama `is_first_purchase`).
-   * Penghitungan riwayat pembelian kuota pelanggan wajib mengecualikan transaksi yang dibatalkan (`COALESCE(status, 'N') <> 'C'`).
+1. **Profil Pelanggan & Riwayat Valid:** Memuat `t_customer` + `t_customer_membership` (`is_employee`, `is_member`, `customer_group`, `total_points`, `cashback_balance`). Penghitungan kuota wajib mengecualikan transaksi batal (`COALESCE(status, 'N') <> 'C'`).
 2. **Tahap 1 — Diskon Level Item (`applies_to IN ('product', 'category', 'all')`):**
-   * **Aturan Diskon Bertingkat Karyawan (*Auto-Split Line*):** Membaca aturan khusus karyawan dari `t_discount_rules` (`is_employee_only = TRUE`) atau fallback standar: **maksimal 2 pcs per produk mendapat diskon 40%**, dan **kelebihannya (> 2 pcs) mendapat diskon 30%**. Jika membeli melebihi sisa kuota 40% (misal sisa 1 pcs, beli 3 pcs), sistem memecah otomatis menjadi **1 pcs @ 40%** dan **2 pcs @ 30%** (dan menggabungkannya kembali jika pelanggan diganti ke `Umum / 0.00.0000`).
-   * **Evaluasi Multi-Sumber & Best-Price Rule:** Mengevaluasi aturan aktif dari `t_discount_rules` (via Diskon Mandiri, Promo Mandiri, atau Promo Event). Jika tidak ada promo maupun diskon khusus yang lebih besar, sistem wajib mempertahankan diskon bawaan master produk (`t_produk.diskon` / `base_diskon`) tanpa meresetnya ke nol.
-3. **Tahap 2 — Diskon Tambahan Membership & Total Transaksi (`applies_to = 'invoice'`):**
-   * **Diskon Member Level Invoice (Default):** Dihitung secara **majemuk (bertingkat / compounding)** dari **Total Subtotal Keranjang** setelah seluruh diskon level item selesai dikalkulasi (bukan dijumlahkan langsung persentasenya).
-     * *Contoh:* Harga Awal Rp100.000 - Diskon Produk/Event 10% = Subtotal Rp90.000 → Diskon Member Invoice 5% (Rp4.500) = **Rp85.500**.
-   * **Pengecualian Margin (*Exclusion*):** Produk/kategori dengan margin tipis yang dikecualikan tidak ikut dihitung ke dalam dasar pengenaan diskon invoice member.
-   * **Diskon Member Level Item (Opsional):** Jika aturan member dikonfigurasi dengan `applies_to = 'product'` atau `'category'`, potongan diterapkan langsung pada baris item terkait di Tahap 1 sesuai `priority` dan flag `is_stackable`.
-4. **Notifikasi Kasir, BOGO & Audit Log Transaksi:**
-   * Menghasilkan daftar `alerts` terstruktur (`EMPLOYEE_QUOTA`, `APPLIED`, `OFFER_BOGO`, `CART_BENEFIT`, `UPSELL`) untuk ditampilkan ke kasir, termasuk opsi menambahkan baris barang gratis BOGO (`diskon 100%`, `harga_net = 0`) agar stok ikut terpotong akurat.
-   * Saat simpan transaksi, sistem wajib mencatat referensi sumber diskon (`discount_id`, `promotion_id` [nullable], dan `event_id` [nullable]) pada detail/header transaksi untuk audit akuntansi dan laporan performa kampanye.
+   * **Auto-Split Kuota Karyawan:** Maksimal **2 pcs per produk @ 40%**, selebihnya **> 2 pcs @ 30%** (otomatis memecah baris jika melewati sisa kuota dan menggabungkannya kembali bila pelanggan diubah ke `Umum / 0.00.0000`).
+   * **Best-Price Rule:** Membandingkan Diskon Mandiri, Promo Mandiri, Promo Event, dan mempertahankan `t_produk.diskon` bawaan bila tidak ada promo lebih besar.
+3. **Tahap 2 — Diskon Level Invoice (`applies_to = 'invoice'`):**
+   * Dihitung secara **majemuk (*compounding*)** dari subtotal setelah Tahap 1 (contoh: `Rp100.000 - 10% = Rp90.000 → Diskon Member 5% = Rp85.500`), dengan mengecualikan item margin tipis (`excluded_targets`).
+   * **Cash-Only Rounding:** Pembulatan nominal (`rounding_amount`) hanya berlaku pada pembayaran Tunai (`CASH`); non-tunai tetap eksak Rp 1.
+4. **Notifikasi Kasir, BOGO & Audit Log:** Mengembalikan `alerts` (`EMPLOYEE_QUOTA`, `APPLIED`, `OFFER_BOGO`, `CART_BENEFIT`, `UPSELL`), baris bonus BOGO (`diskon 100%`, `harga_net = 0`), serta menyimpan log sumber diskon (`discount_id`, `promotion_id`, `event_id`) ke `t_penjualan_discount_log`.
 
 ---
 
 ## 6. Standar Cetak Label Barcode TSPL (2 Kolom 33×15 mm)
 
 Untuk cetak label rak/produk menggunakan printer thermal TSPL (203 DPI):
-
-* **Judul Produk Maksimal 2 Baris:** Judul panjang otomatis dibungkus (*word-wrap*) menjadi maksimal **2 baris**; teks melebihi 2 baris dipotong aman agar tidak menyeberang ke kolom label sebelahnya atau menabrak barcode.
+* **Judul Produk Maksimal 2 Baris:** Judul panjang otomatis dibungkus (*word-wrap*) maksimal **2 baris**; teks berlebih dipotong aman agar tidak menyeberang ke kolom sebelahnya atau menabrak barcode.
 * **Proporsi Vertikal Seimbang:**
-  * *Judul 1 Baris:* Judul di `Y = 6`, Barcode di `Y = 21` (tinggi `50` dot), Kode di `Y = 74`, Harga di `Y = 89`.
-  * *Judul 2 Baris:* Judul baris 1 di `Y = 6`, baris 2 di `Y = 19`, Barcode di `Y = 34` (tinggi `42` dot), Kode di `Y = 79`, Harga di `Y = 94`.
+  * *Judul 1 Baris:* Judul `Y = 6`, Barcode `Y = 21` (tinggi `50` dot), Kode `Y = 74`, Harga `Y = 89`.
+  * *Judul 2 Baris:* Judul baris 1 `Y = 6`, baris 2 `Y = 19`, Barcode `Y = 34` (tinggi `42` dot), Kode `Y = 79`, Harga `Y = 94`.
 
 ---
 
 ## 7. Standarisasi Frontend: Template, Komponen Reusable & Hooks
 
-Untuk menjaga konsistensi UI/UX, performa tinggi, dan kecepatan *development*, seluruh modul frontend di `web-pos/` dibangun menggunakan arsitektur berbasis komponen, **3 Template Utama**, standar performa grid, dan **Custom Hooks**.
+Seluruh modul frontend di `web-pos/` dibangun menggunakan **3 Template Utama**, standar performa grid, dukungan **Light & Dark Mode**, dan **Custom Hooks**:
 
-### 📐 3 Template Utama (Pondasi Form Developer)
-Lokasi: `web-pos/src/components/templates/`
+### A. 3 Template Utama (`web-pos/src/components/templates/`)
+1. **`FormTemplateMaster`:** Form master data tunggal tanpa sub-tabel bersarang (CRUD lifecycle, *inline filter*, pagination/virtual scroll, export, keyboard shortcuts).
+2. **`FormTemplateMasterDetail`:** Form transaksi operasional berjenjang header + detail rows (multi-sub-tab, auto-kalkulasi subtotal/diskon/PPN/grand total, inline editing detail grid, panel status/approval).
+3. **`FormTemplateMasterDetailListNoDetail`:** Modul transaksi/monitoring terpadu dalam satu grid tanpa panel sub-detail terpisah.
 
-1. **`FormTemplateMaster.jsx` (Template Master Data Standar)**
-   * **Tujuan:** Digunakan untuk form data master tunggal tanpa sub-tabel relasi bersarang (misal: *Partner/Customer/Vendor*, *Chart of Accounts*, *Produk/Part Number*, *Expense Master*).
-   * **Fitur Bawaan:** Manajemen lifecycle CRUD (Tambah, Edit, Hapus, Simpan, Batal), *inline filter* kolom otomatis, pagination/virtual scroll, export data, serta integrasi keyboard shortcut.
-2. **`FormTemplateMasterDetail.jsx` (Template Transaksi Master-Detail)**
-   * **Tujuan:** Digunakan untuk transaksi operasional berjenjang yang memiliki dokumen induk (*header*) dan daftar rincian barang/beban (*detail rows*), seperti *Penjualan POS*, *Sales Order*, *Purchase Order*, *Requisition*, *Cash In/Out*, dan *Voucher*.
-   * **Fitur Bawaan:** Navigasi multi-sub-tab (rincian item, alamat pengiriman, terms of payment, approval routing), auto-kalkulasi (subtotal, diskon, PPN, grand total), inline editing detail grid, serta panel aksi status/approval.
-3. **`FormTemplateMasterDetailListNoDetail.jsx` (Template Master-Detail Terpadu Satu List)**
-   * **Tujuan:** Digunakan untuk modul transaksi atau monitoring yang menggabungkan informasi master beserta atribut relasinya dalam satu grid tampilan terpadu tanpa memerlukan panel sub-detail terpisah (misal: *Standard Transaction*, monitoring rekap kasir/jurnal, atau daftar mutasi cepat).
-   * **Fitur Bawaan:** Mode seleksi ringkas, filter inline cepat, integrasi action toolbar, dan preview cetak ringkasan tanpa navigasi berbelit.
-
-### 🧰 Daftar Komponen Reusable & Kegunaannya
-Lokasi: `web-pos/src/components/common/` & `web-pos/src/components/layout/`
-
+### B. Daftar Komponen Reusable (`web-pos/src/components/common/` & `layout/`)
 | Komponen | Lokasi File | Kegunaan & Peran Utama |
 | :--- | :--- | :--- |
-| **`DataGridTable`** | `common/DataGridTable.jsx` | Grid tabel data utama berperforma tinggi. Mendukung *inline filter row*, resizable & sortable columns, virtual scroll, multi-select, dan sub-row expansion. |
-| **`DataGridHeader`** | `common/DataGridHeader.jsx` | Header kolom grid dengan indikator sorting dinamis, penyesuaian lebar kolom, serta alignment teks dan nominal uang. |
-| **`GridToolbar`** | `common/GridToolbar.jsx` | Toolbar aksi di atas tabel: tombol Tambah, Edit, Hapus, Refresh, Filter Toggle, Export Excel, dan Print. |
-| **`GridTypeDropdown`** | `common/GridTypeDropdown.jsx` | Dropdown di sudut kanan atas untuk beralih tipe view tabel secara instan (*Standard Grid*, *Master-Detail*, *Report View*) ala ERPNext. |
-| **`LookupPicker`** | `common/LookupPicker.jsx` | Komponen input pencarian relasi data pintar dilengkapi modal popup, autocomplete, keyboard navigation, dan pemetaan multi-kolom otomatis. |
-| **`AccountLookupModal`** | `common/AccountLookupModal.jsx` | Modal lookup khusus pencarian rekening / Chart of Accounts (COA) dengan filter grup akun dan hierarki akun keuangan. |
-| **`ItemLookupModal`** | `common/ItemLookupModal.jsx` | Modal lookup khusus pencarian barang, inventory, atau part number beserta informasi stok, satuan unit (UOM), dan harga. |
-| **`TreeParentPicker`** | `common/TreeParentPicker.jsx` | Komponen selektor berbasis hierarki pohon (tree view) untuk struktur menu bertingkat, struktur organisasi, dan pengelompokan akun. |
-| **`MoneyInput`** | `common/MoneyInput.jsx` | Input angka khusus transaksi keuangan dengan pemisah ribuan otomatis (*thousand separator*), format desimal, dan validasi nilai. |
-| **`FormActionBar`** | `common/FormActionBar.jsx` | Bar tombol navigasi form: Simpan, Edit, Batal, Kembali, Cetak, dan indikator status dokumen. |
-| **`FormActionSidebar`** | `common/FormActionSidebar.jsx` | Sidebar vertikal di sisi kanan form untuk akses cepat aksi transaksi, riwayat singkat, dan status approval. |
-| **`FormBalanceBadge`** | `common/FormBalanceBadge.jsx` | Badge visual indikator keseimbangan debit vs kredit pada jurnal/kasir (indikator hijau jika *Balance*, merah jika terjadi selisih). |
-| **`FormSubTabs`** | `common/FormSubTabs.jsx` | Komponen tab internal di form transaksi untuk membagi bagian rincian (misal: Rincian Barang, Alamat, Termin, Biaya Tambahan). |
-| **`ReportGridTab`** | `common/ReportGridTab.jsx` | Tab terintegrasi untuk menyajikan laporan dan rekapitulasi data langsung di dalam modul terkait tanpa membuka menu terpisah. |
-| **`PrintDocumentViewer`** | `common/PrintDocumentViewer.jsx` | Komponen **standar resmi print out** berbasis React murni (tanpa DevExpress): mendukung *height-budget pagination*, pilihan kertas A5 Landscape / A5 Rotated / A4 Portrait, Cetak Dokumen, Export PDF, dan cetakan gabungan multi-dokumen (lihat `PRINT_OUT_STANDARD.md`). |
-| **`ThemeSelector`** | `common/ThemeSelector.jsx` | Komponen pemilih tema aplikasi (Light, Dark, dan tema aksen warna enterprise) secara interaktif. |
-| **`ModuleHelpModal`** | `common/ModuleHelpModal.jsx` | Modal dialog bantuan interaktif dan dokumentasi alur kerja modul langsung di dalam form (*in-app help*). |
-| **`ModuleGuideTabPane`** | `common/ModuleGuideTabPane.jsx` | Tab panduan SOP operasional dan petunjuk pengisian modul untuk memandu pengguna baru. |
-| **`LoadingSpinner`** | `common/LoadingSpinner.jsx` | Indikator visual loading yang halus saat proses request API atau operasi database sedang berjalan. |
-| **`MainLayout`** | `layout/MainLayout.jsx` | Shell layout utama sistem web: sidebar menu navigasi bertingkat, sistem tab multi-dokumen (seperti tab web browser), dan breadcrumb. |
-| **`ThemeMenuDropdown`** | `layout/ThemeMenuDropdown.jsx` | Menu kontrol tema di navbar atas untuk kemudahan akses penggantian tema kapan saja. |
-| **`UserMenuDropdown`** | `layout/UserMenuDropdown.jsx` | Menu profil user di navbar, menampilkan nama user, hak akses grup/area, serta opsi logout aman. |
+| **`DataGridTable`** | `common/DataGridTable` | Grid data berperforma tinggi (*inline filter row*, resizable/sortable, virtual scroll, multi-select, sub-row expansion). |
+| **`DataGridHeader`** | `common/DataGridHeader` | Header kolom dengan indikator sorting, resize lebar kolom, dan alignment teks/nominal uang. |
+| **`GridToolbar`** | `common/GridToolbar` | Toolbar aksi: Tambah, Edit, Hapus, Refresh, Filter Toggle, Export Excel, dan Print. |
+| **`GridTypeDropdown`** | `common/GridTypeDropdown` | Switcher tipe view tabel instan (*Standard Grid*, *Master-Detail*, *Report View*). |
+| **`LookupPicker`** | `common/LookupPicker` | Input pencarian relasi data dengan modal popup, autocomplete, & navigasi keyboard. |
+| **`AccountLookupModal`** | `common/AccountLookupModal` | Modal lookup rekening / Chart of Accounts (COA) dengan filter grup & hierarki akun. |
+| **`ItemLookupModal`** | `common/ItemLookupModal` | Modal lookup barang/produk beserta stok, satuan (UOM), dan harga. |
+| **`TreeParentPicker`** | `common/TreeParentPicker` | Selektor hierarki pohon (*tree view*) untuk menu bertingkat dan struktur organisasi. |
+| **`MoneyInput`** | `common/MoneyInput` | Input angka keuangan dengan *thousand separator*, desimal, dan validasi nilai. |
+| **`FormActionBar`** | `common/FormActionBar` | Bar tombol navigasi form (Simpan, Edit, Batal, Kembali, Cetak, status dokumen). |
+| **`FormActionSidebar`** | `common/FormActionSidebar` | Sidebar kanan form untuk akses cepat aksi transaksi, riwayat singkat, & approval. |
+| **`FormBalanceBadge`** | `common/FormBalanceBadge` | Badge visual keseimbangan debit vs kredit / kasir (hijau = *Balance*, merah = selisih). |
+| **`FormSubTabs`** | `common/FormSubTabs` | Tab internal form transaksi untuk membagi bagian rincian. |
+| **`ReportGridTab`** | `common/ReportGridTab` | Tab laporan & rekapitulasi terintegrasi di dalam modul terkait. |
+| **`PrintDocumentViewer`** | `common/PrintDocumentViewer` | Standar resmi print out React murni (*height-budget pagination*, A5/A4, Cetak & Export PDF). |
+| **`ThemeSelector`** | `common/ThemeSelector` | Pemilih tema aplikasi (Light, Dark, dan aksen warna enterprise). |
+| **`ModuleHelpModal`** | `common/ModuleHelpModal` | Modal dialog bantuan interaktif (*in-app help*) di dalam form. |
+| **`ModuleGuideTabPane`** | `common/ModuleGuideTabPane` | Tab panduan SOP operasional dan petunjuk pengisian modul. |
+| **`LoadingSpinner`** | `common/LoadingSpinner` | Indikator visual loading saat request API/database berjalan. |
+| **`MainLayout`** | `layout/MainLayout` | Shell layout utama: sidebar menu bertingkat (`t_menu`), multi-tab, dan breadcrumb. |
+| **`ThemeMenuDropdown`** | `layout/ThemeMenuDropdown` | Kontrol ganti tema cepat pada navbar atas. |
+| **`UserMenuDropdown`** | `layout/UserMenuDropdown` | Profil user, hak akses grup/area, dan logout aman. |
 
-### ⚡ Standar Performa Grid & Tema UI
-* **Inline Column Filter Row di Awal Grid:** Baris filter khusus disematkan langsung di baris pertama header grid untuk penyaringan instan per kolom (kode, tanggal, partner, status) tanpa membuka dialog filter terpisah.
-* **Lazy Load & Virtual Scrolling:** Grid tabel wajib menerapkan *lazy loading* dan *virtualized scrolling* agar mampu memuat ribuan hingga puluhan ribu baris transaksi tanpa lag dan menjaga penggunaan memori browser tetap ringan.
-* **Dukungan Multi-Theme (Light & Dark Mode):** Seluruh komponen wajib mengikuti token tema agar mendukung mode terang (*Light*) maupun mode gelap (*Dark*) secara konsisten.
+### C. Standar Performa Grid & Custom Hooks (`web-pos/src/hooks/`)
+* **Performa & Tema:** Wajib menyediakan *Inline Column Filter Row* di baris pertama grid, *Lazy Load & Virtual Scrolling* untuk ribuan baris data, serta dukungan penuh **Light & Dark Mode**.
+* **Custom Hooks:** `useFormShortcuts` (`Ctrl+S`, `F2`–`F4`, `Esc`), `useDataGrid` (sorting, filtering, multi-row selection, pagination), `useExternalFilter` (sinkronisasi pencarian/filter lintas komponen), dan `useCartRepricingSync`.
 
-### 🪝 Custom Hooks Standar Pengembang
-Lokasi: `web-pos/src/hooks/`
+---
 
-* **`useFormShortcuts.js`:** Hook terpusat untuk mendengarkan tombol shortcut keyboard (`Ctrl+S`, `F2`, `F3`, `F4`, `Esc`) agar pengguna dapat beroperasi penuh tanpa mouse.
-* **`useDataGrid.js`:** Hook pengelola state tabel data (sorting, inline filtering, multi-row selection, dan lazy loading pagination).
-* **`useExternalFilter.js`:** Hook utilitas untuk sinkronisasi pencarian cepat dan parameter filter eksternal antar komponen.
->>>>>>> f326bd4 (first commit)
+## 8. Perintah Cepat Pengembangan & Verifikasi
+
+```powershell
+# Jalankan Backend Go (:8080) + Frontend Web POS (:5173)
+.\start-dev.ps1
+
+# Verifikasi Backend Go
+go -C backend-go vet ./...
+go -C backend-go build ./...
+go -C backend-go test -count=1 ./...
+
+# Verifikasi Frontend Web POS
+npm --prefix web-pos run build
+```

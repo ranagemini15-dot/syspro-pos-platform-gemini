@@ -32,20 +32,21 @@ func (r *BackofficeRepository) InsertSystemLog(ctx context.Context, in domain.Sy
 	}
 
 	_, err := r.pool.Exec(ctx, `
+		WITH next_id AS (
+			SELECT nextval('public.t_system_log_id_seq') AS v
+		)
 		INSERT INTO public.t_system_log (
 			log_id, id, log_time, created_at,
 			event_category, reference_id, event_description,
 			username, machine_name, module_name,
 			error_message, stack_trace, app_version
 		)
-		VALUES (
-			nextval('public.t_system_log_id_seq'),
-			currval('public.t_system_log_id_seq'),
-			NOW(), NOW(),
+		SELECT
+			v, v, NOW(), NOW(),
 			$1, $2, NULLIF($3, ''),
 			$4, $5, $6,
 			NULLIF($7, ''), NULLIF($8, ''), $9
-		)
+		FROM next_id
 	`,
 		clampUTF8(cat, 50),
 		in.ReferenceID,

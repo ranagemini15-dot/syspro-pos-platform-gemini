@@ -19,7 +19,12 @@ import {
   X,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
-import { isAdminOrDeveloperRole } from '../../lib/roleAccess';
+import {
+  canRoleAccessBackoffice,
+  canRoleAccessCashier,
+  resolveSessionRoleId,
+} from '../../lib/roleAccess';
+import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
 
 interface PaletteAction {
   id: string;
@@ -33,8 +38,11 @@ interface PaletteAction {
 
 export function CommandPalette() {
   const navigate = useNavigate();
-  const { user, role, terminalId, accessToken } = useAuthStore();
-  const isAdmin = isAdminOrDeveloperRole(user?.role_id ?? role?.role_id);
+  const { user, role, scopes, menus, terminalId, accessToken } = useAuthStore();
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  const menusCount = menus?.length ?? 0;
+  const canAccessBackoffice = canRoleAccessBackoffice(roleId, role, menusCount);
+  const canAccessCashier = canRoleAccessCashier(roleId, role, menusCount);
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -58,8 +66,12 @@ export function CommandPalette() {
       { id: 'bo-cfd', label: 'Smart CFD Signage & Broadcast Pusat', hint: '/backoffice/settings/cfd', category: 'Pengaturan', route: '/backoffice/settings/cfd', adminOnly: true, icon: Monitor },
       { id: 'bo-audit', label: 'Audit Trail Operasional (t_audit_log)', hint: '/backoffice/settings/audit', category: 'Pengaturan', route: '/backoffice/settings/audit', adminOnly: true, icon: ScrollText },
     ];
-    return list.filter((a) => !a.adminOnly || isAdmin);
-  }, [isAdmin, terminalId]);
+    return list.filter((a) => {
+      if (a.adminOnly) return canAccessBackoffice;
+      if (a.id === 'pos') return canAccessCashier;
+      return true;
+    });
+  }, [canAccessBackoffice, canAccessCashier, terminalId]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -170,7 +182,12 @@ export function CommandPalette() {
 
         <div className="px-4 py-2 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
           <span className="inline-flex items-center gap-1">
-            <Command className="h-3 w-3" /> Gunakan ↑ ↓ lalu Enter untuk membuka modul
+            <Command className="h-3 w-3" /> ↑ ↓ Enter buka modul
+            {canAccessBackoffice && canAccessCashier && (
+              <span className="ml-2 text-indigo-500 dark:text-indigo-400 font-semibold">
+                • {PORTAL_SWITCH_SHORTCUT} pindah cepat Kasir ↔ Backoffice
+              </span>
+            )}
           </span>
           <span>Esc tutup</span>
         </div>

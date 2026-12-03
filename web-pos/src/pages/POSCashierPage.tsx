@@ -17,6 +17,7 @@ import {
 } from '../lib/offlineQueue';
 import { playCheckoutSuccess, playScanError, playScanSuccess } from '../lib/posAudio';
 import { canRoleAccessBackoffice, resolveSessionRoleId } from '../lib/roleAccess';
+import { getLastBackofficeRoute } from '../lib/portalSwitch';
 import { useAuthStore } from '../store/authStore';
 import { useCartStore } from '../store/cartStore';
 import { useThemeStore } from '../store/themeStore';
@@ -1150,7 +1151,7 @@ export function POSCashierPage() {
         offlineConflict={offlineStats.conflict}
         onManualOfflineSync={() => void handleManualOfflineSync()}
         showBackofficeShortcut={showBackofficeShortcut}
-        onNavigateBackoffice={() => navigate('/backoffice')}
+        onNavigateBackoffice={() => navigate(getLastBackofficeRoute())}
         onOpenCustomerDisplay={handleOpenCustomerDisplay}
         onCloseCustomerDisplay={() => void handleCloseCustomerDisplay()}
         isFullscreen={isFullscreen}
@@ -1444,7 +1445,11 @@ export function POSCashierPage() {
         hasDetailBadge={Boolean(customer || isEventMode || promoCode || heldCount > 0)}
       />
 
-      <CashierShortcutFooter onResetCart={resetCartAndDisplay} />
+      <CashierShortcutFooter
+        onResetCart={resetCartAndDisplay}
+        showBackofficeShortcut={showBackofficeShortcut}
+        onNavigateBackoffice={() => navigate(getLastBackofficeRoute())}
+      />
 
       {/* Lazy-Loaded Modals */}
       <Suspense fallback={null}>
@@ -1653,7 +1658,7 @@ export function POSCashierPage() {
           }}
           onOpenBackoffice={() => {
             setShowMobileMenuSheet(false);
-            navigate('/backoffice');
+            navigate(getLastBackofficeRoute());
           }}
           onResetCart={() => {
             resetCartAndDisplay();

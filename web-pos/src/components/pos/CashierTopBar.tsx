@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { ThemeMenuDropdown } from '../layout/ThemeMenuDropdown';
 import { PWAInstallBanner } from '../PWAInstallBanner';
+import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
 import type { Outlet, Pameran } from '../../types/pos';
 
 interface CashierTopBarProps {
@@ -271,11 +272,14 @@ export function CashierTopBar({
                     <button
                         type="button"
                         onClick={onNavigateBackoffice}
-                        title="Buka Backoffice"
-                        className="hidden lg:flex px-2.5 py-1.5 rounded-lg bg-indigo-600/90 hover:bg-indigo-600 text-xs font-semibold text-white items-center gap-1.5"
+                        title={`Kembali ke Backoffice terakhir (${PORTAL_SWITCH_SHORTCUT})`}
+                        className="hidden md:flex px-2.5 py-1.5 rounded-lg bg-indigo-600/90 hover:bg-indigo-600 text-xs font-semibold text-white items-center gap-1.5 transition"
                     >
-                        <LayoutDashboard className="h-3.5 w-3.5" />
+                        <LayoutDashboard className="h-3.5 w-3.5 shrink-0" />
                         <span>Backoffice</span>
+                        <kbd className="hidden xl:inline-block rounded bg-indigo-800/80 border border-indigo-400/30 px-1 py-0.5 font-mono text-[10px] font-bold text-indigo-100 leading-none">
+                            {PORTAL_SWITCH_SHORTCUT}
+                        </kbd>
                     </button>
                 )}
 

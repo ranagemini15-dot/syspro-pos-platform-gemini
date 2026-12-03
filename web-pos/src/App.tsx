@@ -11,6 +11,7 @@ import {
 import { LoginPage } from './pages/LoginPage';
 import { LoadingSpinner } from './components/common/LoadingSpinner';
 import { CommandPalette } from './components/common/CommandPalette';
+import { PortalQuickSwitcher } from './components/common/PortalQuickSwitcher';
 
 // Code-split POS Cashier, Backoffice & Display routes so mobile/WFA initial bundle stays tiny (< 90 kB gzip)
 const POSCashierPage = lazy(() =>
@@ -140,6 +141,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <CommandPalette />
+        <PortalQuickSwitcher />
         <Suspense fallback={<LoadingSpinner fullscreen label="Memuat modul SYSPro POS..." />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />

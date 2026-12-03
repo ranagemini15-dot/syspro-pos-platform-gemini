@@ -24,6 +24,7 @@ export function ModuleHelpModal({
     { key: 'F3', action: 'Edit data terpilih' },
     { key: 'F4', action: 'Hapus data terpilih' },
     { key: 'Ctrl+S', action: 'Simpan perubahan form' },
+    { key: 'Alt+P', action: 'Pindah cepat Backoffice ↔ Kasir POS' },
     { key: 'Esc', action: 'Batal / tutup dialog' },
   ],
   onClose,

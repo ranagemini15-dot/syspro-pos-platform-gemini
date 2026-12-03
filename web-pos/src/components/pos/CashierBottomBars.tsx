@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CreditCard, LayoutGrid, Printer, ShoppingCart, Users } from 'lucide-react';
 import { formatCurrency } from '../../lib/format';
+import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
 import { getPrintBridgeCandidates } from '../../lib/printBridge';
 
 export type CashierMobileTab = 'keranjang' | 'katalog' | 'detail';
@@ -108,7 +109,15 @@ export function CashierMobileBottomBar({
     );
 }
 
-export function CashierShortcutFooter({ onResetCart }: { onResetCart: () => void }) {
+export function CashierShortcutFooter({
+    onResetCart,
+    showBackofficeShortcut = false,
+    onNavigateBackoffice,
+}: {
+    onResetCart: () => void;
+    showBackofficeShortcut?: boolean;
+    onNavigateBackoffice?: () => void;
+}) {
     const [bridgeOnline, setBridgeOnline] = useState<boolean | null>(null);
 
     const checkBridge = async () => {
@@ -177,6 +186,17 @@ export function CashierShortcutFooter({ onResetCart }: { onResetCart: () => void
                 <span>
                     <kbd className="font-mono font-bold">Ctrl+K</kbd> Menu Cepat
                 </span>
+                {showBackofficeShortcut && (
+                    <button
+                        type="button"
+                        onClick={onNavigateBackoffice}
+                        title={`Kembali ke halaman Backoffice terakhir (${PORTAL_SWITCH_SHORTCUT})`}
+                        className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 hover:underline font-semibold"
+                    >
+                        <kbd className="font-mono font-bold">{PORTAL_SWITCH_SHORTCUT}</kbd>
+                        <span>Backoffice</span>
+                    </button>
+                )}
             </div>
 
             <div className="flex items-center gap-3 shrink-0 ml-2">

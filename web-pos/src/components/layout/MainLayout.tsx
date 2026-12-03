@@ -39,6 +39,7 @@ import {
   type MenuTreeNode,
 } from '../../lib/menuRegistry';
 import { canRoleAccessCashier, isDeveloperRole, resolveSessionRoleId } from '../../lib/roleAccess';
+import { PORTAL_SWITCH_SHORTCUT, saveLastBackofficeRoute } from '../../lib/portalSwitch';
 import { PWAInstallBanner } from '../PWAInstallBanner';
 import { ThemeMenuDropdown } from './ThemeMenuDropdown';
 import { UserMenuDropdown } from './UserMenuDropdown';
@@ -537,11 +538,20 @@ export function MainLayout() {
         {canOpenCashier && (
           <button
             type="button"
-            onClick={() => navigate('/pos')}
-            className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-3 text-xs font-bold flex items-center justify-center gap-2 shadow"
+            onClick={() => {
+              saveLastBackofficeRoute(location.pathname, location.search);
+              navigate('/pos');
+            }}
+            title={`Pindah cepat ke Layar Kasir POS (${PORTAL_SWITCH_SHORTCUT})`}
+            className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-3 text-xs font-bold flex items-center justify-between gap-2 shadow"
           >
-            <ShoppingCart className="h-4 w-4" />
-            Buka Layar Kasir POS
+            <span className="inline-flex items-center gap-2">
+              <ShoppingCart className="h-4 w-4" />
+              Buka Layar Kasir POS
+            </span>
+            <kbd className="rounded bg-emerald-800/80 border border-emerald-400/30 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-100">
+              {PORTAL_SWITCH_SHORTCUT}
+            </kbd>
           </button>
         )}
         <button
@@ -646,8 +656,11 @@ export function MainLayout() {
         {canOpenCashier && (
           <button
             type="button"
-            onClick={() => navigate('/pos')}
-            title="Buka Layar Kasir POS"
+            onClick={() => {
+              saveLastBackofficeRoute(location.pathname, location.search);
+              navigate('/pos');
+            }}
+            title={`Buka Layar Kasir POS (${PORTAL_SWITCH_SHORTCUT})`}
             className="h-9 w-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center shadow"
           >
             <ShoppingCart className="h-4 w-4" />
@@ -795,6 +808,23 @@ export function MainLayout() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {canOpenCashier && (
+              <button
+                type="button"
+                onClick={() => {
+                  saveLastBackofficeRoute(location.pathname, location.search);
+                  navigate('/pos');
+                }}
+                title={`Pindah cepat ke Layar Kasir POS (${PORTAL_SWITCH_SHORTCUT}) — halaman Backoffice ini akan diingat saat kembali`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white px-2.5 sm:px-3 py-1.5 text-xs font-bold shadow-xs transition"
+              >
+                <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Kasir POS</span>
+                <kbd className="hidden md:inline-block rounded bg-emerald-800/80 border border-emerald-400/30 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-100 leading-none">
+                  {PORTAL_SWITCH_SHORTCUT}
+                </kbd>
+              </button>
+            )}
             {isDev && (
               <button
                 type="button"
@@ -926,7 +956,10 @@ export function MainLayout() {
         {canOpenCashier && (
           <button
             type="button"
-            onClick={() => navigate('/pos')}
+            onClick={() => {
+              saveLastBackofficeRoute(location.pathname, location.search);
+              navigate('/pos');
+            }}
             className="flex flex-col items-center justify-center py-2 text-[10px] font-bold text-emerald-600 dark:text-emerald-400"
           >
             <ShoppingCart className="h-4 w-4 mb-0.5" />

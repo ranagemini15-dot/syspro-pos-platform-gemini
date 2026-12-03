@@ -440,18 +440,35 @@ func (r *IntegrationRepository) SyncHRISEmployees(
 				}
 				result.TotalDeactivated += int(tag.RowsAffected())
 
-				// Also deactivate matching POS user account on same tenant (t_user.active = 'N')
+				// Also deactivate matching EMPLOYEE POS user account on same tenant (never OUTSOURCE or SYSTEM)
 				uTag, uErr := tx.Exec(ctx, `
 					UPDATE public.t_user
 					SET active = 'N'::char(1), updated_at = NOW()
 					WHERE (tenant_id IS NULL OR tenant_id = $2)
-					  AND (LOWER(BTRIM(user_name)) = LOWER($1) OR LOWER(BTRIM(COALESCE(user_code, ''))) = LOWER($1))
+					  AND COALESCE(NULLIF(BTRIM(user_type), ''), 'EMPLOYEE') = 'EMPLOYEE'
+					  AND (
+						LOWER(BTRIM(COALESCE(employee_nik, ''))) = LOWER($1)
+						OR LOWER(BTRIM(user_name)) = LOWER($1)
+						OR LOWER(BTRIM(COALESCE(user_code, ''))) = LOWER($1)
+					  )
 					  AND COALESCE(role_id, 0) <> 99
-					  AND UPPER(BTRIM(COALESCE(active, 'N'))) <> 'N'
+					  AND UPPER(BTRIM(COALESCE(active, 'N'))) NOT IN ('N', '0', 'F')
 				`, nik, tenantID)
 				if uErr == nil {
 					result.UsersDeactivated += int(uTag.RowsAffected())
 				}
+
+				// Also deactivate internal KARYAWAN PIC profile in t_sales (never touches MITRA_EKSTERNAL/TOUR_LEADER)
+				_, _ = tx.Exec(ctx, `
+					UPDATE public.t_sales s
+					SET is_active = false, updated_at = NOW()
+					FROM public.t_customer c
+					WHERE s.customer_id = c.customer_id
+					  AND (s.tenant_id IS NULL OR s.tenant_id = $2)
+					  AND UPPER(BTRIM(COALESCE(s.pic_type, 'KARYAWAN'))) = 'KARYAWAN'
+					  AND LOWER(BTRIM(c.kode_customer)) = LOWER($1)
+					  AND s.is_active = true
+				`, nik, tenantID)
 			}
 		}
 
@@ -475,6 +492,34 @@ func (r *IntegrationRepository) SyncHRISEmployees(
 				return fmt.Errorf("full_snapshot deactivate missing employees: %w", sErr)
 			}
 			result.TotalDeactivated += int(tag.RowsAffected())
+
+			// Deactivate EMPLOYEE users bound via employee_nik who are no longer active in HRIS
+			uTag, uErr := tx.Exec(ctx, `
+				UPDATE public.t_user
+				SET active = 'N'::char(1), updated_at = NOW()
+				WHERE (tenant_id IS NULL OR tenant_id = $1)
+				  AND COALESCE(NULLIF(BTRIM(user_type), ''), 'EMPLOYEE') = 'EMPLOYEE'
+				  AND employee_nik IS NOT NULL
+				  AND BTRIM(employee_nik) <> ''
+				  AND NOT (UPPER(BTRIM(employee_nik)) = ANY($2::text[]))
+				  AND COALESCE(role_id, 0) <> 99
+				  AND UPPER(BTRIM(COALESCE(active, 'N'))) NOT IN ('N', '0', 'F')
+			`, tenantID, activeNIKs)
+			if uErr == nil {
+				result.UsersDeactivated += int(uTag.RowsAffected())
+			}
+
+			// Deactivate KARYAWAN PICs whose HRIS employee is no longer active
+			_, _ = tx.Exec(ctx, `
+				UPDATE public.t_sales s
+				SET is_active = false, updated_at = NOW()
+				FROM public.t_customer c
+				WHERE s.customer_id = c.customer_id
+				  AND (s.tenant_id IS NULL OR s.tenant_id = $1)
+				  AND UPPER(BTRIM(COALESCE(s.pic_type, 'KARYAWAN'))) = 'KARYAWAN'
+				  AND NOT (UPPER(BTRIM(c.kode_customer)) = ANY($2::text[]))
+				  AND s.is_active = true
+			`, tenantID, activeNIKs)
 		}
 
 		reqSummaryJSON, _ := json.Marshal(map[string]any{

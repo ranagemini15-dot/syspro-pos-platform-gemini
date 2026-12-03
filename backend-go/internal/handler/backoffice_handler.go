@@ -342,8 +342,12 @@ func (h *BackofficeHandler) UpsertUser(c *gin.Context) {
 		return
 	}
 
-	// README §3: Strictly only Developer (role_id = 99) may assign or modify role_id = 99.
+	// README §3: Strictly only Developer (role_id = 99) may assign or modify role_id = 99 or SYSTEM user_type.
 	if !isDev {
+		if strings.EqualFold(strings.TrimSpace(req.UserType), domain.UserTypeSystem) {
+			respondError(c, http.StatusForbidden, "FORBIDDEN", "hanya Developer (role_id = 99) yang boleh menetapkan tipe user SYSTEM")
+			return
+		}
 		if req.RoleID != nil && *req.RoleID == domain.RoleIDDeveloper {
 			respondError(c, http.StatusForbidden, "FORBIDDEN", "hanya Developer (role_id = 99) yang boleh menetapkan role 99")
 			return

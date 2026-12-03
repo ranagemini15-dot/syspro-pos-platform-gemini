@@ -19,6 +19,9 @@ const EXPORT_COLUMNS = [
   { key: 'user_id', header: 'ID' },
   { key: 'user_name', header: 'Username' },
   { key: 'full_name', header: 'Nama Lengkap' },
+  { key: 'user_type', header: 'Jenis Akun' },
+  { key: 'employee_nik', header: 'NIK / SPV' },
+  { key: 'valid_until', header: 'Berlaku S/D' },
   { key: 'role_name', header: 'Role' },
   { key: 'user_scope_level', header: 'Level Scope' },
   { key: 'scope_summary', header: 'Wilayah Kerja' },
@@ -44,6 +47,7 @@ export function UsersRbacPage() {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<number>(0); // 0 = all, -1 = no role
+  const [userTypeFilter, setUserTypeFilter] = useState<'ALL' | 'EMPLOYEE' | 'OUTSOURCE' | 'SYSTEM'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [quickFilter, setQuickFilter] = useState<QuickCardFilter>('all');
   const [togglingUserId, setTogglingUserId] = useState<number | null>(null);
@@ -66,6 +70,17 @@ export function UsersRbacPage() {
     queryKey: ['bo-org-hierarchy'],
     queryFn: backofficeApi.orgHierarchy,
   });
+
+  const { data: customersData } = useQuery({
+    queryKey: ['bo-hris-employees-lookup'],
+    queryFn: () => backofficeApi.listCustomers(''),
+    staleTime: 60_000,
+  });
+
+  const activeEmployees = useMemo(
+    () => (customersData?.items ?? []).filter((c) => c.is_employee),
+    [customersData?.items],
+  );
 
   const { data: selectedScopesData, refetch: refetchSelectedScopes } = useQuery({
     queryKey: ['bo-user-scopes', selectedUser?.user_id],
@@ -107,19 +122,21 @@ export function UsersRbacPage() {
       if (quickFilter === 'incomplete' && u.role_id && u.scope_count > 0) return false;
       if (roleFilter === -1 && u.role_id) return false;
       if (roleFilter > 0 && u.role_id !== roleFilter) return false;
+      if (userTypeFilter !== 'ALL' && (u.user_type || 'EMPLOYEE') !== userTypeFilter) return false;
       if (statusFilter === 'active' && !u.active) return false;
       if (statusFilter === 'inactive' && u.active) return false;
       if (!q) return true;
       return (
         u.user_name.toLowerCase().includes(q) ||
         (u.full_name ?? '').toLowerCase().includes(q) ||
+        (u.employee_nik ?? '').toLowerCase().includes(q) ||
         (u.email ?? '').toLowerCase().includes(q) ||
         (u.phone ?? '').toLowerCase().includes(q) ||
         (u.role_name ?? '').toLowerCase().includes(q) ||
         (u.scope_summary ?? '').toLowerCase().includes(q)
       );
     });
-  }, [allUsers, userSearch, roleFilter, statusFilter, quickFilter]);
+  }, [allUsers, userSearch, roleFilter, userTypeFilter, statusFilter, quickFilter]);
 
   const applyQuickCard = (card: QuickCardFilter) => {
     setQuickFilter(card);
@@ -139,11 +156,12 @@ export function UsersRbacPage() {
   };
 
   const hasActiveFilters =
-    Boolean(userSearch.trim()) || roleFilter !== 0 || statusFilter !== 'all' || quickFilter !== 'all';
+    Boolean(userSearch.trim()) || roleFilter !== 0 || userTypeFilter !== 'ALL' || statusFilter !== 'all' || quickFilter !== 'all';
 
   const resetAllFilters = () => {
     setUserSearch('');
     setRoleFilter(0);
+    setUserTypeFilter('ALL');
     setStatusFilter('all');
     setQuickFilter('all');
   };
@@ -255,6 +273,9 @@ export function UsersRbacPage() {
         user_id: u.user_id,
         user_name: u.user_name,
         full_name: u.full_name || '-',
+        user_type: u.user_type || 'EMPLOYEE',
+        employee_nik: u.employee_nik || u.supervisor_nik || '-',
+        valid_until: u.valid_until || '-',
         role_name: u.role_name || '-',
         user_scope_level: u.user_scope_level || 'OUTLET',
         scope_summary: u.scope_summary || (u.scope_count > 0 ? `${u.scope_count} scope` : 'Belum diatur'),
@@ -358,9 +379,11 @@ export function UsersRbacPage() {
           editingUser={editingUser}
           initialScopes={formInitialScopes}
           allUsers={allUsers}
+          activeEmployees={activeEmployees}
           manageableRoles={manageableRoles}
           orgData={orgData}
           authUserId={authUser?.user_id}
+          callerIsDeveloper={callerIsDeveloper}
           onCancel={() => setViewMode('list')}
           onSaved={(msg) => {
             setFeedback({ type: 'ok', text: msg });
@@ -383,11 +406,13 @@ export function UsersRbacPage() {
             togglingUserId={togglingUserId}
             userSearch={userSearch}
             roleFilter={roleFilter}
+            userTypeFilter={userTypeFilter}
             statusFilter={statusFilter}
             quickFilter={quickFilter}
             hasActiveFilters={hasActiveFilters}
             onChangeSearch={setUserSearch}
             onChangeRoleFilter={setRoleFilter}
+            onChangeUserTypeFilter={setUserTypeFilter}
             onChangeStatusFilter={(val) => {
               setStatusFilter(val);
               if (quickFilter === 'active' || quickFilter === 'inactive') setQuickFilter('all');

@@ -61,9 +61,11 @@ func (r *BackofficeRepository) ListEventCommissions(
 	ctx context.Context,
 	startDate, endDate, kodeEvent string,
 	salesID int64,
+	picType string,
 ) ([]domain.EventCommissionRow, error) {
 	start, end := normalizeDateRange(startDate, endDate)
 	evFilter := strings.TrimSpace(kodeEvent)
+	picTypeFilter := strings.ToUpper(strings.TrimSpace(picType))
 
 	rows, err := r.pool.Query(ctx, `
 		WITH tx_scoped AS (
@@ -107,8 +109,8 @@ func (r *BackofficeRepository) ListEventCommissions(
 			COALESCE(e.event_status, 'Aktif'),
 			(COALESCE(e.is_active, true) = true AND e.event_closed_at IS NULL) AS is_active,
 			ep.sales_id,
-			COALESCE(c.nama_customer, s.kode_customer, 'Tanpa PIC'),
-			COALESCE(s.kode_customer, ''),
+			COALESCE(c.nama_customer, s.employee_id, 'Tanpa PIC'),
+			COALESCE(c.kode_customer, s.employee_id, ''),
 			COALESCE(NULLIF(BTRIM(s.pic_type), ''), 'KARYAWAN'),
 			COUNT(tx.kode_penjualan)::bigint AS tx_count,
 			COALESCE(SUM(tx.grand_total), 0)::float8 AS total_omzet,
@@ -135,7 +137,6 @@ func (r *BackofficeRepository) ListEventCommissions(
 		LEFT JOIN public.t_sales s ON s.sales_id = ep.sales_id AND ep.sales_id > 0
 		LEFT JOIN public.t_customer c
 			ON c.customer_id = s.customer_id
-			OR (s.kode_customer IS NOT NULL AND LOWER(c.kode_customer) = LOWER(s.kode_customer))
 		LEFT JOIN tx_scoped tx
 			ON tx.event_id = ep.event_id
 			AND tx.effective_sales_id = ep.sales_id
@@ -148,12 +149,17 @@ func (r *BackofficeRepository) ListEventCommissions(
 			OR COALESCE(e.nama_event, '') ILIKE '%' || $3 || '%'
 		)
 		  AND ($4::bigint = 0 OR ep.sales_id = $4::bigint)
+		  AND (
+			$5 = ''
+			OR ($5 = 'EKSTERNAL' AND UPPER(BTRIM(COALESCE(s.pic_type, 'KARYAWAN'))) <> 'KARYAWAN')
+			OR UPPER(BTRIM(COALESCE(s.pic_type, 'KARYAWAN'))) = $5
+		  )
 		GROUP BY
 			e.event_id, e.kode_event, e.nama_event,
 			e.event_start_date, e.event_end_date,
 			e.is_all_day, e.event_start_time, e.event_end_time,
 			e.event_status, e.is_active, e.event_closed_at, e.event_sls_comm_prctg,
-			ep.sales_id, c.nama_customer, s.kode_customer, s.pic_type, s.default_commission_pct,
+			ep.sales_id, c.nama_customer, c.kode_customer, s.employee_id, s.pic_type, s.default_commission_pct,
 			sec.commission_percentage, sec.commission_amount, sec.is_paid, sec.paid_date
 		ORDER BY
 			total_omzet DESC,
@@ -161,7 +167,7 @@ func (r *BackofficeRepository) ListEventCommissions(
 			e.event_start_time ASC NULLS FIRST,
 			e.event_id DESC
 		LIMIT 200
-	`, start, end, evFilter, salesID)
+	`, start, end, evFilter, salesID, picTypeFilter)
 	if err != nil {
 		return nil, fmt.Errorf("list event commissions: %w", err)
 	}

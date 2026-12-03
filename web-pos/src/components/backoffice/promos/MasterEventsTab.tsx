@@ -230,9 +230,18 @@ export function MasterEventsTab({
                 </div>
 
                 <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-300">
-                        PIC Event Default (<span className="font-mono">t_sales</span> — Karyawan / Member / Mitra)
-                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                        <label className="font-semibold text-slate-600 dark:text-slate-300">
+                            PIC Event Default (<span className="font-mono">t_sales</span> — Karyawan / Pembawa Rombongan)
+                        </label>
+                        <button
+                            type="button"
+                            onClick={() => onSwitchTab('pics')}
+                            className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0"
+                        >
+                            + Kelola / Tambah PIC
+                        </button>
+                    </div>
                     <select
                         value={eventForm.event_sls_id}
                         onChange={(e) => {
@@ -254,7 +263,7 @@ export function MasterEventsTab({
                             <option key={pic.sales_id} value={pic.sales_id}>
                                 {pic.nama_pic} ({pic.kode_customer})
                                 {pic.pic_type ? ` • ${pic.pic_type}` : ''}
-                                {pic.assigned_area ? ` — ${pic.assigned_area}` : ''}
+                                {pic.organization_name ? ` — ${pic.organization_name}` : pic.assigned_area ? ` — ${pic.assigned_area}` : ''}
                             </option>
                         ))}
                     </select>

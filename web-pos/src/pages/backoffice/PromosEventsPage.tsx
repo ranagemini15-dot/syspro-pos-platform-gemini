@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, BadgePercent, Calendar, Sparkles } from 'lucide-react';
+import { AlertCircle, BadgePercent, Calendar, Sparkles, Users } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { posApi } from '../../lib/api';
 import { exportToExcel, exportToPDF } from '../../lib/exportUtils';
@@ -25,9 +25,12 @@ const PromotionProgramsTab = lazy(() =>
 const MasterEventsTab = lazy(() =>
   import('../../components/backoffice/promos/MasterEventsTab').then((m) => ({ default: m.MasterEventsTab })),
 );
+const MasterPICsTab = lazy(() =>
+  import('../../components/backoffice/promos/MasterPICsTab').then((m) => ({ default: m.MasterPICsTab })),
+);
 
 function resolveTab(q: string | null): TabKey {
-  if (q === 'events' || q === 'programs' || q === 'promos') return q;
+  if (q === 'events' || q === 'programs' || q === 'promos' || q === 'pics') return q;
   return 'promos';
 }
 
@@ -39,7 +42,7 @@ export function PromosEventsPage() {
 
   useEffect(() => {
     const qTab = searchParams.get('tab');
-    if (qTab === 'events' || qTab === 'promos' || qTab === 'programs') {
+    if (qTab === 'events' || qTab === 'promos' || qTab === 'programs' || qTab === 'pics') {
       setTab(qTab);
     }
   }, [searchParams]);
@@ -87,15 +90,31 @@ export function PromosEventsPage() {
     staleTime: 60_000,
   });
 
-  const { data: salesContextData } = useQuery({
+  const { data: salesContextData, refetch: refetchSalesContext } = useQuery({
     queryKey: ['bo-event-pics-context'],
     queryFn: posApi.getSalesContext,
+    staleTime: 60_000,
+  });
+
+  const { data: picsData, refetch: refetchPics } = useQuery({
+    queryKey: ['bo-pics-master'],
+    queryFn: () => backofficeApi.listPICs(),
+  });
+
+  const { data: customersData } = useQuery({
+    queryKey: ['bo-hris-employees-lookup'],
+    queryFn: () => backofficeApi.listCustomers(''),
     staleTime: 60_000,
   });
 
   const discountRules = promosData?.items ?? [];
   const promoPrograms = programsData?.items ?? [];
   const eventsList = eventsData?.items ?? [];
+  const picsList = picsData?.items ?? [];
+  const activeEmployees = useMemo(
+    () => (customersData?.items ?? []).filter((c) => c.is_employee),
+    [customersData?.items],
+  );
   const activeProducts = productsData?.items ?? [];
   const picOptions = (salesContextData?.pics ?? []) as ExtendedPICOption[];
 
@@ -202,8 +221,8 @@ export function PromosEventsPage() {
         />
       </div>
 
-      {/* Bottom-Up 3-Level Stepper Tabs */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+      {/* Bottom-Up 3-Level Stepper Tabs + Master PIC */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5">
         <button
           type="button"
           onClick={() => handleTabChange('promos')}
@@ -284,6 +303,33 @@ export function PromosEventsPage() {
             <div className="text-[11px] opacity-75 truncate">Sesi Jam Harian • PIC &amp; Komisi • Aktif/Batal</div>
           </div>
         </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('pics')}
+          className={`text-left rounded-2xl p-3.5 border transition flex items-start gap-3 ${tab === 'pics'
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+            }`}
+        >
+          <div
+            className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${tab === 'pics'
+                ? 'bg-white/20 text-white'
+                : 'bg-sky-50 dark:bg-sky-950 text-sky-600 dark:text-sky-400'
+              }`}
+          >
+            <Users className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">
+              Mitra &amp; Atribusi Komisi
+            </div>
+            <div className="text-xs font-extrabold mt-0.5">
+              Master PIC &amp; Rombongan ({picsData?.count ?? picsList.length})
+            </div>
+            <div className="text-[11px] opacity-75 truncate">Karyawan HRIS • Tour Leader • Mitra Eksternal</div>
+          </div>
+        </button>
       </div>
 
       {error && (
@@ -324,6 +370,16 @@ export function PromosEventsPage() {
             onSaved={() => {
               void refetchPrograms();
               void refetchPromos();
+            }}
+            onFeedback={handleFeedback}
+          />
+        ) : tab === 'pics' ? (
+          <MasterPICsTab
+            picsList={picsList}
+            activeEmployees={activeEmployees}
+            onSaved={() => {
+              void refetchPics();
+              void refetchSalesContext();
             }}
             onFeedback={handleFeedback}
           />

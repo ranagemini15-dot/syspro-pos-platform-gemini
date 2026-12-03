@@ -58,6 +58,8 @@ export interface UserScopeInput {
     role_id: number;
 }
 
+export type UserAccountType = 'EMPLOYEE' | 'OUTSOURCE' | 'SYSTEM';
+
 export interface BackofficeUserRow {
     user_id: number;
     user_name: string;
@@ -65,6 +67,12 @@ export interface BackofficeUserRow {
     email: string | null;
     phone: string | null;
     active: boolean;
+    user_type: UserAccountType;
+    employee_nik?: string | null;
+    valid_until?: string | null;
+    supervisor_nik?: string | null;
+    external_note?: string | null;
+    is_expired?: boolean;
     role_id: number | null;
     role_name: string;
     user_scope_level: string | null;
@@ -109,6 +117,11 @@ export const usersOrgRbacApi = {
         full_name: string;
         email?: string;
         phone?: string;
+        user_type?: UserAccountType;
+        employee_nik?: string;
+        valid_until?: string;
+        supervisor_nik?: string;
+        external_note?: string;
         password?: string;
         pin_code?: string;
         clear_pin?: boolean;

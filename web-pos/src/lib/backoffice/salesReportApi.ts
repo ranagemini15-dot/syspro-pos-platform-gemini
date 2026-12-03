@@ -318,12 +318,14 @@ export const salesReportApi = {
         tgl_akhir?: string;
         kode_event?: string;
         sales_id?: number;
+        pic_type?: string;
     }) => {
         const qs = new URLSearchParams();
         if (params.tgl_awal) qs.set('tgl_awal', params.tgl_awal);
         if (params.tgl_akhir) qs.set('tgl_akhir', params.tgl_akhir);
         if (params.kode_event) qs.set('kode_event', params.kode_event);
         if (params.sales_id && params.sales_id > 0) qs.set('sales_id', String(params.sales_id));
+        if (params.pic_type) qs.set('pic_type', params.pic_type);
         return boFetch<{ items: EventCommissionRow[]; count: number }>(
             `/api/v1/backoffice/reports/event-commissions?${qs.toString()}`,
         );

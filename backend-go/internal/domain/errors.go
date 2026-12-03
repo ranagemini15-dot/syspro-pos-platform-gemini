@@ -7,6 +7,7 @@ var (
 	ErrInvalidInput        = errors.New("invalid input")
 	ErrInvalidCredentials  = errors.New("invalid username or password")
 	ErrUserInactive        = errors.New("user account is inactive")
+	ErrUserExpired         = errors.New("masa berlaku akun telah berakhir")
 	ErrForbidden           = errors.New("insufficient permissions")
 	ErrInvalidPIN          = errors.New("invalid supervisor PIN")
 	ErrSessionAlreadyOpen  = errors.New("an open cashier session already exists for this user and branch")

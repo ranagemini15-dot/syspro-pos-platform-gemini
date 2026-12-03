@@ -18,11 +18,26 @@ interface EventCommissionsTabProps {
     tglAkhir: string;
     commEventFilter: string;
     commSalesId: number;
+    commPicType: string;
     commFeedback: string | null;
     onChangeEventFilter: (val: string) => void;
     onChangeSalesId: (val: number) => void;
+    onChangePicType: (val: string) => void;
     onSettleCommission: (row: EventCommissionRow) => void;
     onOpenDrilldown: (next: DrilldownState) => void;
+}
+
+function picBadgeClass(picType?: string): string {
+    switch ((picType || 'KARYAWAN').toUpperCase()) {
+        case 'MITRA_EKSTERNAL':
+            return 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300';
+        case 'TOUR_LEADER':
+            return 'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300';
+        case 'OUTSOURCE_EO':
+            return 'bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300';
+        default:
+            return 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300';
+    }
 }
 
 export function EventCommissionsTab({
@@ -34,9 +49,11 @@ export function EventCommissionsTab({
     tglAkhir,
     commEventFilter,
     commSalesId,
+    commPicType,
     commFeedback,
     onChangeEventFilter,
     onChangeSalesId,
+    onChangePicType,
     onSettleCommission,
     onOpenDrilldown,
 }: EventCommissionsTabProps) {
@@ -77,12 +94,26 @@ export function EventCommissionsTab({
                     ))}
                 </select>
 
-                {(commEventFilter !== '' || commSalesId > 0) && (
+                <select
+                    value={commPicType}
+                    onChange={(e) => onChangePicType(e.target.value)}
+                    className="min-w-[180px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-semibold"
+                >
+                    <option value="">Semua Tipe PIC</option>
+                    <option value="KARYAWAN">Karyawan (Internal)</option>
+                    <option value="EKSTERNAL">Semua Eksternal / Rombongan</option>
+                    <option value="MITRA_EKSTERNAL">Mitra Eksternal</option>
+                    <option value="TOUR_LEADER">Tour Leader / Guide</option>
+                    <option value="OUTSOURCE_EO">Outsource / EO</option>
+                </select>
+
+                {(commEventFilter !== '' || commSalesId > 0 || commPicType !== '') && (
                     <button
                         type="button"
                         onClick={() => {
                             onChangeEventFilter('');
                             onChangeSalesId(0);
+                            onChangePicType('');
                         }}
                         className="rounded-xl border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                     >
@@ -188,7 +219,7 @@ export function EventCommissionsTab({
                                                 <div className="font-semibold flex items-center gap-1.5 flex-wrap">
                                                     <span>{r.nama_pic}</span>
                                                     {r.pic_type && (
-                                                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[9px] font-bold">
+                                                        <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${picBadgeClass(r.pic_type)}`}>
                                                             {r.pic_type}
                                                         </span>
                                                     )}

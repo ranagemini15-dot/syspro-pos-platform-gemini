@@ -267,6 +267,12 @@ type BackofficeUserRow struct {
 	Email             *string `json:"email"`
 	Phone             *string `json:"phone"`
 	Active            bool    `json:"active"`
+	UserType          string  `json:"user_type"`
+	EmployeeNIK       *string `json:"employee_nik,omitempty"`
+	ValidUntil        *string `json:"valid_until,omitempty"`
+	SupervisorNIK     *string `json:"supervisor_nik,omitempty"`
+	ExternalNote      *string `json:"external_note,omitempty"`
+	IsExpired         bool    `json:"is_expired"`
 	RoleID            *int64  `json:"role_id"`
 	RoleName          string  `json:"role_name"`
 	UserScopeLevel    *string `json:"user_scope_level"`
@@ -287,6 +293,11 @@ type BackofficeUserUpsertInput struct {
 	FullName      string           `json:"full_name" binding:"required"`
 	Email         string           `json:"email"`
 	Phone         string           `json:"phone"`
+	UserType      string           `json:"user_type"`
+	EmployeeNIK   string           `json:"employee_nik"`
+	ValidUntil    string           `json:"valid_until"`
+	SupervisorNIK string           `json:"supervisor_nik"`
+	ExternalNote  string           `json:"external_note"`
 	Password      string           `json:"password"`
 	PinCode       string           `json:"pin_code"`
 	ClearPin      bool             `json:"clear_pin"`
@@ -539,13 +550,16 @@ type SalesTypeOption struct {
 
 // EventPICOption represents a sales person / PIC Event from public.t_sales + public.t_customer.
 type EventPICOption struct {
-	SalesID        int64   `json:"sales_id"`
-	CustomerID     int64   `json:"customer_id"`
-	KodeCustomer   string  `json:"kode_customer"`
-	NamaPIC        string  `json:"nama_pic"`
-	PICType        string  `json:"pic_type"`
-	DefaultCommPct float64 `json:"default_commission_pct"`
-	AssignedArea   *string `json:"assigned_area,omitempty"`
+	SalesID          int64   `json:"sales_id"`
+	CustomerID       int64   `json:"customer_id"`
+	KodeCustomer     string  `json:"kode_customer"`
+	NamaPIC          string  `json:"nama_pic"`
+	PICType          string  `json:"pic_type"`
+	DefaultCommPct   float64 `json:"default_commission_pct"`
+	AssignedArea     *string `json:"assigned_area,omitempty"`
+	OrganizationName *string `json:"organization_name,omitempty"`
+	PayoutMethod     string  `json:"payout_method,omitempty"`
+	Phone            *string `json:"phone,omitempty"`
 }
 
 type POSEventOption struct {

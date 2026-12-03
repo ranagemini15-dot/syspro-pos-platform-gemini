@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -169,6 +170,12 @@ func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.Backoffi
 			u.email,
 			u.phone,
 			%s,
+			COALESCE(NULLIF(BTRIM(u.user_type), ''), 'EMPLOYEE'),
+			u.employee_nik,
+			CASE WHEN u.valid_until IS NOT NULL THEN TO_CHAR(u.valid_until AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') ELSE NULL END,
+			u.supervisor_nik,
+			u.external_note,
+			(u.valid_until IS NOT NULL AND COALESCE(u.role_id, 0) <> 99 AND COALESCE(NULLIF(BTRIM(u.user_type), ''), 'EMPLOYEE') <> 'SYSTEM' AND u.valid_until < NOW()),
 			u.role_id,
 			COALESCE(r.role_name, '-'),
 			u.user_scope_level,
@@ -197,7 +204,8 @@ func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.Backoffi
 		var u domain.BackofficeUserRow
 		if err := rows.Scan(
 			&u.UserID, &u.UserName, &u.FullName, &u.Email, &u.Phone,
-			&u.Active, &u.RoleID, &u.RoleName, &u.UserScopeLevel,
+			&u.Active, &u.UserType, &u.EmployeeNIK, &u.ValidUntil, &u.SupervisorNIK, &u.ExternalNote, &u.IsExpired,
+			&u.RoleID, &u.RoleName, &u.UserScopeLevel,
 			&u.HasPin, &u.ScopeCount, &u.ScopeSummary,
 			&u.BranchID, &u.OutletID, &u.IsLogin, &u.LastLogin, &u.LastLoginTerminal,
 		); err != nil {
@@ -206,6 +214,25 @@ func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.Backoffi
 		items = append(items, u)
 	}
 	return items, rows.Err()
+}
+
+func parseUserValidUntil(raw string) (*time.Time, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return &t, nil
+	}
+	loc, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		loc = time.FixedZone("WIB", 7*3600)
+	}
+	if d, err := time.ParseInLocation("2006-01-02", s, loc); err == nil {
+		endOfDay := time.Date(d.Year(), d.Month(), d.Day(), 23, 59, 59, 0, loc)
+		return &endOfDay, nil
+	}
+	return nil, fmt.Errorf("%w: format tanggal valid_until harus YYYY-MM-DD", domain.ErrInvalidInput)
 }
 
 // UpsertUser ports frmMasterUser.vb bt_Save_Data atomically (t_user + t_user_scope + derived user_scope_level).
@@ -242,6 +269,18 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 	activeFlag := "0"
 	if in.Active {
 		activeFlag = "1"
+	}
+
+	userType, okType := domain.NormalizeUserType(in.UserType)
+	if !okType {
+		return nil, fmt.Errorf("%w: user_type harus EMPLOYEE, OUTSOURCE, atau SYSTEM", domain.ErrInvalidInput)
+	}
+	employeeNIK := clampUTF8(strings.TrimSpace(in.EmployeeNIK), 45)
+	supervisorNIK := clampUTF8(strings.TrimSpace(in.SupervisorNIK), 45)
+	externalNote := clampUTF8(strings.TrimSpace(in.ExternalNote), 255)
+	validUntil, err := parseUserValidUntil(in.ValidUntil)
+	if err != nil {
+		return nil, err
 	}
 
 	// Derive primary hierarchy & user_scope_level from scopes[0] (frmMasterUser.vb:481-520)
@@ -293,9 +332,35 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 		}
 	}
 
+	// Dual-Track business guardrails
+	switch userType {
+	case domain.UserTypeOutsource:
+		employeeNIK = "" // Outsource never binds to HRIS NIK
+		if validUntil == nil {
+			return nil, fmt.Errorf("%w: akun OUTSOURCE wajib memiliki tanggal kedaluwarsa (valid_until)", domain.ErrInvalidInput)
+		}
+		if primaryRole != nil && (*primaryRole == domain.RoleIDAdmin || *primaryRole == domain.RoleIDDeveloper) {
+			return nil, fmt.Errorf("%w: akun OUTSOURCE tidak diperbolehkan memegang role Administrator atau Developer", domain.ErrInvalidInput)
+		}
+		for _, sc := range in.Scopes {
+			if sc.RoleID == domain.RoleIDAdmin || sc.RoleID == domain.RoleIDDeveloper {
+				return nil, fmt.Errorf("%w: scope akun OUTSOURCE tidak diperbolehkan memegang role Administrator atau Developer", domain.ErrInvalidInput)
+			}
+			if sc.OutletID == nil || *sc.OutletID <= 0 {
+				return nil, fmt.Errorf("%w: akun OUTSOURCE wajib dikunci pada Outlet/Pameran spesifik (tidak boleh NullMeansAll)", domain.ErrInvalidInput)
+			}
+		}
+	case domain.UserTypeSystem:
+		employeeNIK = ""
+		supervisorNIK = ""
+		validUntil = nil
+	case domain.UserTypeEmployee:
+		supervisorNIK = ""
+	}
+
 	var savedUserID int64
 	var hasPinAfter bool
-	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err = database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		if in.UserID > 0 {
 			savedUserID = in.UserID
 			uidStr := strconv.FormatInt(in.UserID, 10)
@@ -319,12 +384,18 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 				    outlet_id = $13,
 				    user_scope_level = $14,
 				    active = $15,
+				    user_type = $17,
+				    employee_nik = NULLIF($18, ''),
+				    valid_until = $19,
+				    supervisor_nik = NULLIF($20, ''),
+				    external_note = NULLIF($21, ''),
 				    updated_by = $16,
 				    updated_at = NOW()
 				WHERE BTRIM(user_id::text) = $1
 			`, uidStr, shortName, fullName, email, phone,
 				hashStr, pin, in.ClearPin, primaryRole, primaryTenant, primaryEntity, primaryBranch, primaryOutlet,
-				scopeLevel, activeFlag, truncateString(actor, 50))
+				scopeLevel, activeFlag, truncateString(actor, 50),
+				userType, employeeNIK, validUntil, supervisorNIK, externalNote)
 			if err != nil {
 				return fmt.Errorf("update t_user: %w", err)
 			}
@@ -358,18 +429,23 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 					user_id, user_name, name, full_name, email, phone,
 					password, password_hash, pin_code,
 					role_id, tenant_id, entity_id, branch_id, outlet_id,
-					user_scope_level, pameran_id, active, is_login, created_by, created_at
+					user_scope_level, pameran_id, active, is_login,
+					user_type, employee_nik, valid_until, supervisor_nik, external_note,
+					created_by, created_at
 				)
 				VALUES (
 					$1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''),
 					LEFT($7::text, 60), $7::text, NULLIF($8, ''),
 					$9, $10, $11, $12, $13,
 					$14, (SELECT pameran_id FROM public.t_pameran WHERE `+sqlBoolExpr("is_current_event")+` LIMIT 1),
-					$15, false, $16, NOW()
+					$15, false,
+					$17, NULLIF($18, ''), $19, NULLIF($20, ''), NULLIF($21, ''),
+					$16, NOW()
 				)
 			`, nextIDStr, uname, shortName, fullName, email, phone,
 				hashStr, pin, primaryRole, primaryTenant, primaryEntity, primaryBranch, primaryOutlet,
-				scopeLevel, activeFlag, truncateString(actor, 50))
+				scopeLevel, activeFlag, truncateString(actor, 50),
+				userType, employeeNIK, validUntil, supervisorNIK, externalNote)
 			if err != nil {
 				return fmt.Errorf("insert t_user: %w", err)
 			}
@@ -405,11 +481,33 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 		return nil, err
 	}
 
+	var validUntilStr *string
+	if validUntil != nil {
+		formatted := validUntil.Format("2006-01-02")
+		validUntilStr = &formatted
+	}
+	var empNIKPtr, supNIKPtr, extNotePtr *string
+	if employeeNIK != "" {
+		empNIKPtr = &employeeNIK
+	}
+	if supervisorNIK != "" {
+		supNIKPtr = &supervisorNIK
+	}
+	if externalNote != "" {
+		extNotePtr = &externalNote
+	}
+
 	return &domain.BackofficeUserRow{
 		UserID:         savedUserID,
 		UserName:       uname,
 		FullName:       &fullName,
 		Active:         in.Active,
+		UserType:       userType,
+		EmployeeNIK:    empNIKPtr,
+		ValidUntil:     validUntilStr,
+		SupervisorNIK:  supNIKPtr,
+		ExternalNote:   extNotePtr,
+		IsExpired:      validUntil != nil && userType != domain.UserTypeSystem && time.Now().After(*validUntil),
 		RoleID:         primaryRole,
 		UserScopeLevel: &scopeLevel,
 		HasPin:         hasPinAfter,

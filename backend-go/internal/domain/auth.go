@@ -1,5 +1,31 @@
 package domain
 
+import (
+	"strings"
+	"time"
+)
+
+// Dual-Track user_type constants for public.t_user.
+const (
+	UserTypeEmployee  = "EMPLOYEE"
+	UserTypeOutsource = "OUTSOURCE"
+	UserTypeSystem    = "SYSTEM"
+)
+
+// NormalizeUserType validates and normalizes user_type to one of EMPLOYEE, OUTSOURCE, or SYSTEM.
+func NormalizeUserType(raw string) (string, bool) {
+	v := strings.ToUpper(strings.TrimSpace(raw))
+	if v == "" {
+		return UserTypeEmployee, true
+	}
+	switch v {
+	case UserTypeEmployee, UserTypeOutsource, UserTypeSystem:
+		return v, true
+	default:
+		return "", false
+	}
+}
+
 // Permission constants matching boolean flag columns in public.t_user_role.
 const (
 	PermCancelTransaction = "can_cancel_transaction"
@@ -57,22 +83,37 @@ func IsValidPermission(perm string) bool {
 
 // User maps to public.t_user.
 type User struct {
-	UserID            int64   `json:"user_id"`
-	UserName          string  `json:"user_name"`
-	Password          *string `json:"-"`
-	PasswordHash      *string `json:"-"`
-	Active            bool    `json:"active"`
-	RoleID            *int64  `json:"role_id"`
-	PameranID         *int64  `json:"pameran_id"`
-	TenantID          *int64  `json:"tenant_id"`
-	UserScopeLevel    *string `json:"user_scope_level"`
-	EntityID          *int64  `json:"entity_id"`
-	BranchID          *int64  `json:"branch_id"`
-	OutletID          *int64  `json:"outlet_id"`
-	DefaultOutletID   *int64  `json:"default_outlet_id"`
-	PinCode           *string `json:"-"`
-	IsLogin           bool    `json:"is_login"`
-	LastLoginTerminal *string `json:"last_login_terminal"`
+	UserID            int64      `json:"user_id"`
+	UserName          string     `json:"user_name"`
+	Password          *string    `json:"-"`
+	PasswordHash      *string    `json:"-"`
+	Active            bool       `json:"active"`
+	UserType          string     `json:"user_type"`
+	EmployeeNIK       *string    `json:"employee_nik,omitempty"`
+	ValidUntil        *time.Time `json:"valid_until,omitempty"`
+	SupervisorNIK     *string    `json:"supervisor_nik,omitempty"`
+	RoleID            *int64     `json:"role_id"`
+	PameranID         *int64     `json:"pameran_id"`
+	TenantID          *int64     `json:"tenant_id"`
+	UserScopeLevel    *string    `json:"user_scope_level"`
+	EntityID          *int64     `json:"entity_id"`
+	BranchID          *int64     `json:"branch_id"`
+	OutletID          *int64     `json:"outlet_id"`
+	DefaultOutletID   *int64     `json:"default_outlet_id"`
+	PinCode           *string    `json:"-"`
+	IsLogin           bool       `json:"is_login"`
+	LastLoginTerminal *string    `json:"last_login_terminal"`
+}
+
+// IsExpired reports whether a non-SYSTEM account has passed its valid_until timestamp.
+func (u *User) IsExpired(now time.Time) bool {
+	if u == nil || u.ValidUntil == nil {
+		return false
+	}
+	if u.IsSuperAdmin() || strings.EqualFold(u.UserType, UserTypeSystem) {
+		return false
+	}
+	return now.After(*u.ValidUntil)
 }
 
 // IsSuperAdmin reports whether the user is Developer / Super Admin (strictly role_id = 99 per README §3).

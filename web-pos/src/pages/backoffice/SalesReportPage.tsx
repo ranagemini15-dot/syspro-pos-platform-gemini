@@ -40,6 +40,7 @@ export function SalesReportPage() {
   const [commFeedback, setCommFeedback] = useState<string | null>(null);
   const [commEventFilter, setCommEventFilter] = useState('');
   const [commSalesId, setCommSalesId] = useState<number>(0);
+  const [commPicType, setCommPicType] = useState('');
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
 
   // Sync jika user berpindah dari widget Dashboard (/backoffice/reports?tab=fraud)
@@ -97,13 +98,14 @@ export function SalesReportPage() {
   });
 
   const { data: commData, isFetching: commLoading, refetch: refetchComm } = useQuery({
-    queryKey: ['bo-event-commissions', tglAwal, tglAkhir, commEventFilter, commSalesId],
+    queryKey: ['bo-event-commissions', tglAwal, tglAkhir, commEventFilter, commSalesId, commPicType],
     queryFn: () =>
       backofficeApi.listEventCommissions({
         tgl_awal: tglAwal,
         tgl_akhir: tglAkhir,
         kode_event: commEventFilter || undefined,
         sales_id: commSalesId > 0 ? commSalesId : undefined,
+        pic_type: commPicType || undefined,
       }),
     enabled: activeTab === 'commissions',
   });
@@ -402,9 +404,11 @@ export function SalesReportPage() {
           tglAkhir={tglAkhir}
           commEventFilter={commEventFilter}
           commSalesId={commSalesId}
+          commPicType={commPicType}
           commFeedback={commFeedback}
           onChangeEventFilter={setCommEventFilter}
           onChangeSalesId={setCommSalesId}
+          onChangePicType={setCommPicType}
           onSettleCommission={(r) => void handleSettleCommission(r)}
           onOpenDrilldown={setDrilldown}
         />

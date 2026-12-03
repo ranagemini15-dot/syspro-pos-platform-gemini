@@ -117,6 +117,9 @@ func (s *AuthService) Login(ctx context.Context, input LoginInput) (*LoginResult
 	if !user.Active {
 		return nil, domain.ErrUserInactive
 	}
+	if user.IsExpired(time.Now()) {
+		return nil, fmt.Errorf("%w: masa berlaku akun pameran/outsource telah berakhir", domain.ErrUserExpired)
+	}
 
 	if !verifyPassword(input.Password, user.PasswordHash, user.Password) {
 		return nil, domain.ErrInvalidCredentials
@@ -139,6 +142,9 @@ func (s *AuthService) LoginWithPIN(ctx context.Context, input LoginPINInput) (*L
 
 	for i := range candidates {
 		if verifySecretValue(pin, candidates[i].PinCode) {
+			if candidates[i].IsExpired(time.Now()) {
+				return nil, fmt.Errorf("%w: masa berlaku akun pameran/outsource telah berakhir", domain.ErrUserExpired)
+			}
 			return s.finalizeLogin(ctx, &candidates[i], input.Terminal)
 		}
 	}
@@ -205,6 +211,9 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (*LoginR
 	if !user.Active {
 		return nil, domain.ErrUserInactive
 	}
+	if user.IsExpired(time.Now()) {
+		return nil, fmt.Errorf("%w: masa berlaku akun pameran/outsource telah berakhir", domain.ErrUserExpired)
+	}
 
 	profile, claims, err := s.buildUserProfileAndClaims(ctx, user)
 	if err != nil {
@@ -244,6 +253,9 @@ func (s *AuthService) GetMe(ctx context.Context, userID int64) (*UserProfileResu
 	}
 	if !user.Active {
 		return nil, domain.ErrUserInactive
+	}
+	if user.IsExpired(time.Now()) {
+		return nil, fmt.Errorf("%w: masa berlaku akun pameran/outsource telah berakhir", domain.ErrUserExpired)
 	}
 
 	profile, _, err := s.buildUserProfileAndClaims(ctx, user)

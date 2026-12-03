@@ -7,9 +7,11 @@ Seluruh dokumentasi proyek diklasifikasikan ke dalam **3 kategori utama** agar m
 ## 01. Arsitektur, Skema Database & Refactoring (`docs/01-architecture/`)
 
 * **[`system-blueprint-and-migration.md`](01-architecture/system-blueprint-and-migration.md)**
-  Spesifikasi arsitektur target (`backend-go`, `web-pos`, `mobile-pos`, `print-bridge`), referensi migrasi `PointOfSales2022WebApiCorlabVer2NullMeansAll`, catatan anomali tipe data PostgreSQL aktual, daftar migrasi SQL aditif (`000001`–`000023`), serta pemetaan lengkap menu `public.t_menu` → `web_route`.
+  Spesifikasi arsitektur target (`backend-go`, `web-pos`, `mobile-pos`, `print-bridge`), referensi migrasi `PointOfSales2022WebApiCorlabVer2NullMeansAll`, catatan anomali tipe data PostgreSQL aktual, daftar migrasi SQL aditif (`000001`–`000024`), serta pemetaan lengkap menu `public.t_menu` → `web_route`.
 * **[`modular-refactoring-history.md`](01-architecture/modular-refactoring-history.md)**
   Peta dekomposisi modular (*god-file refactoring* Fase 4A–4K) untuk `repricing_engine.go`, `backoffice_repo.go`, `sales_repo.go`, `POSCashierPage.tsx`, `PaymentModal.tsx`, `UsersRbacPage.tsx`, `SalesReportPage.tsx`, `InventoryOpsPage.tsx`, `backofficeApi.ts`, `RoleAccessMatrixPage.tsx`, dan `CFDSettingsStudio.tsx`.
+* **[`hris-dual-track-users-and-pic-architecture.md`](01-architecture/hris-dual-track-users-and-pic-architecture.md)**
+  Dokumentasi lengkap implementasi sinkronisasi otomatis HRIS (`emp_mstr` → `t_customer`), manajemen pengguna *Dual-Track* (`EMPLOYEE` / `OUTSOURCE` / `SYSTEM` di `t_user`), standarisasi skema & CRUD Master PIC Event / Pembawa Rombongan (`t_sales`), serta rekap migrasi `000020`–`000024`.
 
 ---
 

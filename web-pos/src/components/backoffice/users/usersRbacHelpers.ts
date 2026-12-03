@@ -53,3 +53,26 @@ export function scopeLevelBadgeClass(level: string | null | undefined): string {
       return 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300';
   }
 }
+
+export function userTypeBadgeMeta(userType: string | null | undefined): {
+  label: string;
+  className: string;
+} {
+  switch ((userType ?? 'EMPLOYEE').toUpperCase()) {
+    case 'OUTSOURCE':
+      return {
+        label: 'Outsource',
+        className: 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300',
+      };
+    case 'SYSTEM':
+      return {
+        label: 'Sistem',
+        className: 'bg-purple-100 dark:bg-purple-950/70 text-purple-700 dark:text-purple-300',
+      };
+    default:
+      return {
+        label: 'Karyawan',
+        className: 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300',
+      };
+  }
+}

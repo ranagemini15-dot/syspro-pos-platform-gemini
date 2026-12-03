@@ -178,6 +178,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.POST("/events", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateEvent)
 					bo.PATCH("/events/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetEventStatus)
 
+					// Master PIC Event & Pembawa Rombongan (public.t_sales: KARYAWAN / MITRA_EKSTERNAL / TOUR_LEADER / OUTSOURCE_EO)
+					bo.GET("/pics", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPICs)
+					bo.POST("/pics", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.UpsertPIC)
+					bo.PATCH("/pics/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetPICStatus)
+
 					bo.GET("/org-hierarchy", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.OrgHierarchy)
 					bo.POST("/org/tenants", middleware.RequireDeveloper(), deps.BackofficeHandler.UpsertTenant)
 					bo.POST("/org/entities", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertEntity)

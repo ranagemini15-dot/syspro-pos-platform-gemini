@@ -90,6 +90,7 @@ func (h *BackofficeHandler) ListEventCommissions(c *gin.Context) {
 		c.Query("tgl_akhir"),
 		c.Query("kode_event"),
 		salesID,
+		c.Query("pic_type"),
 	)
 	if err != nil {
 		handleDomainError(c, err)

@@ -19,6 +19,7 @@ Kamu adalah **Senior Systems Analyst & Principal Full-Stack Engineer** untuk pro
 Sebelum mengerjakan modul tertentu, baca dokumen kategori yang relevan di `docs/`:
 * **Arsitektur, Skema PostgreSQL & Migrasi:** `docs/01-architecture/system-blueprint-and-migration.md`
 * **Struktur Modul Hasil Dekomposisi Fase 4:** `docs/01-architecture/modular-refactoring-history.md`
+* **Integrasi HRIS, Dual-Track User & Master PIC (`t_sales`):** `docs/01-architecture/hris-dual-track-users-and-pic-architecture.md`
 * **Kontrak Endpoint REST API & WebSocket:** `docs/02-api-integrations/pos-and-backoffice-api.md`
 * **Integrasi Eksternal & Sinkronisasi HRIS:** `docs/02-api-integrations/open-integration-hub-hris.md`
 * **Workflow Git & Commit:** `docs/03-operations-deploy/git-workflow-and-commit.md`

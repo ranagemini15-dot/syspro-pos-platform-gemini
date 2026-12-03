@@ -31,8 +31,9 @@ D:\AntiGravity\syspro-pos-platform-gemini\
 ### C. Indeks Dokumentasi Teknis (`docs/`)
 | Kategori | Dokumen | Cakupan Utama |
 | :--- | :--- | :--- |
-| **Arsitektur & Skema** | [`docs/01-architecture/system-blueprint-and-migration.md`](docs/01-architecture/system-blueprint-and-migration.md) | Blueprint migrasi, peta menu `t_menu`, catatan tipe data PostgreSQL, & migrasi aditif `000001`–`000023` |
+| **Arsitektur & Skema** | [`docs/01-architecture/system-blueprint-and-migration.md`](docs/01-architecture/system-blueprint-and-migration.md) | Blueprint migrasi, peta menu `t_menu`, catatan tipe data PostgreSQL, & migrasi aditif `000001`–`000024` |
 | **Arsitektur & Skema** | [`docs/01-architecture/modular-refactoring-history.md`](docs/01-architecture/modular-refactoring-history.md) | Dokumentasi dekomposisi modular (*god-file refactoring*) Fase 4A–4K di `backend-go` dan `web-pos` |
+| **Arsitektur & Skema** | [`docs/01-architecture/hris-dual-track-users-and-pic-architecture.md`](docs/01-architecture/hris-dual-track-users-and-pic-architecture.md) | Sinkronisasi otomatis HRIS (`emp_mstr`), *Dual-Track User* (`EMPLOYEE`/`OUTSOURCE`), & Master PIC (`t_sales`) |
 | **API & Integrasi** | [`docs/02-api-integrations/pos-and-backoffice-api.md`](docs/02-api-integrations/pos-and-backoffice-api.md) | Kontrak lengkap endpoint Auth, Sesi Kasir, WebSocket CFD, POS Core, Repricing, QRIS, & Backoffice |
 | **API & Integrasi** | [`docs/02-api-integrations/open-integration-hub-hris.md`](docs/02-api-integrations/open-integration-hub-hris.md) | Spesifikasi Multi-Tenant Open API Gateway, `X-API-Key`, & sinkronisasi karyawan HRIS |
 | **Operasional & Deploy** | [`docs/03-operations-deploy/git-workflow-and-commit.md`](docs/03-operations-deploy/git-workflow-and-commit.md) | Aturan `.gitignore`, *Conventional Commits*, dan skrip PowerShell verifikasi + push GitHub |

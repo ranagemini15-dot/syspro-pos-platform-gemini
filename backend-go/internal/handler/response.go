@@ -43,6 +43,8 @@ func handleDomainError(c *gin.Context, err error) {
 		respondError(c, http.StatusUnauthorized, "INVALID_PIN", err.Error())
 	case errors.Is(err, domain.ErrUserInactive):
 		respondError(c, http.StatusForbidden, "USER_INACTIVE", err.Error())
+	case errors.Is(err, domain.ErrUserExpired):
+		respondError(c, http.StatusForbidden, "USER_EXPIRED", err.Error())
 	case errors.Is(err, domain.ErrForbidden):
 		respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 	case errors.Is(err, domain.ErrNotFound):

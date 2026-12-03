@@ -231,6 +231,7 @@ export interface Customer {
   nama_customer: string;
   alamat_customer: string | null;
   telepon_customer: string | null;
+  remark?: string | null;
   is_employee: boolean;
   is_institution: boolean;
   is_member: boolean;
@@ -258,6 +259,9 @@ export interface EventPICOption {
   pic_type?: string;
   default_commission_pct?: number;
   assigned_area?: string | null;
+  organization_name?: string | null;
+  payout_method?: string;
+  phone?: string | null;
 }
 
 export interface POSEventOption {

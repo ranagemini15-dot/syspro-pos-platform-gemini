@@ -19,6 +19,7 @@ import { ROLE_ID_DEVELOPER } from '../../../lib/roleAccess';
 import type { UserRole } from '../../../types/pos';
 import {
     scopeLevelBadgeClass,
+    userTypeBadgeMeta,
     type QuickCardFilter,
     type UserKpiStats,
 } from './usersRbacHelpers';
@@ -34,11 +35,13 @@ interface UsersMasterGridProps {
     togglingUserId: number | null;
     userSearch: string;
     roleFilter: number;
+    userTypeFilter: 'ALL' | 'EMPLOYEE' | 'OUTSOURCE' | 'SYSTEM';
     statusFilter: 'all' | 'active' | 'inactive';
     quickFilter: QuickCardFilter;
     hasActiveFilters: boolean;
     onChangeSearch: (q: string) => void;
     onChangeRoleFilter: (roleId: number) => void;
+    onChangeUserTypeFilter: (t: 'ALL' | 'EMPLOYEE' | 'OUTSOURCE' | 'SYSTEM') => void;
     onChangeStatusFilter: (status: 'all' | 'active' | 'inactive') => void;
     onApplyQuickCard: (card: QuickCardFilter) => void;
     onResetFilters: () => void;
@@ -60,11 +63,13 @@ export function UsersMasterGrid({
     togglingUserId,
     userSearch,
     roleFilter,
+    userTypeFilter,
     statusFilter,
     quickFilter,
     hasActiveFilters,
     onChangeSearch,
     onChangeRoleFilter,
+    onChangeUserTypeFilter,
     onChangeStatusFilter,
     onApplyQuickCard,
     onResetFilters,
@@ -196,6 +201,16 @@ export function UsersMasterGrid({
                                 {r.role_name}
                             </option>
                         ))}
+                    </select>
+                    <select
+                        value={userTypeFilter}
+                        onChange={(e) => onChangeUserTypeFilter(e.target.value as 'ALL' | 'EMPLOYEE' | 'OUTSOURCE' | 'SYSTEM')}
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white px-2.5 py-1.5 text-xs"
+                    >
+                        <option value="ALL">Semua Jenis Akun</option>
+                        <option value="EMPLOYEE">Karyawan (HRIS)</option>
+                        <option value="OUTSOURCE">Outsource / Pameran</option>
+                        <option value="SYSTEM">Sistem (99)</option>
                     </select>
                     <select
                         value={statusFilter}
@@ -379,8 +394,21 @@ export function UsersMasterGrid({
                                         >
                                             <td className="py-2.5 pl-4 font-mono text-slate-500 dark:text-slate-400">{u.user_id}</td>
                                             <td className="py-2.5">
-                                                <div className="flex items-center gap-1.5">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
                                                     <span className="font-bold text-slate-900 dark:text-white">{u.user_name}</span>
+                                                    {(() => {
+                                                        const meta = userTypeBadgeMeta(u.user_type);
+                                                        return (
+                                                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${meta.className}`}>
+                                                                {meta.label}
+                                                            </span>
+                                                        );
+                                                    })()}
+                                                    {u.is_expired && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+                                                            Kedaluwarsa
+                                                        </span>
+                                                    )}
                                                     {isSelf && (
                                                         <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
                                                             Anda
@@ -393,7 +421,19 @@ export function UsersMasterGrid({
                                                         />
                                                     )}
                                                 </div>
-                                                <div className="text-[11px] text-slate-600 dark:text-slate-300">{u.full_name || '—'}</div>
+                                                <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                                                    {u.full_name || '—'}
+                                                    {u.employee_nik && (
+                                                        <span className="ml-1.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
+                                                            NIK: {u.employee_nik}
+                                                        </span>
+                                                    )}
+                                                    {u.valid_until && (
+                                                        <span className="ml-1.5 font-mono text-[10px] text-amber-700 dark:text-amber-400">
+                                                            s/d {u.valid_until}
+                                                        </span>
+                                                    )}
+                                                </div>
                                                 {(u.email || u.phone || u.last_login) && (
                                                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
                                                         {u.email && (

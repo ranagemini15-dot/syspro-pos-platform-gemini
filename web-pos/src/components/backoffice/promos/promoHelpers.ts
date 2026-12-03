@@ -1,6 +1,6 @@
 import type { DiscountRuleItem, EventItem } from '../../../lib/backofficeApi';
 
-export type TabKey = 'promos' | 'programs' | 'events';
+export type TabKey = 'promos' | 'programs' | 'events' | 'pics';
 
 export interface ExtendedPICOption {
     sales_id: number;
@@ -10,6 +10,9 @@ export interface ExtendedPICOption {
     pic_type?: string;
     default_commission_pct?: number;
     assigned_area?: string | null;
+    organization_name?: string | null;
+    payout_method?: string;
+    phone?: string | null;
 }
 
 export const ALL_DAYS = [

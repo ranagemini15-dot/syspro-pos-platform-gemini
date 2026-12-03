@@ -150,12 +150,15 @@ func (r *BackofficeRepository) GetPOSSalesContext(ctx context.Context) (*domain.
 			COALESCE(c.nama_customer, ''),
 			COALESCE(NULLIF(BTRIM(s.pic_type), ''), 'KARYAWAN'),
 			COALESCE(s.default_commission_pct, 0)::float8,
-			s.assigned_area
+			s.assigned_area,
+			s.organization_name,
+			COALESCE(NULLIF(BTRIM(s.payout_method), ''), 'TRANSFER'),
+			COALESCE(NULLIF(BTRIM(s.phone), ''), NULLIF(BTRIM(c.telepon_customer), ''))
 		FROM public.t_sales s
 		INNER JOIN public.t_customer c ON c.customer_id = s.customer_id
 		WHERE `+sqlBoolExpr("s.is_active")+`
 		ORDER BY c.nama_customer ASC
-		LIMIT 150
+		LIMIT 200
 	`)
 	if err == nil {
 		for picRows.Next() {
@@ -163,6 +166,7 @@ func (r *BackofficeRepository) GetPOSSalesContext(ctx context.Context) (*domain.
 			if picRows.Scan(
 				&pic.SalesID, &pic.CustomerID, &pic.KodeCustomer,
 				&pic.NamaPIC, &pic.PICType, &pic.DefaultCommPct, &pic.AssignedArea,
+				&pic.OrganizationName, &pic.PayoutMethod, &pic.Phone,
 			) == nil {
 				res.PICs = append(res.PICs, pic)
 			}

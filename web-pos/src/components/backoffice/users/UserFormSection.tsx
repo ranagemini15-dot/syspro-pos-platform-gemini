@@ -4,24 +4,34 @@ import {
     backofficeApi,
     type BackofficeUserRow,
     type OrgHierarchyResult,
+    type UserAccountType,
 } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
-import { ROLE_ID_DEVELOPER } from '../../../lib/roleAccess';
-import type { UserRole } from '../../../types/pos';
+import { ROLE_ID_ADMIN, ROLE_ID_CASHIER, ROLE_ID_DEVELOPER } from '../../../lib/roleAccess';
+import type { Customer, UserRole } from '../../../types/pos';
 import {
     generateRandomPin,
     getPasswordStrength,
     scopeLevelBadgeClass,
     type DraftScopeRow,
 } from './usersRbacHelpers';
+import { UserTrackSelectorCard } from './UserTrackSelectorCard';
+
+function defaultOutsourceExpiry(): string {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().slice(0, 10);
+}
 
 interface UserFormSectionProps {
     editingUser: BackofficeUserRow | null;
     initialScopes: DraftScopeRow[];
     allUsers: BackofficeUserRow[];
+    activeEmployees: Customer[];
     manageableRoles: UserRole[];
     orgData?: OrgHierarchyResult;
     authUserId?: number;
+    callerIsDeveloper: boolean;
     onCancel: () => void;
     onSaved: (message: string) => void;
     onError: (message: string | null) => void;
@@ -31,9 +41,11 @@ export function UserFormSection({
     editingUser,
     initialScopes,
     allUsers,
+    activeEmployees,
     manageableRoles,
     orgData,
     authUserId,
+    callerIsDeveloper,
     onCancel,
     onSaved,
     onError,
@@ -46,6 +58,13 @@ export function UserFormSection({
         manageableRoles[0]?.role_id ??
         0;
 
+    const [userType, setUserType] = useState<UserAccountType>(
+        editingUser?.user_type ?? 'EMPLOYEE',
+    );
+    const [employeeNik, setEmployeeNik] = useState(editingUser?.employee_nik ?? '');
+    const [validUntil, setValidUntil] = useState(editingUser?.valid_until ?? '');
+    const [supervisorNik, setSupervisorNik] = useState(editingUser?.supervisor_nik ?? '');
+    const [externalNote, setExternalNote] = useState(editingUser?.external_note ?? '');
     const [userName, setUserName] = useState(editingUser?.user_name ?? '');
     const [fullName, setFullName] = useState(editingUser ? editingUser.full_name ?? editingUser.user_name : '');
     const [email, setEmail] = useState(editingUser?.email ?? '');
@@ -59,6 +78,43 @@ export function UserFormSection({
     const [primaryRoleId, setPrimaryRoleId] = useState<number>(defaultRoleId);
     const [draftScopes, setDraftScopes] = useState<DraftScopeRow[]>(initialScopes);
     const [saving, setSaving] = useState(false);
+
+    const selectableRoles = useMemo(() => {
+        if (userType !== 'OUTSOURCE') return manageableRoles;
+        return manageableRoles.filter(
+            (r) => r.role_id !== ROLE_ID_ADMIN && r.role_id !== ROLE_ID_DEVELOPER,
+        );
+    }, [manageableRoles, userType]);
+
+    const handleChangeUserType = (next: UserAccountType) => {
+        setUserType(next);
+        onError(null);
+        if (next === 'OUTSOURCE') {
+            if (!validUntil) setValidUntil(defaultOutsourceExpiry());
+            if (primaryRoleId === ROLE_ID_ADMIN || primaryRoleId === ROLE_ID_DEVELOPER || primaryRoleId === 0) {
+                const cashierRole =
+                    manageableRoles.find((r) => r.role_id === ROLE_ID_CASHIER)?.role_id ??
+                    manageableRoles.find((r) => r.role_id !== ROLE_ID_ADMIN && r.role_id !== ROLE_ID_DEVELOPER)?.role_id ??
+                    0;
+                setPrimaryRoleId(cashierRole);
+                setPickRoleId(cashierRole);
+            }
+        }
+    };
+
+    const handleSelectEmployee = (emp: Customer) => {
+        setEmployeeNik(emp.kode_customer);
+        setFullName(emp.nama_customer.slice(0, 50));
+        if (emp.telepon_customer) setPhone(emp.telepon_customer.slice(0, 15));
+        if (editingId === 0 && !userName.trim()) {
+            const firstToken = emp.nama_customer
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '.')
+                .replace(/^\.+|\.+$/g, '')
+                .split('.')[0];
+            if (firstToken) setUserName(firstToken.slice(0, 30));
+        }
+    };
 
     // Cascading NullMeansAll Scope Picker State (0 = SEMUA / NULL)
     const [pickTenantId, setPickTenantId] = useState<number>(orgData?.tenants[0]?.tenant_id ?? 0);
@@ -186,6 +242,17 @@ export function UserFormSection({
             return;
         }
 
+        if (userType === 'OUTSOURCE') {
+            if (!validUntil) {
+                onError('Akun Outsource / Pameran wajib memiliki tanggal kedaluwarsa (Berlaku Sampai).');
+                return;
+            }
+            if (draftScopes.some((s) => !s.outlet_id)) {
+                onError('Akun Outsource / Pameran wajib dikunci pada Outlet/Pameran spesifik (tidak boleh NullMeansAll).');
+                return;
+            }
+        }
+
         setSaving(true);
         try {
             const effectiveRoleId = draftScopes[0]?.role_id || primaryRoleId || pickRoleId || null;
@@ -195,6 +262,11 @@ export function UserFormSection({
                 full_name: fullName.trim(),
                 email: email.trim(),
                 phone: phone.trim(),
+                user_type: userType,
+                employee_nik: userType === 'EMPLOYEE' ? employeeNik.trim() : '',
+                valid_until: userType === 'OUTSOURCE' ? validUntil : '',
+                supervisor_nik: userType === 'OUTSOURCE' ? supervisorNik.trim() : '',
+                external_note: externalNote.trim(),
                 password: password || undefined,
                 pin_code: clearPin ? '' : pinCode.trim(),
                 clear_pin: clearPin,
@@ -209,7 +281,7 @@ export function UserFormSection({
                     role_id: s.role_id,
                 })),
             });
-            onSaved(`Data user "${userName.trim()}" dan ${draftScopes.length} scope hierarki berhasil disimpan.`);
+            onSaved(`Data user "${userName.trim()}" (${userType}) dan ${draftScopes.length} scope hierarki berhasil disimpan.`);
         } catch (err) {
             onError(err instanceof APIError ? err.message : 'Gagal menyimpan user.');
         } finally {
@@ -234,6 +306,23 @@ export function UserFormSection({
                     </span>
                 </div>
 
+                <UserTrackSelectorCard
+                    userType={userType}
+                    employeeNik={employeeNik}
+                    validUntil={validUntil}
+                    supervisorNik={supervisorNik}
+                    externalNote={externalNote}
+                    callerIsDeveloper={callerIsDeveloper}
+                    activeEmployees={activeEmployees}
+                    isNewUser={editingId === 0}
+                    onChangeUserType={handleChangeUserType}
+                    onSelectEmployee={handleSelectEmployee}
+                    onChangeEmployeeNik={setEmployeeNik}
+                    onChangeValidUntil={setValidUntil}
+                    onChangeSupervisorNik={setSupervisorNik}
+                    onChangeExternalNote={setExternalNote}
+                />
+
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
                         <label className="font-semibold text-slate-600 dark:text-slate-300">Username *</label>
@@ -243,7 +332,7 @@ export function UserFormSection({
                             maxLength={30}
                             value={userName}
                             onChange={(e) => setUserName(e.target.value.replace(/\s+/g, ''))}
-                            placeholder="gudang01 / kasir01"
+                            placeholder={userType === 'OUTSOURCE' ? 'ext.ibf26.budi' : 'gudang01 / kasir01'}
                             className={`mt-1 w-full rounded-xl border px-3 py-2 bg-white dark:bg-slate-800 dark:text-white disabled:bg-slate-100 dark:disabled:bg-slate-800/60 ${usernameIssue ? 'border-rose-400 focus:ring-rose-500' : 'border-slate-300 dark:border-slate-700'
                                 }`}
                         />
@@ -277,7 +366,7 @@ export function UserFormSection({
                             className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white px-3 py-2"
                         >
                             <option value={0}>-- Pilih Role Utama --</option>
-                            {manageableRoles.map((r) => (
+                            {selectableRoles.map((r) => (
                                 <option key={r.role_id} value={r.role_id}>
                                     {r.role_name} (#{r.role_id})
                                 </option>
@@ -442,7 +531,7 @@ export function UserFormSection({
                             Biarkan &quot;- SEMUA ... -&quot; (NULL) untuk memberi akses penuh ke seluruh cabang/outlet di bawah level tersebut.
                         </p>
                     </div>
-                    {draftScopes.length === 0 && (orgData?.tenants?.length ?? 0) > 0 && (primaryRoleId > 0 || pickRoleId > 0) && (
+                    {userType !== 'OUTSOURCE' && draftScopes.length === 0 && (orgData?.tenants?.length ?? 0) > 0 && (primaryRoleId > 0 || pickRoleId > 0) && (
                         <button
                             type="button"
                             onClick={() => handleAddScope(true)}

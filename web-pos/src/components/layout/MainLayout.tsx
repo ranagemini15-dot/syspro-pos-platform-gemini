@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Store,
-  Terminal,
+  Terminal, Database,
   Trash2,
   Users,
   Wifi,
@@ -675,6 +675,37 @@ export function MainLayout() {
     </>
   );
 
+  const [devRuntimeHealth, setDevRuntimeHealth] = useState<{
+    appEnv: string;
+    dbName: string;
+    dbHost?: string;
+    isProdBackend?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    let cancelled = false;
+    const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1').replace(/\/+$/, '');
+    fetch(`${apiBase}/health`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const env = String(data.app_env ?? '').trim();
+        const dbName = String(data.database?.name ?? '').trim();
+        const dbHost = String(data.database?.host ?? '').trim();
+        if (env && env !== 'production' && dbName) {
+          setDevRuntimeHealth({ appEnv: env, dbName, dbHost });
+        } else {
+          setDevRuntimeHealth({ appEnv: 'production', dbName: 'PRODUCTION (Hidden)', isProdBackend: true });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDevRuntimeHealth(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   return (
     <div className="min-h-[100dvh] bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Collapsible Sidebar (lg+): Open (w-64) | Icon Rail (w-[68px]) | Closed (w-0) */}
@@ -776,7 +807,23 @@ export function MainLayout() {
                 <span className="xl:hidden">SUPER DEV (99)</span>
               </button>
             )}
-            <span
+            {import.meta.env.DEV && devRuntimeHealth && (
+              <span
+                title={`Mode Backend: ${devRuntimeHealth.appEnv.toUpperCase()} | Database: ${devRuntimeHealth.dbName}${devRuntimeHealth.dbHost ? ` (${devRuntimeHealth.dbHost})` : ''} — Badge ini otomatis hilang saat build production`}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-mono font-bold border ${
+                  devRuntimeHealth.isProdBackend
+                    ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700'
+                    : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                }`}
+              >
+                <Database className="h-3 w-3 shrink-0" />
+                <span>
+                  {devRuntimeHealth.isProdBackend
+                    ? 'DB: PRODUCTION!'
+                    : `${devRuntimeHealth.appEnv.toUpperCase()}: ${devRuntimeHealth.dbName}`}
+                </span>
+              </span>
+            )}            <span
               title={isOnline ? 'Koneksi WFA Online' : 'Offline — periksa koneksi internet'}
               className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold border ${
                 isOnline
@@ -797,7 +844,7 @@ export function MainLayout() {
         <div className="hidden md:flex px-4 pt-2 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 items-center gap-1 overflow-x-auto no-scrollbar">
           {openTabs.map((tab) => {
             const active = tab.path === fullCurrentPath || (!tab.path.includes('?') && tab.path === location.pathname && !location.search);
-            return (
+  return (
               <div
                 key={tab.path}
                 onClick={() => navigate(tab.path)}

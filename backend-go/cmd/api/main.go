@@ -86,7 +86,7 @@ func main() {
 		SystemLogger:       sysLogger,
 		JWTManager:         jwtManager,
 		IdempotencyStore:   middleware.NewMemoryIdempotencyStore(24 * time.Hour),
-		HealthHandler:      handler.NewHealthHandler(healthChecker),
+		HealthHandler:      handler.NewHealthHandlerWithRuntime(healthChecker, cfg.AppEnv, cfg.DBHost, cfg.DBPort, cfg.DBName),
 		AuthHandler:        handler.NewAuthHandler(authService),
 		SessionHandler:     handler.NewSessionHandler(sessionService),
 		POSHandler:         handler.NewPOSHandler(productService, repricingEngine, qrisService),

@@ -167,6 +167,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.POST("/pameran", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertPameran)
 					bo.GET("/outlets", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListOutlets)
 					bo.POST("/outlets", middleware.RequirePermission("can_manage_users"), deps.BackofficeHandler.UpsertOutlet)
+					bo.POST("/outlets/:id/logo", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UploadOutletLogo)
 
 					bo.GET("/promos", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListDiscountRules)
 					bo.POST("/promos", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateDiscountRule)
@@ -190,6 +191,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.PUT("/org/tenants/:id/branding", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpdateTenantBranding)
 					bo.POST("/org/tenants/:id/logo", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UploadTenantLogo)
 					bo.POST("/org/entities", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertEntity)
+					bo.POST("/org/entities/:id/logo", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UploadEntityLogo)
 					bo.POST("/org/branches", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBranch)
 
 					// Dynamic t_menu navigation, frmMasterMenu & frmSettingAkses (Role Isolation README §3)

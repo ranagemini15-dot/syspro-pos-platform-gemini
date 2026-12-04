@@ -25,13 +25,16 @@ func (r *BackofficeRepository) ListProducts(ctx context.Context, q, statusFilter
 	like := "%" + trimmedQ + "%"
 	st := strings.ToUpper(strings.TrimSpace(statusFilter))
 	branch := strings.TrimSpace(kodeCabang)
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 
 	query := `SELECT ` + productSelectWithStock + `
 		FROM public.t_produk p
+		LEFT JOIN public.t_org_entity ent ON ent.entity_id = p.entity_id
 		LEFT JOIN public.t_stok_lokasi sl
 			ON sl.kode_produk = p.kode_produk
 			AND ($3 <> '' AND LOWER(sl.kode_cabang) = LOWER($3))` + stockPameranJoin + `
 		WHERE ($4 = '' OR BTRIM(COALESCE(p.status_aktif, 'N')) = $4)
+		  AND ($7::bigint IS NULL OR p.tenant_id IS NULL OR p.tenant_id = $7)
 		  AND (
 		    $1 = ''
 		    OR p.kode_produk ILIKE $2
@@ -43,7 +46,7 @@ func (r *BackofficeRepository) ListProducts(ctx context.Context, q, statusFilter
 		ORDER BY p.nama_produk ASC, p.kode_produk ASC
 		LIMIT $5 OFFSET $6`
 
-	rows, err := r.pool.Query(ctx, query, trimmedQ, like, branch, st, limit, offset)
+	rows, err := r.pool.Query(ctx, query, trimmedQ, like, branch, st, limit, offset, tenantFilter)
 	if err != nil {
 		return nil, fmt.Errorf("backoffice list products: %w", err)
 	}
@@ -78,19 +81,38 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 		kodeSatuan = truncateString(satuan, 5)
 	}
 
+	tenantID := effectiveWriteTenantID(ctx)
+	var entityID *int64
+	if in.EntityID != nil && *in.EntityID > 0 {
+		var entTenant int64
+		if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1`, *in.EntityID).Scan(&entTenant); err != nil {
+			return nil, fmt.Errorf("%w: entitas (entity_id) tidak ditemukan", domain.ErrInvalidInput)
+		}
+		if tf := domain.EffectiveTenantFilter(ctx); tf != nil && entTenant != *tf {
+			return nil, domain.ErrForbidden
+		}
+		tenantID = entTenant
+		v := *in.EntityID
+		entityID = &v
+	}
+
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO public.t_produk (
+				tenant_id, entity_id,
 				kode_produk, kode_barcode, kode_isbn, nama_produk,
 				kode_satuan, satuan, harga, diskon, hpp,
 				category, kode_suplier, nama_suplier, status_aktif, image_url
 			)
 			VALUES (
-				$1, NULLIF($2, ''), NULLIF($3, ''), $4,
-				$5, $6, $7, $8, $9,
-				NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), $13, NULLIF($14, '')
+				$1, $2,
+				$3, NULLIF($4, ''), NULLIF($5, ''), $6,
+				$7, $8, $9, $10, $11,
+				NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), $15, NULLIF($16, '')
 			)
 			ON CONFLICT (kode_produk) DO UPDATE SET
+				tenant_id    = COALESCE(t_produk.tenant_id, EXCLUDED.tenant_id),
+				entity_id    = EXCLUDED.entity_id,
 				kode_barcode = EXCLUDED.kode_barcode,
 				kode_isbn    = EXCLUDED.kode_isbn,
 				nama_produk  = EXCLUDED.nama_produk,
@@ -105,6 +127,8 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 				status_aktif = EXCLUDED.status_aktif,
 				image_url    = EXCLUDED.image_url
 		`,
+			tenantID,
+			entityID,
 			code,
 			strings.TrimSpace(in.KodeBarcode),
 			strings.TrimSpace(in.KodeISBN),
@@ -125,12 +149,18 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 		}
 
 		if in.InitialQty != nil && strings.TrimSpace(in.KodeCabang) != "" {
+			cab := strings.TrimSpace(in.KodeCabang)
+			snap := resolveOrgSnapshotByCode(ctx, tx, cab)
 			_, err = tx.Exec(ctx, `
-				INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked)
-				VALUES ($1, $2, $3, 0)
+				INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked, tenant_id, entity_id, branch_id, outlet_id)
+				VALUES ($1, $2, $3, 0, $4, $5, $6, $7)
 				ON CONFLICT (kode_cabang, kode_produk) DO UPDATE SET
-					qty_fisik = EXCLUDED.qty_fisik
-			`, strings.TrimSpace(in.KodeCabang), code, *in.InitialQty)
+					qty_fisik = EXCLUDED.qty_fisik,
+					tenant_id = COALESCE(t_stok_lokasi.tenant_id, EXCLUDED.tenant_id),
+					entity_id = COALESCE(t_stok_lokasi.entity_id, EXCLUDED.entity_id),
+					branch_id = COALESCE(t_stok_lokasi.branch_id, EXCLUDED.branch_id),
+					outlet_id = COALESCE(t_stok_lokasi.outlet_id, EXCLUDED.outlet_id)
+			`, cab, code, *in.InitialQty, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID)
 			if err != nil {
 				return fmt.Errorf("upsert t_stok_lokasi: %w", err)
 			}
@@ -143,6 +173,7 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 
 	row := r.pool.QueryRow(ctx, `SELECT `+productSelectWithStock+`
 		FROM public.t_produk p
+		LEFT JOIN public.t_org_entity ent ON ent.entity_id = p.entity_id
 		LEFT JOIN public.t_stok_lokasi sl ON sl.kode_produk = p.kode_produk AND ($2 <> '' AND LOWER(sl.kode_cabang) = LOWER($2))`+stockPameranJoin+`
 		WHERE p.kode_produk = $1 LIMIT 1`, code, strings.TrimSpace(in.KodeCabang))
 	prod, err := scanProduct(row)

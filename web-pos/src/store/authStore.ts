@@ -34,6 +34,33 @@ interface AuthState {
   logout: () => void;
 }
 
+function resolveSyncedPameran(outlet: Outlet | null, pameranList: Pameran[]): Pameran | null {
+  if (!outlet) return null;
+  const code = outlet.outlet_code.trim().toLowerCase();
+  const matched =
+    pameranList.find((p) => p.outlet_id != null && p.outlet_id === outlet.outlet_id) ??
+    pameranList.find((p) => p.kode_pameran.trim().toLowerCase() === code);
+  if (matched) return matched;
+  return {
+    kode_pameran: outlet.outlet_code,
+    pameran_id: null,
+    tenant_id: outlet.tenant_id ?? null,
+    outlet_id: outlet.outlet_id,
+    nama_pameran: outlet.outlet_name,
+    is_current_event: Boolean(outlet.is_current_event),
+    tax_rate: outlet.tax_rate ?? 0,
+    service_charge_rate: outlet.service_charge_rate ?? 0,
+    rounding_mode: outlet.rounding_mode ?? 'NONE',
+    rounding_value: outlet.rounding_value ?? 100,
+    currency_symbol: 'Rp',
+    is_tax_included: outlet.is_tax_included ?? true,
+    header_struk_1: outlet.receipt_header,
+    header_struk_2: outlet.receipt_header_2,
+    footer_struk_1: outlet.receipt_footer,
+    footer_struk_2: outlet.receipt_footer_2,
+  };
+}
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
@@ -57,10 +84,12 @@ export const useAuthStore = create<AuthState>()(
         const defaultOutlet =
           outlets.find((o) => o.outlet_id === payload.user.default_outlet_id) ??
           outlets.find((o) => o.outlet_id === payload.user.outlet_id) ??
+          outlets.find((o) => o.is_current_event) ??
           outlets[0] ??
           null;
 
         const defaultPameran =
+          resolveSyncedPameran(defaultOutlet, pameran) ??
           pameran.find((p) => p.is_current_event) ??
           pameran.find((p) => p.pameran_id === payload.user.pameran_id) ??
           pameran[0] ??
@@ -82,7 +111,11 @@ export const useAuthStore = create<AuthState>()(
         });
       },
 
-      setActiveOutlet: (outlet) => set({ activeOutlet: outlet }),
+      setActiveOutlet: (outlet) =>
+        set((state) => ({
+          activeOutlet: outlet,
+          activePameran: outlet ? resolveSyncedPameran(outlet, state.accessiblePameran) : state.activePameran,
+        })),
       setActivePameran: (pameran) => set({ activePameran: pameran }),
       setTerminalId: (terminalId) => set({ terminalId: terminalId.trim() || 'WEB-POS-01' }),
 

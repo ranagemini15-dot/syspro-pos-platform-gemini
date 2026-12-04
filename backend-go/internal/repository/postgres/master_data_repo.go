@@ -92,57 +92,128 @@ func (r *BackofficeRepository) UpsertEntity(ctx context.Context, in domain.Entit
 	if curr == "" {
 		curr = "IDR"
 	}
+
+	tenantID := in.TenantID
+	if tenantFilter := domain.EffectiveTenantFilter(ctx); tenantFilter != nil {
+		if tenantID > 0 && tenantID != *tenantFilter {
+			return nil, domain.ErrForbidden
+		}
+		tenantID = *tenantFilter
+	}
+	if tenantID <= 0 {
+		return nil, fmt.Errorf("%w: tenant_id wajib dipilih", domain.ErrInvalidInput)
+	}
+
 	var id int64
 	if in.EntityID > 0 {
 		id = in.EntityID
+		if tenantFilter := domain.EffectiveTenantFilter(ctx); tenantFilter != nil {
+			var existingTenant int64
+			if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1`, id).Scan(&existingTenant); err != nil {
+				return nil, domain.ErrNotFound
+			}
+			if existingTenant != *tenantFilter {
+				return nil, domain.ErrForbidden
+			}
+		}
 		_, err := r.pool.Exec(ctx, `
 			UPDATE public.t_org_entity
 			SET tenant_id = $2, entity_code = $3, entity_name = $4, legal_name = NULLIF($5, ''),
-			    npwp = NULLIF($6, ''), base_currency_code = $7, is_active = $8, updated_by = $9, updated_at = NOW()
+			    npwp = NULLIF($6, ''), alamat = NULLIF($7, ''), phone = NULLIF($8, ''),
+			    logo_url = NULLIF($9, ''), base_currency_code = $10, is_active = $11,
+			    updated_by = $12, updated_at = NOW()
 			WHERE entity_id = $1
-		`, id, in.TenantID, code, name, strings.TrimSpace(in.LegalName), strings.TrimSpace(in.NPWP), curr, in.IsActive, truncateString(actor, 50))
+		`, id, tenantID, code, name, strings.TrimSpace(in.LegalName), strings.TrimSpace(in.NPWP),
+			strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Phone), strings.TrimSpace(in.LogoURL),
+			curr, in.IsActive, truncateString(actor, 50))
 		if err != nil {
 			return nil, fmt.Errorf("update t_org_entity: %w", err)
 		}
 	} else {
 		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_org_entity (tenant_id, entity_code, entity_name, legal_name, npwp, base_currency_code, is_active, created_by, created_at)
-			VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, NOW())
+			INSERT INTO public.t_org_entity (
+				tenant_id, entity_code, entity_name, legal_name, npwp,
+				alamat, phone, logo_url, base_currency_code, is_active, created_by, created_at
+			)
+			VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), $9, $10, $11, NOW())
 			RETURNING entity_id
-		`, in.TenantID, code, name, strings.TrimSpace(in.LegalName), strings.TrimSpace(in.NPWP), curr, in.IsActive, truncateString(actor, 50)).Scan(&id)
+		`, tenantID, code, name, strings.TrimSpace(in.LegalName), strings.TrimSpace(in.NPWP),
+			strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Phone), strings.TrimSpace(in.LogoURL),
+			curr, in.IsActive, truncateString(actor, 50)).Scan(&id)
 		if err != nil {
 			return nil, fmt.Errorf("insert t_org_entity: %w", err)
 		}
 	}
-	return &domain.OrgEntityOption{EntityID: id, TenantID: in.TenantID, EntityCode: code, EntityName: name}, nil
+	return &domain.OrgEntityOption{
+		EntityID:         id,
+		TenantID:         tenantID,
+		EntityCode:       code,
+		EntityName:       name,
+		LegalName:        strings.TrimSpace(in.LegalName),
+		NPWP:             strings.TrimSpace(in.NPWP),
+		Alamat:           strings.TrimSpace(in.Alamat),
+		Phone:            strings.TrimSpace(in.Phone),
+		LogoURL:          strings.TrimSpace(in.LogoURL),
+		BaseCurrencyCode: curr,
+		IsActive:         in.IsActive,
+	}, nil
 }
 
 func (r *BackofficeRepository) UpsertBranch(ctx context.Context, in domain.BranchUpsertInput, actor string) (*domain.OrgBranchOption, error) {
 	code := strings.TrimSpace(in.BranchCode)
 	name := strings.TrimSpace(in.BranchName)
+
+	// Derive tenant_id strictly from parent entity (enforced by Composite FK fk_org_branch_tenant_entity)
+	var tenantID int64
+	if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1 LIMIT 1`, in.EntityID).Scan(&tenantID); err != nil {
+		return nil, fmt.Errorf("%w: entitas induk (entity_id=%d) tidak ditemukan", domain.ErrInvalidInput, in.EntityID)
+	}
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
+	if tenantFilter != nil && tenantID != *tenantFilter {
+		return nil, domain.ErrForbidden
+	}
+
 	var id int64
 	if in.BranchID > 0 {
 		id = in.BranchID
+		if tenantFilter != nil {
+			var existingTenant int64
+			if err := r.pool.QueryRow(ctx, `SELECT COALESCE(tenant_id, 0) FROM public.t_org_branch WHERE branch_id = $1`, id).Scan(&existingTenant); err != nil {
+				return nil, domain.ErrNotFound
+			}
+			if existingTenant > 0 && existingTenant != *tenantFilter {
+				return nil, domain.ErrForbidden
+			}
+		}
 		_, err := r.pool.Exec(ctx, `
 			UPDATE public.t_org_branch
-			SET entity_id = $2, branch_code = $3, branch_name = $4, branch_type = NULLIF($5, ''),
-			    cost_center_code = NULLIF($6, ''), is_active = $7, updated_by = $8, updated_at = NOW()
+			SET tenant_id = $2, entity_id = $3, branch_code = $4, branch_name = $5, branch_type = NULLIF($6, ''),
+			    cost_center_code = NULLIF($7, ''), is_active = $8, updated_by = $9, updated_at = NOW()
 			WHERE branch_id = $1
-		`, id, in.EntityID, code, name, strings.TrimSpace(in.BranchType), strings.TrimSpace(in.CostCenterCode), in.IsActive, truncateString(actor, 50))
+		`, id, tenantID, in.EntityID, code, name, strings.TrimSpace(in.BranchType), strings.TrimSpace(in.CostCenterCode), in.IsActive, truncateString(actor, 50))
 		if err != nil {
 			return nil, fmt.Errorf("update t_org_branch: %w", err)
 		}
 	} else {
 		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_org_branch (entity_id, branch_code, branch_name, branch_type, cost_center_code, is_active, created_by, created_at)
-			VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, NOW())
+			INSERT INTO public.t_org_branch (tenant_id, entity_id, branch_code, branch_name, branch_type, cost_center_code, is_active, created_by, created_at)
+			VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, NOW())
 			RETURNING branch_id
-		`, in.EntityID, code, name, strings.TrimSpace(in.BranchType), strings.TrimSpace(in.CostCenterCode), in.IsActive, truncateString(actor, 50)).Scan(&id)
+		`, tenantID, in.EntityID, code, name, strings.TrimSpace(in.BranchType), strings.TrimSpace(in.CostCenterCode), in.IsActive, truncateString(actor, 50)).Scan(&id)
 		if err != nil {
 			return nil, fmt.Errorf("insert t_org_branch: %w", err)
 		}
 	}
-	return &domain.OrgBranchOption{BranchID: id, EntityID: in.EntityID, BranchCode: code, BranchName: name}, nil
+	return &domain.OrgBranchOption{
+		BranchID:       id,
+		TenantID:       tenantID,
+		EntityID:       in.EntityID,
+		BranchCode:     code,
+		BranchName:     name,
+		BranchType:     strings.TrimSpace(in.BranchType),
+		CostCenterCode: strings.TrimSpace(in.CostCenterCode),
+		IsActive:       in.IsActive,
+	}, nil
 }
 
 // --- Customers, Categories, Suppliers, Banks, Payment Methods & Terminals ---
@@ -402,8 +473,35 @@ func (r *BackofficeRepository) QuickAddMember(ctx context.Context, in domain.Qui
 	return &created, nil
 }
 
+func effectiveWriteTenantID(ctx context.Context) int64 {
+	if tw := domain.EffectiveTenantWriteID(ctx); tw != nil && *tw > 0 {
+		return *tw
+	}
+	return 1
+}
+
 func (r *BackofficeRepository) ListCategories(ctx context.Context) ([]domain.KategoriRow, error) {
-	rows, err := r.pool.Query(ctx, `SELECT id_kategori, COALESCE(nama_kategori, '') FROM public.t_kategori ORDER BY nama_kategori ASC`)
+	tf := domain.EffectiveTenantFilter(ctx)
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if tf != nil {
+		rows, err = r.pool.Query(ctx, `
+			SELECT k.id_kategori, k.entity_id, COALESCE(e.entity_name, ''), COALESCE(k.nama_kategori, '')
+			FROM public.t_kategori k
+			LEFT JOIN public.t_org_entity e ON e.entity_id = k.entity_id
+			WHERE (k.tenant_id IS NULL OR k.tenant_id = $1)
+			ORDER BY k.nama_kategori ASC
+		`, *tf)
+	} else {
+		rows, err = r.pool.Query(ctx, `
+			SELECT k.id_kategori, k.entity_id, COALESCE(e.entity_name, ''), COALESCE(k.nama_kategori, '')
+			FROM public.t_kategori k
+			LEFT JOIN public.t_org_entity e ON e.entity_id = k.entity_id
+			ORDER BY k.nama_kategori ASC
+		`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +509,7 @@ func (r *BackofficeRepository) ListCategories(ctx context.Context) ([]domain.Kat
 	out := make([]domain.KategoriRow, 0)
 	for rows.Next() {
 		var k domain.KategoriRow
-		if err := rows.Scan(&k.IDKategori, &k.NamaKategori); err != nil {
+		if err := rows.Scan(&k.IDKategori, &k.EntityID, &k.EntityName, &k.NamaKategori); err != nil {
 			return nil, err
 		}
 		out = append(out, k)
@@ -419,32 +517,76 @@ func (r *BackofficeRepository) ListCategories(ctx context.Context) ([]domain.Kat
 	return out, rows.Err()
 }
 
-func (r *BackofficeRepository) UpsertCategory(ctx context.Context, id int64, name string) (*domain.KategoriRow, error) {
+func (r *BackofficeRepository) UpsertCategory(ctx context.Context, id int64, name string, entityID *int64) (*domain.KategoriRow, error) {
 	n := strings.TrimSpace(name)
 	if n == "" {
 		return nil, fmt.Errorf("%w: nama_kategori is required", domain.ErrInvalidInput)
 	}
-	if id > 0 {
-		_, err := r.pool.Exec(ctx, `UPDATE public.t_kategori SET nama_kategori = $2 WHERE id_kategori = $1`, id, n)
-		if err != nil {
-			return nil, err
+	tenantID := effectiveWriteTenantID(ctx)
+	var cleanEntityID *int64
+	if entityID != nil && *entityID > 0 {
+		var entTenant int64
+		if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1`, *entityID).Scan(&entTenant); err != nil {
+			return nil, fmt.Errorf("%w: entitas tidak ditemukan", domain.ErrInvalidInput)
 		}
-		return &domain.KategoriRow{IDKategori: id, NamaKategori: n}, nil
+		if tf := domain.EffectiveTenantFilter(ctx); tf != nil && entTenant != *tf {
+			return nil, domain.ErrForbidden
+		}
+		tenantID = entTenant
+		v := *entityID
+		cleanEntityID = &v
+	}
+
+	if id > 0 {
+		if tf := domain.EffectiveTenantFilter(ctx); tf != nil {
+			tag, err := r.pool.Exec(ctx, `UPDATE public.t_kategori SET nama_kategori = $2, entity_id = $3 WHERE id_kategori = $1 AND (tenant_id IS NULL OR tenant_id = $4)`, id, n, cleanEntityID, *tf)
+			if err != nil {
+				return nil, err
+			}
+			if tag.RowsAffected() == 0 {
+				return nil, domain.ErrForbidden
+			}
+		} else {
+			_, err := r.pool.Exec(ctx, `UPDATE public.t_kategori SET nama_kategori = $2, entity_id = $3 WHERE id_kategori = $1`, id, n, cleanEntityID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return &domain.KategoriRow{IDKategori: id, EntityID: cleanEntityID, NamaKategori: n}, nil
 	}
 	var newID int64
-	if err := r.pool.QueryRow(ctx, `INSERT INTO public.t_kategori (nama_kategori) VALUES ($1) RETURNING id_kategori`, n).Scan(&newID); err != nil {
+	if err := r.pool.QueryRow(ctx, `INSERT INTO public.t_kategori (tenant_id, entity_id, nama_kategori) VALUES ($1, $2, $3) RETURNING id_kategori`, tenantID, cleanEntityID, n).Scan(&newID); err != nil {
 		return nil, err
 	}
-	return &domain.KategoriRow{IDKategori: newID, NamaKategori: n}, nil
+	return &domain.KategoriRow{IDKategori: newID, EntityID: cleanEntityID, NamaKategori: n}, nil
 }
 
 func (r *BackofficeRepository) ListSuppliers(ctx context.Context) ([]domain.SuplierRow, error) {
-	rows, err := r.pool.Query(ctx, `
-		SELECT kode_suplier, COALESCE(nama_suplier, ''), alamat_suplier, telepon_suplier, kontak_suplier, kota_suplier, email_suplier, `+sqlBoolExpr("is_active")+`
-		FROM public.t_suplier
-		ORDER BY nama_suplier ASC
-		LIMIT 200
-	`)
+	tf := domain.EffectiveTenantFilter(ctx)
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if tf != nil {
+		rows, err = r.pool.Query(ctx, `
+			SELECT s.kode_suplier, s.entity_id, COALESCE(e.entity_name, ''), COALESCE(s.nama_suplier, ''),
+			       s.alamat_suplier, s.telepon_suplier, s.kontak_suplier, s.kota_suplier, s.email_suplier, `+sqlBoolExpr("s.is_active")+`
+			FROM public.t_suplier s
+			LEFT JOIN public.t_org_entity e ON e.entity_id = s.entity_id
+			WHERE (s.tenant_id IS NULL OR s.tenant_id = $1)
+			ORDER BY s.nama_suplier ASC
+			LIMIT 500
+		`, *tf)
+	} else {
+		rows, err = r.pool.Query(ctx, `
+			SELECT s.kode_suplier, s.entity_id, COALESCE(e.entity_name, ''), COALESCE(s.nama_suplier, ''),
+			       s.alamat_suplier, s.telepon_suplier, s.kontak_suplier, s.kota_suplier, s.email_suplier, `+sqlBoolExpr("s.is_active")+`
+			FROM public.t_suplier s
+			LEFT JOIN public.t_org_entity e ON e.entity_id = s.entity_id
+			ORDER BY s.nama_suplier ASC
+			LIMIT 500
+		`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -452,7 +594,7 @@ func (r *BackofficeRepository) ListSuppliers(ctx context.Context) ([]domain.Supl
 	out := make([]domain.SuplierRow, 0)
 	for rows.Next() {
 		var s domain.SuplierRow
-		if err := rows.Scan(&s.KodeSuplier, &s.NamaSuplier, &s.AlamatSuplier, &s.TeleponSuplier, &s.KontakSuplier, &s.KotaSuplier, &s.EmailSuplier, &s.IsActive); err != nil {
+		if err := rows.Scan(&s.KodeSuplier, &s.EntityID, &s.EntityName, &s.NamaSuplier, &s.AlamatSuplier, &s.TeleponSuplier, &s.KontakSuplier, &s.KotaSuplier, &s.EmailSuplier, &s.IsActive); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -466,43 +608,76 @@ func (r *BackofficeRepository) UpsertSupplier(ctx context.Context, in domain.Sup
 	if code == "" || name == "" {
 		return nil, fmt.Errorf("%w: kode_suplier and nama_suplier are required", domain.ErrInvalidInput)
 	}
+	tenantID := effectiveWriteTenantID(ctx)
+	var cleanEntityID *int64
+	if in.EntityID != nil && *in.EntityID > 0 {
+		var entTenant int64
+		if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1`, *in.EntityID).Scan(&entTenant); err != nil {
+			return nil, fmt.Errorf("%w: entitas tidak ditemukan", domain.ErrInvalidInput)
+		}
+		if tf := domain.EffectiveTenantFilter(ctx); tf != nil && entTenant != *tf {
+			return nil, domain.ErrForbidden
+		}
+		tenantID = entTenant
+		v := *in.EntityID
+		cleanEntityID = &v
+	}
+	if tf := domain.EffectiveTenantFilter(ctx); tf != nil {
+		var existingTenant *int64
+		if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_suplier WHERE kode_suplier = $1`, code).Scan(&existingTenant); err == nil && existingTenant != nil && *existingTenant != *tf {
+			return nil, domain.ErrForbidden
+		}
+	}
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE public.t_suplier
-		SET nama_suplier = $2, alamat_suplier = $3, telepon_suplier = $4, kontak_suplier = $5,
-		    kota_suplier = $6, email_suplier = $7, is_active = $8, updated_at = NOW()
+		SET nama_suplier = $2, entity_id = $3, alamat_suplier = $4, telepon_suplier = $5, kontak_suplier = $6,
+		    kota_suplier = $7, email_suplier = $8, is_active = $9, tenant_id = COALESCE(tenant_id, $10), updated_at = NOW()
 		WHERE kode_suplier = $1
-	`, code, name, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive)
+	`, code, name, cleanEntityID, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 {
 		_, err = r.pool.Exec(ctx, `
-			INSERT INTO public.t_suplier (kode_suplier, nama_suplier, alamat_suplier, telepon_suplier, kontak_suplier, kota_suplier, email_suplier, is_active, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
-		`, code, name, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive)
+			INSERT INTO public.t_suplier (tenant_id, entity_id, kode_suplier, nama_suplier, alamat_suplier, telepon_suplier, kontak_suplier, kota_suplier, email_suplier, is_active, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+		`, tenantID, cleanEntityID, code, name, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive)
 		if err != nil {
 			return nil, err
 		}
 	}
+	in.EntityID = cleanEntityID
 	return &in, nil
 }
 
 func (r *BackofficeRepository) ListBanks(ctx context.Context, activeOnly bool) ([]domain.BankRow, error) {
-	whereClause := ""
+	tf := domain.EffectiveTenantFilter(ctx)
+	conds := make([]string, 0, 2)
+	args := make([]any, 0, 1)
 	if activeOnly {
-		whereClause = "WHERE " + sqlBoolExpr("is_active")
+		conds = append(conds, sqlBoolExpr("b.is_active"))
+	}
+	if tf != nil {
+		args = append(args, *tf)
+		conds = append(conds, fmt.Sprintf("(b.tenant_id IS NULL OR b.tenant_id = $%d)", len(args)))
+	}
+	whereClause := ""
+	if len(conds) > 0 {
+		whereClause = "WHERE " + strings.Join(conds, " AND ")
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT bank_id, COALESCE(bank_code, ''), COALESCE(bank_name, ''),
-		       bank_branch, bank_account_name, bank_account_number,
-		       bank_type, bank_qris_nmid, bank_qris_mid, bank_qris_mcc,
-		       bank_qris_raw, bank_city, bank_postal_code, bank_pameran_id,
-		       `+sqlBoolExpr("is_active")+`
-		FROM public.t_bank
+		SELECT b.bank_id, b.tenant_id, b.entity_id, COALESCE(e.entity_name, ''),
+		       COALESCE(b.bank_code, ''), COALESCE(b.bank_name, ''),
+		       b.bank_branch, b.bank_account_name, b.bank_account_number,
+		       b.bank_type, b.bank_qris_nmid, b.bank_qris_mid, b.bank_qris_mcc,
+		       b.bank_qris_raw, b.bank_city, b.bank_postal_code, b.bank_pameran_id,
+		       `+sqlBoolExpr("b.is_active")+`
+		FROM public.t_bank b
+		LEFT JOIN public.t_org_entity e ON e.entity_id = b.entity_id
 		`+whereClause+`
-		ORDER BY bank_name ASC, bank_id ASC
+		ORDER BY b.bank_name ASC, b.bank_id ASC
 		LIMIT 200
-	`)
+	`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -511,7 +686,8 @@ func (r *BackofficeRepository) ListBanks(ctx context.Context, activeOnly bool) (
 	for rows.Next() {
 		var b domain.BankRow
 		if err := rows.Scan(
-			&b.BankID, &b.BankCode, &b.BankName,
+			&b.BankID, &b.TenantID, &b.EntityID, &b.EntityName,
+			&b.BankCode, &b.BankName,
 			&b.BankBranch, &b.BankAccountName, &b.BankAccountNumber,
 			&b.BankType, &b.BankQrisNMID, &b.BankQrisMID, &b.BankQrisMCC,
 			&b.BankQrisRaw, &b.BankCity, &b.BankPostalCode, &b.BankPameranID,
@@ -569,28 +745,54 @@ func (r *BackofficeRepository) UpsertBank(ctx context.Context, in domain.BankUps
 		}
 	}
 
+	tenantID := effectiveWriteTenantID(ctx)
+	var entityID *int64
+	if in.EntityID != nil && *in.EntityID > 0 {
+		var entTenant int64
+		if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1`, *in.EntityID).Scan(&entTenant); err != nil {
+			return nil, fmt.Errorf("%w: entity_id tidak ditemukan", domain.ErrInvalidInput)
+		}
+		if tf := domain.EffectiveTenantFilter(ctx); tf != nil && entTenant != *tf {
+			return nil, domain.ErrForbidden
+		}
+		tenantID = entTenant
+		v := *in.EntityID
+		entityID = &v
+	}
+
 	var savedID int64
 	if in.BankID > 0 {
 		savedID = in.BankID
+		if tf := domain.EffectiveTenantFilter(ctx); tf != nil {
+			var existingTenant *int64
+			if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_bank WHERE bank_id = $1`, in.BankID).Scan(&existingTenant); err != nil {
+				return nil, domain.ErrNotFound
+			}
+			if existingTenant != nil && *existingTenant != *tf {
+				return nil, domain.ErrForbidden
+			}
+		}
 		tag, err := r.pool.Exec(ctx, `
 			UPDATE public.t_bank
-			SET bank_code = $2,
-			    bank_name = $3,
-			    bank_branch = NULLIF($4, ''),
-			    bank_account_name = NULLIF($5, ''),
-			    bank_account_number = NULLIF($6, ''),
-			    bank_type = $7,
-			    bank_qris_nmid = NULLIF($8, ''),
-			    bank_qris_mid = NULLIF($9, ''),
-			    bank_qris_mcc = NULLIF($10, ''),
-			    bank_qris_raw = NULLIF($11, ''),
-			    bank_city = NULLIF($12, ''),
-			    bank_postal_code = NULLIF($13, ''),
-			    is_active = $14,
-			    updated_by = $15,
+			SET tenant_id = COALESCE(tenant_id, $2),
+			    entity_id = $3,
+			    bank_code = $4,
+			    bank_name = $5,
+			    bank_branch = NULLIF($6, ''),
+			    bank_account_name = NULLIF($7, ''),
+			    bank_account_number = NULLIF($8, ''),
+			    bank_type = $9,
+			    bank_qris_nmid = NULLIF($10, ''),
+			    bank_qris_mid = NULLIF($11, ''),
+			    bank_qris_mcc = NULLIF($12, ''),
+			    bank_qris_raw = NULLIF($13, ''),
+			    bank_city = NULLIF($14, ''),
+			    bank_postal_code = NULLIF($15, ''),
+			    is_active = $16,
+			    updated_by = $17,
 			    updated_at = NOW()
 			WHERE bank_id = $1
-		`, in.BankID, code, name, strings.TrimSpace(in.BankBranch), strings.TrimSpace(in.BankAccountName),
+		`, in.BankID, tenantID, entityID, code, name, strings.TrimSpace(in.BankBranch), strings.TrimSpace(in.BankAccountName),
 			strings.TrimSpace(in.BankAccountNumber), bankType, strings.TrimSpace(in.BankQrisNMID),
 			strings.TrimSpace(in.BankQrisMID), strings.TrimSpace(in.BankQrisMCC), strings.TrimSpace(in.BankQrisRaw),
 			strings.TrimSpace(in.BankCity), strings.TrimSpace(in.BankPostalCode), in.IsActive, truncateString(actor, 50))
@@ -603,17 +805,17 @@ func (r *BackofficeRepository) UpsertBank(ctx context.Context, in domain.BankUps
 	} else {
 		err := r.pool.QueryRow(ctx, `
 			INSERT INTO public.t_bank (
-				bank_code, bank_name, bank_branch, bank_account_name, bank_account_number,
+				tenant_id, entity_id, bank_code, bank_name, bank_branch, bank_account_name, bank_account_number,
 				bank_type, bank_qris_nmid, bank_qris_mid, bank_qris_mcc, bank_qris_raw,
 				bank_city, bank_postal_code, is_active, created_by, created_at, updated_by, updated_at
 			)
 			VALUES (
-				$1, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''),
-				$6, NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
-				NULLIF($11, ''), NULLIF($12, ''), $13, $14, NOW(), $14, NOW()
+				$1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''),
+				$8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''),
+				NULLIF($13, ''), NULLIF($14, ''), $15, $16, NOW(), $16, NOW()
 			)
 			RETURNING bank_id
-		`, code, name, strings.TrimSpace(in.BankBranch), strings.TrimSpace(in.BankAccountName),
+		`, tenantID, entityID, code, name, strings.TrimSpace(in.BankBranch), strings.TrimSpace(in.BankAccountName),
 			strings.TrimSpace(in.BankAccountNumber), bankType, strings.TrimSpace(in.BankQrisNMID),
 			strings.TrimSpace(in.BankQrisMID), strings.TrimSpace(in.BankQrisMCC), strings.TrimSpace(in.BankQrisRaw),
 			strings.TrimSpace(in.BankCity), strings.TrimSpace(in.BankPostalCode), in.IsActive, truncateString(actor, 50)).Scan(&savedID)
@@ -652,9 +854,19 @@ func (r *BackofficeRepository) SetBankActive(ctx context.Context, bankID int64, 
 // ListPaymentMethods reads dynamically from public.t_pay_methode (with payment_active = 'Y'/'N'),
 // enriched with public.t_lookup (category = 'payment_method') and public.pay_mstr metadata.
 func (r *BackofficeRepository) ListPaymentMethods(ctx context.Context, activeOnly bool) ([]domain.PaymentMethodRow, error) {
-	whereClause := ""
+	tf := domain.EffectiveTenantFilter(ctx)
+	conds := make([]string, 0, 2)
+	args := make([]any, 0, 1)
 	if activeOnly {
-		whereClause = "WHERE UPPER(BTRIM(COALESCE(pm.payment_active, 'N'))) = 'Y'"
+		conds = append(conds, "UPPER(BTRIM(COALESCE(pm.payment_active, 'N'))) = 'Y'")
+	}
+	if tf != nil {
+		args = append(args, *tf)
+		conds = append(conds, fmt.Sprintf("(pm.tenant_id IS NULL OR pm.tenant_id = $%d)", len(args)))
+	}
+	whereClause := ""
+	if len(conds) > 0 {
+		whereClause = "WHERE " + strings.Join(conds, " AND ")
 	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT
@@ -676,7 +888,7 @@ func (r *BackofficeRepository) ListPaymentMethods(ctx context.Context, activeOnl
 		`+whereClause+`
 		ORDER BY pm.id_payment ASC
 		LIMIT 100
-	`)
+	`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -797,16 +1009,16 @@ func (r *BackofficeRepository) UpsertPaymentMethod(ctx context.Context, in domai
 	} else {
 		err := r.pool.QueryRow(ctx, `
 			INSERT INTO public.t_pay_methode (
-				id_payment, kode_payment, nama_payment, cash_payment,
+				id_payment, tenant_id, kode_payment, nama_payment, cash_payment,
 				tax_status_payment, tax_type_payment, service_payment,
 				payment_active, kategory_payment
 			)
 			VALUES (
 				COALESCE((SELECT MAX(id_payment) FROM public.t_pay_methode), 0) + 1,
-				$1, $2, $3, $4, $5, $6, $7, $8
+				$1, $2, $3, $4, $5, $6, $7, $8, $9
 			)
 			RETURNING id_payment
-		`, code, name, cashFlag, taxStatus, taxType, int(in.ServiceFee), activeFlag, cat).Scan(&savedID)
+		`, effectiveWriteTenantID(ctx), code, name, cashFlag, taxStatus, taxType, int(in.ServiceFee), activeFlag, cat).Scan(&savedID)
 		if err != nil {
 			return nil, fmt.Errorf("insert t_pay_methode: %w", err)
 		}

@@ -73,6 +73,7 @@ type PenjualanPameranListResult struct {
 }
 
 type ProductUpsertInput struct {
+	EntityID    *int64  `json:"entity_id"`
 	KodeProduk  string  `json:"kode_produk" binding:"required"`
 	KodeBarcode string  `json:"kode_barcode"`
 	KodeISBN    string  `json:"kode_isbn"`
@@ -113,10 +114,18 @@ type OutletUpsertInput struct {
 	OutletCode        string  `json:"outlet_code" binding:"required"`
 	OutletName        string  `json:"outlet_name" binding:"required"`
 	OutletType        string  `json:"outlet_type"`
+	Alamat            string  `json:"alamat"`
+	Kota              string  `json:"kota"`
+	Phone             string  `json:"phone"`
+	LogoURL           string  `json:"logo_url"`
 	IsActive          bool    `json:"is_active"`
 	IsPKP             bool    `json:"is_pkp"`
 	TaxRate           float64 `json:"tax_rate"`
 	ServiceChargeRate float64 `json:"service_charge_rate"`
+	RoundingMode      string  `json:"rounding_mode"`
+	RoundingValue     int     `json:"rounding_value"`
+	IsTaxIncluded     *bool   `json:"is_tax_included"`
+	IsCurrentEvent    bool    `json:"is_current_event"`
 	ReceiptHeader     string  `json:"receipt_header"`
 	ReceiptHeader2    string  `json:"receipt_header_2"`
 	ReceiptFooter     string  `json:"receipt_footer"`
@@ -207,8 +216,11 @@ type OrgTenantOption struct {
 	TenantID           int64  `json:"tenant_id"`
 	TenantCode         string `json:"tenant_code"`
 	TenantName         string `json:"tenant_name"`
+	TenantType         string `json:"tenant_type,omitempty"`
+	LegalName          string `json:"legal_name,omitempty"`
 	BrandName          string `json:"brand_name,omitempty"`
 	BaseCurrencyCode   string `json:"base_currency_code,omitempty"`
+	IsActive           bool   `json:"is_active"`
 	LogoURL            string `json:"logo_url,omitempty"`
 	AppTitle           string `json:"app_title,omitempty"`
 	AppSubtitle        string `json:"app_subtitle,omitempty"`
@@ -241,24 +253,57 @@ type TenantBrandingUpdateInput struct {
 }
 
 type OrgEntityOption struct {
-	EntityID   int64  `json:"entity_id"`
-	TenantID   int64  `json:"tenant_id"`
-	EntityCode string `json:"entity_code"`
-	EntityName string `json:"entity_name"`
+	EntityID         int64  `json:"entity_id"`
+	TenantID         int64  `json:"tenant_id"`
+	EntityCode       string `json:"entity_code"`
+	EntityName       string `json:"entity_name"`
+	LegalName        string `json:"legal_name,omitempty"`
+	NPWP             string `json:"npwp,omitempty"`
+	Alamat           string `json:"alamat,omitempty"`
+	Phone            string `json:"phone,omitempty"`
+	LogoURL          string `json:"logo_url,omitempty"`
+	BaseCurrencyCode string `json:"base_currency_code,omitempty"`
+	IsActive         bool   `json:"is_active"`
 }
 
 type OrgBranchOption struct {
-	BranchID   int64  `json:"branch_id"`
-	EntityID   int64  `json:"entity_id"`
-	BranchCode string `json:"branch_code"`
-	BranchName string `json:"branch_name"`
+	BranchID       int64  `json:"branch_id"`
+	TenantID       int64  `json:"tenant_id,omitempty"`
+	EntityID       int64  `json:"entity_id"`
+	BranchCode     string `json:"branch_code"`
+	BranchName     string `json:"branch_name"`
+	BranchType     string `json:"branch_type,omitempty"`
+	CostCenterCode string `json:"cost_center_code,omitempty"`
+	IsActive       bool   `json:"is_active"`
 }
 
 type OrgOutletOption struct {
-	OutletID   int64  `json:"outlet_id"`
-	BranchID   int64  `json:"branch_id"`
-	OutletCode string `json:"outlet_code"`
-	OutletName string `json:"outlet_name"`
+	OutletID             int64   `json:"outlet_id"`
+	TenantID             int64   `json:"tenant_id,omitempty"`
+	EntityID             int64   `json:"entity_id,omitempty"`
+	BranchID             int64   `json:"branch_id"`
+	DefaultWarehouseID   *int64  `json:"default_warehouse_id,omitempty"`
+	DefaultWarehouseCode string  `json:"default_warehouse_code,omitempty"`
+	OutletCode           string  `json:"outlet_code"`
+	OutletName        string  `json:"outlet_name"`
+	OutletType        string  `json:"outlet_type,omitempty"`
+	Alamat            string  `json:"alamat,omitempty"`
+	Kota              string  `json:"kota,omitempty"`
+	Phone             string  `json:"phone,omitempty"`
+	LogoURL           string  `json:"logo_url,omitempty"`
+	IsActive          bool    `json:"is_active"`
+	IsPKP             bool    `json:"is_pkp"`
+	TaxRate           float64 `json:"tax_rate"`
+	ServiceChargeRate float64 `json:"service_charge_rate"`
+	RoundingMode      string  `json:"rounding_mode,omitempty"`
+	RoundingValue     int     `json:"rounding_value,omitempty"`
+	IsTaxIncluded     bool    `json:"is_tax_included"`
+	IsCurrentEvent    bool    `json:"is_current_event"`
+	ReceiptHeader     string  `json:"receipt_header,omitempty"`
+	ReceiptHeader2    string  `json:"receipt_header_2,omitempty"`
+	ReceiptFooter     string  `json:"receipt_footer,omitempty"`
+	ReceiptFooter2    string  `json:"receipt_footer_2,omitempty"`
+	UseSesiKasir      bool    `json:"use_sesi_kasir"`
 }
 
 type OrgHierarchyResult struct {
@@ -455,6 +500,9 @@ type EntityUpsertInput struct {
 	EntityName       string `json:"entity_name" binding:"required"`
 	LegalName        string `json:"legal_name"`
 	NPWP             string `json:"npwp"`
+	Alamat           string `json:"alamat"`
+	Phone            string `json:"phone"`
+	LogoURL          string `json:"logo_url"`
 	BaseCurrencyCode string `json:"base_currency_code"`
 	IsActive         bool   `json:"is_active"`
 }
@@ -484,11 +532,15 @@ type CustomerUpsertInput struct {
 
 type KategoriRow struct {
 	IDKategori   int64  `json:"id_kategori"`
+	EntityID     *int64 `json:"entity_id,omitempty"`
+	EntityName   string `json:"entity_name,omitempty"`
 	NamaKategori string `json:"nama_kategori"`
 }
 
 type SuplierRow struct {
 	KodeSuplier    string  `json:"kode_suplier"`
+	EntityID       *int64  `json:"entity_id,omitempty"`
+	EntityName     string  `json:"entity_name,omitempty"`
 	NamaSuplier    string  `json:"nama_suplier"`
 	AlamatSuplier  *string `json:"alamat_suplier,omitempty"`
 	TeleponSuplier *string `json:"telepon_suplier,omitempty"`
@@ -500,6 +552,9 @@ type SuplierRow struct {
 
 type BankRow struct {
 	BankID            int64   `json:"bank_id"`
+	TenantID          *int64  `json:"tenant_id,omitempty"`
+	EntityID          *int64  `json:"entity_id,omitempty"`
+	EntityName        string  `json:"entity_name,omitempty"`
 	BankCode          string  `json:"bank_code"`
 	BankName          string  `json:"bank_name"`
 	BankBranch        *string `json:"bank_branch,omitempty"`
@@ -518,6 +573,7 @@ type BankRow struct {
 
 type BankUpsertInput struct {
 	BankID            int64  `json:"bank_id"`
+	EntityID          *int64 `json:"entity_id"`
 	BankCode          string `json:"bank_code" binding:"required"`
 	BankName          string `json:"bank_name" binding:"required"`
 	BankBranch        string `json:"bank_branch"`

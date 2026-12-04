@@ -99,12 +99,10 @@ export function POSCashierPage() {
     scopes,
     menus,
     accessibleOutlets,
-    accessiblePameran,
     activeOutlet,
     activePameran,
     terminalId,
     setActiveOutlet,
-    setActivePameran,
     hasPermission,
     logout,
   } = useAuthStore();
@@ -1455,9 +1453,7 @@ export function POSCashierPage() {
 
       <CashierShortcutFooter
         nowClock={nowClock}
-        accessiblePameran={accessiblePameran}
-        activePameran={activePameran}
-        onSelectPameran={setActivePameran}
+        activeOutlet={activeOutlet}
         onOpenCustomerDisplay={handleOpenCustomerDisplay}
         onResetCart={resetCartAndDisplay}
         showBackofficeShortcut={showBackofficeShortcut}
@@ -1636,9 +1632,9 @@ export function POSCashierPage() {
           userName={user?.user_name}
           roleName={role?.role_name}
           terminalId={terminalId}
-          accessiblePameran={accessiblePameran}
-          activePameranCode={activePameran?.kode_pameran ?? ''}
-          onSelectPameran={setActivePameran}
+          accessibleOutlets={accessibleOutlets}
+          activeOutletId={activeOutlet?.outlet_id ?? null}
+          onSelectOutlet={setActiveOutlet}
           hasLastReceipt={Boolean(lastReceipt)}
           hasActiveSession={Boolean(sessionInfo?.has_active_session)}
           heldCount={heldCount}

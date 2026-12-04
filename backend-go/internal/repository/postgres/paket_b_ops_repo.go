@@ -39,14 +39,15 @@ func (r *BackofficeRepository) CreateReturn(ctx context.Context, in domain.Creat
 
 	var nomorRetur string
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		snap := resolveOrgSnapshotByCode(ctx, tx, kodePameran)
 		var count int64
 		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_retur_master WHERE nomor_retur LIKE $1`, prefix+"%").Scan(&count)
 		nomorRetur = fmt.Sprintf("%s%04d", prefix, count+1)
 
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO public.t_retur_master (nomor_retur, tanggal, remark, kode_pameran, user_entry, waktu)
-			VALUES ($1, CURRENT_DATE, $2, $3, $4, NOW())
-		`, nomorRetur, finalRemark, kodePameran, truncateString(actor, 50)); err != nil {
+			INSERT INTO public.t_retur_master (nomor_retur, tanggal, remark, kode_pameran, tenant_id, entity_id, branch_id, outlet_id, user_entry, waktu)
+			VALUES ($1, CURRENT_DATE, $2, $3, $4, $5, $6, $7, $8, NOW())
+		`, nomorRetur, finalRemark, kodePameran, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID, truncateString(actor, 50)); err != nil {
 			return fmt.Errorf("insert t_retur_master: %w", err)
 		}
 
@@ -66,11 +67,15 @@ func (r *BackofficeRepository) CreateReturn(ctx context.Context, in domain.Creat
 			qtyInt := int(item.Jumlah)
 			if qtyInt > 0 {
 				_, _ = tx.Exec(ctx, `
-					INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked)
-					VALUES ($1, $2, $3, 0)
+					INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked, tenant_id, entity_id, branch_id, outlet_id)
+					VALUES ($1, $2, $3, 0, $4, $5, $6, $7)
 					ON CONFLICT (kode_cabang, kode_produk) DO UPDATE SET
-						qty_fisik = COALESCE(t_stok_lokasi.qty_fisik, 0) + EXCLUDED.qty_fisik
-				`, kodePameran, code, qtyInt)
+						qty_fisik = COALESCE(t_stok_lokasi.qty_fisik, 0) + EXCLUDED.qty_fisik,
+						tenant_id = COALESCE(t_stok_lokasi.tenant_id, EXCLUDED.tenant_id),
+						entity_id = COALESCE(t_stok_lokasi.entity_id, EXCLUDED.entity_id),
+						branch_id = COALESCE(t_stok_lokasi.branch_id, EXCLUDED.branch_id),
+						outlet_id = COALESCE(t_stok_lokasi.outlet_id, EXCLUDED.outlet_id)
+				`, kodePameran, code, qtyInt, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID)
 
 				_, _ = tx.Exec(ctx, `
 					UPDATE public.t_stok_pameran
@@ -81,9 +86,9 @@ func (r *BackofficeRepository) CreateReturn(ctx context.Context, in domain.Creat
 
 			// Audit trail in t_stok_histori
 			_, _ = tx.Exec(ctx, `
-				INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
-				VALUES (gen_random_uuid(), NOW(), $1, $2, $3, $4, $5)
-			`, nomorRetur, kodePameran, code, item.Jumlah, truncateString("Retur Penjualan: "+finalRemark, 150))
+				INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, tenant_id, entity_id, branch_id, outlet_id, kode_produk, jumlah, keterangan)
+				VALUES (gen_random_uuid(), NOW(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+			`, nomorRetur, kodePameran, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID, code, item.Jumlah, truncateString("Retur Penjualan: "+finalRemark, 150))
 		}
 		return nil
 	})
@@ -164,13 +169,19 @@ func (r *BackofficeRepository) RecordStockOpname(ctx context.Context, in domain.
 			`, code, cabang).Scan(&qtySistem)
 		}
 
+		snap := resolveOrgSnapshotByCode(ctx, tx, cabang)
+
 		// Upsert t_stok_lokasi with the reconciled physical count
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked)
-			VALUES ($1, $2, $3, 0)
+			INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked, tenant_id, entity_id, branch_id, outlet_id)
+			VALUES ($1, $2, $3, 0, $4, $5, $6, $7)
 			ON CONFLICT (kode_cabang, kode_produk) DO UPDATE SET
-				qty_fisik = EXCLUDED.qty_fisik
-		`, cabang, code, in.QtyFisikBaru); err != nil {
+				qty_fisik = EXCLUDED.qty_fisik,
+				tenant_id = COALESCE(t_stok_lokasi.tenant_id, EXCLUDED.tenant_id),
+				entity_id = COALESCE(t_stok_lokasi.entity_id, EXCLUDED.entity_id),
+				branch_id = COALESCE(t_stok_lokasi.branch_id, EXCLUDED.branch_id),
+				outlet_id = COALESCE(t_stok_lokasi.outlet_id, EXCLUDED.outlet_id)
+		`, cabang, code, in.QtyFisikBaru, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID); err != nil {
 			return fmt.Errorf("upsert t_stok_lokasi opname: %w", err)
 		}
 
@@ -183,9 +194,9 @@ func (r *BackofficeRepository) RecordStockOpname(ctx context.Context, in domain.
 
 		selisih := float64(in.QtyFisikBaru) - qtySistem
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
-			VALUES (gen_random_uuid(), NOW(), $1, $2, $3, $4, $5)
-		`, noTrx, cabang, code, selisih, truncateString(fmt.Sprintf("Stok Opname (Sistem %.0f -> Fisik %d): %s", qtySistem, in.QtyFisikBaru, ket), 150)); err != nil {
+			INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, tenant_id, entity_id, branch_id, outlet_id, kode_produk, jumlah, keterangan)
+			VALUES (gen_random_uuid(), NOW(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+		`, noTrx, cabang, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID, code, selisih, truncateString(fmt.Sprintf("Stok Opname (Sistem %.0f -> Fisik %d): %s", qtySistem, in.QtyFisikBaru, ket), 150)); err != nil {
 			return fmt.Errorf("insert t_stok_histori opname: %w", err)
 		}
 		return nil
@@ -234,10 +245,11 @@ func (r *BackofficeRepository) CreatePurchase(ctx context.Context, in domain.Cre
 	}
 
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		snap := resolveOrgSnapshotByCode(ctx, tx, cabang)
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO public.t_pembelian (no_faktur_beli, tanggal, kode_cabang, total_item, total_harga, status, keterangan, user_entry)
-			VALUES ($1, NOW(), $2, $3, $4, $5, NULLIF($6, ''), $7)
-		`, noFaktur, cabang, totalItem, totalHarga, status, ket, truncateString(actor, 50)); err != nil {
+			INSERT INTO public.t_pembelian (no_faktur_beli, tanggal, kode_cabang, tenant_id, entity_id, branch_id, outlet_id, total_item, total_harga, status, keterangan, user_entry)
+			VALUES ($1, NOW(), $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), $11)
+		`, noFaktur, cabang, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID, totalItem, totalHarga, status, ket, truncateString(actor, 50)); err != nil {
 			return fmt.Errorf("insert t_pembelian: %w", err)
 		}
 
@@ -261,18 +273,22 @@ func (r *BackofficeRepository) CreatePurchase(ctx context.Context, in domain.Cre
 			}
 
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked)
-				VALUES ($1, $2, $3, 0)
+				INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked, tenant_id, entity_id, branch_id, outlet_id)
+				VALUES ($1, $2, $3, 0, $4, $5, $6, $7)
 				ON CONFLICT (kode_cabang, kode_produk) DO UPDATE SET
-					qty_fisik = COALESCE(t_stok_lokasi.qty_fisik, 0) + EXCLUDED.qty_fisik
-			`, cabang, code, it.Qty); err != nil {
+					qty_fisik = COALESCE(t_stok_lokasi.qty_fisik, 0) + EXCLUDED.qty_fisik,
+					tenant_id = COALESCE(t_stok_lokasi.tenant_id, EXCLUDED.tenant_id),
+					entity_id = COALESCE(t_stok_lokasi.entity_id, EXCLUDED.entity_id),
+					branch_id = COALESCE(t_stok_lokasi.branch_id, EXCLUDED.branch_id),
+					outlet_id = COALESCE(t_stok_lokasi.outlet_id, EXCLUDED.outlet_id)
+			`, cabang, code, it.Qty, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID); err != nil {
 				return fmt.Errorf("update t_stok_lokasi purchase: %w", err)
 			}
 
 			_, _ = tx.Exec(ctx, `
-				INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
-				VALUES (gen_random_uuid(), NOW(), $1, $2, $3, $4, $5)
-			`, noFaktur, cabang, code, float64(it.Qty), truncateString("Pembelian Stok Masuk: "+ket, 150))
+				INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, tenant_id, entity_id, branch_id, outlet_id, kode_produk, jumlah, keterangan)
+				VALUES (gen_random_uuid(), NOW(), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+			`, noFaktur, cabang, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID, code, float64(it.Qty), truncateString("Pembelian Stok Masuk: "+ket, 150))
 		}
 		return nil
 	})

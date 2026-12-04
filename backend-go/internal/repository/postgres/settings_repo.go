@@ -313,8 +313,8 @@ func defaultHardwareSetting(terminalName string) domain.TerminalHardwareSetting 
 		IsAutoCut:             true,
 		IsAutoPrint:           true,
 		RawPrintLineCount:     4,
-		FooterMessage:         "Terima kasih telah berbelanja!",
-		ShopNameHeader:        "SYAAMIL STORE",
+		FooterMessage:         "",
+		ShopNameHeader:        "",
 		ShopAddressHeader:     "",
 		LogoURL:               "",
 		LabelPrinterName:      "",
@@ -547,7 +547,7 @@ func (r *BackofficeRepository) SaveHardwareSetting(ctx context.Context, in domai
 		_ = r.pool.QueryRow(ctx, `SELECT COALESCE(MAX(setting_id), 0) + 1 FROM public.t_terminal_setting`).Scan(&nextID)
 		_, err := r.pool.Exec(ctx, `
 			INSERT INTO public.t_terminal_setting (
-				setting_id, terminal_name,
+				setting_id, tenant_id, terminal_name,
 				display_mode, customer_display_port, display_pairing_code, is_show_display, is_show_ads,
 				printer_name, report_printer_name, paper_size, print_mode, printer_connection_type,
 				is_auto_cut, is_auto_print, raw_print_line_count, footer_message,
@@ -558,18 +558,18 @@ func (r *BackofficeRepository) SaveHardwareSetting(ctx context.Context, in domai
 				label_darkness, label_speed, label_barcode_height, label_show_name, label_show_price,
 				cash_drawer_port, is_auto_open_drawer, updated_at, updated_by
 			) VALUES (
-				$1, $2,
-				$3, $4, $5, $6, $7,
-				$8, $9, $10, $11, $12,
-				$13, $14, $15, $16,
-				$17, $18, $19,
-				$20, $21, $22, $23,
-				$24, $25, $26, $27, $28,
-				$29, $30, $31, $32,
-				$33, $34, $35, $36, $37,
-				$38, $39, NOW(), $40
+				$1, $2, $3,
+				$4, $5, $6, $7, $8,
+				$9, $10, $11, $12, $13,
+				$14, $15, $16, $17,
+				$18, $19, $20,
+				$21, $22, $23, $24,
+				$25, $26, $27, $28, $29,
+				$30, $31, $32, $33,
+				$34, $35, $36, $37, $38,
+				$39, $40, NOW(), $41
 			)
-		`, nextID, term,
+		`, nextID, effectiveWriteTenantID(ctx), term,
 			strings.TrimSpace(in.DisplayMode), strings.TrimSpace(in.CustomerDisplayPort), strings.TrimSpace(in.DisplayPairingCode),
 			in.IsShowDisplay, in.IsShowAds,
 			strings.TrimSpace(in.PrinterName), strings.TrimSpace(in.ReportPrinterName), strings.TrimSpace(in.PaperSize),

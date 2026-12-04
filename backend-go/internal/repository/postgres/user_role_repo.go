@@ -22,13 +22,25 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 		Outlets:  []domain.OrgOutletOption{},
 	}
 
-	if rows, err := r.pool.Query(ctx, `
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
+
+	queryRows := func(baseSQL string, tenantCol string, orderSQL string) (pgx.Rows, error) {
+		if tenantFilter != nil {
+			return r.pool.Query(ctx, baseSQL+" WHERE "+tenantCol+" = $1 "+orderSQL, *tenantFilter)
+		}
+		return r.pool.Query(ctx, baseSQL+" "+orderSQL)
+	}
+
+	if rows, err := queryRows(`
 		SELECT
 			tenant_id,
 			COALESCE(tenant_code, ''),
 			COALESCE(tenant_name, ''),
+			COALESCE(tenant_type, ''),
+			COALESCE(legal_name, ''),
 			COALESCE(brand_name, ''),
 			COALESCE(base_currency_code, 'IDR'),
+			`+sqlBoolExpr("is_active")+`,
 			COALESCE(NULLIF(BTRIM(logo_url), ''), '/syaamil-group-logo.svg'),
 			COALESCE(app_title, ''),
 			COALESCE(app_subtitle, ''),
@@ -36,15 +48,14 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 			COALESCE(NULLIF(BTRIM(default_theme_preset), ''), 'syaamil'),
 			COALESCE(primary_color, '')
 		FROM public.t_org_tenant
-		WHERE `+sqlBoolExpr("is_active")+`
-		ORDER BY tenant_name ASC
-	`); err == nil {
+	`, "tenant_id", "ORDER BY "+sqlBoolExpr("is_active")+" DESC, tenant_name ASC"); err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var t domain.OrgTenantOption
 			if rows.Scan(
 				&t.TenantID, &t.TenantCode, &t.TenantName,
-				&t.BrandName, &t.BaseCurrencyCode, &t.LogoURL,
+				&t.TenantType, &t.LegalName,
+				&t.BrandName, &t.BaseCurrencyCode, &t.IsActive, &t.LogoURL,
 				&t.AppTitle, &t.AppSubtitle,
 				&t.DefaultThemeMode, &t.DefaultThemePreset, &t.PrimaryColor,
 			) == nil {
@@ -53,46 +64,102 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 		}
 	}
 
-	if rows, err := r.pool.Query(ctx, `
-		SELECT entity_id, tenant_id, COALESCE(entity_code, ''), COALESCE(entity_name, '')
+	if rows, err := queryRows(`
+		SELECT
+			entity_id,
+			tenant_id,
+			COALESCE(entity_code, ''),
+			COALESCE(entity_name, ''),
+			COALESCE(legal_name, ''),
+			COALESCE(npwp, ''),
+			COALESCE(alamat, ''),
+			COALESCE(phone, ''),
+			COALESCE(logo_url, ''),
+			COALESCE(base_currency_code, 'IDR'),
+			`+sqlBoolExpr("is_active")+`
 		FROM public.t_org_entity
-		WHERE `+sqlBoolExpr("is_active")+`
-		ORDER BY entity_name ASC
-	`); err == nil {
+	`, "tenant_id", "ORDER BY "+sqlBoolExpr("is_active")+" DESC, entity_name ASC"); err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var e domain.OrgEntityOption
-			if rows.Scan(&e.EntityID, &e.TenantID, &e.EntityCode, &e.EntityName) == nil {
+			if rows.Scan(
+				&e.EntityID, &e.TenantID, &e.EntityCode, &e.EntityName,
+				&e.LegalName, &e.NPWP, &e.Alamat, &e.Phone, &e.LogoURL,
+				&e.BaseCurrencyCode, &e.IsActive,
+			) == nil {
 				res.Entities = append(res.Entities, e)
 			}
 		}
 	}
 
-	if rows, err := r.pool.Query(ctx, `
-		SELECT branch_id, entity_id, COALESCE(branch_code, ''), COALESCE(branch_name, '')
+	if rows, err := queryRows(`
+		SELECT
+			branch_id,
+			COALESCE(tenant_id, 0),
+			entity_id,
+			COALESCE(branch_code, ''),
+			COALESCE(branch_name, ''),
+			COALESCE(branch_type, ''),
+			COALESCE(cost_center_code, ''),
+			`+sqlBoolExpr("is_active")+`
 		FROM public.t_org_branch
-		WHERE `+sqlBoolExpr("is_active")+`
-		ORDER BY branch_name ASC
-	`); err == nil {
+	`, "tenant_id", "ORDER BY "+sqlBoolExpr("is_active")+" DESC, branch_name ASC"); err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var b domain.OrgBranchOption
-			if rows.Scan(&b.BranchID, &b.EntityID, &b.BranchCode, &b.BranchName) == nil {
+			if rows.Scan(
+				&b.BranchID, &b.TenantID, &b.EntityID, &b.BranchCode, &b.BranchName,
+				&b.BranchType, &b.CostCenterCode, &b.IsActive,
+			) == nil {
 				res.Branches = append(res.Branches, b)
 			}
 		}
 	}
 
-	if rows, err := r.pool.Query(ctx, `
-		SELECT outlet_id, branch_id, COALESCE(outlet_code, ''), COALESCE(outlet_name, '')
-		FROM public.t_org_outlet
-		WHERE `+sqlBoolExpr("is_active")+`
-		ORDER BY outlet_name ASC
-	`); err == nil {
+	if rows, err := queryRows(`
+		SELECT
+			o.outlet_id,
+			COALESCE(o.tenant_id, 0),
+			COALESCE(o.entity_id, 0),
+			COALESCE(o.branch_id, 0),
+			o.default_warehouse_id,
+			COALESCE(wh.warehouse_code, ''),
+			COALESCE(o.outlet_code, ''),
+			COALESCE(o.outlet_name, ''),
+			COALESCE(NULLIF(BTRIM(o.outlet_type), ''), 'STORE'),
+			COALESCE(o.alamat, ''),
+			COALESCE(o.kota, ''),
+			COALESCE(o.phone, ''),
+			COALESCE(o.logo_url, ''),
+			`+sqlBoolExpr("o.is_active")+`,
+			`+sqlBoolExpr("o.is_pkp")+`,
+			COALESCE(o.tax_rate, 0)::float8,
+			COALESCE(o.service_charge_rate, 0)::float8,
+			COALESCE(NULLIF(BTRIM(o.rounding_mode), ''), 'NONE'),
+			COALESCE(NULLIF(o.rounding_value, 0), 100),
+			COALESCE(o.is_tax_included, true),
+			COALESCE(o.is_current_event, false),
+			COALESCE(o.receipt_header, ''),
+			COALESCE(o.receipt_header_2, ''),
+			COALESCE(o.receipt_footer, ''),
+			COALESCE(o.receipt_footer_2, ''),
+			`+sqlBoolExpr("o.use_sesi_kasir")+`
+		FROM public.t_org_outlet o
+		LEFT JOIN public.t_inv_warehouse wh ON wh.warehouse_id = o.default_warehouse_id
+	`, "o.tenant_id", "ORDER BY COALESCE(o.is_current_event, false) DESC, "+sqlBoolExpr("o.is_active")+" DESC, o.outlet_name ASC"); err == nil {
 		defer rows.Close()
 		for rows.Next() {
 			var o domain.OrgOutletOption
-			if rows.Scan(&o.OutletID, &o.BranchID, &o.OutletCode, &o.OutletName) == nil {
+			if rows.Scan(
+				&o.OutletID, &o.TenantID, &o.EntityID, &o.BranchID,
+				&o.DefaultWarehouseID, &o.DefaultWarehouseCode,
+				&o.OutletCode, &o.OutletName, &o.OutletType,
+				&o.Alamat, &o.Kota, &o.Phone, &o.LogoURL, &o.IsActive, &o.IsPKP,
+				&o.TaxRate, &o.ServiceChargeRate,
+				&o.RoundingMode, &o.RoundingValue, &o.IsTaxIncluded, &o.IsCurrentEvent,
+				&o.ReceiptHeader, &o.ReceiptHeader2, &o.ReceiptFooter, &o.ReceiptFooter2,
+				&o.UseSesiKasir,
+			) == nil {
 				res.Outlets = append(res.Outlets, o)
 			}
 		}
@@ -109,11 +176,11 @@ func (r *BackofficeRepository) ListUserScopes(ctx context.Context, userID int64)
 			s.tenant_id,
 			COALESCE(t.tenant_name, '-'),
 			s.entity_id,
-			COALESCE(e.entity_name, '- SEMUA ENTITY -'),
+			COALESCE(e.entity_name, 'Semua PT (Holding)'),
 			s.branch_id,
-			COALESCE(b.branch_name, '- SEMUA BRANCH -'),
+			COALESCE(b.branch_name, 'Semua Cabang'),
 			s.outlet_id,
-			COALESCE(o.outlet_name, '- SEMUA OUTLET -'),
+			COALESCE(o.outlet_name, 'Semua Outlet'),
 			s.role_id,
 			COALESCE(rl.role_name, '-')
 		FROM public.t_user_scope s

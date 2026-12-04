@@ -159,3 +159,49 @@ func (r *BackofficeRepository) UpdateTenantLogoURL(ctx context.Context, tenantID
 	}
 	return r.GetTenantBranding(ctx, tenantID, "")
 }
+
+// UpdateEntityLogoURL persists a newly uploaded PT/Entity logo path to public.t_org_entity.
+func (r *BackofficeRepository) UpdateEntityLogoURL(ctx context.Context, entityID int64, logoURL, actor string) (string, error) {
+	if entityID <= 0 {
+		return "", fmt.Errorf("%w: entity_id tidak valid", domain.ErrInvalidInput)
+	}
+	var existingTenant int64
+	if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1`, entityID).Scan(&existingTenant); err != nil {
+		return "", fmt.Errorf("%w: entitas tidak ditemukan", domain.ErrNotFound)
+	}
+	if tf := domain.EffectiveTenantFilter(ctx); tf != nil && existingTenant != *tf {
+		return "", domain.ErrForbidden
+	}
+	cleanURL := strings.TrimSpace(logoURL)
+	if _, err := r.pool.Exec(ctx, `
+		UPDATE public.t_org_entity
+		SET logo_url = NULLIF($2, ''), updated_by = $3, updated_at = NOW()
+		WHERE entity_id = $1
+	`, entityID, cleanURL, truncateString(actor, 50)); err != nil {
+		return "", fmt.Errorf("update entity logo: %w", err)
+	}
+	return cleanURL, nil
+}
+
+// UpdateOutletLogoURL persists a newly uploaded Store/Outlet logo path to public.t_org_outlet.
+func (r *BackofficeRepository) UpdateOutletLogoURL(ctx context.Context, outletID int64, logoURL, actor string) (string, error) {
+	if outletID <= 0 {
+		return "", fmt.Errorf("%w: outlet_id tidak valid", domain.ErrInvalidInput)
+	}
+	var existingTenant int64
+	if err := r.pool.QueryRow(ctx, `SELECT COALESCE(tenant_id, 0) FROM public.t_org_outlet WHERE outlet_id = $1`, outletID).Scan(&existingTenant); err != nil {
+		return "", fmt.Errorf("%w: outlet tidak ditemukan", domain.ErrNotFound)
+	}
+	if tf := domain.EffectiveTenantFilter(ctx); tf != nil && existingTenant > 0 && existingTenant != *tf {
+		return "", domain.ErrForbidden
+	}
+	cleanURL := strings.TrimSpace(logoURL)
+	if _, err := r.pool.Exec(ctx, `
+		UPDATE public.t_org_outlet
+		SET logo_url = NULLIF($2, ''), updated_at = NOW()
+		WHERE outlet_id = $1
+	`, outletID, cleanURL); err != nil {
+		return "", fmt.Errorf("update outlet logo: %w", err)
+	}
+	return cleanURL, nil
+}

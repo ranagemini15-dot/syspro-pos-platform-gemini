@@ -1,6 +1,7 @@
 import type { ClosingReceipt, ReceiptPayload } from '../types/pos';
 import type { HardwareSettingConfig } from './api';
 import { useAuthStore } from '../store/authStore';
+import { useBrandingStore } from '../store/brandingStore';
 import {
   getBluetoothConnectionStatus,
   printBluetoothClosing,
@@ -254,20 +255,29 @@ export async function printReceipt(
   const printMode = options.printMode ?? cached?.print_mode ?? 1;
   const isAutoCut = options.isAutoCut ?? cached?.is_auto_cut ?? true;
   const rawPrintLineCount = options.rawPrintLineCount ?? cached?.raw_print_line_count ?? 4;
-  const rawLogoUrl = options.logoUrl ?? cached?.logo_url ?? '';
+
+  const resolved = resolveReceiptBranding(cached, receipt.logo_url);
+  const rawLogoUrl = (options.logoUrl ?? '').trim() || resolved.logoUrl;
   const logoUrl = getReceiptShowLogo() ? rawLogoUrl : '';
 
-  const resolvedHeaders = resolveReceiptHeaderLines(cached);
   const currentHeaders = Array.isArray(receipt.header_lines) ? receipt.header_lines.filter(Boolean) : [];
+  const currentFooters = Array.isArray(receipt.footer_lines) ? receipt.footer_lines.filter(Boolean) : [];
+  const hasTerminalHeaderOverride = Boolean((cached?.shop_name_header ?? '').trim() || (cached?.shop_address_header ?? '').trim());
+  const hasTerminalFooterOverride = Boolean((cached?.footer_message ?? '').trim());
+
   const effectiveReceipt: ReceiptPayload = {
     ...receipt,
+    logo_url: logoUrl || receipt.logo_url,
     header_lines:
+      hasTerminalHeaderOverride ||
       currentHeaders.length === 0 ||
-        (currentHeaders.length === 1 && currentHeaders[0] === 'SYSPro Point of Sales') ||
-        !(cached?.shop_name_header ?? '').trim() ||
-        !(cached?.shop_address_header ?? '').trim()
-        ? resolvedHeaders
+      (currentHeaders.length === 1 && currentHeaders[0] === 'SYSPro Point of Sales')
+        ? resolved.headerLines
         : currentHeaders,
+    footer_lines:
+      hasTerminalFooterOverride || currentFooters.length === 0
+        ? resolved.footerLines
+        : currentFooters,
   };
 
   const bodyObj = {
@@ -631,61 +641,162 @@ export function setReceiptShowLogo(show: boolean): void {
   }
 }
 
-export function resolveReceiptHeaderLines(hw?: Partial<HardwareSettingConfig> | null): string[] {
-  const state = useAuthStore.getState();
-  const pam = (state.activePameran ?? state.accessiblePameran?.[0] ?? null) as unknown as Record<string, unknown> | null;
-  const out = (state.activeOutlet ?? state.accessibleOutlets?.[0] ?? null) as unknown as Record<string, unknown> | null;
+export interface ResolvedReceiptBranding {
+  logoUrl: string;
+  logoSource: string;
+  shopName: string;
+  shopNameSource: string;
+  addressLines: string[];
+  addressSource: string;
+  legalLine: string;
+  headerLines: string[];
+  footerLines: string[];
+  footerSource: string;
+}
 
-  const pickStr = (obj: Record<string, unknown> | null, keys: string[]): string => {
-    if (!obj) return '';
-    for (const k of keys) {
-      const val = obj[k];
-      if (typeof val === 'string' && val.trim()) return val.trim();
+/**
+ * Canonical Cascading Receipt Branding Resolver:
+ *   1. Printer Nota Override (terminal hardware config, optional)
+ *   2. Store / Outlet SSOT (`t_org_outlet`, auto-synced with `t_pameran`)
+ *   3. Entity / PT (`t_org_entity` — logo PT, alamat PT, & automatic PKP/NPWP legal line)
+ *   4. Tenant / Holding (`t_org_tenant` — fallback terakhir)
+ */
+export function resolveReceiptBranding(
+  hw?: Partial<HardwareSettingConfig> | null,
+  receiptLogoUrl?: string,
+): ResolvedReceiptBranding {
+  const auth = useAuthStore.getState();
+  const tenantBranding = useBrandingStore.getState().branding;
+  const out = auth.activeOutlet ?? auth.accessibleOutlets?.[0] ?? null;
+  const pam = auth.activePameran ?? auth.accessiblePameran?.[0] ?? null;
+
+  let logoUrl = '';
+  let logoSource = 'Belum diatur';
+  if ((hw?.logo_url ?? '').trim()) {
+    logoUrl = (hw?.logo_url ?? '').trim();
+    logoSource = 'Override Printer Nota';
+  } else if ((receiptLogoUrl ?? '').trim()) {
+    logoUrl = (receiptLogoUrl ?? '').trim();
+    logoSource = 'Master Organisasi';
+  } else if ((out?.logo_url ?? '').trim()) {
+    logoUrl = (out?.logo_url ?? '').trim();
+    logoSource = `Logo Store (${out?.outlet_code})`;
+  } else if ((out?.entity_logo_url ?? '').trim()) {
+    logoUrl = (out?.entity_logo_url ?? '').trim();
+    logoSource = `Logo PT (${out?.entity_name || 'Entity'})`;
+  } else if ((out?.tenant_logo_url ?? '').trim()) {
+    logoUrl = (out?.tenant_logo_url ?? '').trim();
+    logoSource = `Logo Holding (${out?.tenant_brand_name || 'Tenant'})`;
+  } else if ((tenantBranding?.logo_url ?? '').trim()) {
+    logoUrl = tenantBranding.logo_url.trim();
+    logoSource = `Logo Holding (${tenantBranding.app_title || tenantBranding.brand_name || 'Tenant'})`;
+  }
+
+  let shopName = '';
+  let shopNameSource = 'Default';
+  if ((hw?.shop_name_header ?? '').trim()) {
+    shopName = (hw?.shop_name_header ?? '').trim();
+    shopNameSource = 'Override Printer Nota';
+  } else if ((out?.receipt_header ?? '').trim()) {
+    shopName = (out?.receipt_header ?? '').trim();
+    shopNameSource = `Outlet (${out?.outlet_code})`;
+  } else if ((out?.outlet_name ?? '').trim()) {
+    shopName = out!.outlet_name.trim();
+    shopNameSource = `Outlet (${out?.outlet_code})`;
+  } else if ((pam?.header_struk_1 ?? '').trim()) {
+    shopName = (pam?.header_struk_1 ?? '').trim();
+    shopNameSource = `Lokasi (${pam?.kode_pameran})`;
+  } else if ((pam?.nama_pameran ?? '').trim()) {
+    shopName = pam!.nama_pameran.trim();
+    shopNameSource = `Lokasi (${pam?.kode_pameran})`;
+  } else if ((out?.entity_name ?? '').trim()) {
+    shopName = out!.entity_name!.trim();
+    shopNameSource = 'Entitas / PT';
+  } else {
+    shopName = (out?.tenant_brand_name || tenantBranding?.brand_name || 'SYAAMIL STORE').trim();
+    shopNameSource = 'Tenant / Holding';
+  }
+
+  const addressLines: string[] = [];
+  let addressSource = 'Belum diatur';
+  const pushUnique = (dst: string[], ln: string) => {
+    const clean = ln.trim();
+    if (clean && !dst.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      dst.push(clean);
     }
-    return '';
   };
 
-  // 1. Nama Toko Header (kosong -> ambil dari Pameran/Toko atau Outlet aktif)
-  const shopName =
-    (hw?.shop_name_header ?? '').trim() ||
-    pickStr(pam, ['header_struk', 'nama_pameran', 'pameran_name', 'store_name']) ||
-    pickStr(out, ['receipt_header', 'outlet_name', 'nama_outlet']) ||
-    'SYAAMIL STORE';
-
-  // 2. Alamat & Telepon (kosong -> ambil dari Pameran/Toko atau Outlet aktif)
-  const rawAddr = (hw?.shop_address_header ?? '').trim();
-  const addrLines: string[] = [];
-
-  if (rawAddr) {
-    for (const ln of rawAddr.split('\n')) {
-      const t = ln.trim();
-      if (t) addrLines.push(t);
-    }
+  const rawHwAddr = (hw?.shop_address_header ?? '').trim();
+  if (rawHwAddr) {
+    addressSource = 'Override Printer Nota';
+    for (const ln of rawHwAddr.split('\n')) pushUnique(addressLines, ln);
   } else {
-    const h2 =
-      pickStr(pam, ['header_struk_2']) ||
-      pickStr(out, ['receipt_header_2']);
-    const street =
-      pickStr(pam, ['alamat', 'address', 'address_line1']) ||
-      pickStr(out, ['address_line1', 'alamat', 'address']);
-    const city =
-      pickStr(pam, ['kota', 'city']) ||
-      pickStr(out, ['city', 'kota']);
-    const phone =
-      pickStr(pam, ['telepon', 'phone', 'no_telp']) ||
-      pickStr(out, ['phone', 'telepon', 'no_telp']);
+    const h2 = (out?.receipt_header_2 ?? '').trim() || (pam?.header_struk_2 ?? '').trim();
+    const street = (out?.alamat ?? '').trim();
+    const city = (out?.kota ?? '').trim();
+    const phone = (out?.phone ?? '').trim();
 
-    if (h2) addrLines.push(h2);
-    if (street) addrLines.push(street);
-    if (city) addrLines.push(city);
-    if (phone) {
-      addrLines.push(phone.toLowerCase().startsWith('telp') ? phone : `Telp: ${phone}`);
+    if (h2 || street || city || phone) {
+      addressSource = out ? `Outlet (${out.outlet_code})` : 'Lokasi Pameran';
+      if (h2) pushUnique(addressLines, h2);
+      if (street) pushUnique(addressLines, street);
+      if (city) pushUnique(addressLines, city);
+      if (phone) pushUnique(addressLines, phone.toLowerCase().startsWith('telp') ? phone : `Telp: ${phone}`);
+    } else if ((out?.entity_alamat ?? '').trim() || (out?.entity_phone ?? '').trim()) {
+      addressSource = `Entitas / PT (${out?.entity_name || 'Entity'})`;
+      if (out?.entity_alamat) pushUnique(addressLines, out.entity_alamat);
+      if (out?.entity_phone) {
+        const ep = out.entity_phone.trim();
+        pushUnique(addressLines, ep.toLowerCase().startsWith('telp') ? ep : `Telp: ${ep}`);
+      }
     }
   }
 
-  const result: string[] = [shopName];
-  for (const line of addrLines) {
-    if (!result.includes(line)) result.push(line);
+  let legalLine = '';
+  if (out?.is_pkp) {
+    const legal = (out.entity_legal_name || out.entity_name || '').trim();
+    const npwp = (out.entity_npwp || '').trim();
+    if (legal && npwp) legalLine = `${legal} • NPWP: ${npwp}`;
+    else if (legal) legalLine = legal;
+    else if (npwp) legalLine = `NPWP: ${npwp}`;
   }
-  return result;
+
+  const headerLines: string[] = [shopName];
+  for (const ln of addressLines) pushUnique(headerLines, ln);
+  if (legalLine) pushUnique(headerLines, legalLine);
+
+  const footerLines: string[] = [];
+  let footerSource = 'Default Sistem';
+  const rawHwFooter = (hw?.footer_message ?? '').trim();
+  if (rawHwFooter) {
+    footerSource = 'Override Printer Nota';
+    for (const ln of rawHwFooter.split('\n')) pushUnique(footerLines, ln);
+  } else {
+    const f1 = (out?.receipt_footer ?? '').trim() || (pam?.footer_struk_1 ?? '').trim();
+    const f2 = (out?.receipt_footer_2 ?? '').trim() || (pam?.footer_struk_2 ?? '').trim();
+    if (f1 || f2) {
+      footerSource = out ? `Outlet (${out.outlet_code})` : 'Lokasi Pameran';
+      if (f1) pushUnique(footerLines, f1);
+      if (f2) pushUnique(footerLines, f2);
+    } else {
+      footerLines.push('Terima kasih telah berbelanja!');
+    }
+  }
+
+  return {
+    logoUrl,
+    logoSource,
+    shopName,
+    shopNameSource,
+    addressLines,
+    addressSource,
+    legalLine,
+    headerLines,
+    footerLines,
+    footerSource,
+  };
+}
+
+export function resolveReceiptHeaderLines(hw?: Partial<HardwareSettingConfig> | null): string[] {
+  return resolveReceiptBranding(hw).headerLines;
 }

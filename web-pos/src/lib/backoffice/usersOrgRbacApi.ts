@@ -5,8 +5,11 @@ export interface OrgTenantOption {
     tenant_id: number;
     tenant_code: string;
     tenant_name: string;
+    tenant_type?: string;
+    legal_name?: string;
     brand_name?: string;
     base_currency_code?: string;
+    is_active?: boolean;
     logo_url?: string;
     app_title?: string;
     app_subtitle?: string;
@@ -33,20 +36,53 @@ export interface OrgEntityOption {
     tenant_id: number;
     entity_code: string;
     entity_name: string;
+    legal_name?: string;
+    npwp?: string;
+    alamat?: string;
+    phone?: string;
+    logo_url?: string;
+    base_currency_code?: string;
+    is_active?: boolean;
 }
 
 export interface OrgBranchOption {
     branch_id: number;
+    tenant_id?: number;
     entity_id: number;
     branch_code: string;
     branch_name: string;
+    branch_type?: string;
+    cost_center_code?: string;
+    is_active?: boolean;
 }
 
 export interface OrgOutletOption {
     outlet_id: number;
+    tenant_id?: number;
+    entity_id?: number;
     branch_id: number;
+    default_warehouse_id?: number | null;
+    default_warehouse_code?: string;
     outlet_code: string;
     outlet_name: string;
+    outlet_type?: string;
+    alamat?: string;
+    kota?: string;
+    phone?: string;
+    logo_url?: string;
+    is_active?: boolean;
+    is_pkp?: boolean;
+    tax_rate?: number;
+    service_charge_rate?: number;
+    rounding_mode?: string;
+    rounding_value?: number;
+    is_tax_included?: boolean;
+    is_current_event?: boolean;
+    receipt_header?: string;
+    receipt_header_2?: string;
+    receipt_footer?: string;
+    receipt_footer_2?: string;
+    use_sesi_kasir?: boolean;
 }
 
 export interface OrgHierarchyResult {
@@ -267,9 +303,28 @@ export const usersOrgRbacApi = {
         entity_name: string;
         legal_name?: string;
         npwp?: string;
+        alamat?: string;
+        phone?: string;
+        logo_url?: string;
         base_currency_code?: string;
         is_active: boolean;
     }) => boFetch<OrgEntityOption>('/api/v1/backoffice/org/entities', { method: 'POST', body: JSON.stringify(payload) }),
+    uploadEntityLogo: (entityId: number, file: File) => {
+        const fd = new FormData();
+        fd.append('logo', file);
+        return boFetch<{ entity_id: number; logo_url: string }>(`/api/v1/backoffice/org/entities/${entityId}/logo`, {
+            method: 'POST',
+            body: fd,
+        });
+    },
+    uploadOutletLogo: (outletId: number, file: File) => {
+        const fd = new FormData();
+        fd.append('logo', file);
+        return boFetch<{ outlet_id: number; logo_url: string }>(`/api/v1/backoffice/outlets/${outletId}/logo`, {
+            method: 'POST',
+            body: fd,
+        });
+    },
     upsertBranch: (payload: {
         branch_id?: number;
         entity_id: number;

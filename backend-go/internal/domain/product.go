@@ -2,8 +2,12 @@ package domain
 
 import "time"
 
-// Product maps to public.t_produk with optional branch stock from public.t_stok_lokasi.
+// Product maps to public.t_produk with optional branch stock from public.t_stok_lokasi
+// and Hierarchical Scope ownership (entity_id = nil -> Semua PT / Holding, non-nil -> Khusus PT).
 type Product struct {
+	TenantID     *int64  `json:"tenant_id,omitempty"`
+	EntityID     *int64  `json:"entity_id,omitempty"`
+	EntityName   string  `json:"entity_name,omitempty"`
 	KodeSuplier  *string `json:"kode_suplier"`
 	KodeProduk   string  `json:"kode_produk"`
 	NamaProduk   string  `json:"nama_produk"`

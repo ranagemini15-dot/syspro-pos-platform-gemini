@@ -14,6 +14,7 @@ import { FormTemplateMaster } from '../../components/templates/FormTemplateMaste
 import { CustomerMasterSection } from '../../components/backoffice/CustomerMasterSection';
 import { EmployeeMasterSection } from '../../components/backoffice/EmployeeMasterSection';
 import { MembershipMasterSection } from '../../components/backoffice/MembershipMasterSection';
+import { EntityScopeBadge, EntityScopeSelector } from '../../components/common/EntityScopeSelector';
 
 type MasterEntityKind = 'pelanggan' | 'kategori' | 'supplier' | 'bank' | 'payment' | 'karyawan' | 'membership';
 
@@ -49,9 +50,14 @@ export function MasterEntitiesPage() {
     setFeedback(null);
   }, [kind]);
 
-  const [katForm, setKatForm] = useState({ id_kategori: 0, nama_kategori: '' });
+  const [katForm, setKatForm] = useState<{ id_kategori: number; entity_id: number | null; nama_kategori: string }>({
+    id_kategori: 0,
+    entity_id: null,
+    nama_kategori: '',
+  });
   const [supForm, setSupForm] = useState<SuplierRow>({
     kode_suplier: '',
+    entity_id: null,
     nama_suplier: '',
     alamat_suplier: '',
     telepon_suplier: '',
@@ -63,6 +69,7 @@ export function MasterEntitiesPage() {
 
   const [bankForm, setBankForm] = useState({
     bank_id: 0,
+    entity_id: null as number | null,
     bank_code: '',
     bank_name: '',
     bank_branch: '',
@@ -164,6 +171,12 @@ export function MasterEntitiesPage() {
         render: (k) => <span className="font-mono font-bold">{k.id_kategori}</span>,
       },
       { key: 'nama_kategori', header: 'Nama Kategori' },
+      {
+        key: 'entity_name',
+        header: 'Cakupan PT',
+        accessor: (k) => k.entity_name || 'Semua PT',
+        render: (k) => <EntityScopeBadge entityName={k.entity_name} />,
+      },
     ];
     return (
       <FormTemplateMaster
@@ -176,11 +189,11 @@ export function MasterEntitiesPage() {
         mode={mode}
         saving={saving}
         onAdd={() => {
-          setKatForm({ id_kategori: 0, nama_kategori: '' });
+          setKatForm({ id_kategori: 0, entity_id: null, nama_kategori: '' });
           setMode('form');
         }}
         onEdit={(k) => {
-          setKatForm({ id_kategori: k.id_kategori, nama_kategori: k.nama_kategori });
+          setKatForm({ id_kategori: k.id_kategori, entity_id: k.entity_id ?? null, nama_kategori: k.nama_kategori });
           setMode('form');
         }}
         onSave={async () => {
@@ -189,6 +202,7 @@ export function MasterEntitiesPage() {
           try {
             await backofficeApi.upsertCategory({
               id_kategori: katForm.id_kategori || undefined,
+              entity_id: katForm.entity_id,
               nama_kategori: katForm.nama_kategori.trim(),
             });
             setFeedback({ type: 'ok', text: `Kategori "${katForm.nama_kategori}" berhasil disimpan.` });
@@ -216,6 +230,10 @@ export function MasterEntitiesPage() {
                 className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
               />
             </div>
+            <EntityScopeSelector
+              value={katForm.entity_id}
+              onChange={(entity_id) => setKatForm((prev) => ({ ...prev, entity_id }))}
+            />
           </div>
         )}
       />
@@ -231,6 +249,12 @@ export function MasterEntitiesPage() {
         render: (s) => <span className="font-mono font-bold">{s.kode_suplier}</span>,
       },
       { key: 'nama_suplier', header: 'Nama Supplier' },
+      {
+        key: 'entity_name',
+        header: 'Cakupan PT',
+        accessor: (s) => s.entity_name || 'Semua PT',
+        render: (s) => <EntityScopeBadge entityName={s.entity_name} />,
+      },
       { key: 'kota_suplier', header: 'Kota', accessor: (s) => s.kota_suplier ?? '-' },
       { key: 'telepon_suplier', header: 'Telepon', accessor: (s) => s.telepon_suplier ?? '-' },
       { key: 'kontak_suplier', header: 'Kontak PIC', accessor: (s) => s.kontak_suplier ?? '-' },
@@ -248,6 +272,7 @@ export function MasterEntitiesPage() {
         onAdd={() => {
           setSupForm({
             kode_suplier: '',
+            entity_id: null,
             nama_suplier: '',
             alamat_suplier: '',
             telepon_suplier: '',
@@ -261,6 +286,7 @@ export function MasterEntitiesPage() {
         onEdit={(s) => {
           setSupForm({
             kode_suplier: s.kode_suplier,
+            entity_id: s.entity_id ?? null,
             nama_suplier: s.nama_suplier,
             alamat_suplier: s.alamat_suplier ?? '',
             telepon_suplier: s.telepon_suplier ?? '',
@@ -349,6 +375,11 @@ export function MasterEntitiesPage() {
                 className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
               />
             </div>
+            <EntityScopeSelector
+              value={supForm.entity_id ?? null}
+              onChange={(entity_id) => setSupForm((prev) => ({ ...prev, entity_id }))}
+              className="md:col-span-2"
+            />
           </div>
         )}
       />
@@ -380,6 +411,12 @@ export function MasterEntitiesPage() {
         render: (b) => <span className="font-mono font-bold">{b.bank_code}</span>,
       },
       { key: 'bank_name', header: 'Nama Bank' },
+      {
+        key: 'entity_name',
+        header: 'Milik PT',
+        accessor: (b) => b.entity_name || 'Semua PT',
+        render: (b) => <EntityScopeBadge entityName={b.entity_name} />,
+      },
       {
         key: 'bank_type',
         header: 'Tipe',
@@ -447,6 +484,7 @@ export function MasterEntitiesPage() {
         onAdd={() => {
           setBankForm({
             bank_id: 0,
+            entity_id: null,
             bank_code: '',
             bank_name: '',
             bank_branch: '',
@@ -466,6 +504,7 @@ export function MasterEntitiesPage() {
         onEdit={(b) => {
           setBankForm({
             bank_id: b.bank_id,
+            entity_id: b.entity_id ?? null,
             bank_code: b.bank_code,
             bank_name: b.bank_name,
             bank_branch: b.bank_branch ?? '',
@@ -510,6 +549,12 @@ export function MasterEntitiesPage() {
         feedbackBanner={banner}
         renderForm={() => (
           <div className="space-y-4 text-xs">
+            <EntityScopeSelector
+              value={bankForm.entity_id}
+              onChange={(entity_id) => setBankForm((prev) => ({ ...prev, entity_id }))}
+              label="Kepemilikan Rekening / QRIS (PT / Entitas)"
+              helperText="Pilih PT pemilik rekening bank/QRIS agar settlement pembayaran tidak tertukar antar PT, atau pilih Semua PT jika rekening bersama."
+            />
             <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/30 p-3.5 space-y-2">
               <div className="font-bold text-indigo-800 dark:text-indigo-300">
                 Pilih Cepat dari Referensi Kode Bank Indonesia (public.t_bank_kode —{' '}

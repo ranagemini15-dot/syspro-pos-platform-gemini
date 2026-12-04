@@ -12,7 +12,7 @@ import {
     Wallet,
     X,
 } from 'lucide-react';
-import type { Pameran } from '../../types/pos';
+import type { Outlet } from '../../types/pos';
 
 export interface StockWarningState {
     kode_produk: string;
@@ -184,9 +184,9 @@ export function MobileToolsSheet({
     userName,
     roleName,
     terminalId,
-    accessiblePameran,
-    activePameranCode,
-    onSelectPameran,
+    accessibleOutlets,
+    activeOutletId,
+    onSelectOutlet,
     hasLastReceipt,
     hasActiveSession,
     heldCount,
@@ -207,9 +207,9 @@ export function MobileToolsSheet({
     userName?: string;
     roleName?: string;
     terminalId: string;
-    accessiblePameran: Pameran[];
-    activePameranCode: string;
-    onSelectPameran: (p: Pameran | null) => void;
+    accessibleOutlets: Outlet[];
+    activeOutletId: number | null;
+    onSelectOutlet: (o: Outlet | null) => void;
     hasLastReceipt: boolean;
     hasActiveSession: boolean;
     heldCount: number;
@@ -246,23 +246,22 @@ export function MobileToolsSheet({
                     </button>
                 </div>
 
-                {accessiblePameran.length > 0 && (
+                {accessibleOutlets.length > 0 && (
                     <div>
                         <label className="block text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400 mb-1">
-                            Lokasi Pameran Aktif
+                            Lokasi Aktif (Outlet / Pameran)
                         </label>
                         <select
-                            value={activePameranCode}
+                            value={activeOutletId ?? ''}
                             onChange={(e) => {
-                                const found = accessiblePameran.find((p) => p.kode_pameran === e.target.value) ?? null;
-                                onSelectPameran(found);
+                                const found = accessibleOutlets.find((o) => String(o.outlet_id) === e.target.value) ?? null;
+                                onSelectOutlet(found);
                             }}
                             className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold"
                         >
-                            <option value="">Tanpa Pameran</option>
-                            {accessiblePameran.map((p) => (
-                                <option key={p.kode_pameran} value={p.kode_pameran}>
-                                    {p.kode_pameran} — {p.nama_pameran}
+                            {accessibleOutlets.map((o) => (
+                                <option key={o.outlet_id} value={o.outlet_id}>
+                                    [{(o.outlet_type || 'STORE').toUpperCase() === 'EXHIBITION' ? 'PAMERAN' : (o.outlet_type || 'STORE').toUpperCase()}] {o.outlet_code} — {o.outlet_name}
                                 </option>
                             ))}
                         </select>

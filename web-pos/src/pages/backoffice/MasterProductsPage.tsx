@@ -24,6 +24,7 @@ import { FormTemplateMaster } from '../../components/templates/FormTemplateMaste
 import { MoneyInput } from '../../components/common/MoneyInput';
 import { ProductImage } from '../../components/common/ProductImage';
 import { ReportGridTab } from '../../components/common/ReportGridTab';
+import { EntityScopeBadge, EntityScopeSelector } from '../../components/common/EntityScopeSelector';
 
 type ProductWithSupplier = Product & {
   kode_suplier?: string;
@@ -64,6 +65,7 @@ export function MasterProductsPage() {
   const [showInactiveSuppliers, setShowInactiveSuppliers] = useState(false);
 
   const [form, setForm] = useState({
+    entity_id: null as number | null,
     kode_produk: '',
     kode_barcode: '',
     kode_isbn: '',
@@ -114,6 +116,7 @@ export function MasterProductsPage() {
   const openNew = () => {
     setFeedback(null);
     setForm({
+      entity_id: null,
       kode_produk: '',
       kode_barcode: '',
       kode_isbn: '',
@@ -138,6 +141,7 @@ export function MasterProductsPage() {
     setFeedback(null);
     setSelectedProduct(p);
     setForm({
+      entity_id: p.entity_id ?? null,
       kode_produk: p.kode_produk,
       kode_barcode: p.kode_barcode ?? '',
       kode_isbn: p.kode_isbn ?? '',
@@ -221,6 +225,7 @@ export function MasterProductsPage() {
     setSaving(true);
     try {
       await backofficeApi.upsertProduct({
+        entity_id: form.entity_id,
         kode_produk: form.kode_produk.trim(),
         kode_barcode: form.kode_barcode.trim(),
         kode_isbn: form.kode_isbn.trim(),
@@ -336,6 +341,12 @@ export function MasterProductsPage() {
       key: 'category',
       header: 'Kategori',
       accessor: (p) => p.category ?? '',
+    },
+    {
+      key: 'entity_name',
+      header: 'Cakupan PT',
+      accessor: (p) => p.entity_name || 'Semua PT',
+      render: (p) => <EntityScopeBadge entityName={p.entity_name} />,
     },
     {
       key: 'nama_suplier',
@@ -614,6 +625,12 @@ export function MasterProductsPage() {
                 className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
               />
             </div>
+
+            <EntityScopeSelector
+              value={form.entity_id}
+              onChange={(entity_id) => setForm((prev) => ({ ...prev, entity_id }))}
+              helperText='Pilih "Semua PT" untuk katalog bersama Holding, atau pilih PT tertentu agar produk ini hanya tampil di kasir PT tersebut.'
+            />
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>

@@ -201,6 +201,9 @@ const sqlActiveStandaloneRuleFilter = `
 `
 
 const productSelectWithStock = `
+	p.tenant_id,
+	p.entity_id,
+	COALESCE(ent.entity_name, ''),
 	p.kode_suplier,
 	p.kode_produk,
 	COALESCE(p.nama_produk, ''),
@@ -339,9 +342,14 @@ func (r *ProductRepository) FindByScanCode(ctx context.Context, code string, kod
 	}
 	branch := strings.TrimSpace(kodeCabang)
 	tenantFilter := domain.EffectiveTenantFilter(ctx)
+	var outletEntityID *int64
+	if branch != "" {
+		outletEntityID = resolveOrgSnapshotByCode(ctx, r.pool, branch).EntityID
+	}
 
 	query := `SELECT ` + productSelectWithStock + `
 		FROM public.t_produk p
+		LEFT JOIN public.t_org_entity ent ON ent.entity_id = p.entity_id
 		LEFT JOIN public.t_stok_lokasi sl
 			ON sl.kode_produk = p.kode_produk
 			AND ($2 <> '' AND LOWER(sl.kode_cabang) = LOWER($2))` + stockPameranJoin + `
@@ -350,9 +358,10 @@ func (r *ProductRepository) FindByScanCode(ctx context.Context, code string, kod
 		  AND BTRIM(p.kode_barcode) <> ''
 		  AND BTRIM(p.kode_barcode) = $1
 		  AND ($3::bigint IS NULL OR p.tenant_id IS NULL OR p.tenant_id = $3)
+		  AND ($4::bigint IS NULL OR p.entity_id IS NULL OR p.entity_id = $4)
 		LIMIT 1`
 
-	prod, err := scanProduct(r.pool.QueryRow(ctx, query, trimmed, branch, tenantFilter))
+	prod, err := scanProduct(r.pool.QueryRow(ctx, query, trimmed, branch, tenantFilter, outletEntityID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrNotFound
@@ -388,6 +397,7 @@ func (r *ProductRepository) FindByKodeProdukBatch(ctx context.Context, codes []s
 	branch := strings.TrimSpace(kodeCabang)
 	query := `SELECT ` + productSelectWithStock + `
 		FROM public.t_produk p
+		LEFT JOIN public.t_org_entity ent ON ent.entity_id = p.entity_id
 		LEFT JOIN public.t_stok_lokasi sl
 			ON sl.kode_produk = p.kode_produk
 			AND ($2 <> '' AND LOWER(sl.kode_cabang) = LOWER($2))` + stockPameranJoin + `
@@ -425,6 +435,11 @@ func (r *ProductRepository) SearchProducts(ctx context.Context, queryStr string,
 	q := strings.TrimSpace(queryStr)
 	cat := strings.TrimSpace(category)
 	branch := strings.TrimSpace(kodeCabang)
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
+	var outletEntityID *int64
+	if branch != "" {
+		outletEntityID = resolveOrgSnapshotByCode(ctx, r.pool, branch).EntityID
+	}
 
 	var (
 		rows pgx.Rows
@@ -437,17 +452,20 @@ func (r *ProductRepository) SearchProducts(ctx context.Context, queryStr string,
 			FROM public.t_produk p
 			WHERE BTRIM(COALESCE(p.status_aktif, 'N')) = 'Y'
 			  AND ($1 = '' OR LOWER(COALESCE(p.category, '')) = LOWER($1))
+			  AND ($5::bigint IS NULL OR p.tenant_id IS NULL OR p.tenant_id = $5)
+			  AND ($6::bigint IS NULL OR p.entity_id IS NULL OR p.entity_id = $6)
 			ORDER BY p.nama_produk ASC, p.kode_produk ASC
 			LIMIT $2 OFFSET $3
 		)
 		SELECT ` + productSelectWithStock + `
 		FROM matched p
+		LEFT JOIN public.t_org_entity ent ON ent.entity_id = p.entity_id
 		LEFT JOIN public.t_stok_lokasi sl
 			ON sl.kode_produk = p.kode_produk
 			AND ($4 <> '' AND LOWER(sl.kode_cabang) = LOWER($4))` + stockPameranJoin + `
 		ORDER BY p.nama_produk ASC, p.kode_produk ASC`
 
-		rows, err = r.pool.Query(ctx, sqlQuery, cat, limit, offset, branch)
+		rows, err = r.pool.Query(ctx, sqlQuery, cat, limit, offset, branch, tenantFilter, outletEntityID)
 	} else {
 		likePattern := "%" + q + "%"
 		sqlQuery := `WITH matched AS (
@@ -463,17 +481,20 @@ func (r *ProductRepository) SearchProducts(ctx context.Context, queryStr string,
 			    OR COALESCE(p.nama_produk, '') ILIKE $2
 			  )
 			  AND ($3 = '' OR LOWER(COALESCE(p.category, '')) = LOWER($3))
+			  AND ($7::bigint IS NULL OR p.tenant_id IS NULL OR p.tenant_id = $7)
+			  AND ($8::bigint IS NULL OR p.entity_id IS NULL OR p.entity_id = $8)
 			ORDER BY _match_rank ASC, p.nama_produk ASC, p.kode_produk ASC
 			LIMIT $4 OFFSET $5
 		)
 		SELECT ` + productSelectWithStock + `
 		FROM matched p
+		LEFT JOIN public.t_org_entity ent ON ent.entity_id = p.entity_id
 		LEFT JOIN public.t_stok_lokasi sl
 			ON sl.kode_produk = p.kode_produk
 			AND ($6 <> '' AND LOWER(sl.kode_cabang) = LOWER($6))` + stockPameranJoin + `
 		ORDER BY p._match_rank ASC, p.nama_produk ASC, p.kode_produk ASC`
 
-		rows, err = r.pool.Query(ctx, sqlQuery, q, likePattern, cat, limit, offset, branch)
+		rows, err = r.pool.Query(ctx, sqlQuery, q, likePattern, cat, limit, offset, branch, tenantFilter, outletEntityID)
 	}
 
 	if err != nil {
@@ -503,6 +524,11 @@ func (r *ProductRepository) ListPromoProducts(ctx context.Context, kodeCabang st
 		limit = 30
 	}
 	branch := strings.TrimSpace(kodeCabang)
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
+	var outletEntityID *int64
+	if branch != "" {
+		outletEntityID = resolveOrgSnapshotByCode(ctx, r.pool, branch).EntityID
+	}
 
 	const hasActivePromoExpr = `EXISTS (
 		SELECT 1
@@ -529,6 +555,8 @@ func (r *ProductRepository) ListPromoProducts(ctx context.Context, kodeCabang st
 			END AS _promo_priority
 		FROM public.t_produk p
 		WHERE BTRIM(COALESCE(p.status_aktif, 'N')) = 'Y'
+		  AND ($3::bigint IS NULL OR p.tenant_id IS NULL OR p.tenant_id = $3)
+		  AND ($4::bigint IS NULL OR p.entity_id IS NULL OR p.entity_id = $4)
 		  AND (
 			COALESCE(p.diskon, 0) > 0
 			OR ` + hasActivePromoExpr + `
@@ -539,12 +567,13 @@ func (r *ProductRepository) ListPromoProducts(ctx context.Context, kodeCabang st
 	)
 	SELECT ` + productSelectWithStock + `
 	FROM promo_items p
+	LEFT JOIN public.t_org_entity ent ON ent.entity_id = p.entity_id
 	LEFT JOIN public.t_stok_lokasi sl
 		ON sl.kode_produk = p.kode_produk
 		AND ($2 <> '' AND LOWER(sl.kode_cabang) = LOWER($2))` + stockPameranJoin + `
 	ORDER BY p._promo_priority ASC, COALESCE(p.diskon, 0) DESC, p.nama_produk ASC`
 
-	rows, err := r.pool.Query(ctx, sqlQuery, limit, branch)
+	rows, err := r.pool.Query(ctx, sqlQuery, limit, branch, tenantFilter, outletEntityID)
 	if err != nil {
 		return nil, fmt.Errorf("list promo products: %w", err)
 	}
@@ -728,6 +757,9 @@ func (r *ProductRepository) FindCustomerByCode(ctx context.Context, custKode str
 func scanProduct(scanner interface{ Scan(dest ...any) error }) (domain.Product, error) {
 	var p domain.Product
 	err := scanner.Scan(
+		&p.TenantID,
+		&p.EntityID,
+		&p.EntityName,
 		&p.KodeSuplier,
 		&p.KodeProduk,
 		&p.NamaProduk,

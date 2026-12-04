@@ -3,11 +3,15 @@ import { boFetch } from './client';
 
 export interface KategoriRow {
     id_kategori: number;
+    entity_id?: number | null;
+    entity_name?: string;
     nama_kategori: string;
 }
 
 export interface SuplierRow {
     kode_suplier: string;
+    entity_id?: number | null;
+    entity_name?: string;
     nama_suplier: string;
     alamat_suplier?: string | null;
     telepon_suplier?: string | null;
@@ -19,6 +23,9 @@ export interface SuplierRow {
 
 export interface BankRow {
     bank_id: number;
+    tenant_id?: number | null;
+    entity_id?: number | null;
+    entity_name?: string;
     bank_code: string;
     bank_name: string;
     bank_branch?: string | null;
@@ -198,6 +205,7 @@ export const inventoryMasterApi = {
         boFetch<{ kode_barcode: string; format: string }>('/api/v1/backoffice/products/next-barcode'),
 
     upsertProduct: (payload: {
+        entity_id?: number | null;
         kode_produk: string;
         kode_barcode?: string;
         kode_isbn?: string;
@@ -256,15 +264,26 @@ export const inventoryMasterApi = {
     listOutlets: () => boFetch<{ items: Outlet[]; count: number }>('/api/v1/backoffice/outlets'),
     upsertOutlet: (payload: {
         outlet_id?: number;
+        branch_id?: number;
         outlet_code: string;
         outlet_name: string;
         outlet_type?: string;
+        alamat?: string;
+        kota?: string;
+        phone?: string;
+        logo_url?: string;
         is_active: boolean;
         is_pkp: boolean;
         tax_rate: number;
         service_charge_rate: number;
+        rounding_mode?: string;
+        rounding_value?: number;
+        is_tax_included?: boolean;
+        is_current_event?: boolean;
         receipt_header?: string;
+        receipt_header_2?: string;
         receipt_footer?: string;
+        receipt_footer_2?: string;
         use_sesi_kasir: boolean;
     }) =>
         boFetch<Outlet>('/api/v1/backoffice/outlets', {
@@ -288,7 +307,7 @@ export const inventoryMasterApi = {
     }) => boFetch<Customer>('/api/v1/backoffice/customers', { method: 'POST', body: JSON.stringify(payload) }),
 
     listCategories: () => boFetch<{ items: KategoriRow[]; count: number }>('/api/v1/backoffice/categories'),
-    upsertCategory: (payload: { id_kategori?: number; nama_kategori: string }) =>
+    upsertCategory: (payload: { id_kategori?: number; entity_id?: number | null; nama_kategori: string }) =>
         boFetch<KategoriRow>('/api/v1/backoffice/categories', { method: 'POST', body: JSON.stringify(payload) }),
 
     listSuppliers: () => boFetch<{ items: SuplierRow[]; count: number }>('/api/v1/backoffice/suppliers'),
@@ -305,6 +324,7 @@ export const inventoryMasterApi = {
         ),
     upsertBank: (payload: {
         bank_id?: number;
+        entity_id?: number | null;
         bank_code: string;
         bank_name: string;
         bank_branch?: string;

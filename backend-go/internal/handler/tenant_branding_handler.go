@@ -89,6 +89,40 @@ func (h *BackofficeHandler) UpdateTenantBranding(c *gin.Context) {
 	respondOK(c, updated)
 }
 
+func saveBrandingLogoFile(c *gin.Context, prefix string, id int64) (string, bool) {
+	fileHeader, err := c.FormFile("logo")
+	if err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_FILE", "file logo (field 'logo') wajib dipilih")
+		return "", false
+	}
+	if fileHeader.Size <= 0 || fileHeader.Size > 2*1024*1024 {
+		respondError(c, http.StatusBadRequest, "FILE_TOO_LARGE", "ukuran file logo maksimal 2 MB")
+		return "", false
+	}
+
+	ext := strings.ToLower(filepath.Ext(fileHeader.Filename))
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".webp", ".svg":
+	default:
+		respondError(c, http.StatusBadRequest, "UNSUPPORTED_TYPE", "format logo harus PNG, JPG, WEBP, atau SVG")
+		return "", false
+	}
+
+	uploadDir := filepath.Join("uploads", "branding")
+	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+		respondError(c, http.StatusInternalServerError, "UPLOAD_DIR_ERROR", "gagal membuat folder uploads/branding")
+		return "", false
+	}
+
+	filename := fmt.Sprintf("%s_%d_%d%s", prefix, id, time.Now().UnixMilli(), ext)
+	dstPath := filepath.Join(uploadDir, filename)
+	if err := c.SaveUploadedFile(fileHeader, dstPath); err != nil {
+		respondError(c, http.StatusInternalServerError, "UPLOAD_SAVE_ERROR", "gagal menyimpan file logo")
+		return "", false
+	}
+	return "/uploads/branding/" + filename, true
+}
+
 // UploadTenantLogo handles POST /api/v1/backoffice/org/tenants/:id/logo (multipart field "logo").
 func (h *BackofficeHandler) UploadTenantLogo(c *gin.Context) {
 	tenantID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
@@ -101,42 +135,64 @@ func (h *BackofficeHandler) UploadTenantLogo(c *gin.Context) {
 		return
 	}
 
-	fileHeader, err := c.FormFile("logo")
-	if err != nil {
-		respondError(c, http.StatusBadRequest, "INVALID_FILE", "file logo (field 'logo') wajib dipilih")
+	publicURL, ok := saveBrandingLogoFile(c, "tenant", tenantID)
+	if !ok {
 		return
 	}
-	if fileHeader.Size <= 0 || fileHeader.Size > 2*1024*1024 {
-		respondError(c, http.StatusBadRequest, "FILE_TOO_LARGE", "ukuran file logo maksimal 2 MB")
-		return
-	}
-
-	ext := strings.ToLower(filepath.Ext(fileHeader.Filename))
-	switch ext {
-	case ".png", ".jpg", ".jpeg", ".webp", ".svg":
-	default:
-		respondError(c, http.StatusBadRequest, "UNSUPPORTED_TYPE", "format logo harus PNG, JPG, WEBP, atau SVG")
-		return
-	}
-
-	uploadDir := filepath.Join("uploads", "branding")
-	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
-		respondError(c, http.StatusInternalServerError, "UPLOAD_DIR_ERROR", "gagal membuat folder uploads/branding")
-		return
-	}
-
-	filename := fmt.Sprintf("tenant_%d_%d%s", tenantID, time.Now().UnixMilli(), ext)
-	dstPath := filepath.Join(uploadDir, filename)
-	if err := c.SaveUploadedFile(fileHeader, dstPath); err != nil {
-		respondError(c, http.StatusInternalServerError, "UPLOAD_SAVE_ERROR", "gagal menyimpan file logo tenant")
-		return
-	}
-
-	publicURL := "/uploads/branding/" + filename
 	updated, err := h.repo.UpdateTenantLogoURL(c.Request.Context(), tenantID, publicURL, actor)
 	if err != nil {
 		handleDomainError(c, err)
 		return
 	}
 	respondOK(c, updated)
+}
+
+// UploadEntityLogo handles POST /api/v1/backoffice/org/entities/:id/logo (multipart field "logo").
+func (h *BackofficeHandler) UploadEntityLogo(c *gin.Context) {
+	entityID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || entityID <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "entity_id tidak valid")
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "system"
+	if claims != nil {
+		actor = claims.UserName
+	}
+
+	publicURL, ok := saveBrandingLogoFile(c, "entity", entityID)
+	if !ok {
+		return
+	}
+	savedURL, err := h.repo.UpdateEntityLogoURL(c.Request.Context(), entityID, publicURL, actor)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"entity_id": entityID, "logo_url": savedURL})
+}
+
+// UploadOutletLogo handles POST /api/v1/backoffice/outlets/:id/logo (multipart field "logo").
+func (h *BackofficeHandler) UploadOutletLogo(c *gin.Context) {
+	outletID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || outletID <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "outlet_id tidak valid")
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "system"
+	if claims != nil {
+		actor = claims.UserName
+	}
+
+	publicURL, ok := saveBrandingLogoFile(c, "outlet", outletID)
+	if !ok {
+		return
+	}
+	savedURL, err := h.repo.UpdateOutletLogoURL(c.Request.Context(), outletID, publicURL, actor)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"outlet_id": outletID, "logo_url": savedURL})
 }

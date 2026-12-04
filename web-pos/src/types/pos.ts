@@ -63,14 +63,35 @@ export interface MenuAccess {
 
 export interface Outlet {
   outlet_id: number;
+  tenant_id?: number | null;
+  entity_id?: number | null;
   branch_id: number | null;
+  default_warehouse_id?: number | null;
+  default_warehouse_code?: string;
+  entity_name?: string;
+  entity_legal_name?: string;
+  entity_npwp?: string;
+  entity_alamat?: string;
+  entity_phone?: string;
+  entity_logo_url?: string;
+  tenant_brand_name?: string;
+  tenant_logo_url?: string;
+  branch_name?: string;
   outlet_code: string;
   outlet_name: string;
   outlet_type: string | null;
+  alamat?: string | null;
+  kota?: string | null;
+  phone?: string | null;
+  logo_url?: string;
   is_active: boolean;
   is_pkp: boolean;
   tax_rate: number;
   service_charge_rate: number;
+  rounding_mode?: string;
+  rounding_value?: number;
+  is_tax_included?: boolean;
+  is_current_event?: boolean;
   receipt_header: string | null;
   receipt_header_2: string | null;
   receipt_footer: string | null;
@@ -81,6 +102,8 @@ export interface Outlet {
 export interface Pameran {
   kode_pameran: string;
   pameran_id: number | null;
+  tenant_id?: number | null;
+  outlet_id?: number | null;
   nama_pameran: string;
   is_current_event: boolean;
   tax_rate: number;
@@ -198,6 +221,9 @@ export interface CloseSessionResult {
 }
 
 export interface Product {
+  tenant_id?: number | null;
+  entity_id?: number | null;
+  entity_name?: string;
   kode_produk: string;
   nama_produk: string;
   kode_isbn: string | null;
@@ -445,6 +471,7 @@ export interface ReceiptPayload {
   cashier_name: string;
   kode_pameran?: string | null;
   currency_symbol: string;
+  logo_url?: string;
   header_lines: string[];
   footer_lines: string[];
   customer_code?: string | null;

@@ -120,13 +120,23 @@ export function CashierTopBar({
                             const found = accessibleOutlets.find((o) => String(o.outlet_id) === e.target.value) ?? null;
                             onSelectOutlet(found);
                         }}
-                        className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-400 max-w-[135px] sm:max-w-[200px] truncate"
+                        title={
+                            activeOutlet
+                                ? [activeOutlet.entity_name, activeOutlet.branch_name, `${activeOutlet.outlet_code} — ${activeOutlet.outlet_name}`]
+                                      .filter(Boolean)
+                                      .join(' › ')
+                                : 'Pilih Lokasi Outlet / Pameran'
+                        }
+                        className="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-400 max-w-[155px] sm:max-w-[240px] truncate"
                     >
-                        {accessibleOutlets.map((o) => (
-                            <option key={o.outlet_id} value={o.outlet_id}>
-                                {o.outlet_code} — {o.outlet_name}
-                            </option>
-                        ))}
+                        {accessibleOutlets.map((o) => {
+                            const tag = (o.outlet_type || 'STORE').toUpperCase() === 'EXHIBITION' ? 'PAMERAN' : (o.outlet_type || 'STORE').toUpperCase();
+                            return (
+                                <option key={o.outlet_id} value={o.outlet_id}>
+                                    [{tag}] {o.outlet_code} — {o.outlet_name}
+                                </option>
+                            );
+                        })}
                     </select>
                 )}
             </div>

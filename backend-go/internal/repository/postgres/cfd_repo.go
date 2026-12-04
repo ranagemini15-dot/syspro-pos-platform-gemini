@@ -690,20 +690,45 @@ func (r *BackofficeRepository) SubmitCFDFeedback(ctx context.Context, in domain.
 	out.Comment = comment
 
 	if kode != "" {
+		var fbTenant, fbEntity, fbBranch, fbOutlet *int64
+		var tID, eID, bID, oID int64
+		if err := r.pool.QueryRow(ctx, `
+			SELECT COALESCE(tenant_id, 0), COALESCE(entity_id, 0), COALESCE(branch_id, 0), COALESCE(outlet_id, 0)
+			FROM public.t_penjualan_master
+			WHERE kode_penjualan = $1
+			LIMIT 1
+		`, kode).Scan(&tID, &eID, &bID, &oID); err == nil {
+			if tID > 0 {
+				fbTenant = &tID
+			}
+			if eID > 0 {
+				fbEntity = &eID
+			}
+			if bID > 0 {
+				fbBranch = &bID
+			}
+			if oID > 0 {
+				fbOutlet = &oID
+			}
+		}
+		if fbTenant == nil {
+			v := effectiveWriteTenantID(ctx)
+			fbTenant = &v
+		}
 		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_cfd_feedback (kode_penjualan, terminal_id, rating, comment, created_at)
-			VALUES ($1, NULLIF($2, ''), $3, NULLIF($4, ''), NOW())
+			INSERT INTO public.t_cfd_feedback (kode_penjualan, terminal_id, tenant_id, entity_id, branch_id, outlet_id, rating, comment, created_at)
+			VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6, $7, NULLIF($8, ''), NOW())
 			ON CONFLICT (kode_penjualan) WHERE kode_penjualan IS NOT NULL AND kode_penjualan <> ''
 			DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, created_at = NOW()
 			RETURNING id, TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI')
-		`, kode, term, in.Rating, comment).Scan(&out.ID, &out.CreatedAt)
+		`, kode, term, fbTenant, fbEntity, fbBranch, fbOutlet, in.Rating, comment).Scan(&out.ID, &out.CreatedAt)
 		return &out, err
 	}
 	err := r.pool.QueryRow(ctx, `
-		INSERT INTO public.t_cfd_feedback (terminal_id, rating, comment, created_at)
-		VALUES (NULLIF($1, ''), $2, NULLIF($3, ''), NOW())
+		INSERT INTO public.t_cfd_feedback (terminal_id, tenant_id, rating, comment, created_at)
+		VALUES (NULLIF($1, ''), $2, $3, NULLIF($4, ''), NOW())
 		RETURNING id, TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI')
-	`, term, in.Rating, comment).Scan(&out.ID, &out.CreatedAt)
+	`, term, effectiveWriteTenantID(ctx), in.Rating, comment).Scan(&out.ID, &out.CreatedAt)
 	return &out, err
 }
 

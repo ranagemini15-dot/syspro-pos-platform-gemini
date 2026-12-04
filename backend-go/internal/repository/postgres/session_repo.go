@@ -104,13 +104,19 @@ func (r *SessionRepository) OpenSession(ctx context.Context, userID int64, kodeC
 		if err != nil {
 			return fmt.Errorf("insert cashier session: %w", err)
 		}
-		if tenantWriteID := domain.EffectiveTenantWriteID(ctx); tenantWriteID != nil {
-			if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_sesi_tenant`); spErr == nil {
-				if _, uErr := tx.Exec(ctx, `UPDATE public.t_sesi_kasir SET tenant_id = $2 WHERE id_sesi = $1`, created.IDSesi, *tenantWriteID); uErr != nil {
-					_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sesi_tenant`)
-				}
-				_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sesi_tenant`)
+		snap := resolveOrgSnapshotByCode(ctx, tx, branchCode)
+		if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_sesi_org`); spErr == nil {
+			if _, uErr := tx.Exec(ctx, `
+				UPDATE public.t_sesi_kasir
+				SET tenant_id = COALESCE($2, tenant_id),
+				    entity_id = COALESCE($3, entity_id),
+				    branch_id = COALESCE($4, branch_id),
+				    outlet_id = COALESCE($5, outlet_id)
+				WHERE id_sesi = $1
+			`, created.IDSesi, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID); uErr != nil {
+				_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sesi_org`)
 			}
+			_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sesi_org`)
 		}
 		return nil
 	})
@@ -275,15 +281,18 @@ func (r *SessionRepository) RecordCashFlow(
 		}
 	}
 	ref := fmt.Sprintf("SESI-%d", sessionID)
+	snap := resolveOrgSnapshotByCode(ctx, r.pool, kodeCabang)
 	var row domain.ShiftCashFlowRow
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO public.t_arus_kas (
-			tanggal, kode_cabang, jenis_transaksi, kategori, jumlah, keterangan, no_referensi
+			tanggal, kode_cabang, tenant_id, entity_id, branch_id, outlet_id,
+			jenis_transaksi, kategori, jumlah, keterangan, no_referensi
 		)
-		VALUES (NOW(), $1, $2, $3, $4, NULLIF($5, ''), $6)
+		VALUES (NOW(), $1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10)
 		RETURNING id_arus, tanggal, COALESCE(kode_cabang, ''), COALESCE(jenis_transaksi, ''),
 		          COALESCE(kategori, ''), COALESCE(jumlah, 0)::float8, COALESCE(keterangan, ''), COALESCE(no_referensi, '')
-	`, strings.TrimSpace(kodeCabang), j, truncateString(cat, 50), roundCurrency(jumlah), strings.TrimSpace(keterangan), ref).Scan(
+	`, strings.TrimSpace(kodeCabang), snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID,
+		j, truncateString(cat, 50), roundCurrency(jumlah), strings.TrimSpace(keterangan), ref).Scan(
 		&row.IDArus, &row.Tanggal, &row.KodeCabang, &row.JenisTransaksi,
 		&row.Kategori, &row.Jumlah, &row.Keterangan, &row.NoReferensi,
 	)

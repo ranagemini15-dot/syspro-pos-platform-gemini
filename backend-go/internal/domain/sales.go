@@ -129,6 +129,7 @@ type ReceiptPayload struct {
 	CashierName      string               `json:"cashier_name"`
 	KodePameran      *string              `json:"kode_pameran,omitempty"`
 	CurrencySymbol   string               `json:"currency_symbol"`
+	LogoURL          string               `json:"logo_url,omitempty"`
 	HeaderLines      []string             `json:"header_lines"`
 	FooterLines      []string             `json:"footer_lines"`
 	CustomerCode     *string              `json:"customer_code,omitempty"`

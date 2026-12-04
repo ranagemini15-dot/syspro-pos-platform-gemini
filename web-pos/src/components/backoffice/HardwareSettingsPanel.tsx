@@ -24,7 +24,7 @@ import {
   listLocalBridgePrinters,
   getReceiptShowLogo,
   printReceipt,
-  resolveReceiptHeaderLines,
+  resolveReceiptBranding,
   setReceiptShowLogo,
 } from '../../lib/printBridge';
 import { useAuthStore } from '../../store/authStore';
@@ -127,8 +127,8 @@ function createDefaultHardware(terminalId: string): HardwareSettingConfig {
     is_auto_cut: true,
     is_auto_print: true,
     raw_print_line_count: 4,
-    footer_message: 'Terima kasih telah berbelanja!',
-    shop_name_header: 'SYAAMIL STORE',
+    footer_message: '',
+    shop_name_header: '',
     shop_address_header: '',
     logo_url: '',
     label_printer_name: '',
@@ -207,8 +207,9 @@ export function HardwareSettingsPanel() {
 
   const installedPrinters = printersQ.data?.printers ?? [];
   const printerSource = printersQ.data?.source ?? '';
-  const effectiveLogoSrc = localLogoPreview || resolveLogoUrl(hwDraft.logo_url);
-  const resolvedPreviewHeaders = resolveReceiptHeaderLines(hwDraft);
+  const resolvedBranding = resolveReceiptBranding(hwDraft);
+  const effectiveLogoSrc = localLogoPreview || resolveLogoUrl(resolvedBranding.logoUrl);
+  const resolvedPreviewHeaders = resolvedBranding.headerLines;
 
   const checkLocalBridgeStatus = async (autoRefreshDrivers = false) => {
     const candidates = getPrintBridgeCandidates();
@@ -375,7 +376,7 @@ export function HardwareSettingsPanel() {
         cashier_name: 'TEST HARDWARE',
         currency_symbol: 'Rp',
         header_lines: resolvedPreviewHeaders,
-        footer_lines: [hwDraft.footer_message || 'Terima kasih telah berbelanja!'],
+        footer_lines: resolvedBranding.footerLines,
         customer_name: 'Pelanggan Uji Coba',
         items: [
           {
@@ -907,20 +908,47 @@ export function HardwareSettingsPanel() {
                 </div>
               </div>
 
-              {/* Group B: Identitas Toko & Logo pada Nota */}
+              {/* Group B: Override Identitas Toko & Logo pada Nota (Cascading Inheritance) */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 shadow-sm">
-                <div>
-                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    Identitas Toko &amp; Logo pada Nota (Printer Kasir)
-                  </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Logo, nama toko, alamat, dan pesan footer di bawah ini dicetak langsung pada header &amp; footer struk belanja kasir.
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      Identitas &amp; Logo Struk — Override Opsional per Terminal
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Kosongkan kolom di bawah agar struk <strong>otomatis mewarisi</strong> dari hierarki organisasi:
+                      <span className="font-semibold text-slate-700 dark:text-slate-200"> Outlet/Store → Entitas/PT → Holding/Tenant</span>.
+                      Isi hanya jika terminal ini memerlukan teks/logo khusus sementara.
+                    </p>
+                  </div>
+                  {(hwDraft.logo_url || hwDraft.shop_name_header || hwDraft.shop_address_header || hwDraft.footer_message) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalLogoPreview('');
+                        setHwDraft((p) => ({
+                          ...p,
+                          logo_url: '',
+                          shop_name_header: '',
+                          shop_address_header: '',
+                          footer_message: '',
+                        }));
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 px-3 py-1.5 text-[11px] font-bold shrink-0"
+                    >
+                      <RefreshCw className="h-3 w-3" /> Ikuti Master Organisasi
+                    </button>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-start">
                   <div className="space-y-2">
-                    <label className="font-semibold text-slate-600 dark:text-slate-300 block">Logo Nota</label>
+                    <div className="flex items-center justify-between gap-1">
+                      <label className="font-semibold text-slate-600 dark:text-slate-300 block">Logo Nota</label>
+                      <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 truncate max-w-[140px]">
+                        {hwDraft.logo_url ? 'Override' : resolvedBranding.logoSource}
+                      </span>
+                    </div>
                     <div className="h-28 w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-center overflow-hidden p-2">
                       {effectiveLogoSrc ? (
                         <img src={effectiveLogoSrc} alt="Logo Nota" className="max-h-full max-w-full object-contain" />
@@ -943,16 +971,16 @@ export function HardwareSettingsPanel() {
                         className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 text-white py-1.5 font-semibold"
                       >
                         <ImagePlus className="h-3.5 w-3.5" />
-                        {uploadingLogo ? 'Mengunggah...' : 'Pilih Logo'}
+                        {uploadingLogo ? 'Mengunggah...' : 'Override Logo'}
                       </button>
-                      {effectiveLogoSrc && (
+                      {(hwDraft.logo_url || localLogoPreview) && (
                         <button
                           type="button"
                           onClick={() => {
                             setLocalLogoPreview('');
                             setHwDraft((p) => ({ ...p, logo_url: '' }));
                           }}
-                          title="Hapus Logo"
+                          title="Hapus Override (Kembali Warisi Logo Store/PT/Holding)"
                           className="rounded-lg border border-rose-200 dark:border-rose-800 px-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -976,31 +1004,46 @@ export function HardwareSettingsPanel() {
 
                   <div className="md:col-span-2 space-y-3">
                     <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300">Nama Toko Header Nota (`shop_name_header`)</label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="font-semibold text-slate-600 dark:text-slate-300">Override Nama Toko Header (Opsional)</label>
+                        <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                          Aktif: {resolvedBranding.shopNameSource}
+                        </span>
+                      </div>
                       <input
                         value={hwDraft.shop_name_header}
                         onChange={(e) => setHwDraft((p) => ({ ...p, shop_name_header: e.target.value }))}
-                        placeholder="Kosongkan untuk otomatis pakai nama Pameran / Outlet aktif"
+                        placeholder={`Kosong = otomatis pakai "${resolvedBranding.shopName}"`}
                         className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-bold"
                       />
                     </div>
                     <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300">Alamat &amp; Telepon Toko pada Nota (`shop_address_header`)</label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="font-semibold text-slate-600 dark:text-slate-300">Override Alamat &amp; Telepon Nota (Opsional)</label>
+                        <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                          Aktif: {resolvedBranding.addressSource}
+                        </span>
+                      </div>
                       <textarea
                         rows={2}
                         value={hwDraft.shop_address_header}
                         onChange={(e) => setHwDraft((p) => ({ ...p, shop_address_header: e.target.value }))}
-                        placeholder="Kosongkan untuk otomatis pakai alamat & telepon Pameran / Outlet aktif"
+                        placeholder="Kosong = otomatis warisi alamat & telepon dari Master Outlet (→ PT jika kosong)"
                         className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                       />
                     </div>
                     <div>
-                      <label className="font-semibold text-slate-600 dark:text-slate-300">Pesan Footer Nota (`footer_message`)</label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="font-semibold text-slate-600 dark:text-slate-300">Override Pesan Footer Nota (Opsional)</label>
+                        <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                          Aktif: {resolvedBranding.footerSource}
+                        </span>
+                      </div>
                       <textarea
                         rows={2}
                         value={hwDraft.footer_message}
                         onChange={(e) => setHwDraft((p) => ({ ...p, footer_message: e.target.value }))}
-                        placeholder="Terima kasih telah berbelanja! Barang yang sudah dibeli tidak dapat ditukar."
+                        placeholder={`Kosong = otomatis warisi "${resolvedBranding.footerLines[0] ?? 'Terima kasih telah berbelanja!'}"`}
                         className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                       />
                     </div>
@@ -1036,9 +1079,14 @@ export function HardwareSettingsPanel() {
                       className="mx-auto max-h-14 max-w-[160px] object-contain mb-1.5"
                     />
                   )}
-                  <div className="font-bold text-xs uppercase">{hwDraft.shop_name_header || 'SYAAMIL STORE'}</div>
-                  {hwDraft.shop_address_header && (
-                    <div className="text-[10px] text-slate-600 whitespace-pre-line">{hwDraft.shop_address_header}</div>
+                  <div className="font-bold text-xs uppercase">{resolvedBranding.shopName}</div>
+                  {resolvedBranding.addressLines.map((ln, idx) => (
+                    <div key={idx} className="text-[10px] text-slate-600 whitespace-pre-line">
+                      {ln}
+                    </div>
+                  ))}
+                  {resolvedBranding.legalLine && (
+                    <div className="text-[9px] text-slate-500">{resolvedBranding.legalLine}</div>
                   )}
                 </div>
                 <div className="border-t border-dashed border-slate-400 my-2.5" />
@@ -1069,7 +1117,7 @@ export function HardwareSettingsPanel() {
                 </div>
                 <div className="border-t border-dashed border-slate-400 my-2.5" />
                 <div className="text-center text-[10px] text-slate-700 whitespace-pre-line">
-                  {hwDraft.footer_message || 'Terima kasih telah berbelanja!'}
+                  {resolvedBranding.footerLines.join('\n')}
                 </div>
               </div>
             </div>

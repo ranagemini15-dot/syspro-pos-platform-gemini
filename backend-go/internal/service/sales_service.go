@@ -503,7 +503,9 @@ func (s *SalesService) VoidSale(
 	}, nil
 }
 
-// GetReceipt builds a structured receipt payload enriched with outlet/pameran header & footer lines.
+// GetReceipt builds a structured receipt payload using Cascading Org Branding:
+// Store/Outlet (t_org_outlet) -> Entity/PT (t_org_entity) -> Tenant/Holding (t_org_tenant),
+// with fallback to legacy t_pameran rows and automatic PKP legal/NPWP line.
 func (s *SalesService) GetReceipt(ctx context.Context, kodePenjualan string, kodeCabang string) (*domain.ReceiptPayload, error) {
 	sale, err := s.salesRepo.GetSaleByCode(ctx, kodePenjualan)
 	if err != nil {
@@ -511,23 +513,79 @@ func (s *SalesService) GetReceipt(ctx context.Context, kodePenjualan string, kod
 	}
 
 	currency := "Rp"
-	headers := make([]string, 0, 2)
+	logoURL := ""
+	headers := make([]string, 0, 5)
 	footers := make([]string, 0, 2)
+
+	lookupCode := strings.TrimSpace(kodeCabang)
+	if sale.Master.KodePameran != nil && strings.TrimSpace(*sale.Master.KodePameran) != "" {
+		lookupCode = strings.TrimSpace(*sale.Master.KodePameran)
+	}
+
+	var outlet *domain.Outlet
+	if s.outletRepo != nil && lookupCode != "" {
+		if o, err := s.outletRepo.FindByCodeOrID(ctx, lookupCode, nil); err == nil && o != nil {
+			outlet = o
+		}
+	}
+
+	if outlet != nil {
+		// 1. Logo cascade: Store -> Entity/PT -> Tenant/Holding
+		logoURL = firstNonEmpty(outlet.LogoURL, outlet.EntityLogoURL, outlet.TenantLogoURL)
+
+		// 2. Shop name header cascade: Outlet receipt_header -> Outlet name -> Entity name -> Tenant brand
+		headerTitle := firstNonEmpty(ptrStr(outlet.ReceiptHeader), outlet.OutletName, outlet.EntityName, outlet.TenantBrandName)
+		if headerTitle != "" {
+			headers = appendUniqueLine(headers, headerTitle)
+		}
+
+		// 3. Address / phone cascade: Outlet receipt_header_2 / alamat + kota + phone -> Entity alamat + phone
+		if h2 := ptrStr(outlet.ReceiptHeader2); h2 != "" {
+			headers = appendUniqueLine(headers, h2)
+		}
+		if addr := ptrStr(outlet.Alamat); addr != "" {
+			headers = appendUniqueLine(headers, addr)
+		} else if len(headers) <= 1 && strings.TrimSpace(outlet.EntityAlamat) != "" {
+			headers = appendUniqueLine(headers, strings.TrimSpace(outlet.EntityAlamat))
+		}
+		if city := ptrStr(outlet.Kota); city != "" {
+			headers = appendUniqueLine(headers, city)
+		}
+		phone := firstNonEmpty(ptrStr(outlet.Phone), outlet.EntityPhone)
+		if phone != "" {
+			if !strings.HasPrefix(strings.ToLower(phone), "telp") {
+				phone = "Telp: " + phone
+			}
+			headers = appendUniqueLine(headers, phone)
+		}
+
+		// 4. Automatic legal entity + NPWP line when outlet is PKP
+		if outlet.IsPKP {
+			legal := firstNonEmpty(outlet.EntityLegalName, outlet.EntityName)
+			npwp := strings.TrimSpace(outlet.EntityNPWP)
+			if legal != "" && npwp != "" {
+				headers = appendUniqueLine(headers, fmt.Sprintf("%s • NPWP: %s", legal, npwp))
+			} else if legal != "" {
+				headers = appendUniqueLine(headers, legal)
+			} else if npwp != "" {
+				headers = appendUniqueLine(headers, "NPWP: "+npwp)
+			}
+		}
+
+		footers = appendNonEmpty(footers, outlet.ReceiptFooter, outlet.ReceiptFooter2)
+	}
 
 	if sale.Master.KodePameran != nil && s.pameranRepo != nil {
 		if p, err := s.pameranRepo.FindByKodePameran(ctx, *sale.Master.KodePameran); err == nil && p != nil {
 			if p.CurrencySymbol != nil && strings.TrimSpace(*p.CurrencySymbol) != "" {
 				currency = strings.TrimSpace(*p.CurrencySymbol)
 			}
-			headers = appendNonEmpty(headers, p.HeaderStruk1, p.HeaderStruk2)
-			footers = appendNonEmpty(footers, p.FooterStruk1, p.FooterStruk2)
-		}
-	}
-
-	if len(headers) == 0 && s.outletRepo != nil && strings.TrimSpace(kodeCabang) != "" {
-		if o, err := s.outletRepo.FindByCodeOrID(ctx, kodeCabang, nil); err == nil && o != nil {
-			headers = appendNonEmpty(headers, o.ReceiptHeader, o.ReceiptHeader2)
-			footers = appendNonEmpty(footers, o.ReceiptFooter, o.ReceiptFooter2)
+			if len(headers) == 0 {
+				headers = appendNonEmpty(headers, p.HeaderStruk1, p.HeaderStruk2)
+			}
+			if len(footers) == 0 {
+				footers = appendNonEmpty(footers, p.FooterStruk1, p.FooterStruk2)
+			}
 		}
 	}
 
@@ -539,6 +597,7 @@ func (s *SalesService) GetReceipt(ctx context.Context, kodePenjualan string, kod
 		CashierName:      sale.Master.UserEntry,
 		KodePameran:      sale.Master.KodePameran,
 		CurrencySymbol:   currency,
+		LogoURL:          logoURL,
 		HeaderLines:      headers,
 		FooterLines:      footers,
 		CustomerCode:     sale.Master.CustKode,
@@ -553,6 +612,35 @@ func (s *SalesService) GetReceipt(ctx context.Context, kodePenjualan string, kod
 		UangDiterima:     sale.Master.Uang,
 		Kembalian:        sale.Master.Kembalian,
 	}, nil
+}
+
+func ptrStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return strings.TrimSpace(*p)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if t := strings.TrimSpace(v); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func appendUniqueLine(dst []string, line string) []string {
+	clean := strings.TrimSpace(line)
+	if clean == "" {
+		return dst
+	}
+	for _, existing := range dst {
+		if strings.EqualFold(strings.TrimSpace(existing), clean) {
+			return dst
+		}
+	}
+	return append(dst, clean)
 }
 
 func appendNonEmpty(dst []string, ptrs ...*string) []string {

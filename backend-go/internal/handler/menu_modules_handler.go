@@ -240,7 +240,7 @@ func (h *BackofficeHandler) UpsertCategory(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
 		return
 	}
-	res, err := h.repo.UpsertCategory(c.Request.Context(), req.IDKategori, req.NamaKategori)
+	res, err := h.repo.UpsertCategory(c.Request.Context(), req.IDKategori, req.NamaKategori, req.EntityID)
 	if err != nil {
 		handleDomainError(c, err)
 		return

@@ -18,6 +18,8 @@ Kamu adalah **Senior Systems Analyst & Principal Full-Stack Engineer** untuk pro
 
 Sebelum mengerjakan modul tertentu, baca dokumen kategori yang relevan di `docs/`:
 * **Arsitektur, Skema PostgreSQL & Migrasi:** `docs/01-architecture/system-blueprint-and-migration.md`
+* **Arsitektur Organisasi Multi-Tenant (Tenant → Entity → Branch → Outlet SSOT):** `docs/01-architecture/multi-tenant-organization-architecture.md`
+* **Cetak Biru Database Multi-Tenant ERP, POS & SCM (WMS/Procurement/Inter-Company/GL Outbox):** `docs/01-architecture/erp-pos-scm-database-blueprint.md`
 * **Struktur Modul Hasil Dekomposisi Fase 4:** `docs/01-architecture/modular-refactoring-history.md`
 * **Integrasi HRIS, Dual-Track User & Master PIC (`t_sales`):** `docs/01-architecture/hris-dual-track-users-and-pic-architecture.md`
 * **Kontrak Endpoint REST API & WebSocket:** `docs/02-api-integrations/pos-and-backoffice-api.md`

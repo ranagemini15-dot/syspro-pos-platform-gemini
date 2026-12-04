@@ -155,13 +155,54 @@ func (r *SalesRepository) CreateFinalSale(ctx context.Context, params domain.Sav
 			}
 		}
 
-		// Stamp tenant_id from authenticated JWT context for strict multi-tenant isolation
-		if tenantWriteID := domain.EffectiveTenantWriteID(ctx); tenantWriteID != nil {
-			if _, err := tx.Exec(ctx, `SAVEPOINT sp_sale_tenant`); err == nil {
-				if _, uErr := tx.Exec(ctx, `UPDATE public.t_penjualan_master SET tenant_id = $2 WHERE kode_penjualan = $1`, invoiceNo, *tenantWriteID); uErr != nil {
-					_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sale_tenant`)
+		// Stamp (tenant_id, entity_id, branch_id, outlet_id) hierarchy snapshot from SSOT t_org_outlet (fallback JWT tenant_id)
+		{
+			var snapTenantID, snapEntityID, snapBranchID, snapOutletID *int64
+			if tw := domain.EffectiveTenantWriteID(ctx); tw != nil && *tw > 0 {
+				v := *tw
+				snapTenantID = &v
+			}
+			lookupCode := strings.TrimSpace(params.KodePameran)
+			if lookupCode == "" {
+				lookupCode = strings.TrimSpace(params.KodeCabang)
+			}
+			if lookupCode != "" {
+				var oTenant, oEntity, oBranch, oOutlet int64
+				if err := tx.QueryRow(ctx, `
+					SELECT COALESCE(o.tenant_id, 0), COALESCE(o.entity_id, b.entity_id, 0), COALESCE(o.branch_id, 0), o.outlet_id
+					FROM public.t_org_outlet o
+					LEFT JOIN public.t_org_branch b ON b.branch_id = o.branch_id
+					WHERE LOWER(BTRIM(o.outlet_code)) = LOWER(BTRIM($1))
+					LIMIT 1
+				`, lookupCode).Scan(&oTenant, &oEntity, &oBranch, &oOutlet); err == nil {
+					if oTenant > 0 {
+						snapTenantID = &oTenant
+					}
+					if oEntity > 0 {
+						snapEntityID = &oEntity
+					}
+					if oBranch > 0 {
+						snapBranchID = &oBranch
+					}
+					if oOutlet > 0 {
+						snapOutletID = &oOutlet
+					}
 				}
-				_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sale_tenant`)
+			}
+			if snapTenantID != nil || snapOutletID != nil {
+				if _, err := tx.Exec(ctx, `SAVEPOINT sp_sale_org_snap`); err == nil {
+					if _, uErr := tx.Exec(ctx, `
+						UPDATE public.t_penjualan_master
+						SET tenant_id = COALESCE($2, tenant_id),
+						    entity_id = COALESCE($3, entity_id),
+						    branch_id = COALESCE($4, branch_id),
+						    outlet_id = COALESCE($5, outlet_id)
+						WHERE kode_penjualan = $1
+					`, invoiceNo, snapTenantID, snapEntityID, snapBranchID, snapOutletID); uErr != nil {
+						_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sale_org_snap`)
+					}
+					_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sale_org_snap`)
+				}
 			}
 		}
 

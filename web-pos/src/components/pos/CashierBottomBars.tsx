@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Clock, CreditCard, LayoutGrid, Monitor, Printer, ShoppingCart, Users } from 'lucide-react';
+import { Clock, CreditCard, LayoutGrid, MapPin, Monitor, Printer, ShoppingCart, Users } from 'lucide-react';
 import { formatCurrency } from '../../lib/format';
 import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
 import { getPrintBridgeCandidates } from '../../lib/printBridge';
-import type { Pameran } from '../../types/pos';
+import type { Outlet } from '../../types/pos';
 
 export type CashierMobileTab = 'keranjang' | 'katalog' | 'detail';
 
@@ -112,18 +112,14 @@ export function CashierMobileBottomBar({
 
 export function CashierShortcutFooter({
     nowClock,
-    accessiblePameran,
-    activePameran,
-    onSelectPameran,
+    activeOutlet,
     onOpenCustomerDisplay,
     onResetCart,
     showBackofficeShortcut = false,
     onNavigateBackoffice,
 }: {
     nowClock: Date;
-    accessiblePameran: Pameran[];
-    activePameran: Pameran | null;
-    onSelectPameran: (pameran: Pameran | null) => void;
+    activeOutlet: Outlet | null;
     onOpenCustomerDisplay: () => void;
     onResetCart: () => void;
     showBackofficeShortcut?: boolean;
@@ -218,23 +214,22 @@ export function CashierShortcutFooter({
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
-                {accessiblePameran.length > 0 && (
-                    <select
-                        value={activePameran?.kode_pameran ?? ''}
-                        onChange={(e) => {
-                            const found = accessiblePameran.find((p) => p.kode_pameran === e.target.value) ?? null;
-                            onSelectPameran(found);
-                        }}
-                        title="Pilih Lokasi Pameran Aktif"
-                        className="rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500 max-w-[230px] truncate"
+                {activeOutlet && (
+                    <span
+                        title={[activeOutlet.entity_name, activeOutlet.branch_name, `${activeOutlet.outlet_code} — ${activeOutlet.outlet_name}`]
+                            .filter(Boolean)
+                            .join(' › ')}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-white/80 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 max-w-[260px] truncate"
                     >
-                        <option value="">Tanpa Pameran</option>
-                        {accessiblePameran.map((p) => (
-                            <option key={p.kode_pameran} value={p.kode_pameran}>
-                                Pameran: {p.kode_pameran} — {p.nama_pameran}
-                            </option>
-                        ))}
-                    </select>
+                        <MapPin className="h-3 w-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span className="uppercase text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 shrink-0">
+                            {(activeOutlet.outlet_type || 'STORE').toUpperCase() === 'EXHIBITION' ? 'PAMERAN' : activeOutlet.outlet_type || 'STORE'}
+                        </span>
+                        <span className="truncate">
+                            {activeOutlet.branch_name ? `${activeOutlet.branch_name} • ` : ''}
+                            {activeOutlet.outlet_code}
+                        </span>
+                    </span>
                 )}
 
                 <span

@@ -78,6 +78,8 @@ func resolvePameranIDTx(ctx context.Context, tx pgx.Tx, kodePameran string, fall
 func adjustStockTx(ctx context.Context, tx pgx.Tx, kodeCabang, kodePameran, noTransaksi, kodeProduk string, delta float64, keterangan string) error {
 	deltaInt := int(delta)
 
+	snap := resolveOrgSnapshotByCode(ctx, tx, kodeCabang)
+
 	var currentQty int
 	err := tx.QueryRow(ctx, `
 		SELECT COALESCE(qty_fisik, 0)
@@ -88,9 +90,9 @@ func adjustStockTx(ctx context.Context, tx pgx.Tx, kodeCabang, kodePameran, noTr
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			if _, insErr := tx.Exec(ctx, `
-				INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked)
-				VALUES ($1, $2, $3, 0)
-			`, kodeCabang, kodeProduk, deltaInt); insErr != nil {
+				INSERT INTO public.t_stok_lokasi (kode_cabang, kode_produk, qty_fisik, qty_booked, tenant_id, entity_id, branch_id, outlet_id)
+				VALUES ($1, $2, $3, 0, $4, $5, $6, $7)
+			`, kodeCabang, kodeProduk, deltaInt, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID); insErr != nil {
 				return fmt.Errorf("insert t_stok_lokasi (%s/%s): %w", kodeCabang, kodeProduk, insErr)
 			}
 		} else {
@@ -99,9 +101,13 @@ func adjustStockTx(ctx context.Context, tx pgx.Tx, kodeCabang, kodePameran, noTr
 	} else {
 		if _, updErr := tx.Exec(ctx, `
 			UPDATE public.t_stok_lokasi
-			SET qty_fisik = COALESCE(qty_fisik, 0) + $3
+			SET qty_fisik = COALESCE(qty_fisik, 0) + $3,
+			    tenant_id = COALESCE(tenant_id, $4),
+			    entity_id = COALESCE(entity_id, $5),
+			    branch_id = COALESCE(branch_id, $6),
+			    outlet_id = COALESCE(outlet_id, $7)
 			WHERE kode_cabang = $1 AND kode_produk = $2
-		`, kodeCabang, kodeProduk, deltaInt); updErr != nil {
+		`, kodeCabang, kodeProduk, deltaInt, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID); updErr != nil {
 			return fmt.Errorf("update t_stok_lokasi (%s/%s): %w", kodeCabang, kodeProduk, updErr)
 		}
 	}
@@ -113,12 +119,16 @@ func adjustStockTx(ctx context.Context, tx pgx.Tx, kodeCabang, kodePameran, noTr
 			tanggal,
 			no_transaksi,
 			kode_pameran,
+			tenant_id,
+			entity_id,
+			branch_id,
+			outlet_id,
 			kode_produk,
 			jumlah,
 			keterangan
 		)
-		VALUES ($1::uuid, NOW(), $2, NULLIF($3, ''), $4, $5, $6)
-	`, historiOID, noTransaksi, strings.TrimSpace(kodePameran), kodeProduk, delta, truncateString(keterangan, 100)); err != nil {
+		VALUES ($1::uuid, NOW(), $2, NULLIF($3, ''), $4, $5, $6, $7, $8, $9, $10)
+	`, historiOID, noTransaksi, strings.TrimSpace(kodePameran), snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID, kodeProduk, delta, truncateString(keterangan, 100)); err != nil {
 		return fmt.Errorf("insert t_stok_histori (%s): %w", kodeProduk, err)
 	}
 

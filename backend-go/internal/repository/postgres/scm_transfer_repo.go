@@ -597,15 +597,15 @@ func (r *BackofficeRepository) ListSupplierStockSalesReport(ctx context.Context,
 		sales_agg AS (
 			SELECT ps.kode_suplier,
 			       COALESCE(SUM(d.jumlah), 0)::float8 AS qty_sold,
-			       COALESCE(SUM(d.jumlah * d.harga_jual), 0)::float8 AS omzet_kotor,
-			       COALESCE(SUM(COALESCE(d.diskon_rp, 0)), 0)::float8 AS diskon_item,
-			       COALESCE(SUM(COALESCE(d.total, d.jumlah * d.harga_jual - COALESCE(d.diskon_rp, 0))), 0)::float8 AS omzet_bersih,
-			       COALESCE(SUM(d.jumlah * COALESCE(NULLIF(d.hpp, 0), ps.hpp, 0)), 0)::float8 AS total_hpp
+			       COALESCE(SUM(d.jumlah * COALESCE(d.harga, 0)), 0)::float8 AS omzet_kotor,
+			       COALESCE(SUM(d.jumlah * COALESCE(d.diskon_angka, 0)), 0)::float8 AS diskon_item,
+			       COALESCE(SUM(COALESCE(d.total, d.jumlah * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))), 0)::float8 AS omzet_bersih,
+			       COALESCE(SUM(d.jumlah * COALESCE(ps.hpp, 0)), 0)::float8 AS total_hpp
 			FROM public.t_penjualan_detail d
 			JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 			JOIN prod_scope ps ON ps.kode_produk = d.kode_produk
-			WHERE m.tgl_transaksi::date BETWEEN $4::date AND $5::date
-			  AND COALESCE(UPPER(m.status), '') NOT IN ('VOID','CANCELLED','BATAL')
+			WHERE m.tanggal BETWEEN $4::date AND $5::date
+			  AND COALESCE(m.status, 'N') = 'N'
 			  AND ($1::bigint IS NULL OR m.tenant_id = $1::bigint)
 			  AND ($2::bigint IS NULL OR m.entity_id = $2::bigint)
 			  AND ($3::bigint IS NULL OR m.warehouse_id = $3::bigint)
@@ -684,11 +684,12 @@ func (r *BackofficeRepository) ListSupplierStockSalesReport(ctx context.Context,
 	return out, rows.Err()
 }
 
-// GetSupplierStockSalesDetails returns per-SKU breakdown of GRN, POS Sales, and Current Stock for a Supplier.
+// GetSupplierStockSalesDetails returns per-SKU breakdown of GRN, POS Sales, status_pajak, disc_avg, and Current Stock.
+// Pass kodeSuplier = "" or "ALL" to export across all suppliers for the active filter.
 func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context, kodeSuplier string, f domain.SupplierStockSalesFilter) ([]domain.SupplierStockSalesProductRow, error) {
 	sup := strings.TrimSpace(kodeSuplier)
-	if sup == "" {
-		return nil, fmt.Errorf("%w: kode_suplier wajib diisi", domain.ErrInvalidInput)
+	if strings.EqualFold(sup, "ALL") {
+		sup = ""
 	}
 	startDate := strings.TrimSpace(f.StartDate)
 	endDate := strings.TrimSpace(f.EndDate)
@@ -709,15 +710,33 @@ func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context,
 	if f.WarehouseID != nil && *f.WarehouseID > 0 {
 		whArg = *f.WarehouseID
 	}
+	pameranArg := strings.TrimSpace(f.KodePameran)
+	multiSups := make([]string, 0, len(f.KodeSupliers))
+	for _, s := range f.KodeSupliers {
+		if v := strings.ToLower(strings.TrimSpace(s)); v != "" {
+			multiSups = append(multiSups, v)
+		}
+	}
+	if len(multiSups) == 0 && sup != "" {
+		multiSups = append(multiSups, strings.ToLower(sup))
+	}
 
 	query := `
 		WITH prod AS (
-			SELECT p.kode_produk, COALESCE(p.nama_produk, p.kode_produk) AS nama_produk,
+			SELECT
+			       COALESCE(NULLIF(BTRIM(p.kode_suplier), ''), 'UNASSIGNED') AS kode_suplier,
+			       COALESCE(s.nama_suplier, p.nama_suplier, 'Tanpa Supplier') AS nama_suplier,
+			       COALESCE(NULLIF(BTRIM(p.status_pajak), ''), 'E') AS status_pajak,
+			       p.kode_produk,
+			       COALESCE(p.nama_produk, p.kode_produk) AS nama_produk,
 			       COALESCE(p.kode_barcode, '') AS kode_barcode,
 			       COALESCE(p.harga, 0)::float8 AS harga_jual,
 			       COALESCE(p.hpp, 0)::float8 AS hpp
 			FROM public.t_produk p
-			WHERE COALESCE(NULLIF(BTRIM(p.kode_suplier), ''), 'UNASSIGNED') = $1
+			LEFT JOIN public.t_suplier s ON s.kode_suplier = p.kode_suplier
+			WHERE (cardinality($1::text[]) = 0
+			       OR LOWER(COALESCE(NULLIF(BTRIM(p.kode_suplier), ''), 'unassigned')) = ANY($1::text[])
+			       OR ('non-supplier' = ANY($1::text[]) AND NULLIF(BTRIM(COALESCE(p.kode_suplier, '')), '') IS NULL))
 			  AND ($2::bigint IS NULL OR p.tenant_id = $2::bigint)
 			  AND ($3::bigint IS NULL OR p.entity_id IS NULL OR p.entity_id = $3::bigint)
 		),
@@ -737,15 +756,17 @@ func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context,
 		sales_p AS (
 			SELECT d.kode_produk,
 			       COALESCE(SUM(d.jumlah), 0)::float8 AS qty_sold,
-			       COALESCE(SUM(COALESCE(d.total, d.jumlah * d.harga_jual - COALESCE(d.diskon_rp, 0))), 0)::float8 AS omzet_bersih,
-			       COALESCE(SUM(d.jumlah * COALESCE(d.hpp, 0)), 0)::float8 AS total_hpp
+			       COALESCE(SUM(d.jumlah * COALESCE(d.harga, 0)), 0)::float8 AS omzet_kotor,
+			       COALESCE(SUM(d.jumlah * COALESCE(d.diskon_angka, 0)), 0)::float8 AS diskon_item,
+			       COALESCE(SUM(COALESCE(d.total, d.jumlah * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))), 0)::float8 AS omzet_bersih
 			FROM public.t_penjualan_detail d
 			JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
-			WHERE m.tgl_transaksi::date BETWEEN $5::date AND $6::date
-			  AND COALESCE(UPPER(m.status), '') NOT IN ('VOID','CANCELLED','BATAL')
+			WHERE m.tanggal BETWEEN $5::date AND $6::date
+			  AND COALESCE(m.status, 'N') = 'N'
 			  AND ($2::bigint IS NULL OR m.tenant_id = $2::bigint)
 			  AND ($3::bigint IS NULL OR m.entity_id = $3::bigint)
 			  AND ($4::bigint IS NULL OR m.warehouse_id = $4::bigint)
+			  AND ($7 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($7))
 			GROUP BY 1
 		),
 		stock_p AS (
@@ -754,22 +775,28 @@ func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context,
 			WHERE ($2::bigint IS NULL OR sl.tenant_id = $2::bigint)
 			  AND ($3::bigint IS NULL OR sl.entity_id = $3::bigint)
 			  AND ($4::bigint IS NULL OR sl.warehouse_id = $4::bigint)
+			  AND ($7 = '' OR LOWER(COALESCE(sl.kode_cabang, '')) = LOWER($7))
 			GROUP BY 1
 		)
 		SELECT
+			p.kode_suplier, p.nama_suplier, p.status_pajak,
 			p.kode_produk, p.nama_produk, p.kode_barcode, p.harga_jual, p.hpp,
 			COALESCE(g.qty_grn, 0)::float8, COALESCE(g.val_grn, 0)::float8,
-			COALESCE(s.qty_sold, 0)::float8, COALESCE(s.omzet_bersih, 0)::float8,
-			CASE WHEN COALESCE(s.total_hpp, 0) > 0 THEN s.total_hpp ELSE COALESCE(s.qty_sold, 0) * p.hpp END,
+			COALESCE(s.qty_sold, 0)::float8,
+			COALESCE(s.omzet_kotor, 0)::float8,
+			COALESCE(s.diskon_item, 0)::float8,
+			COALESCE(s.omzet_bersih, 0)::float8,
+			(COALESCE(s.qty_sold, 0) * p.hpp)::float8,
 			COALESCE(st.qty_stock, 0)::float8,
 			(COALESCE(st.qty_stock, 0) * p.hpp)::float8
 		FROM prod p
 		LEFT JOIN grn_p g ON g.kode_produk = p.kode_produk
 		LEFT JOIN sales_p s ON s.kode_produk = p.kode_produk
 		LEFT JOIN stock_p st ON st.kode_produk = p.kode_produk
-		ORDER BY COALESCE(s.omzet_bersih, 0) DESC, COALESCE(st.qty_stock, 0) DESC, p.nama_produk ASC`
+		WHERE ($8 = FALSE OR COALESCE(s.qty_sold, 0) > 0)
+		ORDER BY p.status_pajak ASC, COALESCE(s.omzet_bersih, 0) DESC, p.kode_produk ASC`
 
-	rows, err := r.pool.Query(ctx, query, sup, tenantArg, entityArg, whArg, startDate, endDate)
+	rows, err := r.pool.Query(ctx, query, multiSups, tenantArg, entityArg, whArg, startDate, endDate, pameranArg, f.OnlySold)
 	if err != nil {
 		return nil, err
 	}
@@ -779,12 +806,21 @@ func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context,
 	for rows.Next() {
 		var rRow domain.SupplierStockSalesProductRow
 		if err := rows.Scan(
+			&rRow.KodeSuplier, &rRow.NamaSuplier, &rRow.StatusPajak,
 			&rRow.KodeProduk, &rRow.NamaProduk, &rRow.KodeBarcode, &rRow.HargaJual, &rRow.HPP,
 			&rRow.QtyDiterimaGRN, &rRow.NilaiDiterimaGRN,
-			&rRow.QtyTerjual, &rRow.OmzetBersih, &rRow.TotalHPP,
+			&rRow.QtyTerjual, &rRow.OmzetKotor, &rRow.DiskonItem, &rRow.OmzetBersih, &rRow.TotalHPP,
 			&rRow.StokSaatIni, &rRow.NilaiStokSaatIni,
 		); err != nil {
 			return nil, err
+		}
+		// Compute exact average discount percentage (0..100) so ERP import (disc_avg / 100) matches omzet_bersih
+		if rRow.OmzetKotor > 0 {
+			discTotal := rRow.OmzetKotor - rRow.OmzetBersih
+			if discTotal < 0 {
+				discTotal = 0
+			}
+			rRow.DiscAvg = (discTotal / rRow.OmzetKotor) * 100
 		}
 		out = append(out, rRow)
 	}

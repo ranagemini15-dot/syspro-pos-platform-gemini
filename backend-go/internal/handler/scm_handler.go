@@ -84,6 +84,72 @@ func (h *BackofficeHandler) UpdatePurchaseOrderStatus(c *gin.Context) {
 	respondOK(c, po)
 }
 
+// --- Inventory Requests (Store Replenishment & Event/Exhibition Support) ---
+
+func (h *BackofficeHandler) ListInventoryRequests(c *gin.Context) {
+	items, err := h.repo.ListInventoryRequests(
+		c.Request.Context(),
+		c.Query("status"),
+		c.Query("request_type"),
+		parseOptionalInt64Query(c, "warehouse_id"),
+		c.Query("q"),
+	)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"items": items, "count": len(items)})
+}
+
+func (h *BackofficeHandler) GetInventoryRequest(c *gin.Context) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "request_id tidak valid")
+		return
+	}
+	ir, err := h.repo.GetInventoryRequest(c.Request.Context(), id)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, ir)
+}
+
+func (h *BackofficeHandler) CreateInventoryRequest(c *gin.Context) {
+	var req domain.InventoryRequestCreateInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+		return
+	}
+	ir, err := h.repo.CreateInventoryRequest(c.Request.Context(), req, scmActor(c))
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, ir)
+}
+
+func (h *BackofficeHandler) UpdateInventoryRequestStatus(c *gin.Context) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "request_id tidak valid")
+		return
+	}
+	var req struct {
+		Status string `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+		return
+	}
+	ir, err := h.repo.UpdateInventoryRequestStatus(c.Request.Context(), id, req.Status, scmActor(c))
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, ir)
+}
+
 // --- Goods Receipts (GRN) ---
 
 func (h *BackofficeHandler) ListGoodsReceipts(c *gin.Context) {
@@ -224,15 +290,40 @@ func (h *BackofficeHandler) ListSupplierStockSalesReport(c *gin.Context) {
 
 func (h *BackofficeHandler) GetSupplierStockSalesDetails(c *gin.Context) {
 	sup := strings.TrimSpace(c.Param("kode_suplier"))
-	if sup == "" {
-		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "kode_suplier wajib diisi")
-		return
-	}
+	onlySold := strings.EqualFold(strings.TrimSpace(c.Query("only_sold")), "true") || strings.TrimSpace(c.Query("only_sold")) == "1"
 	items, err := h.repo.GetSupplierStockSalesDetails(c.Request.Context(), sup, domain.SupplierStockSalesFilter{
 		StartDate:   c.Query("tgl_awal"),
 		EndDate:     c.Query("tgl_akhir"),
 		EntityID:    parseOptionalInt64Query(c, "entity_id"),
 		WarehouseID: parseOptionalInt64Query(c, "warehouse_id"),
+		KodePameran: c.Query("kode_pameran"),
+		OnlySold:    onlySold,
+	})
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"items": items, "count": len(items)})
+}
+
+func (h *BackofficeHandler) ExportSupplierStockSalesItems(c *gin.Context) {
+	onlySold := !strings.EqualFold(strings.TrimSpace(c.Query("only_sold")), "false")
+	var multiSups []string
+	if raw := strings.TrimSpace(c.Query("kode_supliers")); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				multiSups = append(multiSups, p)
+			}
+		}
+	}
+	items, err := h.repo.GetSupplierStockSalesDetails(c.Request.Context(), c.Query("kode_suplier"), domain.SupplierStockSalesFilter{
+		StartDate:    c.Query("tgl_awal"),
+		EndDate:      c.Query("tgl_akhir"),
+		EntityID:     parseOptionalInt64Query(c, "entity_id"),
+		WarehouseID:  parseOptionalInt64Query(c, "warehouse_id"),
+		KodePameran:  c.Query("kode_pameran"),
+		KodeSupliers: multiSups,
+		OnlySold:     onlySold,
 	})
 	if err != nil {
 		handleDomainError(c, err)

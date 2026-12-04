@@ -1,8 +1,15 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRightLeft, Building2, CheckCircle2, Eye, Plus, Send, Trash2, X } from 'lucide-react';
+import { ArrowRightLeft, Building2, CheckCircle2, Eye, Plus, Printer, Send, Trash2, X } from 'lucide-react';
 import { backofficeApi, type StockTransfer, type WarehouseItem } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import type { PrintableDocument } from '../../common/PrintDocumentViewer';
+import { useBrandingStore } from '../../../store/brandingStore';
+import { buildStockTransferPrintableDoc } from './scmPrintDocs';
+
+const PrintDocumentViewer = lazy(() =>
+  import('../../common/PrintDocumentViewer').then((m) => ({ default: m.PrintDocumentViewer })),
+);
 
 interface SCMTransferTabProps {
   warehouses: WarehouseItem[];
@@ -28,7 +35,23 @@ export function SCMTransferTab({ warehouses }: SCMTransferTabProps) {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const branding = useBrandingStore((s) => s.branding);
+  const { data: org } = useQuery({
+    queryKey: ['bo-org-hierarchy'],
+    queryFn: backofficeApi.orgHierarchy,
+    staleTime: 60_000,
+  });
+
+  const handlePrintTransfer = async (id: number) => {
+    try {
+      const full = await backofficeApi.getStockTransfer(id);
+      setPrintDocs([buildStockTransferPrintableDoc(full, { org, branding, warehouses })]);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Gagal memuat surat jalan transfer');
+    }
+  };
 
   const [fromWhId, setFromWhId] = useState<number>(warehouses[0]?.warehouse_id ?? 0);
   const [toWhId, setToWhId] = useState<number>(warehouses[1]?.warehouse_id ?? 0);
@@ -371,9 +394,18 @@ export function SCMTransferTab({ warehouses }: SCMTransferTabProps) {
                       <button
                         type="button"
                         onClick={() => setSelectedId(tr.transfer_id)}
+                        title="Lihat Detail"
                         className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                       >
                         <Eye className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handlePrintTransfer(tr.transfer_id)}
+                        title="Cetak Surat Jalan Transfer Stok"
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+                      >
+                        <Printer className="h-3 w-3" /> Surat Jalan
                       </button>
                       {tr.status === 'DRAFT' && (
                         <button
@@ -410,9 +442,18 @@ export function SCMTransferTab({ warehouses }: SCMTransferTabProps) {
             <div className="font-bold text-xs">
               Detail Transfer: <span className="font-mono text-sky-600">{trDetail.transfer_no}</span> ({trDetail.from_warehouse_name} → {trDetail.to_warehouse_name})
             </div>
-            <button type="button" onClick={() => setSelectedId(null)} className="text-slate-400 hover:text-slate-700">
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPrintDocs([buildStockTransferPrintableDoc(trDetail, { org, branding, warehouses })])}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-700"
+              >
+                <Printer className="h-3 w-3" /> Cetak Surat Jalan
+              </button>
+              <button type="button" onClick={() => setSelectedId(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full text-xs divide-y divide-slate-100 dark:divide-slate-800">
@@ -439,6 +480,17 @@ export function SCMTransferTab({ warehouses }: SCMTransferTabProps) {
             </table>
           </div>
         </div>
+      )}
+
+      {printDocs && (
+        <Suspense fallback={null}>
+          <PrintDocumentViewer
+            open={Boolean(printDocs)}
+            documents={printDocs}
+            defaultPaper="A4_PORTRAIT"
+            onClose={() => setPrintDocs(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

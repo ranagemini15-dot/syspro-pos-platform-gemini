@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent 
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   Barcode,
   CheckCircle2,
   Copy,
@@ -27,6 +28,12 @@ import {
   resolveReceiptBranding,
   setReceiptShowLogo,
 } from '../../lib/printBridge';
+import {
+  buildReceiptTextLines,
+  getPaperCharWidth,
+  normalizePaperSize,
+} from '../../lib/receiptLayout';
+import type { ReceiptPayload } from '../../types/pos';
 import { useAuthStore } from '../../store/authStore';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -42,6 +49,7 @@ function resolveMacInstallerUrl(winUrl: string): string {
   }
   return 'https://syspropos.sygmacorp.com/downloads/SYSPro-PrintBridge-Mac.zip';
 }
+
 function getDefaultInstallerUrl(): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
     return `${window.location.origin}/downloads/SYSPro-PrintBridge-Setup.zip`;
@@ -167,13 +175,19 @@ export function HardwareSettingsPanel() {
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Status Print Bridge (ON / OFF) & Alamat Downloader Installer
+  // Status Print Bridge (ON / OFF), Versi Aktif, & Alamat Downloader Installer
   const [bridgeStatus, setBridgeStatus] = useState<'checking' | 'on' | 'off'>('checking');
   const [activeBridgeUrl, setActiveBridgeUrl] = useState<string>('http://127.0.0.1:9100');
+  const [bridgeVersionInfo, setBridgeVersionInfo] = useState<{
+    service: string;
+    version: string;
+    isLegacyNode: boolean;
+  }>({ service: '', version: '', isLegacyNode: false });
+
   const [installerUrl, setInstallerUrl] = useState<string>(() => {
     try {
       const saved = localStorage.getItem(INSTALLER_URL_STORAGE_KEY)?.trim();
-      if (saved && !saved.endsWith('SYSPro-PrintBridge-Setup.zip')) {
+      if (saved && !saved.endsWith('SYSPro-PrintBridge-Setup.exe')) {
         return saved;
       }
       return getDefaultInstallerUrl();
@@ -211,6 +225,80 @@ export function HardwareSettingsPanel() {
   const effectiveLogoSrc = localLogoPreview || resolveLogoUrl(resolvedBranding.logoUrl);
   const resolvedPreviewHeaders = resolvedBranding.headerLines;
 
+  // Single Source of Truth 1:1 untuk Live Preview & Test Print (identik dengan Preview Kasir)
+  const previewPaper = normalizePaperSize(hwDraft.paper_size);
+  const previewCols = getPaperCharWidth(previewPaper);
+  const headersKey = resolvedPreviewHeaders.join('\n');
+  const footersKey = resolvedBranding.footerLines.join('\n');
+
+  const samplePreviewReceipt = useMemo<ReceiptPayload>(
+    () => ({
+      kode_penjualan: 'PJL-261200086',
+      tanggal: new Date().toISOString().slice(0, 10),
+      waktu: new Date().toISOString(),
+      status: 'N',
+      cashier_name: 'tearans',
+      currency_symbol: 'Rp',
+      header_lines: headersKey ? headersKey.split('\n') : ['SYSPro Point of Sales'],
+      footer_lines: footersKey ? footersKey.split('\n') : ['Terima kasih telah berbelanja!'],
+      customer_code: '5.20.0666',
+      customer_name: 'Adam Bati Permana',
+      items: [
+        {
+          kode_penjualan: 'PJL-261200086',
+          seq: 1,
+          kode_produk: 'PRD001',
+          nama_produk: 'Ada Apa Saja di Bumi ?',
+          jumlah: 1,
+          harga: 67000,
+          diskon_persen: 40,
+          diskon_angka: 26800,
+          harga_net: 40200,
+          total: 40200,
+          payment_method: 'cash',
+        },
+        {
+          kode_penjualan: 'PJL-261200086',
+          seq: 2,
+          kode_produk: 'PRD002',
+          nama_produk: 'Al Quran (New) Mina Tilawah Sedang HC - Hijau',
+          jumlah: 2,
+          harga: 62000,
+          diskon_persen: 40,
+          diskon_angka: 49600,
+          harga_net: 37200,
+          total: 74400,
+          payment_method: 'cash',
+        },
+        {
+          kode_penjualan: 'PJL-261200086',
+          seq: 3,
+          kode_produk: 'PRD002',
+          nama_produk: 'Al Quran (New) Mina Tilawah Sedang HC - Hijau',
+          jumlah: 1,
+          harga: 62000,
+          diskon_persen: 30,
+          diskon_angka: 18600,
+          harga_net: 43400,
+          total: 43400,
+          payment_method: 'cash',
+        },
+      ],
+      subtotal: 253000,
+      total_discount: 95000,
+      grand_total: 158000,
+      uang_diterima: 158000,
+      kembalian: 0,
+      payments: [{ payment_method: 'cash', amount: 158000 }],
+    }),
+    [headersKey, footersKey],
+  );
+
+  const livePreviewLines = useMemo(
+    () => buildReceiptTextLines(samplePreviewReceipt, { paperSize: previewPaper }),
+    [samplePreviewReceipt, previewPaper],
+  );
+
   const checkLocalBridgeStatus = async (autoRefreshDrivers = false) => {
     const candidates = getPrintBridgeCandidates();
     for (const baseUrl of candidates) {
@@ -220,8 +308,21 @@ export function HardwareSettingsPanel() {
         const res = await fetch(`${baseUrl}/health`, { signal: controller.signal });
         window.clearTimeout(timer);
         if (res.ok) {
+          const json = (await res.json().catch(() => ({}))) as {
+            service?: string;
+            version?: string;
+            printer_host?: string;
+          };
+          const service = (json?.service ?? '').trim();
+          const version = (json?.version ?? '').trim();
+          const isLegacyNode = Boolean(json?.printer_host) || (service !== '' && service !== 'syspro-print-bridge');
           setBridgeStatus('on');
           setActiveBridgeUrl(baseUrl);
+          setBridgeVersionInfo({
+            service: service || json?.printer_host || 'unknown',
+            version,
+            isLegacyNode,
+          });
           if (autoRefreshDrivers) {
             void printersQ.refetch();
           }
@@ -232,6 +333,7 @@ export function HardwareSettingsPanel() {
       }
     }
     setBridgeStatus('off');
+    setBridgeVersionInfo({ service: '', version: '', isLegacyNode: false });
   };
 
   useEffect(() => {
@@ -367,38 +469,12 @@ export function HardwareSettingsPanel() {
       setFeedback({ type: 'err', text: 'Pilih Printer Kasir Utama (Driver Windows) terlebih dahulu sebelum Test Print.' });
       return;
     }
+    // Cetak payload yang 100% sama dengan Live Preview di layar
     const res = await printReceipt(
       {
-        kode_penjualan: 'TEST-PRINT-001',
+        ...samplePreviewReceipt,
         tanggal: new Date().toISOString().slice(0, 10),
-        waktu: new Date().toLocaleTimeString('id-ID'),
-        status: 'N',
-        cashier_name: 'TEST HARDWARE',
-        currency_symbol: 'Rp',
-        header_lines: resolvedPreviewHeaders,
-        footer_lines: resolvedBranding.footerLines,
-        customer_name: 'Pelanggan Uji Coba',
-        items: [
-          {
-            kode_penjualan: 'TEST-PRINT-001',
-            seq: 1,
-            kode_produk: 'TEST01',
-            nama_produk: `Test ${hwDraft.printer_name} (${hwDraft.paper_size})`,
-            jumlah: 1,
-            harga: 10000,
-            diskon_persen: 0,
-            diskon_angka: 0,
-            harga_net: 10000,
-            total: 10000,
-            payment_method: 'cash',
-          },
-        ],
-        subtotal: 10000,
-        total_discount: 0,
-        grand_total: 10000,
-        uang_diterima: 10000,
-        kembalian: 0,
-        payments: [{ payment_method: 'cash', amount: 10000 }],
+        waktu: new Date().toISOString(),
       },
       {
         openDrawer: false,
@@ -411,7 +487,10 @@ export function HardwareSettingsPanel() {
         allowBrowserFallback: false,
       },
     );
-    setFeedback({ type: res.message.startsWith('Gagal') || res.message.includes('tidak aktif') ? 'err' : 'ok', text: res.message });
+    setFeedback({
+      type: res.message.startsWith('Gagal') || res.message.includes('tidak aktif') || res.message.includes('belum terjangkau') ? 'err' : 'ok',
+      text: res.message,
+    });
   };
 
   const handleTestLabelPrint = async () => {
@@ -518,40 +597,55 @@ export function HardwareSettingsPanel() {
       </div>
 
       {/* Status Local Print Bridge (ON/OFF) & Alamat Downloader Installer */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-xs">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-xs space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-3">
             <div
-              className={`mt-0.5 sm:mt-0 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold border shrink-0 ${bridgeStatus === 'on'
-                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                : bridgeStatus === 'off'
-                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+              className={`mt-0.5 sm:mt-0 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold border shrink-0 ${bridgeStatus === 'on' && !bridgeVersionInfo.isLegacyNode
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                  : bridgeStatus === 'on' && bridgeVersionInfo.isLegacyNode
+                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                    : bridgeStatus === 'off'
+                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                 }`}
             >
               <span
-                className={`h-2.5 w-2.5 rounded-full ${bridgeStatus === 'on'
-                  ? 'bg-emerald-500 animate-pulse'
-                  : bridgeStatus === 'off'
-                    ? 'bg-rose-500'
-                    : 'bg-slate-400'
+                className={`h-2.5 w-2.5 rounded-full ${bridgeStatus === 'on' && !bridgeVersionInfo.isLegacyNode
+                    ? 'bg-emerald-500 animate-pulse'
+                    : bridgeStatus === 'on' && bridgeVersionInfo.isLegacyNode
+                      ? 'bg-amber-500'
+                      : bridgeStatus === 'off'
+                        ? 'bg-rose-500'
+                        : 'bg-slate-400'
                   }`}
               />
               <span>
-                Print Bridge: {bridgeStatus === 'on' ? 'ON' : bridgeStatus === 'off' ? 'OFF' : 'MEMERIKSA...'}
+                Print Bridge:{' '}
+                {bridgeStatus === 'on'
+                  ? bridgeVersionInfo.isLegacyNode
+                    ? 'VERSI LAMA (NODE)'
+                    : `ON${bridgeVersionInfo.version ? ` (${bridgeVersionInfo.version})` : ''}`
+                  : bridgeStatus === 'off'
+                    ? 'OFF'
+                    : 'MEMERIKSA...'}
               </span>
             </div>
 
             <div>
               <div className="font-bold text-slate-900 dark:text-white">
                 {bridgeStatus === 'on'
-                  ? `Terhubung ke ${activeBridgeUrl} (Startup System Aktif)`
+                  ? bridgeVersionInfo.isLegacyNode
+                    ? `Port 9100 masih dipegang Print Bridge lama (${bridgeVersionInfo.service})`
+                    : `Terhubung ke ${activeBridgeUrl} (${bridgeVersionInfo.service || 'syspro-print-bridge'})`
                   : 'Layanan Print Bridge Belum Terpasang / Tidak Aktif di PC Kasir Ini'}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {bridgeStatus === 'on'
-                  ? 'Printer Kasir (ESC/POS + Logo), Printer Label Barcode (TSPL), dan Cash Drawer siap digunakan.'
-                  : 'Unduh file ZIP sesuai OS, ekstrak, lalu jalankan SYSPro-PrintBridge-Setup.exe (Windows) atau klik kanan -> Open pada Install-SYSPro-PrintBridge.command (macOS).'}
+                {bridgeStatus === 'on' && !bridgeVersionInfo.isLegacyNode
+                  ? 'Printer Kasir (1:1 ESC/POS + Logo Full-Width), Printer Label Barcode (TSPL), dan Cash Drawer siap digunakan.'
+                  : bridgeStatus === 'on' && bridgeVersionInfo.isLegacyNode
+                    ? 'Matikan proses Node.js lama di port 9100 lalu jalankan ulang installer SYSPro-PrintBridge-Setup.zip terbaru agar hasil cetak 1:1 dengan Preview.'
+                    : 'Unduh file ZIP sesuai OS, ekstrak, lalu jalankan SYSPro-PrintBridge-Setup.exe (Windows) atau klik kanan -> Open pada Install-SYSPro-PrintBridge.command (macOS).'}
               </div>
             </div>
           </div>
@@ -587,23 +681,23 @@ export function HardwareSettingsPanel() {
             </div>
 
             <div className="inline-flex flex-wrap items-center gap-2">
-                <a
-                  href={installerUrl}
-                  download="SYSPro-PrintBridge-Setup.zip"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 font-bold shadow-sm"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download Windows (.ZIP)
-                </a>
-                <a
-                  href={resolveMacInstallerUrl(installerUrl)}
-                  download="SYSPro-PrintBridge-Mac.zip"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white px-3.5 py-2 font-bold shadow-sm"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download macOS (.ZIP)
-                </a>
-              </div>
+              <a
+                href={installerUrl}
+                download="SYSPro-PrintBridge-Setup.zip"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 font-bold shadow-sm"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Windows (.ZIP)
+              </a>
+              <a
+                href={resolveMacInstallerUrl(installerUrl)}
+                download="SYSPro-PrintBridge-Mac.zip"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 dark:bg-slate-700 dark:hover:bg-slate-600 text-white px-3.5 py-2 font-bold shadow-sm"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download macOS (.ZIP)
+              </a>
+            </div>
 
             <button
               type="button"
@@ -618,13 +712,23 @@ export function HardwareSettingsPanel() {
             </button>
           </div>
         </div>
+
+        {bridgeStatus === 'on' && bridgeVersionInfo.isLegacyNode && (
+          <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2 text-[11px] text-amber-900 dark:text-amber-200 flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>
+              Terdeteksi agen lama (<code className="font-mono">{bridgeVersionInfo.service}</code>) pada{' '}
+              <code className="font-mono">{activeBridgeUrl}</code>. Agen ini tidak mendukung layout 1:1 dan mencetak format lama tanpa baris Waktu. Hentikan proses <code className="font-mono">node.exe</code> di port 9100 lalu jalankan <code className="font-mono">C:\SYSPro-PrintBridge\print-bridge.exe</code>.
+            </span>
+          </div>
+        )}
       </div>
 
       {feedback && (
         <div
           className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ${feedback.type === 'ok'
-            ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-            : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
             }`}
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -643,8 +747,8 @@ export function HardwareSettingsPanel() {
               type="button"
               onClick={() => setActiveTab(t.key)}
               className={`flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${active
-                ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm ring-1 ring-slate-200 dark:ring-slate-700'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm ring-1 ring-slate-200 dark:ring-slate-700'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
             >
               <Icon className="h-4 w-4" />
@@ -843,7 +947,7 @@ export function HardwareSettingsPanel() {
                       <option value="58mm">58mm (Mini Thermal)</option>
                       <option value="76mm">76mm (Dot Matrix / Thermal)</option>
                       <option value="78mm">78mm (Dot Matrix / 40 Kolom)</option>
-                    <option value="80mm">80mm (Standar Retail)</option>
+                      <option value="80mm">80mm (Standar Retail)</option>
                       <option value="A4">A4</option>
                       <option value="Letter">Letter</option>
                       <option value="Continuous Form">Continuous Form</option>
@@ -1056,68 +1160,38 @@ export function HardwareSettingsPanel() {
                     onClick={() => void handleTestReceiptPrint()}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950 px-4 py-2 font-bold"
                   >
-                    <Printer className="h-3.5 w-3.5" /> Test Print Printer Kasir
+                    <Printer className="h-3.5 w-3.5" /> Test Print Printer Kasir (1:1 Preview)
                   </button>
                 </div>
               </div>
             </div>
 
-            {/* Live Thermal Receipt Preview */}
+            {/* Live Thermal Receipt Preview — 1:1 Single Source of Truth dengan Kasir & Printout */}
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 p-4 flex flex-col items-center">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-3">
-                Live Preview Nota ({hwDraft.paper_size})
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 px-3 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-3">
+                Preview 1:1 Printout · {previewPaper} {previewPaper === '78mm' ? 'Dot Matrix' : 'Thermal'} · {previewCols} Kolom
               </div>
-              <div
-                className={`bg-white text-slate-900 rounded-lg shadow-md border border-slate-200 p-4 font-mono text-[11px] leading-snug ${hwDraft.paper_size === '58mm' ? 'w-56' : 'w-72'
-                  }`}
-              >
-                <div className="text-center space-y-1">
-                  {showLogoOnReceipt && effectiveLogoSrc && (
+              <div className="bg-white text-slate-900 rounded-2xl shadow-md border border-slate-200 p-4 font-mono text-[11px] leading-[1.35] max-w-full overflow-x-auto">
+                {showLogoOnReceipt && effectiveLogoSrc && previewPaper !== '78mm' && (
+                  <div className="mb-2 flex justify-center">
                     <img
                       src={effectiveLogoSrc}
                       alt="Logo Preview"
-                      className="mx-auto max-h-14 max-w-[160px] object-contain mb-1.5"
+                      style={{ width: `${previewCols}ch` }}
+                      className="max-h-16 object-contain"
                     />
-                  )}
-                  <div className="font-bold text-xs uppercase">{resolvedBranding.shopName}</div>
-                  {resolvedBranding.addressLines.map((ln, idx) => (
-                    <div key={idx} className="text-[10px] text-slate-600 whitespace-pre-line">
-                      {ln}
+                  </div>
+                )}
+                <div style={{ width: `${previewCols}ch` }}>
+                  {livePreviewLines.map((ln, idx) => (
+                    <div
+                      key={idx}
+                      className={`whitespace-pre ${ln.align === 'center' ? 'text-center' : 'text-left'
+                        } ${ln.bold ? 'font-bold' : ''}`}
+                    >
+                      {ln.text || ' '}
                     </div>
                   ))}
-                  {resolvedBranding.legalLine && (
-                    <div className="text-[9px] text-slate-500">{resolvedBranding.legalLine}</div>
-                  )}
-                </div>
-                <div className="border-t border-dashed border-slate-400 my-2.5" />
-                <div className="flex justify-between text-[10px]">
-                  <span>No: POS-0001</span>
-                  <span>{hwDraft.terminal_name}</span>
-                </div>
-                <div className="border-t border-dashed border-slate-400 my-2" />
-                <div className="space-y-1">
-                  <div className="flex justify-between">
-                    <span>Al-Quran Tikrar A5</span>
-                    <span>99.000</span>
-                  </div>
-                  <div className="text-[10px] text-slate-500">1 x 99.000</div>
-                </div>
-                <div className="border-t border-dashed border-slate-400 my-2.5" />
-                <div className="flex justify-between font-bold">
-                  <span>TOTAL</span>
-                  <span>Rp 99.000</span>
-                </div>
-                <div className="flex justify-between text-[10px]">
-                  <span>TUNAI</span>
-                  <span>Rp 100.000</span>
-                </div>
-                <div className="flex justify-between text-[10px]">
-                  <span>KEMBALI</span>
-                  <span>Rp 1.000</span>
-                </div>
-                <div className="border-t border-dashed border-slate-400 my-2.5" />
-                <div className="text-center text-[10px] text-slate-700 whitespace-pre-line">
-                  {resolvedBranding.footerLines.join('\n')}
                 </div>
               </div>
             </div>

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { PackagePlus, Plus, Trash2, Upload, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, PackagePlus, Plus, Trash2, Upload, X } from 'lucide-react';
 import { backofficeApi, type PembelianRow } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
 import { formatCurrency } from '../../../lib/format';
@@ -23,6 +24,7 @@ interface PurchaseDraftItem {
 }
 
 export function PurchaseReceivingView() {
+    const navigate = useNavigate();
     const queryClient = useQueryClient();
     const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
     const [showImport, setShowImport] = useState(false);
@@ -152,6 +154,20 @@ export function PurchaseReceivingView() {
                 onRefresh={() => void purchaseQ.refetch()}
                 filterSlot={
                     <div className="space-y-2">
+                        <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="text-indigo-900 dark:text-indigo-200">
+                                <span className="font-bold">Ingin alur SCM lengkap?</span> Gunakan{' '}
+                                <span className="font-semibold">GRN Multi-Sumber</span> untuk penerimaan dari{' '}
+                                <em>Inventory Request, Drop Internal Group, Support Pameran, PO</em> lengkap dengan Import Excel/XML &amp; Cetak Bukti GRN.
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => navigate('/backoffice/scm?tab=grn')}
+                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 shrink-0"
+                            >
+                                Buka SCM GRN <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                        </div>
                         <div className="flex flex-wrap items-center justify-end gap-2">
                             <button
                                 type="button"

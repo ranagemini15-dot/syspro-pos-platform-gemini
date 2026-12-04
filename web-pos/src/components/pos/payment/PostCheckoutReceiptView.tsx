@@ -1,12 +1,23 @@
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Bluetooth, CheckCircle2, MessageCircle, Printer, QrCode, Share2, X } from 'lucide-react';
+import {
+  Bluetooth,
+  CheckCircle2,
+  FileDown,
+  Loader2,
+  MessageCircle,
+  Printer,
+  QrCode,
+  Share2,
+  X,
+} from 'lucide-react';
 import {
   getCachedHardwareConfig,
   getEReceiptUrl,
   getReceiptShowLogo,
 } from '../../../lib/printBridge';
-import { openWhatsAppReceipt } from '../../../lib/whatsappReceipt';
+import { downloadReceiptPdf } from '../../../lib/receiptPdf';
+import { sendWhatsAppReceiptPdf } from '../../../lib/whatsappReceipt';
 import type { ReceiptPayload } from '../../../types/pos';
 import { ThermalReceiptPreview } from '../../common/ThermalReceiptPreview';
 
@@ -36,6 +47,10 @@ export function PostCheckoutReceiptView({
   onCompleted,
 }: PostCheckoutReceiptViewProps) {
   const [previewSlip, setPreviewSlip] = useState<'admin' | 'employee'>('admin');
+  const [waBusy, setWaBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [waStatus, setWaStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const hw = getCachedHardwareConfig();
   const paperSize = hw?.paper_size || '58mm';
   const showLogo = getReceiptShowLogo();
@@ -43,15 +58,54 @@ export function PostCheckoutReceiptView({
   const apiBase = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '');
   const logoUrl = rawLogo.startsWith('/') && apiBase ? `${apiBase}${rawLogo}` : rawLogo;
 
+  const pdfOpts = {
+    paperSize,
+    logoUrl: showLogo ? logoUrl : '',
+    deduksiSlipRole: receiptHasDeduksi ? previewSlip : ('' as const),
+    payrollPeriod,
+    payrollTenor,
+  };
+
+  const handleSendWaPdf = async () => {
+    setWaBusy(true);
+    setWaStatus(null);
+    try {
+      const res = await sendWhatsAppReceiptPdf(waPhone, receipt, pdfOpts);
+      setWaStatus({ type: 'ok', text: res.message });
+    } catch (err) {
+      setWaStatus({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal membuat atau mengirim PDF struk ke WhatsApp.',
+      });
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    setPdfBusy(true);
+    setWaStatus(null);
+    try {
+      const fileName = await downloadReceiptPdf(receipt, pdfOpts);
+      setWaStatus({ type: 'ok', text: `Struk PDF 1:1 berhasil diunduh: ${fileName}` });
+    } catch (err) {
+      setWaStatus({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal mengunduh PDF struk.',
+      });
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800">
         <div
-          className={`px-6 py-4 text-white flex items-center justify-between ${
-            receiptHasDeduksi
+          className={`px-6 py-4 text-white flex items-center justify-between ${receiptHasDeduksi
               ? 'bg-gradient-to-r from-violet-600 to-indigo-600'
               : 'bg-gradient-to-r from-emerald-600 to-teal-600'
-          }`}
+            }`}
         >
           <div className="flex items-center gap-3">
             <CheckCircle2 className="w-7 h-7" />
@@ -73,22 +127,20 @@ export function PostCheckoutReceiptView({
               <button
                 type="button"
                 onClick={() => setPreviewSlip('admin')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  previewSlip === 'admin'
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${previewSlip === 'admin'
                     ? 'bg-violet-600 text-white shadow-sm'
                     : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                }`}
+                  }`}
               >
                 Slip 1: Admin (TTD)
               </button>
               <button
                 type="button"
                 onClick={() => setPreviewSlip('employee')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  previewSlip === 'employee'
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${previewSlip === 'employee'
                     ? 'bg-violet-600 text-white shadow-sm'
                     : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                }`}
+                  }`}
               >
                 Slip 2: Karyawan
               </button>
@@ -136,10 +188,10 @@ export function PostCheckoutReceiptView({
           <div className="mt-3 rounded-xl border border-emerald-200 dark:border-emerald-800/80 bg-emerald-50/70 dark:bg-emerald-950/30 p-3 space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-emerald-800 dark:text-emerald-300">
               <span className="inline-flex items-center gap-1.5">
-                <MessageCircle className="w-4 h-4" /> Struk Digital WhatsApp (1-Klik)
+                <MessageCircle className="w-4 h-4" /> Struk Digital WhatsApp PDF (1-Klik)
               </span>
               <span className="text-[10px] font-normal text-emerald-700/80 dark:text-emerald-400">
-                wa.me/62...
+                Link PDF 1:1 Thermal
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -152,13 +204,38 @@ export function PostCheckoutReceiptView({
               />
               <button
                 type="button"
-                onClick={() => openWhatsAppReceipt(waPhone, receipt)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 text-xs shrink-0 transition"
+                disabled={waBusy || pdfBusy}
+                onClick={() => void handleDownloadPdf()}
+                title="Unduh file PDF struk thermal 1:1"
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-400 dark:border-emerald-700 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950 disabled:opacity-50 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-2 text-xs shrink-0 transition"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
-                Kirim WA
+                {pdfBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileDown className="w-3.5 h-3.5" />}
+                PDF
+              </button>
+              <button
+                type="button"
+                disabled={waBusy || pdfBusy}
+                onClick={() => void handleSendWaPdf()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold px-3.5 py-2 text-xs shrink-0 transition"
+              >
+                {waBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <MessageCircle className="w-3.5 h-3.5" />
+                )}
+                {waBusy ? 'Unggah PDF...' : 'Kirim WA'}
               </button>
             </div>
+            {waStatus && (
+              <p
+                className={`text-[11px] leading-snug break-all ${waStatus.type === 'ok'
+                    ? 'text-emerald-800 dark:text-emerald-300'
+                    : 'text-rose-700 dark:text-rose-300'
+                  }`}
+              >
+                {waStatus.text}
+              </p>
+            )}
           </div>
         </div>
 
@@ -170,7 +247,7 @@ export function PostCheckoutReceiptView({
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 font-semibold py-2.5 px-3 text-xs sm:text-sm"
             >
               <Printer className="w-4 h-4 shrink-0 text-emerald-600" />
-              <span className="truncate">{receiptHasDeduksi ? 'Cetak Ulang (Copy)' : 'Cetak Ulang (Copy)'}</span>
+              <span className="truncate">Cetak Ulang (Copy)</span>
             </button>
             <button
               type="button"

@@ -79,30 +79,37 @@ type PurchaseOrderItemPayload struct {
 
 // GoodsReceipt represents a Goods Receipt Note header (public.t_scm_goods_receipt).
 type GoodsReceipt struct {
-	GRNID         int64              `json:"grn_id"`
-	TenantID      int64              `json:"tenant_id"`
-	EntityID      int64              `json:"entity_id"`
-	EntityName    string             `json:"entity_name,omitempty"`
-	BranchID      *int64             `json:"branch_id,omitempty"`
-	OutletID      *int64             `json:"outlet_id,omitempty"`
-	WarehouseID   int64              `json:"warehouse_id"`
-	WarehouseCode string             `json:"warehouse_code,omitempty"`
-	WarehouseName string             `json:"warehouse_name,omitempty"`
-	POID          *int64             `json:"po_id,omitempty"`
-	PONo          *string            `json:"po_no,omitempty"`
-	GRNNo         string             `json:"grn_no"`
-	GRNDate       string             `json:"grn_date"`
-	SupplierDocNo *string            `json:"supplier_doc_no,omitempty"`
-	KodeSuplier   *string            `json:"kode_suplier,omitempty"`
-	SupplierName  *string            `json:"supplier_name,omitempty"`
-	TotalQty      float64            `json:"total_qty"`
-	TotalCost     float64            `json:"total_cost"`
-	LandedCostAdd float64            `json:"landed_cost_add"`
-	Status        string             `json:"status"`
-	Notes         *string            `json:"notes,omitempty"`
-	ReceivedBy    *string            `json:"received_by,omitempty"`
-	CreatedAt     time.Time          `json:"created_at"`
-	Items         []GoodsReceiptItem `json:"items,omitempty"`
+	GRNID            int64              `json:"grn_id"`
+	TenantID         int64              `json:"tenant_id"`
+	EntityID         int64              `json:"entity_id"`
+	EntityName       string             `json:"entity_name,omitempty"`
+	BranchID         *int64             `json:"branch_id,omitempty"`
+	OutletID         *int64             `json:"outlet_id,omitempty"`
+	WarehouseID      int64              `json:"warehouse_id"`
+	WarehouseCode    string             `json:"warehouse_code,omitempty"`
+	WarehouseName    string             `json:"warehouse_name,omitempty"`
+	ReceiptSource    string             `json:"receipt_source"` // FROM_PO, INVENTORY_REQUEST, INTERNAL_PUSH, EVENT_SUPPORT, DIRECT_SUPPLIER
+	POID             *int64             `json:"po_id,omitempty"`
+	PONo             *string            `json:"po_no,omitempty"`
+	RequestID        *int64             `json:"request_id,omitempty"`
+	RequestNo        *string            `json:"request_no,omitempty"`
+	SourceEntityID   *int64             `json:"source_entity_id,omitempty"`
+	SourceEntityName *string            `json:"source_entity_name,omitempty"`
+	EventID          *int               `json:"event_id,omitempty"`
+	EventName        *string            `json:"event_name,omitempty"`
+	GRNNo            string             `json:"grn_no"`
+	GRNDate          string             `json:"grn_date"`
+	SupplierDocNo    *string            `json:"supplier_doc_no,omitempty"`
+	KodeSuplier      *string            `json:"kode_suplier,omitempty"`
+	SupplierName     *string            `json:"supplier_name,omitempty"`
+	TotalQty         float64            `json:"total_qty"`
+	TotalCost        float64            `json:"total_cost"`
+	LandedCostAdd    float64            `json:"landed_cost_add"`
+	Status           string             `json:"status"`
+	Notes            *string            `json:"notes,omitempty"`
+	ReceivedBy       *string            `json:"received_by,omitempty"`
+	CreatedAt        time.Time          `json:"created_at"`
+	Items            []GoodsReceiptItem `json:"items,omitempty"`
 }
 
 // GoodsReceiptItem represents a received item with bin/batch/expiry (public.t_scm_goods_receipt_item).
@@ -110,6 +117,7 @@ type GoodsReceiptItem struct {
 	GRNItemID      int64   `json:"grn_item_id"`
 	GRNID          int64   `json:"grn_id"`
 	POItemID       *int64  `json:"po_item_id,omitempty"`
+	RequestItemID  *int64  `json:"request_item_id,omitempty"`
 	LocationID     *int64  `json:"location_id,omitempty"`
 	LocationCode   *string `json:"location_code,omitempty"`
 	KodeProduk     string  `json:"kode_produk"`
@@ -122,28 +130,102 @@ type GoodsReceiptItem struct {
 	Notes          *string `json:"notes,omitempty"`
 }
 
-// GoodsReceiptCreateInput receives stock from a PO or directly from a Supplier.
+// GoodsReceiptCreateInput receives stock from PO, Inventory Request, Internal Group Drop, Event Support, or Direct Supplier.
 type GoodsReceiptCreateInput struct {
-	POID          *int64                    `json:"po_id,omitempty"`
-	WarehouseID   int64                     `json:"warehouse_id"`
-	KodeSuplier   string                    `json:"kode_suplier"`
-	GRNDate       string                    `json:"grn_date"`
-	SupplierDocNo string                    `json:"supplier_doc_no"`
-	LandedCostAdd float64                   `json:"landed_cost_add"`
-	UpdateHPP     bool                      `json:"update_hpp"`
-	Notes         string                    `json:"notes"`
-	Items         []GoodsReceiptItemPayload `json:"items"`
+	ReceiptSource  string                    `json:"receipt_source"`
+	POID           *int64                    `json:"po_id,omitempty"`
+	RequestID      *int64                    `json:"request_id,omitempty"`
+	SourceEntityID *int64                    `json:"source_entity_id,omitempty"`
+	EventID        *int                      `json:"event_id,omitempty"`
+	WarehouseID    int64                     `json:"warehouse_id"`
+	KodeSuplier    string                    `json:"kode_suplier"`
+	GRNDate        string                    `json:"grn_date"`
+	SupplierDocNo  string                    `json:"supplier_doc_no"`
+	LandedCostAdd  float64                   `json:"landed_cost_add"`
+	UpdateHPP      bool                      `json:"update_hpp"`
+	Notes          string                    `json:"notes"`
+	Items          []GoodsReceiptItemPayload `json:"items"`
 }
 
 type GoodsReceiptItemPayload struct {
-	POItemID    *int64  `json:"po_item_id,omitempty"`
-	LocationID  *int64  `json:"location_id,omitempty"`
-	KodeProduk  string  `json:"kode_produk"`
-	QtyReceived float64 `json:"qty_received"`
-	UnitCost    float64 `json:"unit_cost"`
-	BatchNo     string  `json:"batch_no"`
-	ExpiryDate  string  `json:"expiry_date"`
-	Notes       string  `json:"notes"`
+	POItemID      *int64  `json:"po_item_id,omitempty"`
+	RequestItemID *int64  `json:"request_item_id,omitempty"`
+	LocationID    *int64  `json:"location_id,omitempty"`
+	KodeProduk    string  `json:"kode_produk"`
+	NamaProduk    string  `json:"nama_produk,omitempty"`
+	KodeBarcode   string  `json:"kode_barcode,omitempty"`
+	KodeISBN      string  `json:"kode_isbn,omitempty"`
+	Satuan        string  `json:"satuan,omitempty"`
+	HargaJual     float64 `json:"harga_jual,omitempty"`
+	QtyReceived   float64 `json:"qty_received"`
+	UnitCost      float64 `json:"unit_cost"`
+	BatchNo       string  `json:"batch_no"`
+	ExpiryDate    string  `json:"expiry_date"`
+	Notes         string  `json:"notes"`
+}
+
+// InventoryRequest represents a store replenishment or event/exhibition support request (public.t_scm_inventory_request).
+type InventoryRequest struct {
+	RequestID            int64                  `json:"request_id"`
+	TenantID             int64                  `json:"tenant_id"`
+	RequestNo            string                 `json:"request_no"`
+	RequestDate          string                 `json:"request_date"`
+	NeededDate           *string                `json:"needed_date,omitempty"`
+	RequestType          string                 `json:"request_type"` // STORE_REPLENISHMENT, EVENT_SUPPORT, INTERNAL_PROCUREMENT
+	RequestEntityID      int64                  `json:"request_entity_id"`
+	RequestEntityName    string                 `json:"request_entity_name,omitempty"`
+	RequestWarehouseID   int64                  `json:"request_warehouse_id"`
+	RequestWarehouseCode string                 `json:"request_warehouse_code,omitempty"`
+	RequestWarehouseName string                 `json:"request_warehouse_name,omitempty"`
+	SourceEntityID       *int64                 `json:"source_entity_id,omitempty"`
+	SourceEntityName     *string                `json:"source_entity_name,omitempty"`
+	SourceWarehouseID    *int64                 `json:"source_warehouse_id,omitempty"`
+	SourceWarehouseName  *string                `json:"source_warehouse_name,omitempty"`
+	EventID              *int                   `json:"event_id,omitempty"`
+	EventName            *string                `json:"event_name,omitempty"`
+	Status               string                 `json:"status"`
+	Notes                *string                `json:"notes,omitempty"`
+	ApprovedBy           *string                `json:"approved_by,omitempty"`
+	CreatedBy            *string                `json:"created_by,omitempty"`
+	CreatedAt            time.Time              `json:"created_at"`
+	ItemCount            int                    `json:"item_count,omitempty"`
+	TotalRequested       float64                `json:"total_requested,omitempty"`
+	TotalFulfilled       float64                `json:"total_fulfilled,omitempty"`
+	Items                []InventoryRequestItem `json:"items,omitempty"`
+}
+
+type InventoryRequestItem struct {
+	RequestItemID int64   `json:"request_item_id"`
+	RequestID     int64   `json:"request_id"`
+	Seq           int     `json:"seq"`
+	KodeProduk    string  `json:"kode_produk"`
+	NamaProduk    string  `json:"nama_produk"`
+	UOM           string  `json:"uom"`
+	QtyRequested  float64 `json:"qty_requested"`
+	QtyFulfilled  float64 `json:"qty_fulfilled"`
+	EstUnitCost   float64 `json:"est_unit_cost"`
+	Notes         *string `json:"notes,omitempty"`
+}
+
+type InventoryRequestCreateInput struct {
+	RequestType        string                        `json:"request_type"`
+	RequestWarehouseID int64                         `json:"request_warehouse_id"`
+	SourceEntityID     *int64                        `json:"source_entity_id,omitempty"`
+	SourceWarehouseID  *int64                        `json:"source_warehouse_id,omitempty"`
+	EventID            *int                          `json:"event_id,omitempty"`
+	RequestDate        string                        `json:"request_date"`
+	NeededDate         string                        `json:"needed_date"`
+	AutoApprove        bool                          `json:"auto_approve"`
+	Notes              string                        `json:"notes"`
+	Items              []InventoryRequestItemPayload `json:"items"`
+}
+
+type InventoryRequestItemPayload struct {
+	KodeProduk   string  `json:"kode_produk"`
+	UOM          string  `json:"uom"`
+	QtyRequested float64 `json:"qty_requested"`
+	EstUnitCost  float64 `json:"est_unit_cost"`
+	Notes        string  `json:"notes"`
 }
 
 // StockTransfer represents a multi-warehouse or inter-company transfer (public.t_scm_stock_transfer).
@@ -231,36 +313,42 @@ type StockTransferReceiveItemInput struct {
 
 // SupplierStockSalesFilter filters the consolidated Supplier Stock & Sales report.
 type SupplierStockSalesFilter struct {
-	StartDate   string
-	EndDate     string
-	EntityID    *int64
-	WarehouseID *int64
-	KodeSuplier string
-	Search      string
+	StartDate    string
+	EndDate      string
+	EntityID     *int64
+	WarehouseID  *int64
+	KodePameran  string
+	KodeSuplier  string
+	KodeSupliers []string
+	Search       string
+	OnlySold     bool
 }
 
 // SupplierStockSalesRow aggregates Procurement (GRN), POS Sales, and Current Stock per Supplier.
 type SupplierStockSalesRow struct {
-	KodeSuplier        string  `json:"kode_suplier"`
-	NamaSuplier        string  `json:"nama_suplier"`
-	KotaSuplier        string  `json:"kota_suplier,omitempty"`
-	TeleponSuplier     string  `json:"telepon_suplier,omitempty"`
-	TotalSKU           int     `json:"total_sku"`
-	QtyDiterimaGRN     float64 `json:"qty_diterima_grn"`
-	NilaiDiterimaGRN   float64 `json:"nilai_diterima_grn"`
-	QtyTerjual         float64 `json:"qty_terjual"`
-	OmzetKotor         float64 `json:"omzet_kotor"`
-	DiskonItem         float64 `json:"diskon_item"`
-	OmzetBersih        float64 `json:"omzet_bersih"`
-	TotalHPP           float64 `json:"total_hpp"`
-	EstimasiMargin     float64 `json:"estimasi_margin"`
-	StokSaatIni        float64 `json:"stok_saat_ini"`
-	NilaiStokSaatIni   float64 `json:"nilai_stok_saat_ini"`
-	SellThroughPct     float64 `json:"sell_through_pct"`
+	KodeSuplier      string  `json:"kode_suplier"`
+	NamaSuplier      string  `json:"nama_suplier"`
+	KotaSuplier      string  `json:"kota_suplier,omitempty"`
+	TeleponSuplier   string  `json:"telepon_suplier,omitempty"`
+	TotalSKU         int     `json:"total_sku"`
+	QtyDiterimaGRN   float64 `json:"qty_diterima_grn"`
+	NilaiDiterimaGRN float64 `json:"nilai_diterima_grn"`
+	QtyTerjual       float64 `json:"qty_terjual"`
+	OmzetKotor       float64 `json:"omzet_kotor"`
+	DiskonItem       float64 `json:"diskon_item"`
+	OmzetBersih      float64 `json:"omzet_bersih"`
+	TotalHPP         float64 `json:"total_hpp"`
+	EstimasiMargin   float64 `json:"estimasi_margin"`
+	StokSaatIni      float64 `json:"stok_saat_ini"`
+	NilaiStokSaatIni float64 `json:"nilai_stok_saat_ini"`
+	SellThroughPct   float64 `json:"sell_through_pct"`
 }
 
-// SupplierStockSalesProductRow breaks down Supplier Stock & Sales per SKU.
+// SupplierStockSalesProductRow breaks down Supplier Stock & Sales per SKU (ERP XML/Excel ready).
 type SupplierStockSalesProductRow struct {
+	KodeSuplier      string  `json:"kode_suplier,omitempty"`
+	NamaSuplier      string  `json:"nama_suplier,omitempty"`
+	StatusPajak      string  `json:"status_pajak"`
 	KodeProduk       string  `json:"kode_produk"`
 	NamaProduk       string  `json:"nama_produk"`
 	KodeBarcode      string  `json:"kode_barcode,omitempty"`
@@ -269,7 +357,10 @@ type SupplierStockSalesProductRow struct {
 	QtyDiterimaGRN   float64 `json:"qty_diterima_grn"`
 	NilaiDiterimaGRN float64 `json:"nilai_diterima_grn"`
 	QtyTerjual       float64 `json:"qty_terjual"`
+	OmzetKotor       float64 `json:"omzet_kotor"`
+	DiskonItem       float64 `json:"diskon_item"`
 	OmzetBersih      float64 `json:"omzet_bersih"`
+	DiscAvg          float64 `json:"disc_avg"` // Percentage 0..100 for ERP DataSet import (sod_disc = disc_avg / 100)
 	TotalHPP         float64 `json:"total_hpp"`
 	StokSaatIni      float64 `json:"stok_saat_ini"`
 	NilaiStokSaatIni float64 `json:"nilai_stok_saat_ini"`

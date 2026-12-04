@@ -560,7 +560,7 @@ func (r *BackofficeRepository) ListGoodsReceipts(ctx context.Context, entityID, 
 	}
 	if q := strings.TrimSpace(search); q != "" {
 		like := "%" + q + "%"
-		where = append(where, fmt.Sprintf("(g.grn_no ILIKE $%d OR COALESCE(g.supplier_doc_no,'') ILIKE $%d OR COALESCE(s.nama_suplier,'') ILIKE $%d)", idx, idx, idx))
+		where = append(where, fmt.Sprintf("(g.grn_no ILIKE $%d OR COALESCE(g.supplier_doc_no,'') ILIKE $%d OR COALESCE(s.nama_suplier,'') ILIKE $%d OR COALESCE(se.entity_name,'') ILIKE $%d OR COALESCE(ir.request_no,'') ILIKE $%d)", idx, idx, idx, idx, idx))
 		args = append(args, like)
 		idx++
 	}
@@ -569,14 +569,22 @@ func (r *BackofficeRepository) ListGoodsReceipts(ctx context.Context, entityID, 
 		SELECT
 			g.grn_id, g.tenant_id, g.entity_id, COALESCE(e.entity_name,''),
 			g.branch_id, g.outlet_id, g.warehouse_id, COALESCE(w.warehouse_code,''), COALESCE(w.warehouse_name,''),
-			g.po_id, po.po_no, g.grn_no, TO_CHAR(g.grn_date, 'YYYY-MM-DD'),
+			COALESCE(g.receipt_source, 'DIRECT_SUPPLIER'),
+			g.po_id, po.po_no,
+			g.request_id, ir.request_no,
+			g.source_entity_id, se.entity_name,
+			g.event_id, ev.nama_event,
+			g.grn_no, TO_CHAR(g.grn_date, 'YYYY-MM-DD'),
 			g.supplier_doc_no, g.kode_suplier, COALESCE(s.nama_suplier, g.kode_suplier),
 			g.total_qty::float8, g.total_cost::float8, g.landed_cost_add::float8,
 			g.status, g.notes, g.received_by, g.created_at
 		FROM public.t_scm_goods_receipt g
 		LEFT JOIN public.t_org_entity e ON e.entity_id = g.entity_id
+		LEFT JOIN public.t_org_entity se ON se.entity_id = g.source_entity_id
 		LEFT JOIN public.t_inv_warehouse w ON w.warehouse_id = g.warehouse_id
 		LEFT JOIN public.t_scm_purchase_order po ON po.po_id = g.po_id
+		LEFT JOIN public.t_scm_inventory_request ir ON ir.request_id = g.request_id
+		LEFT JOIN public.t_event ev ON ev.event_id = g.event_id
 		LEFT JOIN public.t_suplier s ON s.kode_suplier = g.kode_suplier
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY g.created_at DESC, g.grn_id DESC
@@ -592,7 +600,12 @@ func (r *BackofficeRepository) ListGoodsReceipts(ctx context.Context, entityID, 
 		if err := rows.Scan(
 			&g.GRNID, &g.TenantID, &g.EntityID, &g.EntityName,
 			&g.BranchID, &g.OutletID, &g.WarehouseID, &g.WarehouseCode, &g.WarehouseName,
-			&g.POID, &g.PONo, &g.GRNNo, &g.GRNDate,
+			&g.ReceiptSource,
+			&g.POID, &g.PONo,
+			&g.RequestID, &g.RequestNo,
+			&g.SourceEntityID, &g.SourceEntityName,
+			&g.EventID, &g.EventName,
+			&g.GRNNo, &g.GRNDate,
 			&g.SupplierDocNo, &g.KodeSuplier, &g.SupplierName,
 			&g.TotalQty, &g.TotalCost, &g.LandedCostAdd,
 			&g.Status, &g.Notes, &g.ReceivedBy, &g.CreatedAt,
@@ -623,7 +636,7 @@ func (r *BackofficeRepository) GetGoodsReceipt(ctx context.Context, grnID int64)
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT
-			i.grn_item_id, i.grn_id, i.po_item_id, i.location_id, l.location_code,
+			i.grn_item_id, i.grn_id, i.po_item_id, i.request_item_id, i.location_id, l.location_code,
 			i.kode_produk, COALESCE(p.nama_produk, i.kode_produk),
 			i.qty_received::float8, i.unit_cost::float8, i.landed_unit_cost::float8,
 			i.batch_no, CASE WHEN i.expiry_date IS NOT NULL THEN TO_CHAR(i.expiry_date, 'YYYY-MM-DD') ELSE NULL END,
@@ -642,7 +655,7 @@ func (r *BackofficeRepository) GetGoodsReceipt(ctx context.Context, grnID int64)
 	for rows.Next() {
 		var it domain.GoodsReceiptItem
 		if err := rows.Scan(
-			&it.GRNItemID, &it.GRNID, &it.POItemID, &it.LocationID, &it.LocationCode,
+			&it.GRNItemID, &it.GRNID, &it.POItemID, &it.RequestItemID, &it.LocationID, &it.LocationCode,
 			&it.KodeProduk, &it.NamaProduk,
 			&it.QtyReceived, &it.UnitCost, &it.LandedUnitCost,
 			&it.BatchNo, &it.ExpiryDate, &it.Notes,
@@ -655,8 +668,8 @@ func (r *BackofficeRepository) GetGoodsReceipt(ctx context.Context, grnID int64)
 	return found, rows.Err()
 }
 
-// CreateGoodsReceipt atomically receives goods from a PO or directly from a Supplier,
-// updates WMS & POS stock, updates PO fulfillment progress, logs movement, and queues GL outbox.
+// CreateGoodsReceipt atomically receives goods from PO, Inventory Request, Internal Group Drop (Push),
+// Exhibition/Event Support, or Direct Supplier — including auto-SKU creation from Excel/XML imports.
 func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain.GoodsReceiptCreateInput, actor string) (*domain.GoodsReceipt, error) {
 	if len(in.Items) == 0 {
 		return nil, fmt.Errorf("%w: minimal 1 item penerimaan harus diisi", domain.ErrInvalidInput)
@@ -669,10 +682,35 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 		grnDate = time.Now().Format("2006-01-02")
 	}
 
+	source := strings.ToUpper(strings.TrimSpace(in.ReceiptSource))
+	if source == "" {
+		switch {
+		case in.POID != nil && *in.POID > 0:
+			source = "FROM_PO"
+		case in.RequestID != nil && *in.RequestID > 0:
+			source = "INVENTORY_REQUEST"
+		case in.EventID != nil && *in.EventID > 0:
+			source = "EVENT_SUPPORT"
+		case in.SourceEntityID != nil && *in.SourceEntityID > 0:
+			source = "INTERNAL_PUSH"
+		default:
+			source = "DIRECT_SUPPLIER"
+		}
+	}
+	validSources := map[string]bool{
+		"FROM_PO": true, "INVENTORY_REQUEST": true, "INTERNAL_PUSH": true,
+		"EVENT_SUPPORT": true, "DIRECT_SUPPLIER": true,
+	}
+	if !validSources[source] {
+		return nil, fmt.Errorf("%w: sumber penerimaan GRN tidak valid (%s)", domain.ErrInvalidInput, source)
+	}
+
 	var newGRNID int64
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		warehouseID := in.WarehouseID
 		kodeSup := strings.TrimSpace(in.KodeSuplier)
+		sourceEntityID := in.SourceEntityID
+		eventID := in.EventID
 
 		// Inherit warehouse & supplier from PO when PO is referenced
 		if in.POID != nil && *in.POID > 0 {
@@ -694,6 +732,33 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 				kodeSup = poSup
 			}
 		}
+
+		// Inherit warehouse, source entity, & event from Inventory Request when referenced
+		if in.RequestID != nil && *in.RequestID > 0 {
+			var irWh int64
+			var irSrcEnt *int64
+			var irEvt *int
+			var irStatus string
+			if err := tx.QueryRow(ctx, `
+				SELECT request_warehouse_id, source_entity_id, event_id, status
+				FROM public.t_scm_inventory_request
+				WHERE request_id = $1 FOR UPDATE`, *in.RequestID).Scan(&irWh, &irSrcEnt, &irEvt, &irStatus); err != nil {
+				return fmt.Errorf("%w: Inventory Request tidak ditemukan", domain.ErrNotFound)
+			}
+			if irStatus == "CANCELLED" {
+				return fmt.Errorf("%w: Inventory Request yang dibatalkan tidak dapat diterima", domain.ErrInvalidInput)
+			}
+			if warehouseID <= 0 {
+				warehouseID = irWh
+			}
+			if sourceEntityID == nil && irSrcEnt != nil {
+				sourceEntityID = irSrcEnt
+			}
+			if eventID == nil && irEvt != nil {
+				eventID = irEvt
+			}
+		}
+
 		if warehouseID <= 0 {
 			return fmt.Errorf("%w: gudang penerima wajib dipilih", domain.ErrInvalidInput)
 		}
@@ -722,13 +787,15 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.t_scm_goods_receipt (
-				tenant_id, entity_id, branch_id, outlet_id, warehouse_id, po_id,
+				tenant_id, entity_id, branch_id, outlet_id, warehouse_id,
+				receipt_source, po_id, request_id, source_entity_id, event_id,
 				grn_no, grn_date, supplier_doc_no, kode_suplier,
 				total_qty, total_cost, landed_cost_add, status, notes, received_by
 			)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,NULLIF($9,''),NULLIF($10,''),$11,$12,$13,'POSTED',NULLIF($14,''),$15)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::date,NULLIF($13,''),NULLIF($14,''),$15,$16,$17,'POSTED',NULLIF($18,''),$19)
 			RETURNING grn_id`,
-			wc.TenantID, wc.EntityID, wc.BranchID, wc.OutletID, wc.WarehouseID, in.POID,
+			wc.TenantID, wc.EntityID, wc.BranchID, wc.OutletID, wc.WarehouseID,
+			source, in.POID, in.RequestID, sourceEntityID, eventID,
 			grnNo, grnDate, strings.TrimSpace(in.SupplierDocNo), kodeSup,
 			totalQty, totalCost, in.LandedCostAdd, strings.TrimSpace(in.Notes), actor,
 		).Scan(&newGRNID); err != nil {
@@ -742,6 +809,41 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 				return err
 			}
 			landedUnit := it.UnitCost + landedPerUnit
+
+			// Auto-create SKU in t_produk if missing (seamless Excel/XML import from Group/Supplier)
+			var exists bool
+			_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.t_produk WHERE kode_produk = $1)`, code).Scan(&exists)
+			if !exists {
+				prodName := strings.TrimSpace(it.NamaProduk)
+				if prodName == "" {
+					prodName = code
+				}
+				barcode := strings.TrimSpace(it.KodeBarcode)
+				if barcode == "" {
+					barcode = code
+				}
+				satuan := strings.TrimSpace(it.Satuan)
+				if satuan == "" {
+					satuan = "PCS"
+				}
+				hargaJual := it.HargaJual
+				if hargaJual <= 0 {
+					hargaJual = landedUnit
+				}
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO public.t_produk (
+						tenant_id, entity_id, kode_produk, nama_produk, kode_barcode, kode_isbn,
+						satuan, kode_suplier, hpp, harga, diskon, status_aktif, created_at, updated_at
+					)
+					VALUES ($1, $2, $3, $4, $5, NULLIF($6,''), $7, NULLIF($8,''), $9, $10, 0, 'Y', NOW(), NOW())
+					ON CONFLICT (kode_produk) DO NOTHING`,
+					wc.TenantID, wc.EntityID, code, prodName, barcode, strings.TrimSpace(it.KodeISBN),
+					satuan, kodeSup, landedUnit, hargaJual,
+				); err != nil {
+					return fmt.Errorf("auto-create produk (%s): %w", code, err)
+				}
+			}
+
 			var expPtr *string
 			var expArg any
 			if s := strings.TrimSpace(it.ExpiryDate); s != "" {
@@ -751,11 +853,11 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO public.t_scm_goods_receipt_item (
-					tenant_id, grn_id, po_item_id, location_id, kode_produk,
+					tenant_id, grn_id, po_item_id, request_item_id, location_id, kode_produk,
 					qty_received, unit_cost, landed_unit_cost, batch_no, expiry_date, notes
 				)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''),$10::date,NULLIF($11,''))`,
-				wc.TenantID, newGRNID, it.POItemID, locID, code,
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULLIF($10,''),$11::date,NULLIF($12,''))`,
+				wc.TenantID, newGRNID, it.POItemID, it.RequestItemID, locID, code,
 				it.QtyReceived, it.UnitCost, landedUnit, strings.TrimSpace(it.BatchNo), expArg, strings.TrimSpace(it.Notes),
 			); err != nil {
 				return fmt.Errorf("insert grn item (%s): %w", code, err)
@@ -774,6 +876,19 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 					WHERE po_id = $1 AND kode_produk = $2`, *in.POID, code, it.QtyReceived)
 			}
 
+			// Update Inventory Request item qty_fulfilled if linked
+			if it.RequestItemID != nil && *it.RequestItemID > 0 {
+				_, _ = tx.Exec(ctx, `
+					UPDATE public.t_scm_inventory_request_item
+					SET qty_fulfilled = qty_fulfilled + $2
+					WHERE request_item_id = $1`, *it.RequestItemID, it.QtyReceived)
+			} else if in.RequestID != nil && *in.RequestID > 0 {
+				_, _ = tx.Exec(ctx, `
+					UPDATE public.t_scm_inventory_request_item
+					SET qty_fulfilled = qty_fulfilled + $3
+					WHERE request_id = $1 AND kode_produk = $2`, *in.RequestID, code, it.QtyReceived)
+			}
+
 			// Update HPP on t_produk if requested and landedUnit > 0
 			if in.UpdateHPP && landedUnit > 0 {
 				_, _ = tx.Exec(ctx, `UPDATE public.t_produk SET hpp = $2, updated_at = NOW() WHERE kode_produk = $1`, code, landedUnit)
@@ -783,7 +898,7 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 			if err := applyWarehouseStockDelta(
 				ctx, tx, wc, locID, code, it.BatchNo, expPtr,
 				it.QtyReceived, landedUnit, grnNo,
-				fmt.Sprintf("GRN Supplier %s (%s)", kodeSup, grnNo),
+				fmt.Sprintf("GRN [%s] %s", source, grnNo),
 			); err != nil {
 				return err
 			}
@@ -805,28 +920,70 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 				WHERE po_id = $1`, *in.POID, nextPOStatus, actor)
 		}
 
+		// Recompute Inventory Request fulfillment status if linked
+		if in.RequestID != nil && *in.RequestID > 0 {
+			var remain int
+			_ = tx.QueryRow(ctx, `
+				SELECT COUNT(*) FROM public.t_scm_inventory_request_item
+				WHERE request_id = $1 AND qty_fulfilled < qty_requested`, *in.RequestID).Scan(&remain)
+			nextIRStatus := "FULFILLED"
+			if remain > 0 {
+				nextIRStatus = "PARTIAL_FULFILLED"
+			}
+			_, _ = tx.Exec(ctx, `
+				UPDATE public.t_scm_inventory_request
+				SET status = $2, updated_by = $3, updated_at = NOW()
+				WHERE request_id = $1`, *in.RequestID, nextIRStatus, actor)
+		}
+
 		// Record WMS inventory movement header
+		isInterco := sourceEntityID != nil && *sourceEntityID > 0 && *sourceEntityID != wc.EntityID
 		_, _ = tx.Exec(ctx, `
 			INSERT INTO public.t_inv_movement (
 				tenant_id, entity_id, branch_id, outlet_id, movement_no, movement_date,
-				movement_type, ref_doc_no, ref_doc_source, to_warehouse_id, status, remark, created_by
+				movement_type, ref_doc_no, ref_doc_source, to_warehouse_id, status,
+				is_intercompany, counterparty_entity_id, remark, created_by
 			)
-			VALUES ($1,$2,$3,$4,$5,NOW(),'GRN_IN',$6,'SCM_GRN',$7,'POSTED',$8,$9)`,
+			VALUES ($1,$2,$3,$4,$5,NOW(),'GRN_IN',$6,$7,$8,'POSTED',$9,$10,$11,$12)`,
 			wc.TenantID, wc.EntityID, wc.BranchID, wc.OutletID,
-			"MOV-"+grnNo, grnNo, wc.WarehouseID,
-			truncateString("Penerimaan Barang "+grnNo, 200), actor,
+			"MOV-"+grnNo, grnNo, "SCM_GRN_"+source, wc.WarehouseID,
+			isInterco, sourceEntityID,
+			truncateString(fmt.Sprintf("Penerimaan [%s] %s", source, grnNo), 200), actor,
 		)
+
+		// Auto-record Inter-Company Settlement when receiving internal Group push/event support from another Entity (PT)
+		grandVal := totalCost + in.LandedCostAdd
+		if isInterco && grandVal > 0 {
+			icNo, err := nextERPDocNo(ctx, tx, wc.TenantID, "IC_INV", "IC")
+			if err == nil {
+				_, _ = tx.Exec(ctx, `
+					INSERT INTO public.t_erp_intercompany_tx (
+						tenant_id, seller_entity_id, buyer_entity_id,
+						seller_invoice_no, buyer_bill_no, tx_date,
+						subtotal_amount, tax_amount, total_amount, settlement_status,
+						notes, created_by
+					)
+					VALUES ($1,$2,$3,$4,$5,$6::date,$7,0,$7,'OPEN',$8,$9)
+					ON CONFLICT (tenant_id, seller_invoice_no) DO NOTHING`,
+					wc.TenantID, *sourceEntityID, wc.EntityID,
+					icNo, grnNo, grnDate, grandVal,
+					fmt.Sprintf("Penerimaan Internal Group [%s] %s", source, grnNo), actor,
+				)
+			}
+		}
 
 		// Enqueue Accounting GL Outbox idempotently
 		payload, _ := json.Marshal(map[string]any{
-			"grn_no":          grnNo,
-			"kode_suplier":    kodeSup,
-			"warehouse_id":    wc.WarehouseID,
-			"total_qty":       totalQty,
-			"total_cost":      totalCost,
-			"landed_cost_add": in.LandedCostAdd,
+			"grn_no":           grnNo,
+			"receipt_source":   source,
+			"kode_suplier":     kodeSup,
+			"source_entity_id": sourceEntityID,
+			"event_id":         eventID,
+			"warehouse_id":     wc.WarehouseID,
+			"total_qty":        totalQty,
+			"total_cost":       totalCost,
+			"landed_cost_add":  in.LandedCostAdd,
 		})
-		grandVal := totalCost + in.LandedCostAdd
 		_, _ = tx.Exec(ctx, `
 			INSERT INTO public.t_erp_journal_outbox (
 				tenant_id, entity_id, branch_id, outlet_id,

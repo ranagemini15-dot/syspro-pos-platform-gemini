@@ -65,7 +65,7 @@ Tenant (t_org_tenant) ──▶ Entity (t_org_entity) ──▶ Branch (t_org_br
 ## 4. Standar Modularitas & Gerbang Verifikasi Wajib
 
 * **Anti God-File:** Pertahankan struktur modular hasil refactoring Fase 4A–4K (< 500–600 baris per file, terpisah berdasarkan domain bisnis).
-* **Frontend Standard:** Gunakan 3 template utama (`FormTemplateMaster`, `FormTemplateMasterDetail`, `FormTemplateMasterDetailListNoDetail`), komponen `common/` & `layout/`, serta *barrel re-export* `web-pos/src/lib/backofficeApi.ts`.
+* **Frontend Standard:** Gunakan 3 template utama (`FormTemplateMaster`, `FormTemplateMasterDetail`, `FormTemplateMasterDetailListNoDetail`), komponen `common/` & `layout/`, *barrel re-export* `web-pos/src/lib/backofficeApi.ts`, serta **Standar Cetak Dokumen Resmi** melalui `PrintDocumentViewer` + `resolveDocumentLetterhead()` (`web-pos/src/lib/documentPrintStandard.ts`) yang mendukung `A4_PORTRAIT`, `A4_LANDSCAPE`, `A5_LANDSCAPE`, `A5_ROTATED`, Kop Surat Organisasi (*Outlet → Branch → Entity/PT → Holding*), kolom TTD terstruktur, dan audit footer WIB.
 * **Verifikasi Wajib Sebelum Selesai:**
   * Backend Go: `go vet ./...`, `go build ./...`, `go test -count=1 ./...`
   * Frontend Web POS: `npm run build`

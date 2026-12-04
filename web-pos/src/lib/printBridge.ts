@@ -8,7 +8,7 @@ import {
   printBluetoothReceipt,
 } from './bluetoothPrinter';
 import { buildWhatsAppReceiptText } from './whatsappReceipt';
-import { isReceiptDeduksi, type DeduksiSlipRole } from './receiptLayout';
+import { buildReceiptTextLines, isReceiptDeduksi, type DeduksiSlipRole } from './receiptLayout';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 const DEFAULT_BRIDGE_URL = (
@@ -65,12 +65,6 @@ export function setMobilePrintMode(mode: MobilePrintMode): void {
   }
 }
 
-/**
- * Returns ordered candidate URLs for Print Bridge:
- * 1) Custom LAN Print Bridge URL configured on mobile/tablet (e.g. http://192.168.1.8:9100)
- * 2) Localhost Print Bridge (http://127.0.0.1:9100)
- * 3) Auto-discovered LAN host Print Bridge when opened via LAN IP (http://<host>:9100)
- */
 export function getPrintBridgeCandidates(): string[] {
   const list: string[] = [];
   const custom = getCustomPrintBridgeUrl();
@@ -114,9 +108,6 @@ export interface PrintResult {
   message: string;
 }
 
-/**
- * Fetches installed Windows/OS printers from the active Local/LAN Print Bridge.
- */
 export async function listLocalBridgePrinters(): Promise<string[] | null> {
   for (const baseUrl of getPrintBridgeCandidates()) {
     try {
@@ -173,15 +164,10 @@ export interface PrintReceiptOptions {
   forceChannel?: 'bluetooth' | 'bridge' | 'browser';
 }
 
-/**
- * Unified Receipt Printer for Desktop, Tablet & Smartphone:
- * Supports Bluetooth ESC/POS, Local/LAN Print Bridge (:9100), Backend Direct Spooler, and E-Receipt mode.
- */
 export async function printReceipt(
   receipt: ReceiptPayload,
   options: PrintReceiptOptions = {},
 ): Promise<PrintResult> {
-  // Khusus transaksi Deduksi asli: cetak otomatis 2 kali (1. Arsip Admin + TTD, 2. Untuk Karyawan)
   const shouldDualDeduksi =
     options.printDualDeduksi === true ||
     (options.printDualDeduksi !== false &&
@@ -219,7 +205,6 @@ export async function printReceipt(
 
   const mode = options.forceChannel ?? getMobilePrintMode();
 
-  // E-Receipt-only preference when auto-triggered after checkout
   if (mode === 'ereceipt' && !options.forceChannel) {
     return {
       via: 'ereceipt',
@@ -227,7 +212,6 @@ export async function printReceipt(
     };
   }
 
-  // 1. Web Bluetooth ESC/POS (when explicitly chosen OR already paired & connected in 'auto' mode)
   const btStatus = getBluetoothConnectionStatus();
   if (mode === 'bluetooth' || (mode === 'auto' && btStatus.connected)) {
     try {
@@ -240,7 +224,6 @@ export async function printReceipt(
           message: err instanceof Error ? `Gagal cetak Bluetooth: ${err.message}` : 'Gagal mencetak ke printer Bluetooth.',
         };
       }
-      // In 'auto' mode, fall through to Print Bridge / Backend Spooler
     }
   }
 
@@ -270,8 +253,8 @@ export async function printReceipt(
     logo_url: logoUrl || receipt.logo_url,
     header_lines:
       hasTerminalHeaderOverride ||
-      currentHeaders.length === 0 ||
-      (currentHeaders.length === 1 && currentHeaders[0] === 'SYSPro Point of Sales')
+        currentHeaders.length === 0 ||
+        (currentHeaders.length === 1 && currentHeaders[0] === 'SYSPro Point of Sales')
         ? resolved.headerLines
         : currentHeaders,
     footer_lines:
@@ -280,8 +263,17 @@ export async function printReceipt(
         : currentFooters,
   };
 
+  // Single Source of Truth 1:1 dengan Preview (receiptLayout.ts)
+  const renderedLines = buildReceiptTextLines(effectiveReceipt, {
+    paperSize,
+    deduksiSlipRole: options.deduksiSlipRole ?? '',
+    payrollPeriod: options.payrollPeriod ?? '',
+    payrollTenor: options.payrollTenor ?? 0,
+  });
+
   const bodyObj = {
     receipt: effectiveReceipt,
+    rendered_lines: renderedLines,
     open_drawer: Boolean(options.openDrawer),
     printer_name: printerName,
     paper_size: paperSize,
@@ -297,7 +289,6 @@ export async function printReceipt(
     payroll_tenor: options.payrollTenor ?? 0,
   };
 
-  // 2. Local or LAN Print Bridge (:9100)
   for (const bridgeUrl of getPrintBridgeCandidates()) {
     try {
       const controller = new AbortController();
@@ -330,8 +321,6 @@ export async function printReceipt(
     }
   }
 
-  // 3. Fallback to Backend Go Direct Windows Spooler (/api/v1/backoffice/hardware-settings/direct-print)
-  // Works seamlessly over port 5173 / HTTPS tunnel without opening port 9100!
   if (printerName) {
     try {
       const controller = new AbortController();
@@ -487,9 +476,6 @@ export function wrapTsplTitle(title: string, maxCharsPerLine = 20): string[] {
   return lines.slice(0, 2);
 }
 
-/**
- * Generates TSPL 2-column 33x15mm (203 DPI) label commands per README §6.
- */
 export function buildTsplLabelCommands(labels: BarcodeLabelItem[]): string {
   const expanded: BarcodeLabelItem[] = [];
   for (const item of labels) {
@@ -654,13 +640,6 @@ export interface ResolvedReceiptBranding {
   footerSource: string;
 }
 
-/**
- * Canonical Cascading Receipt Branding Resolver:
- *   1. Printer Nota Override (terminal hardware config, optional)
- *   2. Store / Outlet SSOT (`t_org_outlet`, auto-synced with `t_pameran`)
- *   3. Entity / PT (`t_org_entity` — logo PT, alamat PT, & automatic PKP/NPWP legal line)
- *   4. Tenant / Holding (`t_org_tenant` — fallback terakhir)
- */
 export function resolveReceiptBranding(
   hw?: Partial<HardwareSettingConfig> | null,
   receiptLogoUrl?: string,
@@ -800,3 +779,806 @@ export function resolveReceiptBranding(
 export function resolveReceiptHeaderLines(hw?: Partial<HardwareSettingConfig> | null): string[] {
   return resolveReceiptBranding(hw).headerLines;
 }
+
+// import type { ClosingReceipt, ReceiptPayload } from '../types/pos';
+// import type { HardwareSettingConfig } from './api';
+// import { useAuthStore } from '../store/authStore';
+// import { useBrandingStore } from '../store/brandingStore';
+// import {
+//   getBluetoothConnectionStatus,
+//   printBluetoothClosing,
+//   printBluetoothReceipt,
+// } from './bluetoothPrinter';
+// import { buildWhatsAppReceiptText } from './whatsappReceipt';
+// import { isReceiptDeduksi, type DeduksiSlipRole } from './receiptLayout';
+
+// const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+// const DEFAULT_BRIDGE_URL = (
+//   (import.meta.env.VITE_PRINT_BRIDGE_URL as string | undefined) ?? 'http://127.0.0.1:9100'
+// ).replace(/\/$/, '');
+
+// const HW_CACHE_KEY = 'syspro_hardware_config';
+// const CUSTOM_BRIDGE_KEY = 'syspro_print_bridge_url';
+// const MOBILE_PRINT_MODE_KEY = 'syspro_mobile_print_mode';
+// const RECEIPT_SHOW_LOGO_KEY = 'syspro_receipt_show_logo';
+
+// export type MobilePrintMode = 'auto' | 'bluetooth' | 'bridge' | 'ereceipt';
+
+// function authHeaders(): Record<string, string> {
+//   const token = useAuthStore.getState().accessToken;
+//   return token
+//     ? { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+//     : { 'Content-Type': 'application/json' };
+// }
+
+// export function getCustomPrintBridgeUrl(): string {
+//   try {
+//     return (localStorage.getItem(CUSTOM_BRIDGE_KEY) ?? '').trim().replace(/\/$/, '');
+//   } catch {
+//     return '';
+//   }
+// }
+
+// export function setCustomPrintBridgeUrl(url: string): void {
+//   try {
+//     const clean = url.trim().replace(/\/$/, '');
+//     if (clean) localStorage.setItem(CUSTOM_BRIDGE_KEY, clean);
+//     else localStorage.removeItem(CUSTOM_BRIDGE_KEY);
+//   } catch {
+//     // ignore
+//   }
+// }
+
+// export function getMobilePrintMode(): MobilePrintMode {
+//   try {
+//     const v = localStorage.getItem(MOBILE_PRINT_MODE_KEY);
+//     if (v === 'bluetooth' || v === 'bridge' || v === 'ereceipt' || v === 'auto') return v;
+//   } catch {
+//     // ignore
+//   }
+//   return 'auto';
+// }
+
+// export function setMobilePrintMode(mode: MobilePrintMode): void {
+//   try {
+//     localStorage.setItem(MOBILE_PRINT_MODE_KEY, mode);
+//   } catch {
+//     // ignore
+//   }
+// }
+
+// /**
+//  * Returns ordered candidate URLs for Print Bridge:
+//  * 1) Custom LAN Print Bridge URL configured on mobile/tablet (e.g. http://192.168.1.8:9100)
+//  * 2) Localhost Print Bridge (http://127.0.0.1:9100)
+//  * 3) Auto-discovered LAN host Print Bridge when opened via LAN IP (http://<host>:9100)
+//  */
+// export function getPrintBridgeCandidates(): string[] {
+//   const list: string[] = [];
+//   const custom = getCustomPrintBridgeUrl();
+//   if (custom) list.push(custom);
+
+//   if (!list.includes(DEFAULT_BRIDGE_URL)) {
+//     list.push(DEFAULT_BRIDGE_URL);
+//   }
+
+//   if (typeof window !== 'undefined') {
+//     const host = window.location.hostname;
+//     const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+//     if (!isLocal && window.location.protocol === 'http:') {
+//       const lanUrl = `http://${host}:9100`;
+//       if (!list.includes(lanUrl)) list.push(lanUrl);
+//     }
+//   }
+//   return list;
+// }
+
+// export function cacheHardwareConfig(cfg: Partial<HardwareSettingConfig>): void {
+//   try {
+//     localStorage.setItem(HW_CACHE_KEY, JSON.stringify(cfg));
+//   } catch {
+//     // ignore storage quota errors
+//   }
+// }
+
+// export function getCachedHardwareConfig(): Partial<HardwareSettingConfig> | null {
+//   try {
+//     const raw = localStorage.getItem(HW_CACHE_KEY);
+//     if (!raw) return null;
+//     return JSON.parse(raw) as Partial<HardwareSettingConfig>;
+//   } catch {
+//     return null;
+//   }
+// }
+
+// export interface PrintResult {
+//   via: 'bridge' | 'bluetooth' | 'browser' | 'ereceipt';
+//   message: string;
+// }
+
+// /**
+//  * Fetches installed Windows/OS printers from the active Local/LAN Print Bridge.
+//  */
+// export async function listLocalBridgePrinters(): Promise<string[] | null> {
+//   for (const baseUrl of getPrintBridgeCandidates()) {
+//     try {
+//       const controller = new AbortController();
+//       const timeout = window.setTimeout(() => controller.abort(), 1600);
+//       const res = await fetch(`${baseUrl}/printers`, { signal: controller.signal });
+//       window.clearTimeout(timeout);
+//       if (!res.ok) continue;
+//       const json = await res.json();
+//       if (Array.isArray(json?.printers)) return json.printers;
+//     } catch {
+//       // try next candidate
+//     }
+//   }
+//   return null;
+// }
+
+// export async function probePrintBridgeHealth(urlOverride?: string): Promise<{ ok: boolean; url: string; message: string }> {
+//   const targets = urlOverride ? [urlOverride.trim().replace(/\/$/, '')] : getPrintBridgeCandidates();
+//   for (const url of targets) {
+//     if (!url) continue;
+//     try {
+//       const controller = new AbortController();
+//       const timeout = window.setTimeout(() => controller.abort(), 2000);
+//       const res = await fetch(`${url}/health`, { signal: controller.signal });
+//       window.clearTimeout(timeout);
+//       if (res.ok) {
+//         return { ok: true, url, message: `Terhubung ke Print Bridge (${url})` };
+//       }
+//     } catch {
+//       // continue
+//     }
+//   }
+//   return {
+//     ok: false,
+//     url: targets[0] || DEFAULT_BRIDGE_URL,
+//     message: 'Print Bridge tidak terjangkau. Pastikan Print Bridge berjalan dan port 9100 diizinkan di LAN.',
+//   };
+// }
+
+// export interface PrintReceiptOptions {
+//   deduksiSlipRole?: DeduksiSlipRole;
+//   payrollPeriod?: string;
+//   payrollTenor?: number;
+//   printDualDeduksi?: boolean;
+//   openDrawer?: boolean;
+//   printerName?: string;
+//   paperSize?: string;
+//   printMode?: number;
+//   isAutoCut?: boolean;
+//   rawPrintLineCount?: number;
+//   logoUrl?: string;
+//   allowBrowserFallback?: boolean;
+//   forceChannel?: 'bluetooth' | 'bridge' | 'browser';
+// }
+
+// /**
+//  * Unified Receipt Printer for Desktop, Tablet & Smartphone:
+//  * Supports Bluetooth ESC/POS, Local/LAN Print Bridge (:9100), Backend Direct Spooler, and E-Receipt mode.
+//  */
+// export async function printReceipt(
+//   receipt: ReceiptPayload,
+//   options: PrintReceiptOptions = {},
+// ): Promise<PrintResult> {
+//   // Khusus transaksi Deduksi asli: cetak otomatis 2 kali (1. Arsip Admin + TTD, 2. Untuk Karyawan)
+//   const shouldDualDeduksi =
+//     options.printDualDeduksi === true ||
+//     (options.printDualDeduksi !== false &&
+//       options.deduksiSlipRole === undefined &&
+//       !receipt.is_copy &&
+//       isReceiptDeduksi(receipt));
+//   if (shouldDualDeduksi) {
+//     const first = await printReceipt(receipt, {
+//       ...options,
+//       openDrawer: false,
+//       deduksiSlipRole: 'admin',
+//       printDualDeduksi: false,
+//     });
+//     const firstRec = first as unknown as Record<string, unknown>;
+//     if (firstRec.printed === false || firstRec.success === false || firstRec.ok === false) {
+//       return first;
+//     }
+//     await new Promise((r) => setTimeout(r, 700));
+//     const second = await printReceipt(receipt, {
+//       ...options,
+//       openDrawer: false,
+//       deduksiSlipRole: 'employee',
+//       printDualDeduksi: false,
+//     });
+//     const secondRec = second as unknown as Record<string, unknown>;
+//     const secondFailed =
+//       secondRec.printed === false || secondRec.success === false || secondRec.ok === false;
+//     return {
+//       ...second,
+//       message: secondFailed
+//         ? `Slip Admin tercetak, namun Slip Karyawan gagal: ${second.message}`
+//         : 'Cetak 2x Deduksi berhasil (1. Arsip Admin + TTD, 2. Untuk Karyawan).',
+//     };
+//   }
+
+//   const mode = options.forceChannel ?? getMobilePrintMode();
+
+//   // E-Receipt-only preference when auto-triggered after checkout
+//   if (mode === 'ereceipt' && !options.forceChannel) {
+//     return {
+//       via: 'ereceipt',
+//       message: 'Mode E-Receipt aktif — pelanggan dapat scan QR E-Receipt atau terima struk via WhatsApp/Share.',
+//     };
+//   }
+
+//   // 1. Web Bluetooth ESC/POS (when explicitly chosen OR already paired & connected in 'auto' mode)
+//   const btStatus = getBluetoothConnectionStatus();
+//   if (mode === 'bluetooth' || (mode === 'auto' && btStatus.connected)) {
+//     try {
+//       const btRes = await printBluetoothReceipt(receipt, mode === 'bluetooth');
+//       return { via: 'bluetooth', message: btRes.message };
+//     } catch (err) {
+//       if (mode === 'bluetooth') {
+//         return {
+//           via: 'bluetooth',
+//           message: err instanceof Error ? `Gagal cetak Bluetooth: ${err.message}` : 'Gagal mencetak ke printer Bluetooth.',
+//         };
+//       }
+//       // In 'auto' mode, fall through to Print Bridge / Backend Spooler
+//     }
+//   }
+
+//   if (options.forceChannel === 'browser') {
+//     window.print();
+//     return { via: 'browser', message: 'Membuka dialog cetak browser.' };
+//   }
+
+//   const cached = getCachedHardwareConfig();
+//   const printerName = (options.printerName ?? cached?.printer_name ?? '').trim();
+//   const paperSize = options.paperSize ?? cached?.paper_size ?? '80mm';
+//   const printMode = options.printMode ?? cached?.print_mode ?? 1;
+//   const isAutoCut = options.isAutoCut ?? cached?.is_auto_cut ?? true;
+//   const rawPrintLineCount = options.rawPrintLineCount ?? cached?.raw_print_line_count ?? 4;
+
+//   const resolved = resolveReceiptBranding(cached, receipt.logo_url);
+//   const rawLogoUrl = (options.logoUrl ?? '').trim() || resolved.logoUrl;
+//   const logoUrl = getReceiptShowLogo() ? rawLogoUrl : '';
+
+//   const currentHeaders = Array.isArray(receipt.header_lines) ? receipt.header_lines.filter(Boolean) : [];
+//   const currentFooters = Array.isArray(receipt.footer_lines) ? receipt.footer_lines.filter(Boolean) : [];
+//   const hasTerminalHeaderOverride = Boolean((cached?.shop_name_header ?? '').trim() || (cached?.shop_address_header ?? '').trim());
+//   const hasTerminalFooterOverride = Boolean((cached?.footer_message ?? '').trim());
+
+//   const effectiveReceipt: ReceiptPayload = {
+//     ...receipt,
+//     logo_url: logoUrl || receipt.logo_url,
+//     header_lines:
+//       hasTerminalHeaderOverride ||
+//       currentHeaders.length === 0 ||
+//       (currentHeaders.length === 1 && currentHeaders[0] === 'SYSPro Point of Sales')
+//         ? resolved.headerLines
+//         : currentHeaders,
+//     footer_lines:
+//       hasTerminalFooterOverride || currentFooters.length === 0
+//         ? resolved.footerLines
+//         : currentFooters,
+//   };
+
+//   const bodyObj = {
+//     receipt: effectiveReceipt,
+//     open_drawer: Boolean(options.openDrawer),
+//     printer_name: printerName,
+//     paper_size: paperSize,
+//     print_mode: printMode,
+//     is_auto_cut: isAutoCut,
+//     raw_print_line_count: rawPrintLineCount,
+//     logo_url:
+//       logoUrl && logoUrl.startsWith('/')
+//         ? `${API_BASE || (typeof window !== 'undefined' ? window.location.origin : '')}${logoUrl}`
+//         : logoUrl,
+//     deduksi_slip_role: options.deduksiSlipRole ?? '',
+//     payroll_period: options.payrollPeriod ?? '',
+//     payroll_tenor: options.payrollTenor ?? 0,
+//   };
+
+//   // 2. Local or LAN Print Bridge (:9100)
+//   for (const bridgeUrl of getPrintBridgeCandidates()) {
+//     try {
+//       const controller = new AbortController();
+//       const timeout = window.setTimeout(() => controller.abort(), 2800);
+//       const res = await fetch(`${bridgeUrl}/print/receipt`, {
+//         method: 'POST',
+//         headers: { 'Content-Type': 'application/json' },
+//         body: JSON.stringify(bodyObj),
+//         signal: controller.signal,
+//       });
+//       window.clearTimeout(timeout);
+
+//       const json = await res.json().catch(() => null);
+//       if (res.ok && (json?.ok || json?.status === 'ok')) {
+//         const target = json?.result?.printer_name || json?.printer_name || printerName || 'Print Bridge';
+//         const viaHost = bridgeUrl.includes('127.0.0.1') ? 'Local Print Bridge' : `Print Bridge LAN (${bridgeUrl})`;
+//         return {
+//           via: 'bridge',
+//           message: `Struk terkirim ke "${target}" via ${viaHost}.`,
+//         };
+//       }
+//       if (json?.error) {
+//         return {
+//           via: 'bridge',
+//           message: `Gagal cetak ke "${printerName || 'printer'}": ${json.error}`,
+//         };
+//       }
+//     } catch {
+//       // Try next Print Bridge candidate
+//     }
+//   }
+
+//   // 3. Fallback to Backend Go Direct Windows Spooler (/api/v1/backoffice/hardware-settings/direct-print)
+//   // Works seamlessly over port 5173 / HTTPS tunnel without opening port 9100!
+//   if (printerName) {
+//     try {
+//       const controller = new AbortController();
+//       const timeout = window.setTimeout(() => controller.abort(), 12000);
+//       const res = await fetch(`${API_BASE}/api/v1/backoffice/hardware-settings/direct-print`, {
+//         method: 'POST',
+//         headers: authHeaders(),
+//         body: JSON.stringify(bodyObj),
+//         signal: controller.signal,
+//       });
+//       window.clearTimeout(timeout);
+//       const json = await res.json().catch(() => null);
+//       if (res.ok && json?.success) {
+//         return {
+//           via: 'bridge',
+//           message: `Struk terkirim ke "${json?.data?.printer_name || printerName}" via Server Spooler.`,
+//         };
+//       }
+//       if (json?.error?.message) {
+//         return {
+//           via: 'bridge',
+//           message: `Gagal direct print ke "${printerName}": ${json.error.message}`,
+//         };
+//       }
+//     } catch {
+//       // Backend direct print unreachable
+//     }
+//   }
+
+//   if (options.allowBrowserFallback) {
+//     window.print();
+//     return {
+//       via: 'browser',
+//       message: 'Direct print tidak tersedia — menggunakan dialog cetak browser.',
+//     };
+//   }
+//   return {
+//     via: 'bridge',
+//     message: printerName
+//       ? `Printer "${printerName}" belum terjangkau. Gunakan tombol Bluetooth, E-Receipt/WA, atau pastikan Print Bridge aktif.`
+//       : 'Gunakan Cetak Bluetooth, E-Receipt (QR/WA), atau pilih printer di Pengaturan Hardware.',
+//   };
+// }
+
+// export async function printClosingReceipt(
+//   closing: ClosingReceipt,
+//   forceChannel?: 'bluetooth' | 'bridge',
+// ): Promise<PrintResult> {
+//   const mode = forceChannel ?? getMobilePrintMode();
+//   const btStatus = getBluetoothConnectionStatus();
+
+//   if (mode === 'bluetooth' || (mode === 'auto' && btStatus.connected)) {
+//     try {
+//       const btRes = await printBluetoothClosing(closing, mode === 'bluetooth');
+//       return { via: 'bluetooth', message: btRes.message };
+//     } catch (err) {
+//       if (mode === 'bluetooth') {
+//         return {
+//           via: 'bluetooth',
+//           message: err instanceof Error ? err.message : 'Gagal cetak Bluetooth.',
+//         };
+//       }
+//     }
+//   }
+
+//   const cached = getCachedHardwareConfig();
+//   const printerName = (cached?.printer_name ?? '').trim();
+//   for (const bridgeUrl of getPrintBridgeCandidates()) {
+//     try {
+//       const controller = new AbortController();
+//       const timeout = window.setTimeout(() => controller.abort(), 6000);
+//       const res = await fetch(`${bridgeUrl}/print/closing`, {
+//         method: 'POST',
+//         headers: { 'Content-Type': 'application/json' },
+//         body: JSON.stringify({ closing_receipt: closing, printer_name: printerName }),
+//         signal: controller.signal,
+//       });
+//       window.clearTimeout(timeout);
+
+//       if (res.ok) {
+//         return { via: 'bridge', message: `Z-Report closing tercetak ke "${printerName || 'Print Bridge'}".` };
+//       }
+//     } catch {
+//       // try next
+//     }
+//   }
+
+//   return {
+//     via: 'bridge',
+//     message: 'Print Bridge belum terjangkau — hubungkan Printer Bluetooth atau gunakan cetak browser.',
+//   };
+// }
+
+// export function getEReceiptUrl(kodePenjualan: string): string {
+//   const origin = typeof window !== 'undefined' ? window.location.origin : '';
+//   return `${origin}/rate/${encodeURIComponent(kodePenjualan)}`;
+// }
+
+// export async function shareDigitalReceipt(receipt: ReceiptPayload): Promise<string> {
+//   const url = getEReceiptUrl(receipt.kode_penjualan);
+//   const text = `${buildWhatsAppReceiptText(receipt)}\n\nE-Receipt & Rating Layanan:\n${url}`;
+
+//   if (typeof navigator !== 'undefined' && navigator.share) {
+//     try {
+//       await navigator.share({
+//         title: `Struk ${receipt.kode_penjualan}`,
+//         text,
+//         url,
+//       });
+//       return 'E-Receipt berhasil dibagikan.';
+//     } catch {
+//       // User cancelled share sheet -> fall back to clipboard
+//     }
+//   }
+
+//   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+//     await navigator.clipboard.writeText(text);
+//     return 'Teks E-Receipt & tautan berhasil disalin ke clipboard!';
+//   }
+//   return url;
+// }
+
+// export interface BarcodeLabelItem {
+//   kode_produk: string;
+//   kode_barcode?: string | null;
+//   nama_produk: string;
+//   harga: number;
+//   qty?: number;
+// }
+
+// export function wrapTsplTitle(title: string, maxCharsPerLine = 20): string[] {
+//   const clean = title.replace(/["\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+//   if (!clean) return [''];
+//   if (clean.length <= maxCharsPerLine) return [clean];
+//   const words = clean.split(' ');
+//   const lines: string[] = [];
+//   let cur = '';
+//   for (const w of words) {
+//     if (!cur) {
+//       cur = w.length > maxCharsPerLine ? w.slice(0, maxCharsPerLine) : w;
+//     } else if (`${cur} ${w}`.length <= maxCharsPerLine) {
+//       cur = `${cur} ${w}`;
+//     } else {
+//       lines.push(cur);
+//       if (lines.length === 2) {
+//         cur = '';
+//         break;
+//       }
+//       cur = w.length > maxCharsPerLine ? w.slice(0, maxCharsPerLine) : w;
+//     }
+//   }
+//   if (cur && lines.length < 2) lines.push(cur);
+//   return lines.slice(0, 2);
+// }
+
+// /**
+//  * Generates TSPL 2-column 33x15mm (203 DPI) label commands per README §6.
+//  */
+// export function buildTsplLabelCommands(labels: BarcodeLabelItem[]): string {
+//   const expanded: BarcodeLabelItem[] = [];
+//   for (const item of labels) {
+//     const qty = Math.max(1, Math.min(500, Math.round(item.qty ?? 1)));
+//     for (let i = 0; i < qty; i++) expanded.push(item);
+//   }
+//   if (expanded.length === 0) return '';
+
+//   const COL_X = [8, 280];
+//   const cmds = ['SIZE 68 mm, 15 mm', 'GAP 2 mm, 0 mm', 'DIRECTION 1', 'DENSITY 8'];
+//   const fmt = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
+
+//   for (let i = 0; i < expanded.length; i += 2) {
+//     cmds.push('CLS');
+//     for (let col = 0; col < 2; col++) {
+//       const lbl = expanded[i + col];
+//       if (!lbl) continue;
+//       const x = COL_X[col];
+//       const titleLines = wrapTsplTitle(lbl.nama_produk || lbl.kode_produk, 20);
+//       const barcode = (lbl.kode_barcode || lbl.kode_produk || '').replace(/"/g, '').trim();
+//       const codeText = barcode.slice(0, 22);
+//       const priceText = `Rp ${fmt.format(Math.round(lbl.harga || 0))}`;
+
+//       if (titleLines.length === 1) {
+//         cmds.push(`TEXT ${x},6,"1",0,1,1,"${titleLines[0]}"`);
+//         if (barcode) cmds.push(`BARCODE ${x},21,"128",50,0,0,1,2,"${barcode}"`);
+//         cmds.push(`TEXT ${x},74,"1",0,1,1,"${codeText}"`);
+//         cmds.push(`TEXT ${x},89,"1",0,1,1,"${priceText}"`);
+//       } else {
+//         cmds.push(`TEXT ${x},6,"1",0,1,1,"${titleLines[0]}"`);
+//         cmds.push(`TEXT ${x},19,"1",0,1,1,"${titleLines[1]}"`);
+//         if (barcode) cmds.push(`BARCODE ${x},34,"128",42,0,0,1,2,"${barcode}"`);
+//         cmds.push(`TEXT ${x},79,"1",0,1,1,"${codeText}"`);
+//         cmds.push(`TEXT ${x},94,"1",0,1,1,"${priceText}"`);
+//       }
+//     }
+//     cmds.push('PRINT 1,1');
+//   }
+//   return cmds.join('\r\n') + '\r\n';
+// }
+
+// export async function printBarcodeLabels(
+//   labels: BarcodeLabelItem[],
+//   printerNameOverride?: string,
+// ): Promise<PrintResult & { tspl?: string }> {
+//   const tspl = buildTsplLabelCommands(labels);
+//   const cached = getCachedHardwareConfig();
+//   const printerName = (printerNameOverride ?? cached?.label_printer_name ?? '').trim();
+
+//   for (const bridgeUrl of getPrintBridgeCandidates()) {
+//     try {
+//       const controller = new AbortController();
+//       const timeout = window.setTimeout(() => controller.abort(), 3000);
+//       const res = await fetch(`${bridgeUrl}/print/label`, {
+//         method: 'POST',
+//         headers: { 'Content-Type': 'application/json' },
+//         body: JSON.stringify({ labels, printer_name: printerName }),
+//         signal: controller.signal,
+//       });
+//       window.clearTimeout(timeout);
+//       if (res.ok) {
+//         return {
+//           via: 'bridge',
+//           message: `Label barcode TSPL langsung tercetak ke "${printerName || 'Print Bridge'}".`,
+//           tspl,
+//         };
+//       }
+//     } catch {
+//       // try next candidate
+//     }
+//   }
+
+//   if (printerName && tspl) {
+//     try {
+//       const res = await fetch(`${API_BASE}/api/v1/backoffice/hardware-settings/direct-raw`, {
+//         method: 'POST',
+//         headers: authHeaders(),
+//         body: JSON.stringify({ printer_name: printerName, raw_text: tspl, action: 'raw' }),
+//       });
+//       if (res.ok) {
+//         return {
+//           via: 'bridge',
+//           message: `Label barcode TSPL langsung tercetak ke "${printerName}" (Windows Spooler).`,
+//           tspl,
+//         };
+//       }
+//     } catch {
+//       // ignore
+//     }
+//   }
+
+//   return {
+//     via: 'browser',
+//     message: 'Print Bridge & direct spooler tidak aktif — perintah TSPL disiapkan untuk preview/unduh.',
+//     tspl,
+//   };
+// }
+
+// export async function kickCashDrawer(printerNameOverride?: string): Promise<boolean> {
+//   const cached = getCachedHardwareConfig();
+//   const printerName = (printerNameOverride ?? cached?.printer_name ?? '').trim();
+//   for (const bridgeUrl of getPrintBridgeCandidates()) {
+//     try {
+//       const controller = new AbortController();
+//       const timeout = window.setTimeout(() => controller.abort(), 2000);
+//       const res = await fetch(`${bridgeUrl}/drawer/open`, {
+//         method: 'POST',
+//         headers: { 'Content-Type': 'application/json' },
+//         body: JSON.stringify({ printer_name: printerName }),
+//         signal: controller.signal,
+//       });
+//       window.clearTimeout(timeout);
+//       if (res.ok) return true;
+//     } catch {
+//       // try next
+//     }
+//   }
+
+//   if (printerName) {
+//     try {
+//       const res = await fetch(`${API_BASE}/api/v1/backoffice/hardware-settings/direct-raw`, {
+//         method: 'POST',
+//         headers: authHeaders(),
+//         body: JSON.stringify({ printer_name: printerName, action: 'drawer' }),
+//       });
+//       return res.ok;
+//     } catch {
+//       return false;
+//     }
+//   }
+//   return false;
+// }
+
+// export function getReceiptShowLogo(): boolean {
+//   try {
+//     const v = localStorage.getItem(RECEIPT_SHOW_LOGO_KEY);
+//     if (v === 'false' || v === '0') return false;
+//   } catch {
+//     // ignore
+//   }
+//   return true;
+// }
+
+// export function setReceiptShowLogo(show: boolean): void {
+//   try {
+//     localStorage.setItem(RECEIPT_SHOW_LOGO_KEY, show ? 'true' : 'false');
+//   } catch {
+//     // ignore
+//   }
+// }
+
+// export interface ResolvedReceiptBranding {
+//   logoUrl: string;
+//   logoSource: string;
+//   shopName: string;
+//   shopNameSource: string;
+//   addressLines: string[];
+//   addressSource: string;
+//   legalLine: string;
+//   headerLines: string[];
+//   footerLines: string[];
+//   footerSource: string;
+// }
+
+// /**
+//  * Canonical Cascading Receipt Branding Resolver:
+//  *   1. Printer Nota Override (terminal hardware config, optional)
+//  *   2. Store / Outlet SSOT (`t_org_outlet`, auto-synced with `t_pameran`)
+//  *   3. Entity / PT (`t_org_entity` — logo PT, alamat PT, & automatic PKP/NPWP legal line)
+//  *   4. Tenant / Holding (`t_org_tenant` — fallback terakhir)
+//  */
+// export function resolveReceiptBranding(
+//   hw?: Partial<HardwareSettingConfig> | null,
+//   receiptLogoUrl?: string,
+// ): ResolvedReceiptBranding {
+//   const auth = useAuthStore.getState();
+//   const tenantBranding = useBrandingStore.getState().branding;
+//   const out = auth.activeOutlet ?? auth.accessibleOutlets?.[0] ?? null;
+//   const pam = auth.activePameran ?? auth.accessiblePameran?.[0] ?? null;
+
+//   let logoUrl = '';
+//   let logoSource = 'Belum diatur';
+//   if ((hw?.logo_url ?? '').trim()) {
+//     logoUrl = (hw?.logo_url ?? '').trim();
+//     logoSource = 'Override Printer Nota';
+//   } else if ((receiptLogoUrl ?? '').trim()) {
+//     logoUrl = (receiptLogoUrl ?? '').trim();
+//     logoSource = 'Master Organisasi';
+//   } else if ((out?.logo_url ?? '').trim()) {
+//     logoUrl = (out?.logo_url ?? '').trim();
+//     logoSource = `Logo Store (${out?.outlet_code})`;
+//   } else if ((out?.entity_logo_url ?? '').trim()) {
+//     logoUrl = (out?.entity_logo_url ?? '').trim();
+//     logoSource = `Logo PT (${out?.entity_name || 'Entity'})`;
+//   } else if ((out?.tenant_logo_url ?? '').trim()) {
+//     logoUrl = (out?.tenant_logo_url ?? '').trim();
+//     logoSource = `Logo Holding (${out?.tenant_brand_name || 'Tenant'})`;
+//   } else if ((tenantBranding?.logo_url ?? '').trim()) {
+//     logoUrl = tenantBranding.logo_url.trim();
+//     logoSource = `Logo Holding (${tenantBranding.app_title || tenantBranding.brand_name || 'Tenant'})`;
+//   }
+
+//   let shopName = '';
+//   let shopNameSource = 'Default';
+//   if ((hw?.shop_name_header ?? '').trim()) {
+//     shopName = (hw?.shop_name_header ?? '').trim();
+//     shopNameSource = 'Override Printer Nota';
+//   } else if ((out?.receipt_header ?? '').trim()) {
+//     shopName = (out?.receipt_header ?? '').trim();
+//     shopNameSource = `Outlet (${out?.outlet_code})`;
+//   } else if ((out?.outlet_name ?? '').trim()) {
+//     shopName = out!.outlet_name.trim();
+//     shopNameSource = `Outlet (${out?.outlet_code})`;
+//   } else if ((pam?.header_struk_1 ?? '').trim()) {
+//     shopName = (pam?.header_struk_1 ?? '').trim();
+//     shopNameSource = `Lokasi (${pam?.kode_pameran})`;
+//   } else if ((pam?.nama_pameran ?? '').trim()) {
+//     shopName = pam!.nama_pameran.trim();
+//     shopNameSource = `Lokasi (${pam?.kode_pameran})`;
+//   } else if ((out?.entity_name ?? '').trim()) {
+//     shopName = out!.entity_name!.trim();
+//     shopNameSource = 'Entitas / PT';
+//   } else {
+//     shopName = (out?.tenant_brand_name || tenantBranding?.brand_name || 'SYAAMIL STORE').trim();
+//     shopNameSource = 'Tenant / Holding';
+//   }
+
+//   const addressLines: string[] = [];
+//   let addressSource = 'Belum diatur';
+//   const pushUnique = (dst: string[], ln: string) => {
+//     const clean = ln.trim();
+//     if (clean && !dst.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+//       dst.push(clean);
+//     }
+//   };
+
+//   const rawHwAddr = (hw?.shop_address_header ?? '').trim();
+//   if (rawHwAddr) {
+//     addressSource = 'Override Printer Nota';
+//     for (const ln of rawHwAddr.split('\n')) pushUnique(addressLines, ln);
+//   } else {
+//     const h2 = (out?.receipt_header_2 ?? '').trim() || (pam?.header_struk_2 ?? '').trim();
+//     const street = (out?.alamat ?? '').trim();
+//     const city = (out?.kota ?? '').trim();
+//     const phone = (out?.phone ?? '').trim();
+
+//     if (h2 || street || city || phone) {
+//       addressSource = out ? `Outlet (${out.outlet_code})` : 'Lokasi Pameran';
+//       if (h2) pushUnique(addressLines, h2);
+//       if (street) pushUnique(addressLines, street);
+//       if (city) pushUnique(addressLines, city);
+//       if (phone) pushUnique(addressLines, phone.toLowerCase().startsWith('telp') ? phone : `Telp: ${phone}`);
+//     } else if ((out?.entity_alamat ?? '').trim() || (out?.entity_phone ?? '').trim()) {
+//       addressSource = `Entitas / PT (${out?.entity_name || 'Entity'})`;
+//       if (out?.entity_alamat) pushUnique(addressLines, out.entity_alamat);
+//       if (out?.entity_phone) {
+//         const ep = out.entity_phone.trim();
+//         pushUnique(addressLines, ep.toLowerCase().startsWith('telp') ? ep : `Telp: ${ep}`);
+//       }
+//     }
+//   }
+
+//   let legalLine = '';
+//   if (out?.is_pkp) {
+//     const legal = (out.entity_legal_name || out.entity_name || '').trim();
+//     const npwp = (out.entity_npwp || '').trim();
+//     if (legal && npwp) legalLine = `${legal} • NPWP: ${npwp}`;
+//     else if (legal) legalLine = legal;
+//     else if (npwp) legalLine = `NPWP: ${npwp}`;
+//   }
+
+//   const headerLines: string[] = [shopName];
+//   for (const ln of addressLines) pushUnique(headerLines, ln);
+//   if (legalLine) pushUnique(headerLines, legalLine);
+
+//   const footerLines: string[] = [];
+//   let footerSource = 'Default Sistem';
+//   const rawHwFooter = (hw?.footer_message ?? '').trim();
+//   if (rawHwFooter) {
+//     footerSource = 'Override Printer Nota';
+//     for (const ln of rawHwFooter.split('\n')) pushUnique(footerLines, ln);
+//   } else {
+//     const f1 = (out?.receipt_footer ?? '').trim() || (pam?.footer_struk_1 ?? '').trim();
+//     const f2 = (out?.receipt_footer_2 ?? '').trim() || (pam?.footer_struk_2 ?? '').trim();
+//     if (f1 || f2) {
+//       footerSource = out ? `Outlet (${out.outlet_code})` : 'Lokasi Pameran';
+//       if (f1) pushUnique(footerLines, f1);
+//       if (f2) pushUnique(footerLines, f2);
+//     } else {
+//       footerLines.push('Terima kasih telah berbelanja!');
+//     }
+//   }
+
+//   return {
+//     logoUrl,
+//     logoSource,
+//     shopName,
+//     shopNameSource,
+//     addressLines,
+//     addressSource,
+//     legalLine,
+//     headerLines,
+//     footerLines,
+//     footerSource,
+//   };
+// }
+
+// export function resolveReceiptHeaderLines(hw?: Partial<HardwareSettingConfig> | null): string[] {
+//   return resolveReceiptBranding(hw).headerLines;
+// }

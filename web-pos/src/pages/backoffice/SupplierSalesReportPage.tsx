@@ -1,12 +1,21 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Building2, Download, Eye, PackageCheck, Search, X } from 'lucide-react';
+import { Building2, Download, Eye, FileCode2, PackageCheck, Printer, Search, X } from 'lucide-react';
 import { backofficeApi, type SupplierSalesReportRow } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
 import { exportToExcel } from '../../lib/exportUtils';
+import { downloadERPSalesXml } from '../../lib/erpSalesXmlExport';
+import { resolveDocumentLetterhead } from '../../lib/documentPrintStandard';
+import { useBrandingStore } from '../../store/brandingStore';
 import { DataGridTable } from '../../components/common/DataGridTable';
 import { type DataGridColumn, useDataGrid } from '../../hooks/useDataGrid';
+import type { PrintableDocument } from '../../components/common/PrintDocumentViewer';
+import { buildSupplierSalesHardcopyDocs } from '../../components/backoffice/scm/scmPrintDocs';
+
+const PrintDocumentViewer = lazy(() =>
+    import('../../components/common/PrintDocumentViewer').then((m) => ({ default: m.PrintDocumentViewer })),
+);
 
 function todayIso(): string {
     return new Date().toISOString().slice(0, 10);
@@ -19,6 +28,86 @@ export function SupplierSalesReportPage() {
     const [kodePameran, setKodePameran] = useState<string>('');
     const [search, setSearch] = useState<string>('');
     const [selectedSupplier, setSelectedSupplier] = useState<SupplierSalesReportRow | null>(null);
+    const [checkedSuppliers, setCheckedSuppliers] = useState<Set<string>>(new Set());
+    const [exportingXml, setExportingXml] = useState(false);
+    const [printingHardcopy, setPrintingHardcopy] = useState(false);
+    const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
+    const branding = useBrandingStore((s) => s.branding);
+
+    const { data: org } = useQuery({
+        queryKey: ['bo-org-hierarchy'],
+        queryFn: backofficeApi.orgHierarchy,
+        staleTime: 60_000,
+    });
+
+    const toggleCheckedSupplier = (kode: string) => {
+        setCheckedSuppliers((prev) => {
+            const next = new Set(prev);
+            if (next.has(kode)) next.delete(kode);
+            else next.add(kode);
+            return next;
+        });
+    };
+
+    const handleExportERPXml = async (supplierCodes?: string[], labelSuffix?: string) => {
+        const codes = supplierCodes && supplierCodes.length > 0 ? supplierCodes : Array.from(checkedSuppliers);
+        setExportingXml(true);
+        try {
+            const res = await backofficeApi.exportSupplierStockSalesItems({
+                tgl_awal: tglAwal,
+                tgl_akhir: tglAkhir,
+                kode_pameran: kodePameran || undefined,
+                kode_supliers: codes.length > 0 ? codes : undefined,
+                only_sold: true,
+            });
+            const items = res.items ?? [];
+            if (items.length === 0) {
+                window.alert('Tidak ada barang terjual (qty > 0) pada periode/lokasi ini untuk diekspor ke XML ERP.');
+                return;
+            }
+            const suffix =
+                labelSuffix ||
+                (codes.length === 1 ? codes[0] : codes.length > 1 ? `${codes.length}_SUPPLIER` : kodePameran || 'SEMUA_SUPPLIER');
+            downloadERPSalesXml(items, `Laporan_Penjualan_Detail_ERP_${suffix}_${tglAwal}_sd_${tglAkhir}`);
+        } catch (err) {
+            window.alert(err instanceof Error ? err.message : 'Gagal mengekspor XML ERP');
+        } finally {
+            setExportingXml(false);
+        }
+    };
+
+    const handlePrintHardcopy = async (supplierCodes?: string[]) => {
+        const codes = supplierCodes && supplierCodes.length > 0 ? supplierCodes : Array.from(checkedSuppliers);
+        setPrintingHardcopy(true);
+        try {
+            const res = await backofficeApi.exportSupplierStockSalesItems({
+                tgl_awal: tglAwal,
+                tgl_akhir: tglAkhir,
+                kode_pameran: kodePameran || undefined,
+                kode_supliers: codes.length > 0 ? codes : undefined,
+                only_sold: false,
+            });
+            const items = (res.items ?? []).filter((it) => it.qty_terjual > 0 || it.qty_diterima_grn > 0 || it.stok_saat_ini > 0);
+            if (items.length === 0) {
+                window.alert('Tidak ada rincian barang penjualan/stok untuk dicetak.');
+                return;
+            }
+            const letterhead = resolveDocumentLetterhead(org, branding, {
+                outletCode: kodePameran || undefined,
+            });
+            const docs = buildSupplierSalesHardcopyDocs(
+                items,
+                `${tglAwal} s/d ${tglAkhir}`,
+                kodePameran || 'Semua Lokasi / Pameran',
+                letterhead,
+            );
+            setPrintDocs(docs);
+        } catch (err) {
+            window.alert(err instanceof Error ? err.message : 'Gagal menyiapkan cetak hardcopy');
+        } finally {
+            setPrintingHardcopy(false);
+        }
+    };
 
     const { data: pameranData } = useQuery({
         queryKey: ['bo-pameran-for-supplier-report'],
@@ -66,6 +155,24 @@ export function SupplierSalesReportPage() {
 
     const columns = useMemo<DataGridColumn<SupplierSalesReportRow>[]>(
         () => [
+            {
+                key: '_select',
+                header: 'Pilih',
+                align: 'center',
+                width: 54,
+                sortable: false,
+                filterable: false,
+                excludeFromExport: true,
+                render: (r) => (
+                    <input
+                        type="checkbox"
+                        checked={checkedSuppliers.has(r.kode_suplier)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => toggleCheckedSupplier(r.kode_suplier)}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
+                    />
+                ),
+            },
             {
                 key: 'nama_suplier',
                 header: 'Supplier',
@@ -126,21 +233,49 @@ export function SupplierSalesReportPage() {
                 sortable: false,
                 filterable: false,
                 render: (r) => (
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedSupplier(r);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
-                    >
-                        <Eye className="h-3.5 w-3.5" />
-                        Rincian
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                void handleExportERPXml([r.kode_suplier], r.kode_suplier);
+                            }}
+                            disabled={exportingXml}
+                            title="Export XML Detail ERP (status_pajak, kode_barang, qty_all, disc_avg) khusus supplier ini"
+                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
+                        >
+                            <FileCode2 className="h-3.5 w-3.5" />
+                            XML
+                        </button>
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                void handlePrintHardcopy([r.kode_suplier]);
+                            }}
+                            disabled={printingHardcopy}
+                            title="Cetak Hardcopy Laporan Supplier ini"
+                            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200"
+                        >
+                            <Printer className="h-3.5 w-3.5" />
+                            Print
+                        </button>
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedSupplier(r);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                        >
+                            <Eye className="h-3.5 w-3.5" />
+                            Rincian
+                        </button>
+                    </div>
                 ),
             },
         ],
-        [],
+        [checkedSuppliers, exportingXml, printingHardcopy],
     );
 
     const supplierGrid = useDataGrid({
@@ -221,6 +356,34 @@ export function SupplierSalesReportPage() {
                         className="rounded-xl border border-slate-300 dark:border-slate-700 px-3.5 py-2 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                         Muat Ulang
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => void handleExportERPXml()}
+                        disabled={exportingXml || rows.length === 0}
+                        title="Export XML Detail format .NET DataSet (status_pajak, kode_barang, qty_all, disc_avg) untuk import ERP Pusat"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-40 text-white px-3.5 py-2 text-xs font-bold"
+                    >
+                        <FileCode2 className="h-3.5 w-3.5" />
+                        {exportingXml
+                            ? 'Menyiapkan...'
+                            : checkedSuppliers.size > 0
+                                ? `Export XML Detail (${checkedSuppliers.size})`
+                                : 'Export XML Detail (ERP)'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => void handlePrintHardcopy()}
+                        disabled={printingHardcopy || rows.length === 0}
+                        title="Cetak Hardcopy Laporan Supplier (1 dokumen per supplier terpilih)"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white px-3.5 py-2 text-xs font-bold"
+                    >
+                        <Printer className="h-3.5 w-3.5" />
+                        {printingHardcopy
+                            ? 'Menyiapkan...'
+                            : checkedSuppliers.size > 0
+                                ? `Cetak Hardcopy (${checkedSuppliers.size})`
+                                : 'Cetak Hardcopy'}
                     </button>
                     <button
                         type="button"
@@ -408,6 +571,17 @@ export function SupplierSalesReportPage() {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {printDocs && (
+                <Suspense fallback={null}>
+                    <PrintDocumentViewer
+                        open={Boolean(printDocs)}
+                        documents={printDocs}
+                        defaultPaper="A4_LANDSCAPE"
+                        onClose={() => setPrintDocs(null)}
+                    />
+                </Suspense>
             )}
         </div>
     );

@@ -145,6 +145,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 						txGroup.POST("/:id/void", deps.SalesHandler.VoidTransaction)
 						txGroup.GET("/:id/receipt", deps.SalesHandler.GetReceipt)
 						txGroup.POST("/:id/reprint", deps.SalesHandler.ReprintReceipt)
+						txGroup.POST("/:id/receipt-pdf", deps.SalesHandler.UploadReceiptPDF)
 					}
 				}
 			}
@@ -183,6 +184,10 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/scm/purchase-orders/:id", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetPurchaseOrder)
 					bo.POST("/scm/purchase-orders", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.CreatePurchaseOrder)
 					bo.PATCH("/scm/purchase-orders/:id/status", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpdatePurchaseOrderStatus)
+					bo.GET("/scm/inventory-requests", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListInventoryRequests)
+					bo.GET("/scm/inventory-requests/:id", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetInventoryRequest)
+					bo.POST("/scm/inventory-requests", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.CreateInventoryRequest)
+					bo.PATCH("/scm/inventory-requests/:id/status", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpdateInventoryRequestStatus)
 					bo.GET("/scm/goods-receipts", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListGoodsReceipts)
 					bo.GET("/scm/goods-receipts/:id", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetGoodsReceipt)
 					bo.POST("/scm/goods-receipts", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.CreateGoodsReceipt)
@@ -192,6 +197,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.POST("/scm/transfers/:id/ship", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.ShipStockTransfer)
 					bo.POST("/scm/transfers/:id/receive", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.ReceiveStockTransfer)
 					bo.GET("/scm/supplier-stock-sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListSupplierStockSalesReport)
+					bo.GET("/scm/supplier-stock-sales/export-items", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ExportSupplierStockSalesItems)
 					bo.GET("/scm/supplier-stock-sales/:kode_suplier/details", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.GetSupplierStockSalesDetails)
 
 					// Central Release Control (t_org_scope_target) & Outlet Payment/QRIS Channel Control (t_payment_channel_config)

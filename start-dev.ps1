@@ -45,7 +45,7 @@ if (-not $NoPrintBridge) {
     Start-Process powershell -WorkingDirectory $RootDir -ArgumentList @(
         "-NoExit",
         "-Command",
-        "`$Host.UI.RawUI.WindowTitle = 'SYSPro Print Bridge (:9100)'; npm --prefix web-pos run print-bridge"
+        "`$Host.UI.RawUI.WindowTitle = 'SYSPro Print Bridge (:9100)'; if (-not (Get-NetTCPConnection -LocalPort 9100 -State Listen -ErrorAction SilentlyContinue)) { Start-Process 'C:\SYSPro-PrintBridge\print-bridge.exe' }; exit"
     )
 }
 
@@ -61,9 +61,10 @@ if (-not $NoPrintBridge) {
 $lanIps = @()
 try {
     $lanIps = [System.Net.Dns]::GetHostAddresses([System.Net.Dns]::GetHostName()) |
-        Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -notlike '127.*' -and $_.IPAddressToString -notlike '169.254.*' } |
-        ForEach-Object { $_.IPAddressToString }
-} catch {}
+    Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -notlike '127.*' -and $_.IPAddressToString -notlike '169.254.*' } |
+    ForEach-Object { $_.IPAddressToString }
+}
+catch {}
 if ($lanIps.Count -gt 0) {
     Write-Host ""
     Write-Host "Akses dari perangkat lain di jaringan yang sama (LAN/WiFi):" -ForegroundColor Green

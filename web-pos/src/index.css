@@ -172,7 +172,17 @@ body::-webkit-scrollbar,
 }
 
 @media print {
-  body * {
+  body.syspro-doc-viewer-open > *:not(#syspro-print-portal) {
+    display: none !important;
+  }
+  body.syspro-doc-viewer-open #syspro-print-portal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    background: #fff !important;
+    visibility: visible !important;
+  }
+  body:not(.syspro-doc-viewer-open) * {
     visibility: hidden;
   }
   #thermal-receipt-print,
@@ -193,11 +203,18 @@ body::-webkit-scrollbar,
     font-size: 11px;
   }
   #syspro-doc-print-area {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 100%;
-    background: #fff;
-    color: #000;
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    zoom: 100% !important;
+    background: #fff !important;
+    color: #000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  #syspro-doc-print-area * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }

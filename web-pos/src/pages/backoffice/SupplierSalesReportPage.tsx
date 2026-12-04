@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Building2, Download, Eye, Search, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Building2, Download, Eye, PackageCheck, Search, X } from 'lucide-react';
 import { backofficeApi, type SupplierSalesReportRow } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
 import { exportToExcel } from '../../lib/exportUtils';
@@ -12,6 +13,7 @@ function todayIso(): string {
 }
 
 export function SupplierSalesReportPage() {
+    const navigate = useNavigate();
     const [tglAwal, setTglAwal] = useState<string>(todayIso());
     const [tglAkhir, setTglAkhir] = useState<string>(todayIso());
     const [kodePameran, setKodePameran] = useState<string>('');
@@ -205,6 +207,14 @@ export function SupplierSalesReportPage() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => navigate('/backoffice/scm?tab=supplier-report')}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 text-xs font-bold"
+                    >
+                        <PackageCheck className="h-3.5 w-3.5" />
+                        Konsolidasi GRN + Stok + Penjualan (SCM)
+                    </button>
                     <button
                         type="button"
                         onClick={() => void refetch()}

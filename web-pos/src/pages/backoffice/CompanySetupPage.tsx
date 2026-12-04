@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Building2, Check, FolderKanban, Image as ImageIcon, Laptop, Layers, Moon, Palette, RotateCcw, Store, Sun, Upload } from 'lucide-react';
+import { Building2, Check, FolderKanban, Image as ImageIcon, Laptop, Layers, Moon, Palette, RotateCcw, Store, Sun, Upload, Warehouse } from 'lucide-react';
 import { backofficeApi, type OrgBranchOption, type OrgEntityOption, type OrgTenantOption } from '../../lib/backofficeApi';
 import { APIError } from '../../lib/api';
 import { isDeveloperRole, resolveSessionRoleId } from '../../lib/roleAccess';
@@ -237,6 +237,13 @@ export function CompanySetupPage() {
         }`}
       >
         <Store className="h-3.5 w-3.5" /> 4. Outlet &amp; Pameran ({outlets.length})
+      </button>
+      <button
+        type="button"
+        onClick={() => navigate('/backoffice/warehouses')}
+        className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+      >
+        <Warehouse className="h-3.5 w-3.5" /> 5. Gudang &amp; Rak
       </button>
     </div>
   );

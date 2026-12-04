@@ -38,6 +38,15 @@ const MasterProductsPage = lazy(() =>
 const OutletsPameranPage = lazy(() =>
   import('./pages/backoffice/OutletsPameranPage').then((m) => ({ default: m.OutletsPameranPage })),
 );
+const WarehouseManagementPage = lazy(() =>
+  import('./pages/backoffice/WarehouseManagementPage').then((m) => ({ default: m.WarehouseManagementPage })),
+);
+const SCMHubPage = lazy(() =>
+  import('./pages/backoffice/SCMHubPage').then((m) => ({ default: m.SCMHubPage })),
+);
+const ReleaseControlPage = lazy(() =>
+  import('./pages/backoffice/ReleaseControlPage').then((m) => ({ default: m.ReleaseControlPage })),
+);
 const PromosEventsPage = lazy(() =>
   import('./pages/backoffice/PromosEventsPage').then((m) => ({ default: m.PromosEventsPage })),
 );
@@ -186,8 +195,25 @@ export function App() {
                   </RequireAdminOrDeveloper>
                 }
               />
+              <Route
+                path="warehouses"
+                element={
+                  <RequireAdminOrDeveloper>
+                    <WarehouseManagementPage />
+                  </RequireAdminOrDeveloper>
+                }
+              />
 
               <Route path="promos" element={<PromosEventsPage />} />
+              <Route
+                path="release-control"
+                element={
+                  <RequireAdminOrDeveloper>
+                    <ReleaseControlPage />
+                  </RequireAdminOrDeveloper>
+                }
+              />
+              <Route path="scm" element={<SCMHubPage />} />
               <Route path="penjualan-pameran" element={<PenjualanPameranPage />} />
               <Route path="transaksi/pembelian" element={<InventoryOpsPage view="pembelian" />} />
               <Route path="transaksi/retur" element={<InventoryOpsPage view="retur" />} />

@@ -89,9 +89,24 @@ flowchart LR
 
 ---
 
-## 4. Strategi Migrasi & Kesiapan PostgreSQL RLS
+## 4. Kontrol Rilis Terpusat (*Central Release*) & Channel Pembayaran/QRIS (`000034`)
 
-* Seluruh perubahan dilakukan melalui migrasi simetris **`000033_erp_pos_scm_database_foundation.{up,down}.sql`** secara aditif (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`).
+Untuk mendukung kontrol pusat lintas lokasi tanpa duplikasi data (seperti Promo Nasional dengan pengecualian toko tertentu, Promo khusus Pameran, atau konfigurasi QRIS/Bank per outlet), diterapkan pola **Hybrid Scoping**:
+
+1. **Release Mode pada Master Transaksi (`t_discount_rules`, `t_promotion`, `t_event`, `t_price_list`, `t_paket`, `t_bank`, `t_pay_methode`):**
+   * `release_scope`: `ALL_TENANT` (Nasional / Seluruh Holding), `BY_OUTLET_TYPE` (berdasarkan tipe lokasi via `target_outlet_types`, mis. `['PAMERAN']` atau `['STORE']`), atau `SPECIFIC_TARGETS` (target multi-pilih).
+2. **Tabel Target Assignment Multi-Pilih (`public.t_org_scope_target`):**
+   * Mendukung penugasan multi-PT, multi-Cabang, multi-Outlet, atau multi-Tipe Outlet dengan flag `rule_effect` (`INCLUDE` / `EXCLUDE`) sehingga satu promo nasional dapat mengecualikan lokasi tertentu secara presisi.
+3. **Kontrol Channel Pembayaran, Bank/EDC & QRIS per Outlet (`public.t_payment_channel_config`):**
+   * Mengatur metode pembayaran apa yang aktif (`is_enabled`), rekening bank/EDC default, MDR/fee, hingga override NMID/MID/Raw QRIS per PT, Cabang, maupun Outlet/Pameran.
+4. **Metadata WMS Rak/Bin (`public.t_inv_location`):**
+   * Dilengkapi `aisle`, `rack`, `bin`, `description`, `is_default`, serta registrasi menu Backoffice **Gudang & Rak (Warehouse)** (`/backoffice/warehouses`).
+
+---
+
+## 5. Strategi Migrasi & Kesiapan PostgreSQL RLS
+
+* Seluruh perubahan dilakukan melalui migrasi simetris **`000033_erp_pos_scm_database_foundation.{up,down}.sql`** dan **`000034_central_release_and_payment_channel_scoping.{up,down}.sql`** secara aditif (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`).
 * Seluruh tabel operasional utama ditautkan ke `warehouse_id` (`t_penjualan_master`, `t_stok_lokasi`, `t_stok_histori`, `t_pembelian`, `t_retur_master`, `t_so_master`, `t_pindah_out_master`, `t_pindah_in_master`, `t_stok_pameran`) dan di-backfill otomatis dari `t_org_outlet.default_warehouse_id`.
-* Setiap gudang di `t_inv_warehouse` otomatis dibuatkan bin default **`MAIN`** (`location_type = 'STORAGE'`) di `t_inv_location`.
+* Setiap gudang di `t_inv_warehouse` otomatis dibuatkan bin default **`MAIN`** (`location_type = 'STORAGE'`, `is_default = TRUE`) di `t_inv_location`.
 * Indeks komposit `(tenant_id, entity_id, ...)` dan `(tenant_id, warehouse_id, ...)` disiapkan di seluruh tabel transaksi agar performa query tetap sub-10ms pada skala jutaan baris sekaligus siap mengaktifkan **PostgreSQL Row-Level Security (RLS)** di masa depan.

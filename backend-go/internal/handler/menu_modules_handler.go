@@ -390,8 +390,13 @@ func (h *BackofficeHandler) SetPaymentMethodStatus(c *gin.Context) {
 }
 
 // GetPOSPaymentConfig handles GET /api/v1/pos/payment-config for all authenticated POS cashiers.
+// Honors outlet/branch/entity overrides from public.t_payment_channel_config when kode_cabang is provided.
 func (h *BackofficeHandler) GetPOSPaymentConfig(c *gin.Context) {
-	res, err := h.repo.GetPOSPaymentConfig(c.Request.Context())
+	kodeCabang := strings.TrimSpace(c.Query("kode_cabang"))
+	if kodeCabang == "" {
+		kodeCabang = strings.TrimSpace(c.Query("kode_pameran"))
+	}
+	res, err := h.repo.GetPOSPaymentConfigForOutlet(c.Request.Context(), kodeCabang)
 	if err != nil {
 		handleDomainError(c, err)
 		return

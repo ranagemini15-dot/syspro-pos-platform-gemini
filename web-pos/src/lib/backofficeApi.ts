@@ -6,6 +6,9 @@ import { cfdSettingsDevApi } from './backoffice/cfdSettingsDevApi';
 import { integrationApi } from './backoffice/integrationApi';
 import { picApi } from './backoffice/picApi';
 import { membershipApi } from './backoffice/membershipApi';
+import { warehouseApi } from './backoffice/warehouseApi';
+import { scmApi } from './backoffice/scmApi';
+import { releaseControlApi } from './backoffice/releaseControlApi';
 
 export * from './backoffice/salesReportApi';
 export * from './backoffice/inventoryMasterApi';
@@ -15,6 +18,9 @@ export * from './backoffice/cfdSettingsDevApi';
 export * from './backoffice/integrationApi';
 export * from './backoffice/picApi';
 export * from './backoffice/membershipApi';
+export * from './backoffice/warehouseApi';
+export * from './backoffice/scmApi';
+export * from './backoffice/releaseControlApi';
 
 export const backofficeApi = {
   ...salesReportApi,
@@ -25,4 +31,7 @@ export const backofficeApi = {
   ...integrationApi,
   ...picApi,
   ...membershipApi,
+  ...warehouseApi,
+  ...scmApi,
+  ...releaseControlApi,
 };

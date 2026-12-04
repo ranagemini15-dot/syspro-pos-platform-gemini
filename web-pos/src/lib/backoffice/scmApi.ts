@@ -1,0 +1,358 @@
+import { boFetch } from './client';
+
+export interface PurchaseOrderItem {
+  po_item_id: number;
+  po_id: number;
+  seq: number;
+  kode_produk: string;
+  nama_produk: string;
+  uom: string;
+  qty_ordered: number;
+  qty_received: number;
+  unit_cost: number;
+  discount_pct: number;
+  tax_pct: number;
+  line_total: number;
+  notes?: string | null;
+}
+
+export interface PurchaseOrder {
+  po_id: number;
+  tenant_id: number;
+  entity_id: number;
+  entity_name?: string;
+  warehouse_id: number;
+  warehouse_code?: string;
+  warehouse_name?: string;
+  po_no: string;
+  po_date: string;
+  expected_date?: string | null;
+  kode_suplier: string;
+  supplier_name: string;
+  currency_code: string;
+  payment_term_day: number;
+  subtotal: number;
+  discount_amount: number;
+  tax_amount: number;
+  grand_total: number;
+  status: string;
+  notes?: string | null;
+  approved_by?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  item_count?: number;
+  total_ordered?: number;
+  total_received?: number;
+  items?: PurchaseOrderItem[];
+}
+
+export interface GoodsReceiptItem {
+  grn_item_id: number;
+  grn_id: number;
+  po_item_id?: number | null;
+  location_id?: number | null;
+  location_code?: string | null;
+  kode_produk: string;
+  nama_produk?: string;
+  qty_received: number;
+  unit_cost: number;
+  landed_unit_cost: number;
+  batch_no?: string | null;
+  expiry_date?: string | null;
+  notes?: string | null;
+}
+
+export interface GoodsReceipt {
+  grn_id: number;
+  tenant_id: number;
+  entity_id: number;
+  entity_name?: string;
+  warehouse_id: number;
+  warehouse_code?: string;
+  warehouse_name?: string;
+  po_id?: number | null;
+  po_no?: string | null;
+  grn_no: string;
+  grn_date: string;
+  supplier_doc_no?: string | null;
+  kode_suplier?: string | null;
+  supplier_name?: string | null;
+  total_qty: number;
+  total_cost: number;
+  landed_cost_add: number;
+  status: string;
+  notes?: string | null;
+  received_by?: string | null;
+  created_at: string;
+  items?: GoodsReceiptItem[];
+}
+
+export interface StockTransferItem {
+  transfer_item_id: number;
+  transfer_id: number;
+  kode_produk: string;
+  nama_produk?: string;
+  from_location_id?: number | null;
+  to_location_id?: number | null;
+  batch_no?: string | null;
+  expiry_date?: string | null;
+  qty_requested: number;
+  qty_shipped: number;
+  qty_received: number;
+  unit_cost: number;
+  transfer_price: number;
+  notes?: string | null;
+}
+
+export interface StockTransfer {
+  transfer_id: number;
+  tenant_id: number;
+  transfer_no: string;
+  transfer_date: string;
+  transfer_mode: 'INTERNAL' | 'INTER_COMPANY' | 'CONSIGNMENT_EVENT' | string;
+  from_entity_id: number;
+  from_entity_name?: string;
+  from_warehouse_id: number;
+  from_warehouse_code?: string;
+  from_warehouse_name?: string;
+  to_entity_id: number;
+  to_entity_name?: string;
+  to_warehouse_id: number;
+  to_warehouse_code?: string;
+  to_warehouse_name?: string;
+  status: string;
+  shipped_at?: string | null;
+  shipped_by?: string | null;
+  received_at?: string | null;
+  received_by?: string | null;
+  total_qty_shipped: number;
+  total_qty_received: number;
+  total_value: number;
+  notes?: string | null;
+  created_by?: string | null;
+  created_at: string;
+  interco_invoice_no?: string | null;
+  items?: StockTransferItem[];
+}
+
+export interface SupplierStockSalesRow {
+  kode_suplier: string;
+  nama_suplier: string;
+  kota_suplier?: string;
+  telepon_suplier?: string;
+  total_sku: number;
+  qty_diterima_grn: number;
+  nilai_diterima_grn: number;
+  qty_terjual: number;
+  omzet_kotor: number;
+  diskon_item: number;
+  omzet_bersih: number;
+  total_hpp: number;
+  estimasi_margin: number;
+  stok_saat_ini: number;
+  nilai_stok_saat_ini: number;
+  sell_through_pct: number;
+}
+
+export interface SupplierStockSalesProductRow {
+  kode_produk: string;
+  nama_produk: string;
+  kode_barcode?: string;
+  harga_jual: number;
+  hpp: number;
+  qty_diterima_grn: number;
+  nilai_diterima_grn: number;
+  qty_terjual: number;
+  omzet_bersih: number;
+  total_hpp: number;
+  stok_saat_ini: number;
+  nilai_stok_saat_ini: number;
+}
+
+export const scmApi = {
+  listPurchaseOrders(params?: { status?: string; entity_id?: number; warehouse_id?: number; q?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.entity_id) qs.set('entity_id', String(params.entity_id));
+    if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
+    if (params?.q) qs.set('q', params.q);
+    const s = qs.toString() ? `?${qs.toString()}` : '';
+    return boFetch<{ items: PurchaseOrder[]; count: number }>(`/api/v1/backoffice/scm/purchase-orders${s}`);
+  },
+
+  getPurchaseOrder(poId: number) {
+    return boFetch<PurchaseOrder>(`/api/v1/backoffice/scm/purchase-orders/${poId}`);
+  },
+
+  createPurchaseOrder(payload: {
+    warehouse_id: number;
+    kode_suplier: string;
+    po_date?: string;
+    expected_date?: string;
+    payment_term_day?: number;
+    discount_amount?: number;
+    tax_amount?: number;
+    auto_approve?: boolean;
+    notes?: string;
+    items: Array<{
+      kode_produk: string;
+      uom?: string;
+      qty_ordered: number;
+      unit_cost: number;
+      discount_pct?: number;
+      tax_pct?: number;
+      notes?: string;
+    }>;
+  }) {
+    return boFetch<PurchaseOrder>('/api/v1/backoffice/scm/purchase-orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updatePurchaseOrderStatus(poId: number, status: string) {
+    return boFetch<PurchaseOrder>(`/api/v1/backoffice/scm/purchase-orders/${poId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  listGoodsReceipts(params?: { entity_id?: number; warehouse_id?: number; kode_suplier?: string; q?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.entity_id) qs.set('entity_id', String(params.entity_id));
+    if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
+    if (params?.kode_suplier) qs.set('kode_suplier', params.kode_suplier);
+    if (params?.q) qs.set('q', params.q);
+    const s = qs.toString() ? `?${qs.toString()}` : '';
+    return boFetch<{ items: GoodsReceipt[]; count: number }>(`/api/v1/backoffice/scm/goods-receipts${s}`);
+  },
+
+  getGoodsReceipt(grnId: number) {
+    return boFetch<GoodsReceipt>(`/api/v1/backoffice/scm/goods-receipts/${grnId}`);
+  },
+
+  createGoodsReceipt(payload: {
+    po_id?: number | null;
+    warehouse_id: number;
+    kode_suplier?: string;
+    grn_date?: string;
+    supplier_doc_no?: string;
+    landed_cost_add?: number;
+    update_hpp?: boolean;
+    notes?: string;
+    items: Array<{
+      po_item_id?: number | null;
+      location_id?: number | null;
+      kode_produk: string;
+      qty_received: number;
+      unit_cost: number;
+      batch_no?: string;
+      expiry_date?: string;
+      notes?: string;
+    }>;
+  }) {
+    return boFetch<GoodsReceipt>('/api/v1/backoffice/scm/goods-receipts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listStockTransfers(params?: {
+    status?: string;
+    transfer_mode?: string;
+    entity_id?: number;
+    warehouse_id?: number;
+    q?: string;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.transfer_mode && params.transfer_mode !== 'ALL') qs.set('transfer_mode', params.transfer_mode);
+    if (params?.entity_id) qs.set('entity_id', String(params.entity_id));
+    if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
+    if (params?.q) qs.set('q', params.q);
+    const s = qs.toString() ? `?${qs.toString()}` : '';
+    return boFetch<{ items: StockTransfer[]; count: number }>(`/api/v1/backoffice/scm/transfers${s}`);
+  },
+
+  getStockTransfer(transferId: number) {
+    return boFetch<StockTransfer>(`/api/v1/backoffice/scm/transfers/${transferId}`);
+  },
+
+  createStockTransfer(payload: {
+    from_warehouse_id: number;
+    to_warehouse_id: number;
+    transfer_date?: string;
+    transfer_mode?: string;
+    auto_ship?: boolean;
+    notes?: string;
+    items: Array<{
+      kode_produk: string;
+      from_location_id?: number | null;
+      to_location_id?: number | null;
+      batch_no?: string;
+      expiry_date?: string;
+      qty_requested: number;
+      unit_cost?: number;
+      transfer_price?: number;
+      notes?: string;
+    }>;
+  }) {
+    return boFetch<StockTransfer>('/api/v1/backoffice/scm/transfers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  shipStockTransfer(transferId: number) {
+    return boFetch<StockTransfer>(`/api/v1/backoffice/scm/transfers/${transferId}/ship`, {
+      method: 'POST',
+    });
+  },
+
+  receiveStockTransfer(
+    transferId: number,
+    payload?: {
+      notes?: string;
+      items?: Array<{ transfer_item_id: number; qty_received: number; to_location_id?: number | null }>;
+    },
+  ) {
+    return boFetch<StockTransfer>(`/api/v1/backoffice/scm/transfers/${transferId}/receive`, {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    });
+  },
+
+  listSupplierStockSales(params?: {
+    tgl_awal?: string;
+    tgl_akhir?: string;
+    entity_id?: number;
+    warehouse_id?: number;
+    q?: string;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.tgl_awal) qs.set('tgl_awal', params.tgl_awal);
+    if (params?.tgl_akhir) qs.set('tgl_akhir', params.tgl_akhir);
+    if (params?.entity_id) qs.set('entity_id', String(params.entity_id));
+    if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
+    if (params?.q) qs.set('q', params.q);
+    const s = qs.toString() ? `?${qs.toString()}` : '';
+    return boFetch<{ items: SupplierStockSalesRow[]; count: number }>(
+      `/api/v1/backoffice/scm/supplier-stock-sales${s}`,
+    );
+  },
+
+  getSupplierStockSalesDetails(
+    kodeSuplier: string,
+    params?: { tgl_awal?: string; tgl_akhir?: string; entity_id?: number; warehouse_id?: number },
+  ) {
+    const qs = new URLSearchParams();
+    if (params?.tgl_awal) qs.set('tgl_awal', params.tgl_awal);
+    if (params?.tgl_akhir) qs.set('tgl_akhir', params.tgl_akhir);
+    if (params?.entity_id) qs.set('entity_id', String(params.entity_id));
+    if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
+    const s = qs.toString() ? `?${qs.toString()}` : '';
+    return boFetch<{ items: SupplierStockSalesProductRow[]; count: number }>(
+      `/api/v1/backoffice/scm/supplier-stock-sales/${encodeURIComponent(kodeSuplier)}/details${s}`,
+    );
+  },
+};

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Building2, FolderKanban, Layers, Store } from 'lucide-react';
+import { Building2, FolderKanban, Layers, Store, Warehouse } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { CompanyOutletSection } from '../../components/backoffice/company/CompanyOutletSection';
 
@@ -48,6 +48,13 @@ export function OutletsPameranPage() {
         className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold bg-indigo-600 text-white"
       >
         <Store className="h-3.5 w-3.5" /> 4. Outlet &amp; Pameran ({outlets.length})
+      </button>
+      <button
+        type="button"
+        onClick={() => navigate('/backoffice/warehouses')}
+        className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+      >
+        <Warehouse className="h-3.5 w-3.5" /> 5. Gudang &amp; Rak
       </button>
     </div>
   );

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="sgBg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#059669"/>
+      <stop offset="55%" stop-color="#047857"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+    <linearGradient id="sgGold" x1="34" y1="24" x2="94" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded Squircle Container -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#sgBg)"/>
+  <rect x="7" y="7" width="114" height="114" rx="25" stroke="url(#sgGold)" stroke-opacity="0.45" stroke-width="2"/>
+  <!-- 8-Pointed Geometric Star Accent (Rub el Hizb inspired) -->
+  <g opacity="0.22" stroke="#ecfdf5" stroke-width="2">
+    <rect x="34" y="34" width="60" height="60" rx="8"/>
+    <rect x="34" y="34" width="60" height="60" rx="8" transform="rotate(45 64 64)"/>
+  </g>
+  <!-- Stylized Open Mushaf / Book + Syaamil Crescent Monogram -->
+  <path d="M28 84C28 67 43 60 64 68C85 60 100 67 100 84V93C100 95.5 97.6 97.2 95.2 96.3C84.5 92.2 73.5 91.8 64 96C54.5 91.8 43.5 92.2 32.8 96.3C30.4 97.2 28 95.5 28 93V84Z" fill="#ecfdf5" fill-opacity="0.96"/>
+  <path d="M64 68V96" stroke="#047857" stroke-width="3" stroke-linecap="round"/>
+  <!-- Rising Gold S-Crest & Guiding Star -->
+  <path d="M46 53C46 41.5 54 34 64 34C74 34 82 41.5 82 53C76.5 47.5 70.5 45 64 45C57.5 45 51.5 47.5 46 53Z" fill="url(#sgGold)"/>
+  <path d="M64 20L66.8 27.2L74 30L66.8 32.8L64 40L61.2 32.8L54 30L61.2 27.2L64 20Z" fill="#fef3c7"/>
+</svg>

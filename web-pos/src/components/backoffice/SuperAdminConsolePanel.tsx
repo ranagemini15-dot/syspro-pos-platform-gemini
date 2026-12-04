@@ -21,9 +21,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { backofficeApi, type QueryConsoleResult } from '../../lib/backofficeApi';
+import { backofficeApi, type AppVersionRow, type QueryConsoleResult } from '../../lib/backofficeApi';
 import { APIError } from '../../lib/api';
 import { exportToExcel } from '../../lib/exportUtils';
+import { DataGridTable } from '../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../hooks/useDataGrid';
 
 export type SuperAdminSection = 'super-console' | 'updater' | 'query-console' | 'reset-transactions' | 'backup' | 'restore';
 
@@ -294,6 +296,143 @@ export function SuperAdminConsolePanel({ mode }: { mode: SuperAdminSection }) {
     },
   ];
 
+  const versionColumns = useMemo<DataGridColumn<AppVersionRow>[]>(
+    () => [
+      {
+        key: 'version_number',
+        header: 'Versi',
+        render: (v) => (
+          <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{v.version_number}</span>
+        ),
+      },
+      {
+        key: 'release_date',
+        header: 'Tanggal Rilis',
+        accessor: (v) => `${v.release_date || '-'} ${v.created_by || ''}`,
+        render: (v) => (
+          <div className="text-slate-600 dark:text-slate-300 whitespace-nowrap">
+            <div>{v.release_date || '-'}</div>
+            <div className="text-[10px] text-slate-400">oleh {v.created_by || '-'}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'release_note',
+        header: 'Catatan & Paket',
+        accessor: (v) => `${v.release_note || ''} ${v.download_url || ''}`,
+        render: (v) => (
+          <div className="max-w-xs">
+            <div className="text-slate-800 dark:text-slate-200 whitespace-pre-line">{v.release_note || '-'}</div>
+            <div className="text-[10px] font-mono text-slate-400 truncate" title={v.download_url}>
+              {v.download_url}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'is_mandatory',
+        header: 'Mandatory',
+        align: 'center',
+        accessor: (v) => (v.is_mandatory ? 'Wajib' : 'Opsional'),
+        render: (v) => (
+          <button
+            type="button"
+            onClick={async (e) => {
+              e.stopPropagation();
+              await backofficeApi.updateAppVersionFlags(v.id, { is_mandatory: !v.is_mandatory });
+              void versionsQ.refetch();
+            }}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              v.is_mandatory
+                ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+            }`}
+          >
+            {v.is_mandatory ? 'Wajib' : 'Opsional'}
+          </button>
+        ),
+      },
+      {
+        key: 'is_active',
+        header: 'Status',
+        align: 'center',
+        accessor: (v) => (v.is_active ? 'Aktif' : 'Arsip'),
+        render: (v) => (
+          <button
+            type="button"
+            onClick={async (e) => {
+              e.stopPropagation();
+              await backofficeApi.updateAppVersionFlags(v.id, { is_active: !v.is_active });
+              void versionsQ.refetch();
+            }}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              v.is_active
+                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+            }`}
+          >
+            {v.is_active ? 'Aktif' : 'Arsip'}
+          </button>
+        ),
+      },
+    ],
+    [versionsQ],
+  );
+
+  const versionGrid = useDataGrid({
+    rows: versionsQ.data?.items ?? [],
+    columns: versionColumns,
+    getRowId: (v) => v.id,
+    pageSize: 50,
+  });
+
+  type SqlGridRow = { _idx: number; values: unknown[] };
+  const sqlGridRows = useMemo<SqlGridRow[]>(
+    () => (sqlResult?.rows ?? []).map((values, idx) => ({ _idx: idx + 1, values })),
+    [sqlResult],
+  );
+  const sqlGridColumns = useMemo<DataGridColumn<SqlGridRow>[]>(() => {
+    const cols = sqlResult?.columns ?? [];
+    if (cols.length === 0) return [];
+    return [
+      {
+        key: '_idx',
+        header: '#',
+        render: (r) => <span className="font-mono text-slate-400">{r._idx}</span>,
+      },
+      ...cols.map((col, cIdx) => ({
+        key: `col_${cIdx}_${col}`,
+        header: col,
+        accessor: (r: SqlGridRow) => {
+          const cell = r.values[cIdx];
+          if (cell === null || cell === undefined) return 'NULL';
+          return typeof cell === 'object' ? JSON.stringify(cell) : String(cell);
+        },
+        render: (r: SqlGridRow) => {
+          const cell = r.values[cIdx];
+          return (
+            <span className="font-mono text-[11px] block max-w-xs truncate">
+              {cell === null || cell === undefined ? (
+                <span className="italic text-slate-400">NULL</span>
+              ) : typeof cell === 'object' ? (
+                JSON.stringify(cell)
+              ) : (
+                String(cell)
+              )}
+            </span>
+          );
+        },
+      })),
+    ];
+  }, [sqlResult?.columns]);
+
+  const sqlGrid = useDataGrid({
+    rows: sqlGridRows,
+    columns: sqlGridColumns,
+    getRowId: (r) => r._idx,
+    pageSize: 100,
+  });
+
   return (
     <div className="space-y-5">
       {/* Red Developer Maintenance Banner matching frmMDI.vb ApplyDeveloperModeState() */}
@@ -478,72 +617,23 @@ export function SuperAdminConsolePanel({ mode }: { mode: SuperAdminSection }) {
                 <RefreshCw className={`h-3.5 w-3.5 ${versionsQ.isFetching ? 'animate-spin' : ''}`} />
               </button>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-slate-50/70 dark:bg-slate-800/50 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                  <tr>
-                    <th className="py-2.5 pl-4 text-left">Versi</th>
-                    <th className="py-2.5 text-left">Tanggal Rilis</th>
-                    <th className="py-2.5 text-left">Catatan &amp; Paket</th>
-                    <th className="py-2.5 text-center">Mandatory</th>
-                    <th className="py-2.5 pr-4 text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {(versionsQ.data?.items ?? []).map((v) => (
-                    <tr key={v.id}>
-                      <td className="py-2.5 pl-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                        {v.version_number}
-                      </td>
-                      <td className="py-2.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        <div>{v.release_date || '-'}</div>
-                        <div className="text-[10px] text-slate-400">oleh {v.created_by || '-'}</div>
-                      </td>
-                      <td className="py-2.5 max-w-xs">
-                        <div className="text-slate-800 dark:text-slate-200 whitespace-pre-line">
-                          {v.release_note || '-'}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-400 truncate" title={v.download_url}>
-                          {v.download_url}
-                        </div>
-                      </td>
-                      <td className="py-2.5 text-center">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await backofficeApi.updateAppVersionFlags(v.id, { is_mandatory: !v.is_mandatory });
-                            void versionsQ.refetch();
-                          }}
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            v.is_mandatory
-                              ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                          }`}
-                        >
-                          {v.is_mandatory ? 'Wajib' : 'Opsional'}
-                        </button>
-                      </td>
-                      <td className="py-2.5 pr-4 text-center">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await backofficeApi.updateAppVersionFlags(v.id, { is_active: !v.is_active });
-                            void versionsQ.refetch();
-                          }}
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            v.is_active
-                              ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                          }`}
-                        >
-                          {v.is_active ? 'Aktif' : 'Arsip'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataGridTable
+              rows={versionGrid.visibleRows}
+              exportRows={versionGrid.sortedRows}
+              columns={versionColumns}
+              getRowId={(v) => v.id}
+              loading={versionsQ.isLoading}
+              sortKey={versionGrid.sortKey}
+              sortDir={versionGrid.sortDir}
+              onSort={versionGrid.toggleSort}
+              showInlineFilter
+              columnFilters={versionGrid.columnFilters}
+              onColumnFilterChange={versionGrid.setColumnFilter}
+              hasMore={versionGrid.hasMore}
+              onLoadMore={versionGrid.loadMore}
+              emptyText="Belum ada riwayat rilis aplikasi."
+              hideFooterExport
+            />
           </div>
         </div>
       )}
@@ -655,38 +745,23 @@ export function SuperAdminConsolePanel({ mode }: { mode: SuperAdminSection }) {
               </div>
 
               {sqlResult.columns.length > 0 && (
-                <div className="overflow-x-auto max-h-[460px]">
-                  <table className="w-full text-xs">
-                    <thead className="bg-slate-100 dark:bg-slate-800 sticky top-0 text-[11px] font-mono text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
-                      <tr>
-                        <th className="py-2 pl-3 pr-2 text-left text-slate-400">#</th>
-                        {sqlResult.columns.map((col) => (
-                          <th key={col} className="py-2 px-3 text-left whitespace-nowrap">
-                            {col}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[11px]">
-                      {sqlResult.rows.map((row, rIdx) => (
-                        <tr key={rIdx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="py-1.5 pl-3 pr-2 text-slate-400">{rIdx + 1}</td>
-                          {row.map((cell, cIdx) => (
-                            <td key={cIdx} className="py-1.5 px-3 whitespace-nowrap max-w-xs truncate">
-                              {cell === null || cell === undefined ? (
-                                <span className="italic text-slate-400">NULL</span>
-                              ) : typeof cell === 'object' ? (
-                                JSON.stringify(cell)
-                              ) : (
-                                String(cell)
-                              )}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataGridTable
+                  rows={sqlGrid.visibleRows}
+                  exportRows={sqlGrid.sortedRows}
+                  columns={sqlGridColumns}
+                  getRowId={(r) => r._idx}
+                  sortKey={sqlGrid.sortKey}
+                  sortDir={sqlGrid.sortDir}
+                  onSort={sqlGrid.toggleSort}
+                  showInlineFilter
+                  columnFilters={sqlGrid.columnFilters}
+                  onColumnFilterChange={sqlGrid.setColumnFilter}
+                  maxHeight={460}
+                  hasMore={sqlGrid.hasMore}
+                  onLoadMore={sqlGrid.loadMore}
+                  emptyText="Query tidak mengembalikan baris."
+                  hideFooterExport
+                />
               )}
             </div>
           )}

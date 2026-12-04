@@ -34,6 +34,8 @@ import {
 } from '../../lib/labelPrintEngine';
 import { exportToExcel, exportToPDF } from '../../lib/exportUtils';
 import { ExportButtons } from '../../components/common/ExportButtons';
+import { DataGridTable } from '../../components/common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../hooks/useDataGrid';
 import { useAuthStore } from '../../store/authStore';
 import type { Product } from '../../types/pos';
 
@@ -73,7 +75,7 @@ export function PrintTagPricePage() {
   // Load active products (t_produk status_aktif = 'Y')
   const productsQ = useQuery({
     queryKey: ['bo-products-tagprice'],
-    queryFn: () => backofficeApi.listProducts({ status_aktif: 'Y', limit: 500 }),
+    queryFn: () => backofficeApi.listProducts({ status_aktif: 'Y', limit: 5000 }),
   });
 
   // Load active terminal hardware settings (Tab 3: Printer Label)
@@ -130,6 +132,117 @@ export function PrintTagPricePage() {
 
   const allFilteredChecked =
     filteredProducts.length > 0 && filteredProducts.every((p) => Boolean(selectedMap[p.kode_produk]));
+
+  const selectedIdSet = useMemo(() => {
+    const s = new Set<string | number>();
+    for (const [k, v] of Object.entries(selectedMap)) {
+      if (v) s.add(k);
+    }
+    return s;
+  }, [selectedMap]);
+
+  const tagColumns = useMemo<DataGridColumn<Product>[]>(
+    () => [
+      {
+        key: 'kode_produk',
+        header: 'Kode Produk',
+        render: (p) => <span className="font-mono text-slate-600 dark:text-slate-300">{p.kode_produk}</span>,
+      },
+      {
+        key: 'kode_barcode',
+        header: 'Kode Barcode',
+        align: 'center',
+        accessor: (p) => p.kode_barcode || resolveTagBarcodeValue(p),
+        render: (p) => (
+          <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+            {p.kode_barcode || <span className="text-slate-400 font-normal">{resolveTagBarcodeValue(p)}</span>}
+          </span>
+        ),
+      },
+      {
+        key: 'nama_produk',
+        header: 'Nama Produk',
+        render: (p) => <span className="font-semibold text-slate-900 dark:text-white">{p.nama_produk}</span>,
+      },
+      {
+        key: 'kode_isbn',
+        header: 'Kode ISBN',
+        accessor: (p) => p.kode_isbn || '-',
+        render: (p) => <span className="font-mono text-slate-500">{p.kode_isbn || '-'}</span>,
+      },
+      {
+        key: 'satuan',
+        header: 'Satuan',
+        align: 'center',
+        accessor: (p) => p.satuan || 'PCS',
+      },
+      {
+        key: 'harga',
+        header: 'Harga',
+        isMoney: true,
+        align: 'right',
+        render: (p) => <span className="font-bold tabular-nums">{formatCurrency(p.harga)}</span>,
+      },
+      {
+        key: 'diskon',
+        header: 'Diskon',
+        align: 'right',
+        accessor: (p) => (p.diskon ? `${p.diskon}%` : '-'),
+      },
+      {
+        key: '_qty',
+        header: 'Qty Cetak',
+        align: 'right',
+        sortable: false,
+        filterable: false,
+        render: (p) => {
+          const qty = qtyMap[p.kode_produk] ?? 1;
+          return (
+            <input
+              type="number"
+              min={1}
+              max={9999}
+              value={qty}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                const val = Math.max(1, Math.min(9999, Number(e.target.value) || 1));
+                setQtyMap((prev) => ({ ...prev, [p.kode_produk]: val }));
+                setSelectedMap((prev) => ({ ...prev, [p.kode_produk]: true }));
+              }}
+              className="w-16 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/30 px-2 py-1 text-right font-mono font-bold text-slate-900 dark:text-amber-200"
+            />
+          );
+        },
+      },
+      {
+        key: '_aksi',
+        header: 'Aksi',
+        align: 'right',
+        sortable: false,
+        filterable: false,
+        render: (p) => (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openPrintDialog([p]);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white px-2.5 py-1 text-[11px] font-bold transition"
+          >
+            <Printer className="h-3 w-3" /> Cetak
+          </button>
+        ),
+      },
+    ],
+    [qtyMap],
+  );
+
+  const tagGrid = useDataGrid({
+    rows: filteredProducts,
+    columns: tagColumns,
+    getRowId: (p) => p.kode_produk,
+    pageSize: 80,
+  });
 
   const toggleSelectAllFiltered = (checked: boolean) => {
     setSelectedMap((prev) => {
@@ -307,9 +420,9 @@ export function PrintTagPricePage() {
   }, [printersQ.data, baseCfg.printerName, jobCfg.printerName]);
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-3 h-[calc(100dvh-9rem)] md:h-[calc(100dvh-8.25rem)] min-w-0 overflow-hidden">
       {/* Header & Printer Info Banner (Legacy frmPrintTagPrice.UpdatePrinterBanner) */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="shrink-0 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
             <Barcode className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
@@ -382,7 +495,7 @@ export function PrintTagPricePage() {
       )}
 
       {/* Batch Toolbar (Legacy: CePilihSemua, Jml + btnTerapkanQty, btnCetakCepat) */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="shrink-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -446,7 +559,7 @@ export function PrintTagPricePage() {
       </div>
 
       {/* Selection Summary Strip (Legacy lbl_Summary) */}
-      <div className="rounded-xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 px-4 py-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+      <div className="shrink-0 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 px-4 py-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
         <span>
           Terpilih: <strong className="text-indigo-600 dark:text-indigo-400">{selectedProducts.length} produk</strong> | Total:{' '}
           <strong className="text-slate-900 dark:text-white">{totalSelectedLabels.toLocaleString('id-ID')} label</strong> | Estimasi:{' '}
@@ -457,105 +570,32 @@ export function PrintTagPricePage() {
         <span className="text-slate-400">Tip: Klik ganda (double-click) baris produk untuk Cetak Cepat 1 produk</span>
       </div>
 
-      {/* Product Master Grid (Legacy gv_master) */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-        <div className="overflow-auto max-h-[520px]">
-          <table className="w-full text-xs border-collapse">
-            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800/95 text-[11px] uppercase text-slate-500 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
-              <tr>
-                <th className="px-3 py-2.5 text-center w-12">Pilih</th>
-                <th className="px-3 py-2.5 text-left">Kode Produk</th>
-                <th className="px-3 py-2.5 text-center">Kode Barcode (EAN-8)</th>
-                <th className="px-3 py-2.5 text-left">Nama Produk</th>
-                <th className="px-3 py-2.5 text-left">Kode ISBN</th>
-                <th className="px-3 py-2.5 text-center">Satuan</th>
-                <th className="px-3 py-2.5 text-right">Harga</th>
-                <th className="px-3 py-2.5 text-right">Diskon</th>
-                <th className="px-3 py-2.5 text-right w-24">Qty Cetak</th>
-                <th className="px-3 py-2.5 text-right w-24">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {productsQ.isLoading ? (
-                <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
-                    Memuat katalog produk aktif (t_produk)...
-                  </td>
-                </tr>
-              ) : filteredProducts.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400">
-                    Tidak ada produk yang cocok dengan pencarian.
-                  </td>
-                </tr>
-              ) : (
-                filteredProducts.map((p) => {
-                  const checked = Boolean(selectedMap[p.kode_produk]);
-                  const qty = qtyMap[p.kode_produk] ?? 1;
-                  const resolvedBc = resolveTagBarcodeValue(p);
-                  return (
-                    <tr
-                      key={p.kode_produk}
-                      onDoubleClick={() => openPrintDialog([p])}
-                      className={`transition cursor-pointer ${checked
-                          ? 'bg-indigo-50/70 dark:bg-indigo-950/35'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                        }`}
-                    >
-                      <td
-                        className="px-3 py-2 text-center"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedMap((prev) => ({ ...prev, [p.kode_produk]: !prev[p.kode_produk] }));
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => { }}
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
-                        />
-                      </td>
-                      <td className="px-3 py-2 font-mono text-slate-600 dark:text-slate-300">{p.kode_produk}</td>
-                      <td className="px-3 py-2 text-center font-mono font-bold text-indigo-700 dark:text-indigo-300">
-                        {p.kode_barcode || <span className="text-slate-400 font-normal">{resolvedBc}</span>}
-                      </td>
-                      <td className="px-3 py-2 font-semibold text-slate-900 dark:text-white">{p.nama_produk}</td>
-                      <td className="px-3 py-2 font-mono text-slate-500">{p.kode_isbn || '-'}</td>
-                      <td className="px-3 py-2 text-center">{p.satuan || 'PCS'}</td>
-                      <td className="px-3 py-2 text-right font-bold tabular-nums">{formatCurrency(p.harga)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{p.diskon ? `${p.diskon}%` : '-'}</td>
-                      <td className="px-3 py-1.5 text-right" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="number"
-                          min={1}
-                          max={9999}
-                          value={qty}
-                          onChange={(e) => {
-                            const val = Math.max(1, Math.min(9999, Number(e.target.value) || 1));
-                            setQtyMap((prev) => ({ ...prev, [p.kode_produk]: val }));
-                            setSelectedMap((prev) => ({ ...prev, [p.kode_produk]: true }));
-                          }}
-                          className="w-20 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50/90 dark:bg-amber-950/30 px-2 py-1 text-right font-mono font-bold text-slate-900 dark:text-amber-200"
-                        />
-                      </td>
-                      <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={() => openPrintDialog([p])}
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-600 text-indigo-700 dark:text-indigo-300 hover:text-white px-2.5 py-1 text-[11px] font-bold transition"
-                        >
-                          <Printer className="h-3 w-3" /> Cetak
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* Product Master Grid (Legacy gv_master — standardized DataGridTable) */}
+      <DataGridTable
+        rows={tagGrid.visibleRows}
+        exportRows={tagGrid.sortedRows}
+        columns={tagColumns}
+        getRowId={(p) => p.kode_produk}
+        loading={productsQ.isLoading}
+        sortKey={tagGrid.sortKey}
+        sortDir={tagGrid.sortDir}
+        onSort={tagGrid.toggleSort}
+        showInlineFilter
+        columnFilters={tagGrid.columnFilters}
+        onColumnFilterChange={tagGrid.setColumnFilter}
+        selectable
+        selectedIds={selectedIdSet}
+        onToggleSelectRow={(id) =>
+          setSelectedMap((prev) => ({ ...prev, [String(id)]: !prev[String(id)] }))
+        }
+        onToggleSelectAll={() => toggleSelectAllFiltered(!allFilteredChecked)}
+        onRowDoubleClick={(p) => openPrintDialog([p])}
+        hasMore={tagGrid.hasMore}
+        onLoadMore={tagGrid.loadMore}
+        fillHeight
+        emptyText="Tidak ada produk yang cocok dengan pencarian."
+        hideFooterExport
+      />
 
       {/* MODAL KONFIRMASI & PREVIEW CETAK LABEL (Legacy dlgPrintLabelModern + dlgThermalPreviewConfirm) */}
       {modalOpen && (

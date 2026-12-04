@@ -25,7 +25,7 @@ func (r *BackofficeRepository) ListStockLocations(ctx context.Context, kodeCaban
 		LEFT JOIN public.t_produk p ON p.kode_produk = sl.kode_produk
 		WHERE $1 = '' OR LOWER(sl.kode_cabang) = LOWER($1)
 		ORDER BY sl.kode_cabang ASC, p.nama_produk ASC
-		LIMIT 300
+		LIMIT 5000
 	`, strings.TrimSpace(kodeCabang))
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func (r *BackofficeRepository) ListStockLocations(ctx context.Context, kodeCaban
 			LEFT JOIN public.t_produk p ON p.kode_produk = sp.kode_barang
 			WHERE $1 = '' OR LOWER(COALESCE(sp.kode_pameran, '')) = LOWER($1)
 			ORDER BY sp.jumlah DESC, p.nama_produk ASC
-			LIMIT 300
+			LIMIT 5000
 		`, strings.TrimSpace(kodeCabang))
 		if pErr == nil {
 			defer pRows.Close()

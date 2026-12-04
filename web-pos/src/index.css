@@ -2,24 +2,133 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+[data-accent='indigo'] {
   --syspro-accent: #4f46e5;
   --syspro-accent-hover: #4338ca;
+  --syspro-accent-soft: #6366f1;
+  --syspro-accent-light: #818cf8;
+  --syspro-accent-tint-bg: rgba(79, 70, 229, 0.12);
+  --syspro-sidebar-bg: #020617;
+  --syspro-sidebar-border: #1e293b;
 }
 
+[data-accent='syaamil'],
 [data-accent='emerald'] {
   --syspro-accent: #059669;
   --syspro-accent-hover: #047857;
+  --syspro-accent-soft: #10b981;
+  --syspro-accent-light: #34d399;
+  --syspro-accent-tint-bg: rgba(5, 150, 105, 0.14);
+  --syspro-sidebar-bg: #041f1a;
+  --syspro-sidebar-border: #0b3b31;
+}
+
+[data-accent='ocean'] {
+  --syspro-accent: #0284c7;
+  --syspro-accent-hover: #0369a1;
+  --syspro-accent-soft: #0ea5e9;
+  --syspro-accent-light: #38bdf8;
+  --syspro-accent-tint-bg: rgba(2, 132, 199, 0.14);
+  --syspro-sidebar-bg: #071a2b;
+  --syspro-sidebar-border: #103250;
 }
 
 [data-accent='amber'] {
   --syspro-accent: #d97706;
   --syspro-accent-hover: #b45309;
+  --syspro-accent-soft: #f59e0b;
+  --syspro-accent-light: #fbbf24;
+  --syspro-accent-tint-bg: rgba(217, 119, 6, 0.14);
+  --syspro-sidebar-bg: #1c150c;
+  --syspro-sidebar-border: #3a2b18;
+}
+
+[data-accent='rose'] {
+  --syspro-accent: #e11d48;
+  --syspro-accent-hover: #be123c;
+  --syspro-accent-soft: #f43f5e;
+  --syspro-accent-light: #fb7185;
+  --syspro-accent-tint-bg: rgba(225, 29, 72, 0.14);
+  --syspro-sidebar-bg: #1c0c14;
+  --syspro-sidebar-border: #3b1728;
 }
 
 [data-accent='slate'] {
-  --syspro-accent: #334155;
-  --syspro-accent-hover: #1e293b;
+  --syspro-accent: #475569;
+  --syspro-accent-hover: #334155;
+  --syspro-accent-soft: #64748b;
+  --syspro-accent-light: #94a3b8;
+  --syspro-accent-tint-bg: rgba(71, 85, 105, 0.14);
+  --syspro-sidebar-bg: #09090b;
+  --syspro-sidebar-border: #27272a;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+/* Global standard: hide native browser scrollbars across all grids, tables & scrollable panes */
+html,
+body,
+.no-scrollbar,
+.overflow-auto,
+.overflow-y-auto,
+.overflow-x-auto,
+*:has(> table) {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar,
+.overflow-auto::-webkit-scrollbar,
+.overflow-y-auto::-webkit-scrollbar,
+.overflow-x-auto::-webkit-scrollbar,
+*:has(> table)::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Dynamic Theme Engine: propagate chosen tenant/user accent across sidebar & primary UI controls */
+.syspro-sidebar {
+  background-color: var(--syspro-sidebar-bg) !important;
+  border-color: var(--syspro-sidebar-border) !important;
+}
+
+[data-accent]:not([data-accent='indigo']) .bg-indigo-600 {
+  background-color: var(--syspro-accent) !important;
+}
+[data-accent]:not([data-accent='indigo']) .hover\:bg-indigo-700:hover,
+[data-accent]:not([data-accent='indigo']) .hover\:bg-indigo-600:hover {
+  background-color: var(--syspro-accent-hover) !important;
+}
+[data-accent]:not([data-accent='indigo']) .bg-indigo-500 {
+  background-color: var(--syspro-accent-soft) !important;
+}
+[data-accent]:not([data-accent='indigo']) .text-indigo-600 {
+  color: var(--syspro-accent) !important;
+}
+[data-accent]:not([data-accent='indigo']) .text-indigo-400,
+.dark[data-accent]:not([data-accent='indigo']) .dark\:text-indigo-400,
+.dark[data-accent]:not([data-accent='indigo']) .dark\:text-indigo-300 {
+  color: var(--syspro-accent-light) !important;
+}
+[data-accent]:not([data-accent='indigo']) .border-indigo-500,
+[data-accent]:not([data-accent='indigo']) .border-indigo-400 {
+  border-color: var(--syspro-accent-soft) !important;
+}
+[data-accent]:not([data-accent='indigo']) .focus\:ring-indigo-500:focus {
+  --tw-ring-color: var(--syspro-accent-soft) !important;
+}
+
+/* Compact Density Mode for high-density data entry & grid monitoring */
+[data-density='compact'] table td,
+[data-density='compact'] table th {
+  padding-top: 0.32rem !important;
+  padding-bottom: 0.32rem !important;
 }
 
 @layer utilities {

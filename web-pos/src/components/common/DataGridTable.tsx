@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { DataGridHeader } from './DataGridHeader';
 import { ExportButtons } from './ExportButtons';
@@ -34,6 +34,8 @@ interface DataGridTableProps<T> {
   expandedIds?: Set<string | number>;
   onToggleExpandRow?: (id: string | number) => void;
   maxHeight?: number;
+  fullPage?: boolean;
+  fillHeight?: boolean;
   rowHeight?: number;
   hasMore?: boolean;
   onLoadMore?: () => void;
@@ -75,6 +77,8 @@ export function DataGridTable<T>({
   expandedIds,
   onToggleExpandRow,
   maxHeight = 520,
+  fullPage = false,
+  fillHeight = false,
   rowHeight = 42,
   hasMore = false,
   onLoadMore,
@@ -90,6 +94,27 @@ export function DataGridTable<T>({
   const [scrollTop, setScrollTop] = useState(0);
   const [mobileQuickSearch, setMobileQuickSearch] = useState('');
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Automatic infinite lazy-load via IntersectionObserver (works in both fullPage and fillHeight modes)
+  useEffect(() => {
+    if ((!fullPage && !fillHeight) || !hasMore || !onLoadMore) return;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMore();
+        }
+      },
+      {
+        root: fillHeight ? containerRef.current : null,
+        rootMargin: '280px 0px',
+      },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [fullPage, fillHeight, hasMore, onLoadMore, rows.length]);
 
   const expandable = Boolean(renderSubRow && onToggleExpandRow);
 
@@ -104,7 +129,7 @@ export function DataGridTable<T>({
     );
   }, [isPhone, mobileQuickSearch, onColumnFilterChange, rows, columns]);
 
-  const useVirtual = !isPhone && !expandable && effectiveRows.length > 80;
+  const useVirtual = !fullPage && !fillHeight && !isPhone && !expandable && effectiveRows.length > 80;
 
   const { startIdx, endIdx, topSpacer, bottomSpacer } = useMemo(() => {
     if (!useVirtual) {
@@ -128,7 +153,7 @@ export function DataGridTable<T>({
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     setScrollTop(el.scrollTop);
-    if (hasMore && onLoadMore && el.scrollHeight - el.scrollTop - el.clientHeight < 120) {
+    if (hasMore && onLoadMore && el.scrollHeight - el.scrollTop - el.clientHeight < 240) {
       onLoadMore();
     }
   };
@@ -142,7 +167,11 @@ export function DataGridTable<T>({
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
+    <div
+      className={`w-full min-w-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden ${
+        fillHeight ? 'flex-1 min-h-0 flex flex-col' : ''
+      }`}
+    >
       {/* Standalone Mobile Quick Filter when no external GridToolbar filter is attached */}
       {isPhone && showInlineFilter && !onColumnFilterChange && rows.length > 3 && (
         <div className="p-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
@@ -162,9 +191,16 @@ export function DataGridTable<T>({
       {isPhone ? (
         /* PHONE CARD VIEW (< 768px) */
         <div
-          onScroll={handleScroll}
-          style={{ maxHeight: `${maxHeight}px` }}
-          className="overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800"
+          ref={containerRef}
+          onScroll={fullPage && !fillHeight ? undefined : handleScroll}
+          style={fullPage || fillHeight ? undefined : { maxHeight: `${maxHeight}px` }}
+          className={
+            fillHeight
+              ? 'flex-1 min-h-0 overflow-y-auto no-scrollbar divide-y divide-slate-100 dark:divide-slate-800'
+              : fullPage
+                ? 'divide-y divide-slate-100 dark:divide-slate-800'
+                : 'overflow-y-auto no-scrollbar divide-y divide-slate-100 dark:divide-slate-800'
+          }
         >
           {loading && effectiveRows.length === 0 ? (
             <LoadingSpinner label="Memuat baris data..." />
@@ -269,15 +305,30 @@ export function DataGridTable<T>({
         /* TABLET & DESKTOP TABLE VIEW (>= 768px) */
         <div
           ref={containerRef}
-          onScroll={handleScroll}
-          style={{ maxHeight: `${maxHeight}px` }}
-          className="overflow-auto"
+          onScroll={fullPage && !fillHeight ? undefined : handleScroll}
+          style={fullPage || fillHeight ? undefined : { maxHeight: `${maxHeight}px` }}
+          className={
+            fillHeight
+              ? 'flex-1 min-h-0 w-full overflow-auto no-scrollbar'
+              : fullPage
+                ? 'w-full overflow-x-auto no-scrollbar'
+                : 'w-full overflow-auto no-scrollbar'
+          }
         >
-          <table className="w-full min-w-max text-xs border-collapse">
+          <table className="w-full text-xs border-collapse">
             <DataGridHeader
               columns={columns}
               columnWidths={columnWidths}
-              onResizeColumn={(k, w) => setColumnWidths((prev) => ({ ...prev, [k]: w }))}
+              onResizeColumn={(k, w) =>
+                setColumnWidths((prev) => {
+                  if (w <= 0) {
+                    const next = { ...prev };
+                    delete next[k];
+                    return next;
+                  }
+                  return { ...prev, [k]: w };
+                })
+              }
               sortKey={sortKey}
               sortDir={sortDir}
               onSort={onSort}
@@ -333,7 +384,7 @@ export function DataGridTable<T>({
                           }`}
                         >
                           {expandable && (
-                            <td className="px-2 py-2.5 text-center">
+                            <td className="px-1.5 py-2 text-center whitespace-nowrap">
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -347,7 +398,7 @@ export function DataGridTable<T>({
                             </td>
                           )}
                           {selectable && (
-                            <td className="px-3 py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                            <td className="px-2 py-2 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                               <input
                                 type="checkbox"
                                 checked={isSelected}
@@ -359,12 +410,12 @@ export function DataGridTable<T>({
                           {columns.map((col) => {
                             const alignCls =
                               col.align === 'right' || col.isMoney
-                                ? 'text-right tabular-nums'
+                                ? 'text-right tabular-nums whitespace-nowrap'
                                 : col.align === 'center'
                                   ? 'text-center'
-                                  : 'text-left';
+                                  : 'text-left break-words';
                             return (
-                              <td key={`${String(id)}-${col.key}`} className={`px-3 py-2.5 ${alignCls}`}>
+                              <td key={`${String(id)}-${col.key}`} className={`px-2.5 py-2 ${alignCls}`}>
                                 {renderCellValue(col, row, realIdx)}
                               </td>
                             );
@@ -389,13 +440,29 @@ export function DataGridTable<T>({
               )}
             </tbody>
           </table>
+          {/* Sentinel otomatis di dalam scroll container saat fillHeight */}
+          {fillHeight && hasMore && onLoadMore && (
+            <div ref={loadMoreSentinelRef} className="h-2 w-full" aria-hidden="true" />
+          )}
         </div>
       )}
 
+      {/* Sentinel otomatis untuk infinite lazy-load saat full-page window scroll */}
+      {fullPage && !fillHeight && hasMore && onLoadMore && (
+        <div ref={loadMoreSentinelRef} className="h-1 w-full" aria-hidden="true" />
+      )}
+
       {/* Footer status, built-in reusable Excel/PDF export & lazy-load trigger */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-[11px] text-slate-500 dark:text-slate-400">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-[11px] text-slate-500 dark:text-slate-400">
         <span>
-          Menampilkan <strong className="text-slate-700 dark:text-slate-200">{effectiveRows.length}</strong> baris
+          Menampilkan <strong className="text-slate-700 dark:text-slate-200">{effectiveRows.length}</strong>
+          {exportRows && exportRows.length > effectiveRows.length ? (
+            <>
+              {' '}
+              dari <strong className="text-slate-700 dark:text-slate-200">{exportRows.length}</strong>
+            </>
+          ) : null}{' '}
+          baris
           {selectedIds && selectedIds.size > 0 ? ` · ${selectedIds.size} dipilih` : ''}
         </span>
         <div className="flex items-center gap-3">

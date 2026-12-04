@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import {
@@ -12,8 +12,10 @@ import { APIError } from '../../lib/api';
 import type { DataGridColumn } from '../../hooks/useDataGrid';
 import { FormTemplateMaster } from '../../components/templates/FormTemplateMaster';
 import { CustomerMasterSection } from '../../components/backoffice/CustomerMasterSection';
+import { EmployeeMasterSection } from '../../components/backoffice/EmployeeMasterSection';
+import { MembershipMasterSection } from '../../components/backoffice/MembershipMasterSection';
 
-type MasterEntityKind = 'pelanggan' | 'kategori' | 'supplier' | 'bank' | 'payment' | 'karyawan';
+type MasterEntityKind = 'pelanggan' | 'kategori' | 'supplier' | 'bank' | 'payment' | 'karyawan' | 'membership';
 
 function parseQrisMetadata(raw: string): { nmid?: string; mcc?: string; mid?: string } {
   const out: { nmid?: string; mcc?: string; mid?: string } = {};
@@ -30,16 +32,22 @@ export function MasterEntitiesPage() {
   const { entity } = useParams<{ entity: string }>();
   const kind: MasterEntityKind =
     entity === 'kategori' ||
-    entity === 'supplier' ||
-    entity === 'bank' ||
-    entity === 'payment' ||
-    entity === 'karyawan'
+      entity === 'supplier' ||
+      entity === 'bank' ||
+      entity === 'payment' ||
+      entity === 'karyawan' ||
+      entity === 'membership'
       ? entity
       : 'pelanggan';
 
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setMode('list');
+    setFeedback(null);
+  }, [kind]);
 
   const [katForm, setKatForm] = useState({ id_kategori: 0, nama_kategori: '' });
   const [supForm, setSupForm] = useState<SuplierRow>({
@@ -123,19 +131,28 @@ export function MasterEntitiesPage() {
 
   const banner = feedback ? (
     <div
-      className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
-        feedback.type === 'ok'
+      className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${feedback.type === 'ok'
           ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
           : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-      }`}
+        }`}
     >
       {feedback.text}
     </div>
   ) : null;
 
-  // --- PELANGGAN & KARYAWAN (Teroptimasi + Filter Audit + Import Excel) ---
-  if (kind === 'pelanggan' || kind === 'karyawan') {
-    return <CustomerMasterSection kind={kind} />;
+  // --- DATA PELANGGAN & MEMBER (Pelanggan Umum + Karyawan, Daftar Member / Instansi / Sales) ---
+  if (kind === 'pelanggan') {
+    return <CustomerMasterSection />;
+  }
+
+  // --- DATA KARYAWAN & WIRANIAGA (Khusus Karyawan Sync HRIS VSU + Checklist As Sales) ---
+  if (kind === 'karyawan') {
+    return <EmployeeMasterSection />;
+  }
+
+  // --- MASTER MEMBERSHIP & LOYALTY RULES (public.t_membership) ---
+  if (kind === 'membership') {
+    return <MembershipMasterSection />;
   }
 
   // --- MASTER KATEGORI (public.t_kategori) ---
@@ -406,11 +423,10 @@ export function MasterEntitiesPage() {
               e.stopPropagation();
               void toggleBank(b);
             }}
-            className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${
-              b.is_active
+            className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${b.is_active
                 ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
                 : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-300'
-            }`}
+              }`}
           >
             {b.is_active ? 'Aktif' : 'Nonaktif'}
           </button>
@@ -708,11 +724,10 @@ export function MasterEntitiesPage() {
             e.stopPropagation();
             void togglePayment(p);
           }}
-          className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${
-            p.is_active
+          className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${p.is_active
               ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
               : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-300'
-          }`}
+            }`}
         >
           {p.is_active ? 'Aktif' : 'Nonaktif'}
         </button>

@@ -25,6 +25,14 @@ func (r *BackofficeRepository) UpsertTenant(ctx context.Context, in domain.Tenan
 	if curr == "" {
 		curr = "IDR"
 	}
+	brandName := strings.TrimSpace(in.BrandName)
+	appTitle := strings.TrimSpace(in.AppTitle)
+	appSubtitle := strings.TrimSpace(in.AppSubtitle)
+	logoURL := strings.TrimSpace(in.LogoURL)
+	themeMode := normalizeThemeMode(in.DefaultThemeMode)
+	themePreset := normalizeThemePreset(in.DefaultThemePreset)
+	primaryColor := strings.TrimSpace(in.PrimaryColor)
+
 	var id int64
 	if in.TenantID > 0 {
 		id = in.TenantID
@@ -32,23 +40,49 @@ func (r *BackofficeRepository) UpsertTenant(ctx context.Context, in domain.Tenan
 			UPDATE public.t_org_tenant
 			SET tenant_code = $2, tenant_name = $3, tenant_type = NULLIF($4, ''),
 			    base_currency_code = $5, brand_name = NULLIF($6, ''), legal_name = NULLIF($7, ''),
-			    is_active = $8, updated_by = $9, updated_at = NOW()
+			    is_active = $8, logo_url = COALESCE(NULLIF($9, ''), logo_url),
+			    app_title = NULLIF($10, ''), app_subtitle = NULLIF($11, ''),
+			    default_theme_mode = $12, default_theme_preset = $13,
+			    primary_color = NULLIF($14, ''),
+			    updated_by = $15, updated_at = NOW()
 			WHERE tenant_id = $1
-		`, id, code, name, strings.TrimSpace(in.TenantType), curr, strings.TrimSpace(in.BrandName), strings.TrimSpace(in.LegalName), in.IsActive, truncateString(actor, 50))
+		`, id, code, name, strings.TrimSpace(in.TenantType), curr, brandName, strings.TrimSpace(in.LegalName),
+			in.IsActive, logoURL, appTitle, appSubtitle, themeMode, themePreset, primaryColor, truncateString(actor, 50))
 		if err != nil {
 			return nil, fmt.Errorf("update t_org_tenant: %w", err)
 		}
 	} else {
 		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_org_tenant (tenant_code, tenant_name, tenant_type, base_currency_code, brand_name, legal_name, is_active, created_by, created_at)
-			VALUES ($1, $2, NULLIF($3, ''), $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, NOW())
+			INSERT INTO public.t_org_tenant (
+				tenant_code, tenant_name, tenant_type, base_currency_code, brand_name, legal_name,
+				is_active, logo_url, app_title, app_subtitle, default_theme_mode, default_theme_preset,
+				primary_color, created_by, created_at
+			)
+			VALUES (
+				$1, $2, NULLIF($3, ''), $4, NULLIF($5, ''), NULLIF($6, ''),
+				$7, COALESCE(NULLIF($8, ''), '/syaamil-group-logo.svg'), NULLIF($9, ''), NULLIF($10, ''),
+				$11, $12, NULLIF($13, ''), $14, NOW()
+			)
 			RETURNING tenant_id
-		`, code, name, strings.TrimSpace(in.TenantType), curr, strings.TrimSpace(in.BrandName), strings.TrimSpace(in.LegalName), in.IsActive, truncateString(actor, 50)).Scan(&id)
+		`, code, name, strings.TrimSpace(in.TenantType), curr, brandName, strings.TrimSpace(in.LegalName),
+			in.IsActive, logoURL, appTitle, appSubtitle, themeMode, themePreset, primaryColor, truncateString(actor, 50)).Scan(&id)
 		if err != nil {
 			return nil, fmt.Errorf("insert t_org_tenant: %w", err)
 		}
 	}
-	return &domain.OrgTenantOption{TenantID: id, TenantCode: code, TenantName: name}, nil
+	return &domain.OrgTenantOption{
+		TenantID:           id,
+		TenantCode:         code,
+		TenantName:         name,
+		BrandName:          brandName,
+		BaseCurrencyCode:   curr,
+		LogoURL:            logoURL,
+		AppTitle:           appTitle,
+		AppSubtitle:        appSubtitle,
+		DefaultThemeMode:   themeMode,
+		DefaultThemePreset: themePreset,
+		PrimaryColor:       primaryColor,
+	}, nil
 }
 
 func (r *BackofficeRepository) UpsertEntity(ctx context.Context, in domain.EntityUpsertInput, actor string) (*domain.OrgEntityOption, error) {
@@ -114,8 +148,10 @@ func (r *BackofficeRepository) UpsertBranch(ctx context.Context, in domain.Branc
 // --- Customers, Categories, Suppliers, Banks, Payment Methods & Terminals ---
 
 func (r *BackofficeRepository) ListCustomers(ctx context.Context, q string, limit int) ([]domain.Customer, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 200
+	if limit <= 0 {
+		limit = 500
+	} else if limit > 5000 {
+		limit = 5000
 	}
 	like := "%" + strings.TrimSpace(q) + "%"
 	rows, err := r.pool.Query(ctx, `
@@ -150,41 +186,113 @@ func (r *BackofficeRepository) UpsertCustomer(ctx context.Context, in domain.Cus
 		}
 		return "N"
 	}
+	actorClean := truncateString(actor, 50)
 	var id int64
-	if in.CustomerID > 0 {
-		id = in.CustomerID
-		_, err := r.pool.Exec(ctx, `
-			UPDATE public.t_customer
-			SET kode_customer = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN kode_customer ELSE $2 END,
-			    nama_customer = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN nama_customer ELSE $3 END,
-			    alamat_customer = NULLIF($4, ''),
-			    telepon_customer = NULLIF($5, ''),
-			    is_employee = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN is_employee ELSE $6 END,
-			    is_institution = $7,
-			    is_member = $8,
-			    remark = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN remark ELSE NULLIF($9, '') END,
-			    updated_by = $10, updated_at = NOW()
-			WHERE customer_id = $1
-		`, id, strings.TrimSpace(in.KodeCustomer), strings.TrimSpace(in.NamaCustomer),
-			strings.TrimSpace(in.AlamatCustomer), strings.TrimSpace(in.TeleponCustomer),
-			yn(in.IsEmployee), yn(in.IsInstitution), yn(in.IsMember),
-			strings.TrimSpace(in.Remark), truncateString(actor, 50))
-		if err != nil {
-			return nil, fmt.Errorf("update t_customer: %w", err)
+	var resolvedMemID *int64
+
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if in.CustomerID > 0 {
+			id = in.CustomerID
+			_, err := tx.Exec(ctx, `
+				UPDATE public.t_customer
+				SET kode_customer = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL OR UPPER(BTRIM(COALESCE(is_employee, 'N'))) = 'Y' THEN kode_customer ELSE $2 END,
+				    nama_customer = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL OR UPPER(BTRIM(COALESCE(is_employee, 'N'))) = 'Y' THEN nama_customer ELSE $3 END,
+				    alamat_customer = NULLIF($4, ''),
+				    telepon_customer = NULLIF($5, ''),
+				    is_employee = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL OR UPPER(BTRIM(COALESCE(is_employee, 'N'))) = 'Y' THEN is_employee ELSE $6 END,
+				    is_institution = $7,
+				    is_member = $8,
+				    remark = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL OR UPPER(BTRIM(COALESCE(is_employee, 'N'))) = 'Y' THEN remark ELSE NULLIF($9, '') END,
+				    updated_by = $10, updated_at = NOW()
+				WHERE customer_id = $1
+			`, id, strings.TrimSpace(in.KodeCustomer), strings.TrimSpace(in.NamaCustomer),
+				strings.TrimSpace(in.AlamatCustomer), strings.TrimSpace(in.TeleponCustomer),
+				yn(in.IsEmployee), yn(in.IsInstitution), yn(in.IsMember),
+				strings.TrimSpace(in.Remark), actorClean)
+			if err != nil {
+				return fmt.Errorf("update t_customer: %w", err)
+			}
+		} else {
+			tenantID := int64(1)
+			if tc, ok := domain.TenantContextFrom(ctx); ok && tc.TenantID > 0 {
+				tenantID = tc.TenantID
+			}
+			err := tx.QueryRow(ctx, `
+				INSERT INTO public.t_customer (tenant_id, kode_customer, nama_customer, alamat_customer, telepon_customer, is_employee, is_institution, is_member, remark, created_by, created_at)
+				VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), $10, NOW())
+				RETURNING customer_id
+			`, tenantID, strings.TrimSpace(in.KodeCustomer), strings.TrimSpace(in.NamaCustomer),
+				strings.TrimSpace(in.AlamatCustomer), strings.TrimSpace(in.TeleponCustomer),
+				yn(in.IsEmployee), yn(in.IsInstitution), yn(in.IsMember),
+				strings.TrimSpace(in.Remark), actorClean).Scan(&id)
+			if err != nil {
+				return fmt.Errorf("insert t_customer: %w", err)
+			}
 		}
-	} else {
-		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_customer (kode_customer, nama_customer, alamat_customer, telepon_customer, is_employee, is_institution, is_member, remark, created_by, created_at)
-			VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, NULLIF($8, ''), $9, NOW())
-			RETURNING customer_id
-		`, strings.TrimSpace(in.KodeCustomer), strings.TrimSpace(in.NamaCustomer),
-			strings.TrimSpace(in.AlamatCustomer), strings.TrimSpace(in.TeleponCustomer),
-			yn(in.IsEmployee), yn(in.IsInstitution), yn(in.IsMember),
-			strings.TrimSpace(in.Remark), truncateString(actor, 50)).Scan(&id)
-		if err != nil {
-			return nil, fmt.Errorf("insert t_customer: %w", err)
+
+		// Sinkronisasi tier membership di public.t_customer_membership dari master public.t_membership
+		if in.IsMember {
+			var targetMemID int64
+			var validityDays int
+			if in.MembershipID != nil && *in.MembershipID >= 0 {
+				if err := tx.QueryRow(ctx, `
+					SELECT membership_id, COALESCE(validity_days, 0)
+					FROM public.t_membership
+					WHERE membership_id = $1
+					LIMIT 1
+				`, *in.MembershipID).Scan(&targetMemID, &validityDays); err != nil {
+					return fmt.Errorf("%w: level membership #%d tidak ditemukan di master t_membership", domain.ErrInvalidInput, *in.MembershipID)
+				}
+			} else {
+				if err := tx.QueryRow(ctx, `
+					SELECT membership_id, COALESCE(validity_days, 0)
+					FROM public.t_membership
+					WHERE COALESCE(is_active, true) = true
+					  AND COALESCE(UPPER(BTRIM(tier_code)), '') <> 'EMPLOYEE'
+					ORDER BY COALESCE(tier_order, membership_id) ASC, membership_id ASC
+					LIMIT 1
+				`).Scan(&targetMemID, &validityDays); err != nil {
+					targetMemID = 0
+					validityDays = 0
+				}
+			}
+			resolvedMemID = &targetMemID
+
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO public.t_customer_membership (
+					customer_id, membership_id, joined_at, expires_at,
+					total_spent, total_points, cashback_balance, is_active, created_at, created_by
+				)
+				VALUES (
+					$1, $2, NOW(),
+					CASE WHEN $3::int > 0 THEN NOW() + ($3::int * INTERVAL '1 day') ELSE NULL END,
+					0, 0, 0, true, NOW(), $4
+				)
+				ON CONFLICT (customer_id) DO UPDATE SET
+					membership_id = EXCLUDED.membership_id,
+					is_active = true,
+					expires_at = CASE
+						WHEN $3::int > 0 THEN NOW() + ($3::int * INTERVAL '1 day')
+						ELSE NULL
+					END,
+					updated_at = NOW(),
+					updated_by = $4
+			`, id, targetMemID, validityDays, actorClean); err != nil {
+				return fmt.Errorf("upsert t_customer_membership: %w", err)
+			}
+		} else {
+			_, _ = tx.Exec(ctx, `
+				UPDATE public.t_customer_membership
+				SET is_active = false, updated_at = NOW(), updated_by = $2
+				WHERE customer_id = $1 AND COALESCE(is_active, true) = true
+			`, id, actorClean)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+
 	return &domain.Customer{
 		CustomerID:    id,
 		KodeCustomer:  strings.TrimSpace(in.KodeCustomer),
@@ -192,6 +300,7 @@ func (r *BackofficeRepository) UpsertCustomer(ctx context.Context, in domain.Cus
 		IsEmployee:    in.IsEmployee,
 		IsInstitution: in.IsInstitution,
 		IsMember:      in.IsMember,
+		MembershipID:  resolvedMemID,
 	}, nil
 }
 

@@ -63,16 +63,17 @@ export function FormTemplateMasterDetailListNoDetail<T>({
   };
 
   return (
-    <div className="space-y-4">
-      <div>
+    <div className="flex flex-col gap-3 h-[calc(100dvh-9rem)] md:h-[calc(100dvh-8.25rem)] min-w-0 overflow-hidden">
+      <div className="shrink-0">
         <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">{title}</h1>
         {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
       </div>
 
-      {filterSlot}
-      {summarySlot}
+      {filterSlot && <div className="shrink-0">{filterSlot}</div>}
+      {summarySlot && <div className="shrink-0">{summarySlot}</div>}
 
-      <GridToolbar
+      <div className="shrink-0">
+        <GridToolbar
         searchQuery={grid.globalQuery}
         onSearchChange={grid.setGlobalQuery}
         showInlineFilter={showInlineFilter}
@@ -101,6 +102,7 @@ export function FormTemplateMasterDetailListNoDetail<T>({
         onHelp={helpSummary ? () => setHelpOpen(true) : undefined}
         loading={loading}
       />
+      </div>
 
       <DataGridTable
         rows={grid.visibleRows}
@@ -121,6 +123,7 @@ export function FormTemplateMasterDetailListNoDetail<T>({
         onRowClick={onRowClick}
         hasMore={grid.hasMore}
         onLoadMore={grid.loadMore}
+        fillHeight
         exportTitle={title}
         exportSubtitle={subtitle}
         hideFooterExport

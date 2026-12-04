@@ -2,6 +2,8 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { Check, Clock, Plus } from 'lucide-react';
 import { backofficeApi, type EventItem, type PromotionProgramRow } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
+import { DataGridTable } from '../../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import {
     EVENT_TIME_PRESETS,
     dateOnly,
@@ -162,6 +164,144 @@ export function MasterEventsTab({
             onFeedback(err instanceof APIError ? err.message : 'Gagal menyimpan event.', null);
         }
     };
+
+    const eventColumns = useMemo<DataGridColumn<EventItem>[]>(
+        () => [
+            {
+                key: 'nama_event',
+                header: 'Event & PIC',
+                accessor: (ev) => `${ev.nama_event} ${ev.kode_event} ${ev.pic_name ?? ''}`,
+                render: (ev) => {
+                    const activeFlag = ev.is_active !== false && !ev.event_closed_at;
+                    return (
+                        <div>
+                            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                                <span>{ev.nama_event}</span>
+                                {ev.is_live_now && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold">
+                                        LIVE
+                                    </span>
+                                )}
+                            </div>
+                            <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
+                                {ev.kode_event}
+                                {ev.pic_name && (
+                                    <span className="font-sans text-slate-500 dark:text-slate-400">
+                                        {' '}
+                                        • PIC: <b>{ev.pic_name}</b>
+                                    </span>
+                                )}
+                            </div>
+                            {!activeFlag && ev.cancel_reason && (
+                                <div className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5">
+                                    Alasan: {ev.cancel_reason}
+                                </div>
+                            )}
+                        </div>
+                    );
+                },
+            },
+            {
+                key: 'event_start_date',
+                header: 'Tanggal & Jam Sesi',
+                accessor: (ev) => {
+                    const start = dateOnly(ev.event_start_date) || '-';
+                    const end = dateOnly(ev.event_end_date) || '-';
+                    return start === end ? start : `${start} s/d ${end}`;
+                },
+                render: (ev) => {
+                    const start = dateOnly(ev.event_start_date) || '-';
+                    const end = dateOnly(ev.event_end_date) || '-';
+                    const sTime = timeHHMM(ev.event_start_time);
+                    const eTime = timeHHMM(ev.event_end_time);
+                    return (
+                        <div className="font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                            <div>{start === end ? start : `${start} s/d ${end}`}</div>
+                            <div className="text-[10px] font-sans font-semibold text-amber-700 dark:text-amber-400">
+                                {ev.is_all_day === false && sTime && eTime ? `Jam ${sTime}–${eTime}` : 'All Day'}
+                            </div>
+                        </div>
+                    );
+                },
+            },
+            {
+                key: 'promotion_ids',
+                header: 'Promo Terikat',
+                accessor: (ev) =>
+                    (ev.promotion_ids ?? []).map((pid) => promoNameById.get(pid) ?? `Promo #${pid}`).join(', '),
+                render: (ev) => {
+                    const linkedIds = ev.promotion_ids ?? [];
+                    return linkedIds.length === 0 ? (
+                        <span className="text-[10px] text-slate-400">Belum ada promo</span>
+                    ) : (
+                        <div className="flex flex-wrap gap-1">
+                            {linkedIds.map((pid) => (
+                                <span
+                                    key={pid}
+                                    className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold"
+                                >
+                                    {promoNameById.get(pid) ?? `Promo #${pid}`}
+                                </span>
+                            ))}
+                        </div>
+                    );
+                },
+            },
+            {
+                key: 'event_sls_comm_prctg',
+                header: 'Komisi',
+                align: 'right',
+                accessor: (ev) => ev.event_sls_comm_prctg ?? 0,
+                render: (ev) => <span className="font-semibold tabular-nums">{ev.event_sls_comm_prctg ?? 0}%</span>,
+            },
+            {
+                key: '_actions',
+                header: 'Status & Aksi',
+                align: 'right',
+                sortable: false,
+                filterable: false,
+                render: (ev) => {
+                    const activeFlag = ev.is_active !== false && !ev.event_closed_at;
+                    const ongoing = isEventOngoing(ev) && activeFlag;
+                    return (
+                        <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            <button
+                                type="button"
+                                onClick={() => handleEditEvent(ev)}
+                                className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                                Edit
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void handleToggleEventActive(ev)}
+                                title={
+                                    activeFlag ? 'Klik untuk nonaktifkan / batalkan event' : 'Klik untuk aktifkan kembali'
+                                }
+                                className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${
+                                    !activeFlag
+                                        ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 hover:bg-emerald-100'
+                                        : ongoing
+                                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-rose-100 hover:text-rose-700'
+                                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                                }`}
+                            >
+                                {!activeFlag ? 'Nonaktif / Batal' : ongoing ? 'Aktif' : 'Berakhir'}
+                            </button>
+                        </div>
+                    );
+                },
+            },
+        ],
+        [promoNameById],
+    );
+
+    const eventGrid = useDataGrid({
+        rows: eventsList,
+        columns: eventColumns,
+        getRowId: (ev) => ev.event_id,
+        pageSize: 50,
+    });
 
     return (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -445,115 +585,26 @@ export function MasterEventsTab({
                 </button>
             </form>
 
-            {/* List Master Event */}
-            <div className="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
-                <table className="w-full min-w-[680px] text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-950 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                            <th className="py-2.5 pl-4 text-left">Event &amp; PIC</th>
-                            <th className="py-2.5 text-left">Tanggal &amp; Jam Sesi</th>
-                            <th className="py-2.5 text-left">Promo Terikat</th>
-                            <th className="py-2.5 text-right">Komisi</th>
-                            <th className="py-2.5 pr-4 text-right">Status &amp; Aksi</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {eventsList.length === 0 ? (
-                            <tr>
-                                <td colSpan={5} className="py-10 text-center text-slate-400">
-                                    Belum ada master event.
-                                </td>
-                            </tr>
-                        ) : (
-                            eventsList.map((ev) => {
-                                const activeFlag = ev.is_active !== false && !ev.event_closed_at;
-                                const ongoing = isEventOngoing(ev) && activeFlag;
-                                const start = dateOnly(ev.event_start_date) || '-';
-                                const end = dateOnly(ev.event_end_date) || '-';
-                                const sTime = timeHHMM(ev.event_start_time);
-                                const eTime = timeHHMM(ev.event_end_time);
-                                const linkedIds = ev.promotion_ids ?? [];
-                                return (
-                                    <tr key={ev.event_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                                        <td className="py-2.5 pl-4">
-                                            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
-                                                <span>{ev.nama_event}</span>
-                                                {ev.is_live_now && (
-                                                    <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold">
-                                                        LIVE
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <div className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
-                                                {ev.kode_event}
-                                                {ev.pic_name && (
-                                                    <span className="font-sans text-slate-500 dark:text-slate-400">
-                                                        {' '}
-                                                        • PIC: <b>{ev.pic_name}</b>
-                                                    </span>
-                                                )}
-                                            </div>
-                                            {!activeFlag && ev.cancel_reason && (
-                                                <div className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5">
-                                                    Alasan: {ev.cancel_reason}
-                                                </div>
-                                            )}
-                                        </td>
-                                        <td className="py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                                            <div>{start === end ? start : `${start} s/d ${end}`}</div>
-                                            <div className="text-[10px] font-sans font-semibold text-amber-700 dark:text-amber-400">
-                                                {ev.is_all_day === false && sTime && eTime ? `Jam ${sTime}–${eTime}` : 'All Day'}
-                                            </div>
-                                        </td>
-                                        <td className="py-2.5">
-                                            {linkedIds.length === 0 ? (
-                                                <span className="text-[10px] text-slate-400">Belum ada promo</span>
-                                            ) : (
-                                                <div className="flex flex-wrap gap-1">
-                                                    {linkedIds.map((pid) => (
-                                                        <span
-                                                            key={pid}
-                                                            className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold"
-                                                        >
-                                                            {promoNameById.get(pid) ?? `Promo #${pid}`}
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </td>
-                                        <td className="py-2.5 text-right font-semibold tabular-nums">{ev.event_sls_comm_prctg ?? 0}%</td>
-                                        <td className="py-2.5 pr-4 text-right whitespace-nowrap">
-                                            <div className="inline-flex items-center gap-1.5">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleEditEvent(ev)}
-                                                    className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                >
-                                                    Edit
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => void handleToggleEventActive(ev)}
-                                                    title={
-                                                        activeFlag ? 'Klik untuk nonaktifkan / batalkan event' : 'Klik untuk aktifkan kembali'
-                                                    }
-                                                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${!activeFlag
-                                                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 hover:bg-emerald-100'
-                                                            : ongoing
-                                                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-rose-100 hover:text-rose-700'
-                                                                : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                                                        }`}
-                                                >
-                                                    {!activeFlag ? 'Nonaktif / Batal' : ongoing ? 'Aktif' : 'Berakhir'}
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                );
-                            })
-                        )}
-                    </tbody>
-                </table>
+            {/* List Master Event (Standardized DataGridTable) */}
+            <div className="xl:col-span-7 min-w-0">
+                <DataGridTable
+                    rows={eventGrid.visibleRows}
+                    exportRows={eventGrid.sortedRows}
+                    columns={eventColumns}
+                    getRowId={(ev) => ev.event_id}
+                    sortKey={eventGrid.sortKey}
+                    sortDir={eventGrid.sortDir}
+                    onSort={eventGrid.toggleSort}
+                    showInlineFilter
+                    columnFilters={eventGrid.columnFilters}
+                    onColumnFilterChange={eventGrid.setColumnFilter}
+                    activeRowId={eventForm.event_id > 0 ? eventForm.event_id : null}
+                    onRowDoubleClick={handleEditEvent}
+                    hasMore={eventGrid.hasMore}
+                    onLoadMore={eventGrid.loadMore}
+                    emptyText="Belum ada master event."
+                    hideFooterExport
+                />
             </div>
         </div>
     );

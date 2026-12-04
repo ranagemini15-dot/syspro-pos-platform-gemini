@@ -5,6 +5,27 @@ export interface OrgTenantOption {
     tenant_id: number;
     tenant_code: string;
     tenant_name: string;
+    brand_name?: string;
+    base_currency_code?: string;
+    logo_url?: string;
+    app_title?: string;
+    app_subtitle?: string;
+    default_theme_mode?: string;
+    default_theme_preset?: string;
+    primary_color?: string;
+}
+
+export interface TenantBranding {
+    tenant_id: number;
+    tenant_code: string;
+    tenant_name: string;
+    brand_name: string;
+    app_title: string;
+    app_subtitle: string;
+    logo_url: string;
+    default_theme_mode: 'light' | 'dark' | 'system';
+    default_theme_preset: string;
+    primary_color?: string;
 }
 
 export interface OrgEntityOption {
@@ -188,7 +209,41 @@ export const usersOrgRbacApi = {
             }),
         }),
 
-    // Company Setup (Tenant / Entity / Branch)
+    // Company Setup (Tenant / Entity / Branch) & Tenant Branding
+    getPublicBranding: async (params?: { tenant_id?: number; tenant_code?: string }): Promise<TenantBranding> => {
+        const qs = new URLSearchParams();
+        if (params?.tenant_id) qs.set('tenant_id', String(params.tenant_id));
+        if (params?.tenant_code) qs.set('tenant_code', params.tenant_code);
+        const res = await fetch(`/api/v1/branding${qs.toString() ? `?${qs.toString()}` : ''}`);
+        if (!res.ok) throw new Error('Gagal memuat branding tenant');
+        const body = (await res.json()) as { data?: TenantBranding } & TenantBranding;
+        return body.data ?? body;
+    },
+    getSessionBranding: () => boFetch<TenantBranding>('/api/v1/pos/branding'),
+    updateTenantBranding: (
+        tenantId: number,
+        payload: {
+            brand_name?: string;
+            app_title?: string;
+            app_subtitle?: string;
+            logo_url?: string;
+            default_theme_mode?: string;
+            default_theme_preset?: string;
+            primary_color?: string;
+        },
+    ) =>
+        boFetch<TenantBranding>(`/api/v1/backoffice/org/tenants/${tenantId}/branding`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        }),
+    uploadTenantLogo: (tenantId: number, file: File) => {
+        const fd = new FormData();
+        fd.append('logo', file);
+        return boFetch<TenantBranding>(`/api/v1/backoffice/org/tenants/${tenantId}/logo`, {
+            method: 'POST',
+            body: fd,
+        });
+    },
     upsertTenant: (payload: {
         tenant_id?: number;
         tenant_code: string;
@@ -198,6 +253,12 @@ export const usersOrgRbacApi = {
         brand_name?: string;
         legal_name?: string;
         is_active: boolean;
+        logo_url?: string;
+        app_title?: string;
+        app_subtitle?: string;
+        default_theme_mode?: string;
+        default_theme_preset?: string;
+        primary_color?: string;
     }) => boFetch<OrgTenantOption>('/api/v1/backoffice/org/tenants', { method: 'POST', body: JSON.stringify(payload) }),
     upsertEntity: (payload: {
         entity_id?: number;

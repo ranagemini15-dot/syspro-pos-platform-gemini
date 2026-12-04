@@ -1,23 +1,122 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, Plus, Store } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { APIError } from '../../lib/api';
 import { exportToExcel, exportToPDF } from '../../lib/exportUtils';
 import { ExportButtons } from '../../components/common/ExportButtons';
+import { DataGridTable } from '../../components/common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../hooks/useDataGrid';
 
 export function OutletsPameranPage() {
   const [tab, setTab] = useState<'pameran' | 'outlet'>('pameran');
   const [error, setError] = useState<string | null>(null);
 
-  const { data: pameranData, refetch: refetchPameran } = useQuery({
+  const { data: pameranData, isLoading: loadingPameran, refetch: refetchPameran } = useQuery({
     queryKey: ['bo-pameran'],
     queryFn: backofficeApi.listPameran,
   });
 
-  const { data: outletData, refetch: refetchOutlets } = useQuery({
+  const { data: outletData, isLoading: loadingOutlets, refetch: refetchOutlets } = useQuery({
     queryKey: ['bo-outlets'],
     queryFn: backofficeApi.listOutlets,
+  });
+
+  type PameranRow = NonNullable<typeof pameranData>['items'][number];
+  type OutletRow = NonNullable<typeof outletData>['items'][number];
+
+  const pameranColumns = useMemo<DataGridColumn<PameranRow>[]>(
+    () => [
+      {
+        key: 'kode_pameran',
+        header: 'Kode',
+        render: (p) => <span className="font-mono font-bold text-slate-900 dark:text-white">{p.kode_pameran}</span>,
+      },
+      {
+        key: 'nama_pameran',
+        header: 'Nama Pameran',
+        render: (p) => <span className="font-medium text-slate-800 dark:text-slate-100">{p.nama_pameran}</span>,
+      },
+      {
+        key: 'is_current_event',
+        header: 'Aktif Saat Ini',
+        align: 'center',
+        accessor: (p) => (p.is_current_event ? 'ACTIVE' : 'Tidak'),
+        render: (p) =>
+          p.is_current_event ? (
+            <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-[11px]">
+              ACTIVE
+            </span>
+          ) : (
+            <span className="text-slate-400">—</span>
+          ),
+      },
+      {
+        key: 'tax_rate',
+        header: 'Pajak / Svc',
+        align: 'right',
+        accessor: (p) => `${p.tax_rate}% / ${p.service_charge_rate}%`,
+      },
+    ],
+    [],
+  );
+
+  const outletColumns = useMemo<DataGridColumn<OutletRow>[]>(
+    () => [
+      {
+        key: 'outlet_code',
+        header: 'Kode Outlet',
+        render: (o) => <span className="font-mono font-bold text-slate-900 dark:text-white">{o.outlet_code}</span>,
+      },
+      {
+        key: 'outlet_name',
+        header: 'Nama Outlet',
+        render: (o) => <span className="font-medium text-slate-800 dark:text-slate-100">{o.outlet_name}</span>,
+      },
+      {
+        key: 'use_sesi_kasir',
+        header: 'Sesi Kasir',
+        align: 'center',
+        accessor: (o) => (o.use_sesi_kasir ? 'Wajib Shift' : 'Bebas'),
+        render: (o) =>
+          o.use_sesi_kasir ? (
+            <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 font-bold text-[11px]">
+              Wajib Shift
+            </span>
+          ) : (
+            <span className="text-slate-400">Bebas</span>
+          ),
+      },
+      {
+        key: 'is_active',
+        header: 'Status',
+        align: 'center',
+        accessor: (o) => (o.is_active ? 'Aktif' : 'Non-Aktif'),
+        render: (o) =>
+          o.is_active ? (
+            <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold text-[11px]">
+              Aktif
+            </span>
+          ) : (
+            <span className="text-slate-400">Non-Aktif</span>
+          ),
+      },
+    ],
+    [],
+  );
+
+  const pameranGrid = useDataGrid({
+    rows: pameranData?.items ?? [],
+    columns: pameranColumns,
+    getRowId: (p) => p.kode_pameran,
+    pageSize: 50,
+  });
+
+  const outletGrid = useDataGrid({
+    rows: outletData?.items ?? [],
+    columns: outletColumns,
+    getRowId: (o) => o.outlet_id,
+    pageSize: 50,
   });
 
   const [pameranForm, setPameranForm] = useState({
@@ -222,35 +321,24 @@ export function OutletsPameranPage() {
             </button>
           </form>
 
-          <div className="lg:col-span-2 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
-                <tr>
-                  <th className="py-2.5 pl-4 text-left">Kode</th>
-                  <th className="py-2.5 text-left">Nama Pameran</th>
-                  <th className="py-2.5 text-center">Aktif Saat Ini</th>
-                  <th className="py-2.5 text-right pr-4">Pajak / Svc</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {(pameranData?.items ?? []).map((p) => (
-                  <tr key={p.kode_pameran}>
-                    <td className="py-2.5 pl-4 font-mono font-bold">{p.kode_pameran}</td>
-                    <td className="py-2.5 font-medium">{p.nama_pameran}</td>
-                    <td className="py-2.5 text-center">
-                      {p.is_current_event ? (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">ACTIVE</span>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-4 text-right tabular-nums">
-                      {p.tax_rate}% / {p.service_charge_rate}%
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="lg:col-span-2 min-w-0">
+            <DataGridTable
+              rows={pameranGrid.visibleRows}
+              exportRows={pameranGrid.sortedRows}
+              columns={pameranColumns}
+              getRowId={(p) => p.kode_pameran}
+              loading={loadingPameran}
+              sortKey={pameranGrid.sortKey}
+              sortDir={pameranGrid.sortDir}
+              onSort={pameranGrid.toggleSort}
+              showInlineFilter
+              columnFilters={pameranGrid.columnFilters}
+              onColumnFilterChange={pameranGrid.setColumnFilter}
+              hasMore={pameranGrid.hasMore}
+              onLoadMore={pameranGrid.loadMore}
+              emptyText="Belum ada data pameran / toko."
+              hideFooterExport
+            />
           </div>
         </div>
       ) : (
@@ -292,39 +380,24 @@ export function OutletsPameranPage() {
             </button>
           </form>
 
-          <div className="lg:col-span-2 rounded-2xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 text-[11px] uppercase text-slate-500 border-b border-slate-200">
-                <tr>
-                  <th className="py-2.5 pl-4 text-left">Kode Outlet</th>
-                  <th className="py-2.5 text-left">Nama Outlet</th>
-                  <th className="py-2.5 text-center">Sesi Kasir</th>
-                  <th className="py-2.5 text-center pr-4">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {(outletData?.items ?? []).map((o) => (
-                  <tr key={o.outlet_id}>
-                    <td className="py-2.5 pl-4 font-mono font-bold">{o.outlet_code}</td>
-                    <td className="py-2.5 font-medium">{o.outlet_name}</td>
-                    <td className="py-2.5 text-center">
-                      {o.use_sesi_kasir ? (
-                        <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold">Wajib Shift</span>
-                      ) : (
-                        <span className="text-slate-400">Bebas</span>
-                      )}
-                    </td>
-                    <td className="py-2.5 pr-4 text-center">
-                      {o.is_active ? (
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">Aktif</span>
-                      ) : (
-                        <span className="text-slate-400">Non-Aktif</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="lg:col-span-2 min-w-0">
+            <DataGridTable
+              rows={outletGrid.visibleRows}
+              exportRows={outletGrid.sortedRows}
+              columns={outletColumns}
+              getRowId={(o) => o.outlet_id}
+              loading={loadingOutlets}
+              sortKey={outletGrid.sortKey}
+              sortDir={outletGrid.sortDir}
+              onSort={outletGrid.toggleSort}
+              showInlineFilter
+              columnFilters={outletGrid.columnFilters}
+              onColumnFilterChange={outletGrid.setColumnFilter}
+              hasMore={outletGrid.hasMore}
+              onLoadMore={outletGrid.loadMore}
+              emptyText="Belum ada data outlet."
+              hideFooterExport
+            />
           </div>
         </div>
       )}

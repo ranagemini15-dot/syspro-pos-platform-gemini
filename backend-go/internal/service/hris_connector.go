@@ -223,16 +223,19 @@ func (s *HRISConnectorService) TestConnection(ctx context.Context, tenantID int6
 
 	entityIDs := parseConnectorEntityIDs(cfg.EntityIDs)
 	var activeCnt, inactiveCnt int
+	// Menggunakan SUM(CASE WHEN ...) agar kompatibel dengan PostgreSQL < 9.4 (tanpa klausa FILTER).
 	err = conn.QueryRow(connCtx, `
 		SELECT
-			COUNT(*) FILTER (
-				WHERE UPPER(BTRIM(COALESCE(emp_active, 'N'))) = 'Y'
-				  AND (emp_tgl_keluar IS NULL OR emp_tgl_keluar > CURRENT_DATE)
-			),
-			COUNT(*) FILTER (
-				WHERE UPPER(BTRIM(COALESCE(emp_active, 'N'))) <> 'Y'
-				   OR (emp_tgl_keluar IS NOT NULL AND emp_tgl_keluar <= CURRENT_DATE)
-			)
+			COALESCE(SUM(CASE
+				WHEN UPPER(BTRIM(COALESCE(emp_active, 'N'))) = 'Y'
+				 AND (emp_tgl_keluar IS NULL OR emp_tgl_keluar > CURRENT_DATE)
+				THEN 1 ELSE 0
+			END), 0)::int,
+			COALESCE(SUM(CASE
+				WHEN UPPER(BTRIM(COALESCE(emp_active, 'N'))) <> 'Y'
+				  OR (emp_tgl_keluar IS NOT NULL AND emp_tgl_keluar <= CURRENT_DATE)
+				THEN 1 ELSE 0
+			END), 0)::int
 		FROM public.emp_mstr
 		WHERE COALESCE(NULLIF(BTRIM(emp_nik_old), ''), NULLIF(BTRIM(emp_nik_new), '')) IS NOT NULL
 		  AND (COALESCE(array_length($1::bigint[], 1), 0) = 0 OR emp_en_id = ANY($1::bigint[]))
@@ -241,8 +244,9 @@ func (s *HRISConnectorService) TestConnection(ctx context.Context, tenantID int6
 		return nil, fmt.Errorf("gagal membaca public.emp_mstr: %w", err)
 	}
 
-	samples, err := queryHRISEmpMstr(connCtx, conn, entityIDs, true, 0, 5)
-	if err != nil {
+	samples, sampleErr := queryHRISEmpMstr(connCtx, conn, entityIDs, true, 0, 5)
+	if sampleErr != nil {
+		s.logger.Warn("HRIS test connection sample query failed", "error", sampleErr)
 		samples = nil
 	}
 
@@ -421,7 +425,8 @@ func queryHRISEmpMstr(ctx context.Context, conn *pgx.Conn, entityIDs []int64, ac
 	}
 	defer rows.Close()
 
-	now := time.Now()
+	wib := time.FixedZone("WIB", 7*3600)
+	now := time.Now().In(wib)
 	byNIK := make(map[string]domain.HRISEmployeeInput)
 	order := make([]string, 0, 512)
 	for rows.Next() {

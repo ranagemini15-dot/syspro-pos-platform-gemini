@@ -343,7 +343,7 @@ func (r *IntegrationRepository) SyncHRISEmployees(
 							tenant_id = $2,
 							nama_customer = $3,
 							remark = COALESCE(NULLIF($4, ''), remark),
-							telepon_customer = COALESCE(NULLIF($5, ''), telepon_customer),
+							telepon_customer = COALESCE(NULLIF(BTRIM(telepon_customer), ''), NULLIF($5, '')),
 							is_employee = 'Y',
 							sync_source = $6,
 							external_employee_id = $7,

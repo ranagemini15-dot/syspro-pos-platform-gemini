@@ -23,7 +23,18 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 	}
 
 	if rows, err := r.pool.Query(ctx, `
-		SELECT tenant_id, COALESCE(tenant_code, ''), COALESCE(tenant_name, '')
+		SELECT
+			tenant_id,
+			COALESCE(tenant_code, ''),
+			COALESCE(tenant_name, ''),
+			COALESCE(brand_name, ''),
+			COALESCE(base_currency_code, 'IDR'),
+			COALESCE(NULLIF(BTRIM(logo_url), ''), '/syaamil-group-logo.svg'),
+			COALESCE(app_title, ''),
+			COALESCE(app_subtitle, ''),
+			COALESCE(NULLIF(BTRIM(default_theme_mode), ''), 'dark'),
+			COALESCE(NULLIF(BTRIM(default_theme_preset), ''), 'syaamil'),
+			COALESCE(primary_color, '')
 		FROM public.t_org_tenant
 		WHERE `+sqlBoolExpr("is_active")+`
 		ORDER BY tenant_name ASC
@@ -31,7 +42,12 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 		defer rows.Close()
 		for rows.Next() {
 			var t domain.OrgTenantOption
-			if rows.Scan(&t.TenantID, &t.TenantCode, &t.TenantName) == nil {
+			if rows.Scan(
+				&t.TenantID, &t.TenantCode, &t.TenantName,
+				&t.BrandName, &t.BaseCurrencyCode, &t.LogoURL,
+				&t.AppTitle, &t.AppSubtitle,
+				&t.DefaultThemeMode, &t.DefaultThemePreset, &t.PrimaryColor,
+			) == nil {
 				res.Tenants = append(res.Tenants, t)
 			}
 		}

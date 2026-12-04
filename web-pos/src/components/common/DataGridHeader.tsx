@@ -32,18 +32,23 @@ export function DataGridHeader<T>({
   columnFilters = {},
   onColumnFilterChange,
 }: DataGridHeaderProps<T>) {
-  const startResize = (e: React.MouseEvent, key: string, currentWidth: number) => {
+  const startResize = (e: React.MouseEvent, key: string, fallbackWidth: number) => {
     if (!onResizeColumn) return;
     e.preventDefault();
     e.stopPropagation();
+    const measuredWidth = (e.currentTarget.parentElement as HTMLElement | null)?.offsetWidth ?? fallbackWidth;
     const startX = e.clientX;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
     const onMove = (ev: MouseEvent) => {
-      const next = Math.max(70, currentWidth + (ev.clientX - startX));
+      const next = Math.max(56, Math.round(measuredWidth + (ev.clientX - startX)));
       onResizeColumn(key, next);
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
@@ -52,9 +57,9 @@ export function DataGridHeader<T>({
   return (
     <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800/95 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
       <tr>
-        {expandable && <th className="w-9 px-2 py-2.5" />}
+        {expandable && <th className="w-8 px-1.5 py-2" />}
         {selectable && (
-          <th className="w-10 px-3 py-2.5 text-center">
+          <th className="w-9 px-2 py-2 text-center">
             <input
               type="checkbox"
               checked={allSelected}
@@ -77,14 +82,17 @@ export function DataGridHeader<T>({
           return (
             <th
               key={col.key}
-              style={{ width: w ? `${w}px` : undefined, minWidth: col.minWidth ? `${col.minWidth}px` : '90px' }}
-              className="relative select-none px-3 py-2.5 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap"
+              style={{
+                width: w ? `${w}px` : undefined,
+                minWidth: col.minWidth ? `${col.minWidth}px` : undefined,
+              }}
+              className="relative select-none px-2.5 py-2 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap"
             >
               <button
                 type="button"
                 disabled={!sortable}
                 onClick={() => sortable && onSort(col.key)}
-                className={`w-full inline-flex items-center gap-1 ${alignCls} ${
+                className={`w-full min-w-0 inline-flex items-center gap-1 ${alignCls} ${
                   sortable ? 'hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer' : 'cursor-default'
                 }`}
               >
@@ -102,8 +110,13 @@ export function DataGridHeader<T>({
               </button>
               {onResizeColumn && (
                 <span
-                  onMouseDown={(e) => startResize(e, col.key, w ?? 140)}
-                  className="absolute right-0 top-1 bottom-1 w-1 cursor-col-resize hover:bg-indigo-400/70 rounded"
+                  onMouseDown={(e) => startResize(e, col.key, w ?? 120)}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onResizeColumn(col.key, 0);
+                  }}
+                  title="Geser untuk ubah lebar kolom • Klik 2x untuk auto-fit"
+                  className="absolute right-0 top-1 bottom-1 w-1.5 cursor-col-resize hover:bg-indigo-500/60 rounded transition-colors"
                 />
               )}
             </th>
@@ -114,17 +127,18 @@ export function DataGridHeader<T>({
       {/* Inline Column Filter Row at top of grid per README §7 */}
       {showInlineFilter && onColumnFilterChange && (
         <tr className="bg-slate-100/90 dark:bg-slate-900/90 border-t border-slate-200 dark:border-slate-700">
-          {expandable && <th className="px-2 py-1.5" />}
-          {selectable && <th className="px-2 py-1.5" />}
+          {expandable && <th className="px-1.5 py-1.5" />}
+          {selectable && <th className="px-1.5 py-1.5" />}
           {columns.map((col) => (
-            <th key={`flt-${col.key}`} className="px-2 py-1.5 font-normal">
+            <th key={`flt-${col.key}`} className="px-1.5 py-1.5 font-normal">
               {col.filterable === false ? null : (
                 <input
                   type="text"
+                  size={1}
                   value={columnFilters[col.key] ?? ''}
                   onChange={(e) => onColumnFilterChange(col.key, e.target.value)}
                   placeholder={`Filter ${col.header}...`}
-                  className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1 text-[11px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="w-full min-w-0 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-1.5 py-1 text-[11px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               )}
             </th>

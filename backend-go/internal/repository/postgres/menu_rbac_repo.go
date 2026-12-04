@@ -51,6 +51,8 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/master/payment"
 	case "frmmasterwiraniaga":
 		return "/backoffice/master/karyawan"
+	case "frmmastermembership":
+		return "/backoffice/master/membership"
 	case "frmmastertenant":
 		return "/backoffice/company/tenant"
 	case "frmmasterentity":
@@ -63,6 +65,8 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/promos"
 	case "frmmasterevent":
 		return "/backoffice/promos?tab=events"
+	case "frmmasterpic":
+		return "/backoffice/promos?tab=pics"
 	case "frmpenjualanpameran":
 		return "/backoffice/penjualan-pameran"
 	case "frmmasterpaketbundling", "frmmasterpaket":

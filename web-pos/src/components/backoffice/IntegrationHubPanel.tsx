@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
@@ -17,8 +17,11 @@ import {
   backofficeApi,
   type IntegrationClientCreateResult,
   type IntegrationClientRow,
+  type IntegrationLogRow,
 } from '../../lib/backofficeApi';
 import { APIError } from '../../lib/api';
+import { DataGridTable } from '../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../hooks/useDataGrid';
 import { HRISAutoSyncTab } from './HRISAutoSyncTab';
 
 /**
@@ -123,6 +126,178 @@ export function IntegrationHubPanel() {
   const clients = clientsQ.data?.items ?? [];
   const logs = logsQ.data?.items ?? [];
 
+  const clientColumns = useMemo<DataGridColumn<IntegrationClientRow>[]>(
+    () => [
+      {
+        key: 'client_code',
+        header: 'Klien',
+        accessor: (c) => `${c.client_code} ${c.client_name}`,
+        render: (c) => (
+          <div>
+            <div className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{c.client_code}</div>
+            <div className="text-slate-600 dark:text-slate-300">{c.client_name}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'system_type',
+        header: 'Tipe & Scope',
+        accessor: (c) => `${c.system_type} ${c.scopes.join(', ')}`,
+        render: (c) => (
+          <div>
+            <span className="inline-block rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-bold text-[10px] mr-1">
+              {c.system_type}
+            </span>
+            <span className="font-mono text-[11px] text-slate-500">{c.scopes.join(', ')}</span>
+          </div>
+        ),
+      },
+      {
+        key: 'api_key_prefix',
+        header: 'Prefix Key',
+        render: (c) => <span className="font-mono text-[11px]">syspro_live_{c.api_key_prefix}_***</span>,
+      },
+      {
+        key: 'webhook_url',
+        header: 'Webhook Deduksi',
+        accessor: (c) => (c.has_webhook ? c.webhook_url || '' : '-'),
+        render: (c) =>
+          c.has_webhook ? (
+            <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-mono text-[11px] truncate max-w-[220px]">
+              <Webhook className="h-3 w-3 shrink-0" />
+              {c.webhook_url}
+            </span>
+          ) : (
+            <span className="text-slate-400">-</span>
+          ),
+      },
+      {
+        key: 'last_used_at',
+        header: 'Terakhir Dipakai',
+        accessor: (c) => (c.last_used_at ? new Date(c.last_used_at).toLocaleString('id-ID') : 'Belum pernah'),
+        render: (c) => (
+          <span className="font-mono text-[11px] text-slate-500">
+            {c.last_used_at ? new Date(c.last_used_at).toLocaleString('id-ID') : 'Belum pernah'}
+          </span>
+        ),
+      },
+      {
+        key: 'is_active',
+        header: 'Status',
+        align: 'right',
+        accessor: (c) => (c.is_active ? 'Aktif' : 'Nonaktif'),
+        render: (c) => (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleToggle(c);
+            }}
+            className={`rounded-full px-2.5 py-1 text-[10px] font-bold border transition ${
+              c.is_active
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            {c.is_active ? 'Aktif' : 'Nonaktif'}
+          </button>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const logColumns = useMemo<DataGridColumn<IntegrationLogRow>[]>(
+    () => [
+      {
+        key: 'created_at',
+        header: 'Waktu',
+        accessor: (l) => new Date(l.created_at).toLocaleString('id-ID'),
+        render: (l) => (
+          <span className="font-mono text-[11px] whitespace-nowrap">
+            {new Date(l.created_at).toLocaleString('id-ID')}
+          </span>
+        ),
+      },
+      {
+        key: 'client_code',
+        header: 'Arah & Klien',
+        accessor: (l) => `${l.direction} ${l.client_code}`,
+        render: (l) => (
+          <div>
+            <span
+              className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold mr-1.5 ${
+                l.direction === 'INBOUND'
+                  ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
+                  : 'bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300'
+              }`}
+            >
+              {l.direction}
+            </span>
+            <span className="font-mono font-semibold">{l.client_code}</span>
+          </div>
+        ),
+      },
+      {
+        key: 'endpoint',
+        header: 'Endpoint',
+        render: (l) => <span className="font-mono text-[11px] text-slate-600 dark:text-slate-300">{l.endpoint}</span>,
+      },
+      {
+        key: 'http_status',
+        header: 'HTTP',
+        align: 'center',
+        render: (l) => (
+          <span
+            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+              l.http_status >= 200 && l.http_status < 300
+                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+            }`}
+          >
+            {l.http_status}
+          </span>
+        ),
+      },
+      {
+        key: 'total_received',
+        header: 'Ringkasan Baris',
+        accessor: (l) =>
+          `Rcv:${l.total_received} Ins:${l.total_inserted} Upd:${l.total_updated} Off:${l.total_deactivated}`,
+        render: (l) => (
+          <span className="font-mono text-[11px]">
+            Rcv:{l.total_received} Ins:{l.total_inserted} Upd:{l.total_updated} Off:{l.total_deactivated}
+          </span>
+        ),
+      },
+      {
+        key: 'error_message',
+        header: 'Idempotency / Error',
+        accessor: (l) => l.error_message || l.idempotency_key || '-',
+        render: (l) => (
+          <span className="font-mono text-[11px] text-slate-500 truncate block max-w-[200px]">
+            {l.error_message || l.idempotency_key || '-'}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
+  const clientGrid = useDataGrid({
+    rows: clients,
+    columns: clientColumns,
+    getRowId: (c) => c.client_id,
+    pageSize: 50,
+  });
+
+  const logGrid = useDataGrid({
+    rows: logs,
+    columns: logColumns,
+    getRowId: (l) => l.log_id,
+    pageSize: 50,
+  });
+
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-start justify-between gap-4">
@@ -210,11 +385,10 @@ export function IntegrationHubPanel() {
 
       {feedback && (
         <div
-          className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
-            feedback.type === 'ok'
+          className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${feedback.type === 'ok'
               ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
               : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-          }`}
+            }`}
         >
           {feedback.text}
         </div>
@@ -225,11 +399,10 @@ export function IntegrationHubPanel() {
         <button
           type="button"
           onClick={() => setTab('hris')}
-          className={`px-4 py-2 text-xs font-bold border-b-2 transition inline-flex items-center gap-1.5 ${
-            tab === 'hris'
+          className={`px-4 py-2 text-xs font-bold border-b-2 transition inline-flex items-center gap-1.5 ${tab === 'hris'
               ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
               : 'border-transparent text-slate-500 hover:text-slate-700'
-          }`}
+            }`}
         >
           <Database className="h-3.5 w-3.5" />
           Sinkronisasi HRIS Otomatis
@@ -237,11 +410,10 @@ export function IntegrationHubPanel() {
         <button
           type="button"
           onClick={() => setTab('clients')}
-          className={`px-4 py-2 text-xs font-bold border-b-2 transition inline-flex items-center gap-1.5 ${
-            tab === 'clients'
+          className={`px-4 py-2 text-xs font-bold border-b-2 transition inline-flex items-center gap-1.5 ${tab === 'clients'
               ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
               : 'border-transparent text-slate-500 hover:text-slate-700'
-          }`}
+            }`}
         >
           <KeyRound className="h-3.5 w-3.5" />
           Klien &amp; API Key ({clients.length})
@@ -249,11 +421,10 @@ export function IntegrationHubPanel() {
         <button
           type="button"
           onClick={() => setTab('logs')}
-          className={`px-4 py-2 text-xs font-bold border-b-2 transition inline-flex items-center gap-1.5 ${
-            tab === 'logs'
+          className={`px-4 py-2 text-xs font-bold border-b-2 transition inline-flex items-center gap-1.5 ${tab === 'logs'
               ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400'
               : 'border-transparent text-slate-500 hover:text-slate-700'
-          }`}
+            }`}
         >
           <Activity className="h-3.5 w-3.5" />
           Audit Log Integrasi
@@ -357,133 +528,41 @@ export function IntegrationHubPanel() {
       {tab === 'hris' ? (
         <HRISAutoSyncTab onSyncCompleted={() => void logsQ.refetch()} />
       ) : tab === 'clients' ? (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-              <tr>
-                <th className="px-4 py-2.5">Klien</th>
-                <th className="px-4 py-2.5">Tipe &amp; Scope</th>
-                <th className="px-4 py-2.5">Prefix Key</th>
-                <th className="px-4 py-2.5">Webhook Deduksi</th>
-                <th className="px-4 py-2.5">Terakhir Dipakai</th>
-                <th className="px-4 py-2.5 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {clients.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                    {clientsQ.isLoading ? 'Memuat klien integrasi...' : 'Belum ada klien integrasi terdaftar untuk tenant ini.'}
-                  </td>
-                </tr>
-              ) : (
-                clients.map((c) => (
-                  <tr key={c.client_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-3">
-                      <div className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{c.client_code}</div>
-                      <div className="text-slate-600 dark:text-slate-300">{c.client_name}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-block rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-bold text-[10px] mr-1">
-                        {c.system_type}
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-500">{c.scopes.join(', ')}</span>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-[11px]">syspro_live_{c.api_key_prefix}_***</td>
-                    <td className="px-4 py-3">
-                      {c.has_webhook ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-mono text-[11px] truncate max-w-[220px]">
-                          <Webhook className="h-3 w-3 shrink-0" />
-                          {c.webhook_url}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">-</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-[11px] text-slate-500">
-                      {c.last_used_at ? new Date(c.last_used_at).toLocaleString('id-ID') : 'Belum pernah'}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggle(c)}
-                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold border transition ${
-                          c.is_active
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700 hover:bg-slate-200'
-                        }`}
-                      >
-                        {c.is_active ? 'Aktif' : 'Nonaktif'}
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataGridTable
+          rows={clientGrid.visibleRows}
+          exportRows={clientGrid.sortedRows}
+          columns={clientColumns}
+          getRowId={(c) => c.client_id}
+          loading={clientsQ.isLoading}
+          sortKey={clientGrid.sortKey}
+          sortDir={clientGrid.sortDir}
+          onSort={clientGrid.toggleSort}
+          showInlineFilter
+          columnFilters={clientGrid.columnFilters}
+          onColumnFilterChange={clientGrid.setColumnFilter}
+          hasMore={clientGrid.hasMore}
+          onLoadMore={clientGrid.loadMore}
+          emptyText="Belum ada klien integrasi terdaftar untuk tenant ini."
+          hideFooterExport
+        />
       ) : (
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-              <tr>
-                <th className="px-4 py-2.5">Waktu</th>
-                <th className="px-4 py-2.5">Arah &amp; Klien</th>
-                <th className="px-4 py-2.5">Endpoint</th>
-                <th className="px-4 py-2.5">HTTP</th>
-                <th className="px-4 py-2.5">Ringkasan Baris</th>
-                <th className="px-4 py-2.5">Idempotency / Error</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {logs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                    {logsQ.isLoading ? 'Memuat log integrasi...' : 'Belum ada riwayat sinkronisasi atau webhook.'}
-                  </td>
-                </tr>
-              ) : (
-                logs.map((l) => (
-                  <tr key={l.log_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-2.5 font-mono text-[11px] whitespace-nowrap">
-                      {new Date(l.created_at).toLocaleString('id-ID')}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span
-                        className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold mr-1.5 ${
-                          l.direction === 'INBOUND'
-                            ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300'
-                            : 'bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300'
-                        }`}
-                      >
-                        {l.direction}
-                      </span>
-                      <span className="font-mono font-semibold">{l.client_code}</span>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">{l.endpoint}</td>
-                    <td className="px-4 py-2.5">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          l.http_status >= 200 && l.http_status < 300
-                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
-                        }`}
-                      >
-                        {l.http_status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px]">
-                      Rcv:{l.total_received} Ins:{l.total_inserted} Upd:{l.total_updated} Off:{l.total_deactivated}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500 truncate max-w-[200px]">
-                      {l.error_message || l.idempotency_key || '-'}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataGridTable
+          rows={logGrid.visibleRows}
+          exportRows={logGrid.sortedRows}
+          columns={logColumns}
+          getRowId={(l) => l.log_id}
+          loading={logsQ.isLoading}
+          sortKey={logGrid.sortKey}
+          sortDir={logGrid.sortDir}
+          onSort={logGrid.toggleSort}
+          showInlineFilter
+          columnFilters={logGrid.columnFilters}
+          onColumnFilterChange={logGrid.setColumnFilter}
+          hasMore={logGrid.hasMore}
+          onLoadMore={logGrid.loadMore}
+          emptyText="Belum ada riwayat sinkronisasi atau webhook."
+          hideFooterExport
+        />
       )}
     </div>
   );

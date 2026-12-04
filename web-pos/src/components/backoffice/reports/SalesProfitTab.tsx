@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { BarChart3, ChevronRight, CreditCard, Percent, Receipt, ShoppingBag, TrendingUp } from 'lucide-react';
 import type { SalesReportResult } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { DataGridTable } from '../../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import { ProductImage } from '../../common/ProductImage';
 import type { DrilldownState } from './salesReportHelpers';
 
@@ -28,6 +30,106 @@ export function SalesProfitTab({
         () => Math.max(1, (report?.payment_breakdown ?? []).reduce((s, p) => s + p.total_amount, 0)),
         [report?.payment_breakdown],
     );
+
+    type DailyRow = NonNullable<SalesReportResult['daily_trend']>[number];
+    type TopProductRow = NonNullable<SalesReportResult['top_products']>[number];
+
+    const dailyColumns = useMemo<DataGridColumn<DailyRow>[]>(
+        () => [
+            {
+                key: 'tanggal',
+                header: 'Tanggal',
+                render: (d) => {
+                    const barW = Math.max(4, Math.round((d.grand_total / maxDaily) * 100));
+                    return (
+                        <div className="font-mono">
+                            <div className="flex items-center gap-1 font-semibold text-slate-800 dark:text-slate-100">
+                                <span>{d.tanggal}</span>
+                                <ChevronRight className="h-3 w-3 text-indigo-500 opacity-60" />
+                            </div>
+                            <div className="mt-1 h-1.5 w-24 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                <div className="h-full rounded-full bg-indigo-500" style={{ width: `${barW}%` }} />
+                            </div>
+                        </div>
+                    );
+                },
+            },
+            { key: 'tx_count', header: 'Trx', align: 'right' },
+            {
+                key: 'total_discount',
+                header: 'Diskon',
+                isMoney: true,
+                align: 'right',
+                render: (d) => (
+                    <span className="text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {formatCurrency(d.total_discount)}
+                    </span>
+                ),
+            },
+            {
+                key: 'grand_total',
+                header: 'Grand Total',
+                isMoney: true,
+                align: 'right',
+                render: (d) => <span className="font-bold tabular-nums">{formatCurrency(d.grand_total)}</span>,
+            },
+        ],
+        [maxDaily],
+    );
+
+    const topProductColumns = useMemo<DataGridColumn<TopProductRow>[]>(
+        () => [
+            {
+                key: 'nama_produk',
+                header: 'Produk',
+                accessor: (tp) => `${tp.nama_produk} ${tp.kode_produk}`,
+                render: (tp) => (
+                    <div className="flex items-center gap-2.5">
+                        <ProductImage
+                            src={tp.image_url}
+                            alt={tp.nama_produk}
+                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                        />
+                        <div className="min-w-0">
+                            <div className="font-medium text-slate-900 dark:text-white flex items-center gap-1">
+                                <span className="truncate">{tp.nama_produk}</span>
+                                <ChevronRight className="h-3 w-3 text-indigo-500 opacity-60 shrink-0" />
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-400">{tp.kode_produk}</div>
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                key: 'total_qty',
+                header: 'Qty Terjual',
+                align: 'right',
+                render: (tp) => <span className="font-semibold tabular-nums">{tp.total_qty}</span>,
+            },
+            {
+                key: 'total_sales',
+                header: 'Total Penjualan',
+                isMoney: true,
+                align: 'right',
+                render: (tp) => <span className="font-bold tabular-nums">{formatCurrency(tp.total_sales)}</span>,
+            },
+        ],
+        [],
+    );
+
+    const dailyGrid = useDataGrid({
+        rows: report?.daily_trend ?? [],
+        columns: dailyColumns,
+        getRowId: (d) => d.tanggal,
+        pageSize: 50,
+    });
+
+    const topProductGrid = useDataGrid({
+        rows: report?.top_products ?? [],
+        columns: topProductColumns,
+        getRowId: (tp) => tp.kode_produk,
+        pageSize: 50,
+    });
 
     return (
         <>
@@ -209,130 +311,76 @@ export function SalesProfitTab({
             )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Interactive Daily Trend Table */}
-                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                    <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
+                {/* Interactive Daily Trend Table (Standardized DataGridTable) */}
+                <div className="min-w-0 space-y-2">
+                    <div className="px-1 text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
                         <span className="flex items-center gap-1.5">
                             <BarChart3 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" /> Tren Penjualan Harian
                         </span>
                         <span className="text-[10px] font-medium text-slate-400">Klik tanggal untuk drilldown</span>
                     </div>
-                    <table className="w-full text-xs tabular-nums">
-                        <thead className="bg-slate-50/70 dark:bg-slate-800/40 text-[11px] uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                            <tr>
-                                <th className="py-2 pl-4 text-left">Tanggal</th>
-                                <th className="py-2 text-right">Trx</th>
-                                <th className="py-2 text-right">Diskon</th>
-                                <th className="py-2 pr-4 text-right">Grand Total</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {(report?.daily_trend ?? []).length === 0 ? (
-                                <tr>
-                                    <td colSpan={4} className="py-6 text-center text-slate-400">
-                                        Belum ada data pada periode ini.
-                                    </td>
-                                </tr>
-                            ) : (
-                                report?.daily_trend.map((d) => {
-                                    const barW = Math.max(4, Math.round((d.grand_total / maxDaily) * 100));
-                                    return (
-                                        <tr
-                                            key={d.tanggal}
-                                            onClick={() =>
-                                                onOpenDrilldown({
-                                                    kind: 'daily',
-                                                    tanggal: d.tanggal,
-                                                    title: `Penjualan Tanggal ${d.tanggal}`,
-                                                    subtitle: `${d.tx_count} transaksi • Grand Total ${formatCurrency(d.grand_total)}${kodePameran ? ` • Lokasi ${kodePameran}` : ''}`,
-                                                })
-                                            }
-                                            className="cursor-pointer hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30 transition group"
-                                        >
-                                            <td className="py-2 pl-4 font-mono">
-                                                <div className="flex items-center gap-1 font-semibold text-slate-800 dark:text-slate-100">
-                                                    <span>{d.tanggal}</span>
-                                                    <ChevronRight className="h-3 w-3 text-indigo-500 opacity-0 group-hover:opacity-100 transition" />
-                                                </div>
-                                                <div className="mt-1 h-1.5 w-24 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                                    <div className="h-full rounded-full bg-indigo-500" style={{ width: `${barW}%` }} />
-                                                </div>
-                                            </td>
-                                            <td className="py-2 text-right">{d.tx_count}</td>
-                                            <td className="py-2 text-right text-emerald-700 dark:text-emerald-400">
-                                                {formatCurrency(d.total_discount)}
-                                            </td>
-                                            <td className="py-2 pr-4 text-right font-bold">{formatCurrency(d.grand_total)}</td>
-                                        </tr>
-                                    );
-                                })
-                            )}
-                        </tbody>
-                    </table>
+                    <DataGridTable
+                        rows={dailyGrid.visibleRows}
+                        exportRows={dailyGrid.sortedRows}
+                        columns={dailyColumns}
+                        getRowId={(d) => d.tanggal}
+                        loading={isLoading}
+                        sortKey={dailyGrid.sortKey}
+                        sortDir={dailyGrid.sortDir}
+                        onSort={dailyGrid.toggleSort}
+                        showInlineFilter
+                        columnFilters={dailyGrid.columnFilters}
+                        onColumnFilterChange={dailyGrid.setColumnFilter}
+                        onRowClick={(d) =>
+                            onOpenDrilldown({
+                                kind: 'daily',
+                                tanggal: d.tanggal,
+                                title: `Penjualan Tanggal ${d.tanggal}`,
+                                subtitle: `${d.tx_count} transaksi • Grand Total ${formatCurrency(d.grand_total)}${kodePameran ? ` • Lokasi ${kodePameran}` : ''}`,
+                            })
+                        }
+                        hasMore={dailyGrid.hasMore}
+                        onLoadMore={dailyGrid.loadMore}
+                        emptyText="Belum ada data pada periode ini."
+                        hideFooterExport
+                    />
                 </div>
 
-                {/* Interactive Top Products Table */}
-                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                    <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
+                {/* Interactive Top Products Table (Standardized DataGridTable) */}
+                <div className="min-w-0 space-y-2">
+                    <div className="px-1 text-xs font-bold text-slate-600 dark:text-slate-300 flex items-center justify-between">
                         <span>Top 20 Produk Terlaris</span>
                         <span className="text-[10px] font-medium text-slate-400">Klik produk untuk lihat faktur pembeli</span>
                     </div>
-                    <table className="w-full text-xs tabular-nums">
-                        <thead className="bg-slate-50/70 dark:bg-slate-800/40 text-[11px] uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                            <tr>
-                                <th className="py-2 pl-4 text-left">Produk</th>
-                                <th className="py-2 text-right">Qty Terjual</th>
-                                <th className="py-2 pr-4 text-right">Total Penjualan</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {(report?.top_products ?? []).length === 0 ? (
-                                <tr>
-                                    <td colSpan={3} className="py-6 text-center text-slate-400">
-                                        Belum ada data penjualan produk.
-                                    </td>
-                                </tr>
-                            ) : (
-                                report?.top_products.map((tp) => (
-                                    <tr
-                                        key={tp.kode_produk}
-                                        onClick={() =>
-                                            onOpenDrilldown({
-                                                kind: 'product',
-                                                kodeProduk: tp.kode_produk,
-                                                namaProduk: tp.nama_produk,
-                                                imageUrl: tp.image_url,
-                                                totalQty: tp.total_qty,
-                                                totalSales: tp.total_sales,
-                                                title: `Faktur Pembeli: ${tp.nama_produk}`,
-                                                subtitle: `${tp.kode_produk} • ${periodSubtitle}`,
-                                            })
-                                        }
-                                        className="cursor-pointer hover:bg-indigo-50/60 dark:hover:bg-indigo-950/30 transition group"
-                                    >
-                                        <td className="py-2 pl-4">
-                                            <div className="flex items-center gap-2.5">
-                                                <ProductImage
-                                                    src={tp.image_url}
-                                                    alt={tp.nama_produk}
-                                                    className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                                                />
-                                                <div className="min-w-0">
-                                                    <div className="font-medium text-slate-900 dark:text-white truncate flex items-center gap-1">
-                                                        <span className="truncate">{tp.nama_produk}</span>
-                                                        <ChevronRight className="h-3 w-3 text-indigo-500 opacity-0 group-hover:opacity-100 shrink-0 transition" />
-                                                    </div>
-                                                    <div className="text-[10px] font-mono text-slate-400">{tp.kode_produk}</div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="py-2 text-right font-semibold">{tp.total_qty}</td>
-                                        <td className="py-2 pr-4 text-right font-bold">{formatCurrency(tp.total_sales)}</td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
+                    <DataGridTable
+                        rows={topProductGrid.visibleRows}
+                        exportRows={topProductGrid.sortedRows}
+                        columns={topProductColumns}
+                        getRowId={(tp) => tp.kode_produk}
+                        loading={isLoading}
+                        sortKey={topProductGrid.sortKey}
+                        sortDir={topProductGrid.sortDir}
+                        onSort={topProductGrid.toggleSort}
+                        showInlineFilter
+                        columnFilters={topProductGrid.columnFilters}
+                        onColumnFilterChange={topProductGrid.setColumnFilter}
+                        onRowClick={(tp) =>
+                            onOpenDrilldown({
+                                kind: 'product',
+                                kodeProduk: tp.kode_produk,
+                                namaProduk: tp.nama_produk,
+                                imageUrl: tp.image_url,
+                                totalQty: tp.total_qty,
+                                totalSales: tp.total_sales,
+                                title: `Faktur Pembeli: ${tp.nama_produk}`,
+                                subtitle: `${tp.kode_produk} • ${periodSubtitle}`,
+                            })
+                        }
+                        hasMore={topProductGrid.hasMore}
+                        onLoadMore={topProductGrid.loadMore}
+                        emptyText="Belum ada data penjualan produk."
+                        hideFooterExport
+                    />
                 </div>
             </div>
         </>

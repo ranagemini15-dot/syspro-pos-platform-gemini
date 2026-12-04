@@ -11,10 +11,12 @@ import (
 	"syspro-pos/backend/internal/domain"
 )
 
-// ListProducts returns products (active & optionally inactive) for Backoffice Master Produk.
+// ListProducts returns products (active & optionally inactive) for Backoffice Master Produk & Cetak Tag Price.
 func (r *BackofficeRepository) ListProducts(ctx context.Context, q, statusFilter, kodeCabang string, limit, offset int) ([]domain.Product, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
+	if limit <= 0 {
+		limit = 1000
+	} else if limit > 5000 {
+		limit = 5000
 	}
 	if offset < 0 {
 		offset = 0

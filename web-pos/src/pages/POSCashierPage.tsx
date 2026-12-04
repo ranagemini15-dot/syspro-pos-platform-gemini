@@ -845,6 +845,18 @@ export function POSCashierPage() {
     onShortcut: handleShortcut,
   });
 
+  // Global shortcut: Alt+D opens Customer Display (paired with Alt+P Backoffice)
+  useEffect(() => {
+    const onAltDisplay = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        handleOpenCustomerDisplay();
+      }
+    };
+    window.addEventListener('keydown', onAltDisplay);
+    return () => window.removeEventListener('keydown', onAltDisplay);
+  }, [handleOpenCustomerDisplay]);
+
   const handleUpsellAction = (prompt: UpsellPrompt) => {
     if (prompt.requires_member && !customer) {
       setCustomerModalMode('search');
@@ -1124,13 +1136,9 @@ export function POSCashierPage() {
     <div className="h-[100dvh] flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
       <CashierTopBar
         terminalId={terminalId}
-        nowClock={nowClock}
         accessibleOutlets={accessibleOutlets}
         activeOutlet={activeOutlet}
         onSelectOutlet={setActiveOutlet}
-        accessiblePameran={accessiblePameran}
-        activePameran={activePameran}
-        onSelectPameran={setActivePameran}
         showQuickCatalog={showQuickCatalog}
         onToggleQuickCatalog={() => setShowQuickCatalog((v) => !v)}
         onOpenCameraScanner={() => setShowCameraScanner(true)}
@@ -1446,6 +1454,11 @@ export function POSCashierPage() {
       />
 
       <CashierShortcutFooter
+        nowClock={nowClock}
+        accessiblePameran={accessiblePameran}
+        activePameran={activePameran}
+        onSelectPameran={setActivePameran}
+        onOpenCustomerDisplay={handleOpenCustomerDisplay}
         onResetCart={resetCartAndDisplay}
         showBackofficeShortcut={showBackofficeShortcut}
         onNavigateBackoffice={() => navigate(getLastBackofficeRoute())}

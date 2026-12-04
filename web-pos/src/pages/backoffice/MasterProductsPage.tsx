@@ -83,7 +83,7 @@ export function MasterProductsPage() {
 
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['bo-products', statusFilter],
-    queryFn: () => backofficeApi.listProducts({ status_aktif: statusFilter, limit: 200 }),
+    queryFn: () => backofficeApi.listProducts({ status_aktif: statusFilter, limit: 5000 }),
   });
 
   // Mengambil data dari public.t_suplier (cache bersama MasterEntitiesPage)

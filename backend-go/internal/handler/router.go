@@ -64,6 +64,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		v1.POST("/auth/login-pin", deps.AuthHandler.LoginPIN)
 		v1.POST("/auth/refresh", deps.AuthHandler.Refresh)
 		if deps.BackofficeHandler != nil {
+			v1.GET("/branding", deps.BackofficeHandler.GetPublicBranding)
 			v1.GET("/pos/cfd-signage", deps.BackofficeHandler.GetPublicCFDSignage)
 			v1.GET("/pos/cfd-receipt/:kode", deps.BackofficeHandler.GetPublicReceipt)
 			v1.POST("/pos/cfd-feedback", deps.BackofficeHandler.SubmitCFDFeedback)
@@ -123,6 +124,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 				}
 
 				if deps.BackofficeHandler != nil {
+					pos.GET("/branding", deps.BackofficeHandler.GetSessionBranding)
 					pos.GET("/payment-config", deps.BackofficeHandler.GetPOSPaymentConfig)
 					pos.GET("/sales-context", deps.BackofficeHandler.GetPOSSalesContext)
 					pos.POST("/events/check-session", deps.BackofficeHandler.CheckEventSessions)
@@ -185,6 +187,8 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 					bo.GET("/org-hierarchy", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.OrgHierarchy)
 					bo.POST("/org/tenants", middleware.RequireDeveloper(), deps.BackofficeHandler.UpsertTenant)
+					bo.PUT("/org/tenants/:id/branding", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpdateTenantBranding)
+					bo.POST("/org/tenants/:id/logo", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UploadTenantLogo)
 					bo.POST("/org/entities", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertEntity)
 					bo.POST("/org/branches", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBranch)
 
@@ -210,6 +214,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					// Migrated t_menu master data, inventory, & settings/tools endpoints
 					bo.GET("/customers", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListCustomers)
 					bo.POST("/customers", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertCustomer)
+					bo.GET("/memberships", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListMemberships)
+					bo.POST("/memberships", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.UpsertMembership)
+					bo.PATCH("/memberships/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetMembershipStatus)
 					bo.GET("/categories", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListCategories)
 					bo.POST("/categories", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertCategory)
 					bo.GET("/suppliers", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListSuppliers)

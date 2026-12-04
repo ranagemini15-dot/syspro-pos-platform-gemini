@@ -7,6 +7,8 @@ import {
     type Tier2TriggerType,
 } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
+import { DataGridTable } from '../../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import { dateOnly, formatRuleValue, timeHHMM } from './promoHelpers';
 
 interface DiscountRulesTabProps {
@@ -308,6 +310,163 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
             onFeedback(err instanceof APIError ? err.message : 'Gagal mengubah status aturan diskon.', null);
         }
     };
+
+    const ruleColumns = useMemo<DataGridColumn<DiscountRuleItem>[]>(
+        () => [
+            {
+                key: 'discount_name',
+                header: 'Aturan & Priority',
+                accessor: (r) =>
+                    `P${r.priority ?? 1} ${r.discount_name} #${r.discount_id} ${r.discount_code ?? ''}`,
+                render: (r) => (
+                    <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono text-[10px] font-bold">
+                                P{r.priority ?? 1}
+                            </span>
+                            <span className="font-bold text-slate-900 dark:text-white">{r.discount_name}</span>
+                            {r.is_stackable !== false && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">
+                                    Stackable
+                                </span>
+                            )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                            #{r.discount_id}
+                            {r.min_quantity > 1 ? ` • Min ${r.min_quantity} pcs` : ''}
+                            {r.max_quantity != null && r.max_quantity > 0 ? ` • Maks ${r.max_quantity} pcs` : ''}
+                            {r.discount_code ? ` • Kode: ${r.discount_code}` : ''}
+                            {r.excluded_targets && r.excluded_targets.length > 0
+                                ? ` • Kecuali: ${r.excluded_targets.join(', ')}`
+                                : ''}
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                key: 'discount_value',
+                header: 'Potongan',
+                align: 'right',
+                accessor: (r) => formatRuleValue(r),
+                render: (r) => {
+                    const tier2Badge = formatTier2Badge(r);
+                    return (
+                        <div className="font-extrabold text-indigo-700 dark:text-indigo-400 whitespace-nowrap tabular-nums">
+                            {formatRuleValue(r)}
+                            {tier2Badge && (
+                                <div className="text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                                    {tier2Badge}
+                                </div>
+                            )}
+                            {r.min_purchase_amount > 0 && (
+                                <div className="text-[10px] font-normal text-slate-400">
+                                    Min Rp {r.min_purchase_amount.toLocaleString('id-ID')}
+                                </div>
+                            )}
+                        </div>
+                    );
+                },
+            },
+            {
+                key: 'applies_to',
+                header: 'Level / Segmen',
+                accessor: (r) => `${r.applies_to || 'all'} ${r.customer_group || 'all'} ${r.target_id || ''}`,
+                render: (r) => {
+                    const isInvoice = (r.applies_to || '').toLowerCase() === 'invoice';
+                    return (
+                        <div>
+                            <span
+                                className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    isInvoice
+                                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                }`}
+                            >
+                                {isInvoice ? 'INVOICE (Tahap 2)' : (r.applies_to || 'all').toUpperCase()}
+                            </span>
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                                {r.customer_group || 'all'}
+                                {r.target_id ? ` • ${r.target_id}` : ''}
+                            </div>
+                        </div>
+                    );
+                },
+            },
+            {
+                key: 'discount_start_date',
+                header: 'Jadwal',
+                accessor: (r) => {
+                    const startD = dateOnly(r.discount_start_date);
+                    const endD = dateOnly(r.discount_end_date);
+                    return startD || endD ? `${startD || '*'} s/d ${endD || '*'}` : 'Reusable / Tanpa Batas';
+                },
+                render: (r) => {
+                    const startD = dateOnly(r.discount_start_date);
+                    const endD = dateOnly(r.discount_end_date);
+                    const startT = timeHHMM(r.discount_start_time);
+                    const endT = timeHHMM(r.discount_end_time);
+                    return (
+                        <div className="font-mono text-[10px] text-slate-500 whitespace-nowrap">
+                            {startD || endD ? (
+                                <div>
+                                    {startD || '*'} s/d {endD || '*'}
+                                </div>
+                            ) : (
+                                <span className="font-sans font-semibold text-indigo-600 dark:text-indigo-400">
+                                    Reusable / Tanpa Batas
+                                </span>
+                            )}
+                            {(startT || endT) && (
+                                <div className="text-amber-600 dark:text-amber-400">
+                                    {startT || '00:00'}–{endT || '23:59'}
+                                </div>
+                            )}
+                        </div>
+                    );
+                },
+            },
+            {
+                key: '_actions',
+                header: 'Aksi',
+                align: 'right',
+                sortable: false,
+                filterable: false,
+                render: (r) => {
+                    const active = r.is_active !== false;
+                    return (
+                        <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            <button
+                                type="button"
+                                onClick={() => handleEditRule(r)}
+                                className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                                Edit
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => void handleToggleRule(r)}
+                                className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                                    active
+                                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                                }`}
+                            >
+                                {active ? 'Aktif' : 'Nonaktif'}
+                            </button>
+                        </div>
+                    );
+                },
+            },
+        ],
+        [discountRules],
+    );
+
+    const ruleGrid = useDataGrid({
+        rows: discountRules,
+        columns: ruleColumns,
+        getRowId: (r) => r.discount_id,
+        pageSize: 50,
+    });
 
     return (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -771,136 +930,32 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
                 </button>
             </form>
 
-            {/* List Level 1 Rules */}
-            <div className="xl:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            {/* List Level 1 Rules (Standardized DataGridTable) */}
+            <div className="xl:col-span-7 min-w-0 space-y-2">
+                <div className="px-1 flex items-center justify-between">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                         Daftar Aturan Diskon Modular (public.t_discount_rules)
                     </h3>
                     <span className="text-[10px] text-slate-400">Urutan eksekusi: Priority kecil → besar</span>
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                        <thead className="bg-slate-50 dark:bg-slate-950 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                            <tr>
-                                <th className="py-2.5 pl-4 text-left">Aturan &amp; Priority</th>
-                                <th className="py-2.5 text-right">Potongan</th>
-                                <th className="py-2.5 pl-3 text-left">Level / Segmen</th>
-                                <th className="py-2.5 text-left">Jadwal</th>
-                                <th className="py-2.5 pr-4 text-right">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {discountRules.length === 0 ? (
-                                <tr>
-                                    <td colSpan={5} className="py-10 text-center text-slate-400">
-                                        Belum ada aturan diskon. Buat aturan diskon pertama di form sebelah kiri.
-                                    </td>
-                                </tr>
-                            ) : (
-                                discountRules.map((r) => {
-                                    const isInvoice = (r.applies_to || '').toLowerCase() === 'invoice';
-                                    const active = r.is_active !== false;
-                                    const startD = dateOnly(r.discount_start_date);
-                                    const endD = dateOnly(r.discount_end_date);
-                                    const startT = timeHHMM(r.discount_start_time);
-                                    const endT = timeHHMM(r.discount_end_time);
-                                    const tier2Badge = formatTier2Badge(r);
-                                    return (
-                                        <tr key={r.discount_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                                            <td className="py-2.5 pl-4">
-                                                <div className="flex items-center gap-1.5 flex-wrap">
-                                                    <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono text-[10px] font-bold">
-                                                        P{r.priority ?? 1}
-                                                    </span>
-                                                    <span className="font-bold text-slate-900 dark:text-white">{r.discount_name}</span>
-                                                    {r.is_stackable !== false && (
-                                                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">
-                                                            Stackable
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                                                    #{r.discount_id}
-                                                    {r.min_quantity > 1 ? ` • Min ${r.min_quantity} pcs` : ''}
-                                                    {r.max_quantity != null && r.max_quantity > 0 ? ` • Maks ${r.max_quantity} pcs` : ''}
-                                                    {r.discount_code ? ` • Kode: ${r.discount_code}` : ''}
-                                                    {r.excluded_targets && r.excluded_targets.length > 0
-                                                        ? ` • Kecuali: ${r.excluded_targets.join(', ')}`
-                                                        : ''}
-                                                </div>
-                                            </td>
-                                            <td className="py-2.5 text-right font-extrabold text-indigo-700 dark:text-indigo-400 whitespace-nowrap tabular-nums">
-                                                {formatRuleValue(r)}
-                                                {tier2Badge && (
-                                                    <div className="text-[10px] font-semibold text-violet-600 dark:text-violet-400">
-                                                        {tier2Badge}
-                                                    </div>
-                                                )}
-                                                {r.min_purchase_amount > 0 && (
-                                                    <div className="text-[10px] font-normal text-slate-400">
-                                                        Min Rp {r.min_purchase_amount.toLocaleString('id-ID')}
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="py-2.5 pl-3">
-                                                <span
-                                                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${isInvoice
-                                                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                                        }`}
-                                                >
-                                                    {isInvoice ? 'INVOICE (Tahap 2)' : (r.applies_to || 'all').toUpperCase()}
-                                                </span>
-                                                <div className="text-[10px] text-slate-500 mt-0.5">
-                                                    {r.customer_group || 'all'}
-                                                    {r.target_id ? ` • ${r.target_id}` : ''}
-                                                </div>
-                                            </td>
-                                            <td className="py-2.5 font-mono text-[10px] text-slate-500 whitespace-nowrap">
-                                                {startD || endD ? (
-                                                    <div>
-                                                        {startD || '*'} s/d {endD || '*'}
-                                                    </div>
-                                                ) : (
-                                                    <span className="font-sans font-semibold text-indigo-600 dark:text-indigo-400">
-                                                        Reusable / Tanpa Batas
-                                                    </span>
-                                                )}
-                                                {(startT || endT) && (
-                                                    <div className="text-amber-600 dark:text-amber-400">
-                                                        {startT || '00:00'}–{endT || '23:59'}
-                                                    </div>
-                                                )}
-                                            </td>
-                                            <td className="py-2.5 pr-4 text-right whitespace-nowrap">
-                                                <div className="inline-flex items-center gap-1.5">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleEditRule(r)}
-                                                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                    >
-                                                        Edit
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => void handleToggleRule(r)}
-                                                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${active
-                                                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                                                : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                                                            }`}
-                                                    >
-                                                        {active ? 'Aktif' : 'Nonaktif'}
-                                                    </button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    );
-                                })
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+                <DataGridTable
+                    rows={ruleGrid.visibleRows}
+                    exportRows={ruleGrid.sortedRows}
+                    columns={ruleColumns}
+                    getRowId={(r) => r.discount_id}
+                    sortKey={ruleGrid.sortKey}
+                    sortDir={ruleGrid.sortDir}
+                    onSort={ruleGrid.toggleSort}
+                    showInlineFilter
+                    columnFilters={ruleGrid.columnFilters}
+                    onColumnFilterChange={ruleGrid.setColumnFilter}
+                    activeRowId={ruleForm.discount_id > 0 ? ruleForm.discount_id : null}
+                    onRowDoubleClick={handleEditRule}
+                    hasMore={ruleGrid.hasMore}
+                    onLoadMore={ruleGrid.loadMore}
+                    emptyText="Belum ada aturan diskon. Buat aturan diskon pertama di form sebelah kiri."
+                    hideFooterExport
+                />
             </div>
         </div>
     );

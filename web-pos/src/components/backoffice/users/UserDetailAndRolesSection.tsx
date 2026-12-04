@@ -1,8 +1,11 @@
+import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Check, Layers, Pencil, Shield, X } from 'lucide-react';
 import type { BackofficeUserRow, UserScopeDetail } from '../../../lib/backofficeApi';
 import { ROLE_ID_DEVELOPER } from '../../../lib/roleAccess';
 import type { UserRole } from '../../../types/pos';
+import { DataGridTable } from '../../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 
 interface UserDetailAndRolesSectionProps {
     selectedUser: BackofficeUserRow | null;
@@ -21,11 +24,101 @@ export function UserDetailAndRolesSection({
     roleCounts,
     onEditSelectedUser,
 }: UserDetailAndRolesSectionProps) {
+    const scopeColumns = useMemo<DataGridColumn<UserScopeDetail>[]>(
+        () => [
+            {
+                key: 'tenant_name',
+                header: 'Tenant',
+                render: (s) => <span className="font-semibold text-slate-900 dark:text-white">{s.tenant_name}</span>,
+            },
+            { key: 'entity_name', header: 'Entity' },
+            { key: 'branch_name', header: 'Branch' },
+            { key: 'outlet_name', header: 'Outlet' },
+            {
+                key: 'role_name',
+                header: 'Role / Jabatan',
+                render: (s) => <span className="font-semibold text-indigo-700 dark:text-indigo-400">{s.role_name}</span>,
+            },
+        ],
+        [],
+    );
+
+    const roleColumns = useMemo<DataGridColumn<UserRole>[]>(
+        () => [
+            {
+                key: 'role_name',
+                header: 'Role',
+                accessor: (r) => `#${r.role_id} ${r.role_name} ${r.description ?? ''}`,
+                render: (r) => (
+                    <div>
+                        <div className="font-bold text-slate-900 dark:text-white">
+                            #{r.role_id} {r.role_name}
+                        </div>
+                        {r.description && (
+                            <div className="text-[10px] text-slate-400 dark:text-slate-500">{r.description}</div>
+                        )}
+                    </div>
+                ),
+            },
+            {
+                key: '_user_count',
+                header: 'User',
+                align: 'center',
+                accessor: (r) => roleCounts.get(r.role_id) ?? 0,
+                render: (r) => (
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[10px]">
+                        {roleCounts.get(r.role_id) ?? 0}
+                    </span>
+                ),
+            },
+            ...(
+                [
+                    ['can_cancel_transaction', 'Void'],
+                    ['can_edit_transaction', 'Edit Tx'],
+                    ['can_give_discount', 'Diskon'],
+                    ['can_issue_refund', 'Refund'],
+                    ['can_manage_inventory', 'Inventori'],
+                    ['can_manage_users', 'Users'],
+                    ['can_view_reports', 'Laporan'],
+                    ['can_override_price', 'Override'],
+                    ['can_process_membership', 'Member'],
+                ] as const
+            ).map(([field, label]) => ({
+                key: field,
+                header: label,
+                align: 'center' as const,
+                filterable: false,
+                accessor: (r: UserRole) => (r[field] ? 'Ya' : 'Tidak'),
+                render: (r: UserRole) =>
+                    r[field] ? (
+                        <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mx-auto" />
+                    ) : (
+                        <X className="h-4 w-4 text-slate-300 dark:text-slate-600 mx-auto" />
+                    ),
+            })),
+        ],
+        [roleCounts],
+    );
+
+    const scopeGrid = useDataGrid({
+        rows: selectedUser ? selectedScopes : [],
+        columns: scopeColumns,
+        getRowId: (s) => s.scope_id,
+        pageSize: 50,
+    });
+
+    const roleGrid = useDataGrid({
+        rows: manageableRoles,
+        columns: roleColumns,
+        getRowId: (r) => r.role_id,
+        pageSize: 50,
+    });
+
     return (
         <>
-            {/* Detail Grid (t_user_scope) */}
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            {/* Detail Grid (t_user_scope — Standardized DataGridTable) */}
+            <div className="space-y-2">
+                <div className="px-1 text-xs font-bold text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                         <span>
@@ -43,49 +136,31 @@ export function UserDetailAndRolesSection({
                         </button>
                     )}
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                        <thead className="bg-slate-50/60 dark:bg-slate-800/50 text-[11px] uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                            <tr>
-                                <th className="py-2 pl-4 text-left">Tenant</th>
-                                <th className="py-2 text-left">Entity</th>
-                                <th className="py-2 text-left">Branch</th>
-                                <th className="py-2 text-left">Outlet</th>
-                                <th className="py-2 pr-4 text-left">Role / Jabatan</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {!selectedUser ? (
-                                <tr>
-                                    <td colSpan={5} className="py-5 text-center text-slate-400 dark:text-slate-500">
-                                        Klik salah satu baris user untuk melihat cakupan akses hierarkinya.
-                                    </td>
-                                </tr>
-                            ) : selectedScopes.length === 0 ? (
-                                <tr>
-                                    <td colSpan={5} className="py-5 text-center text-slate-400 dark:text-slate-500">
-                                        User ini belum memiliki baris di `t_user_scope` (klik &quot;Kelola Scope User Ini&quot; untuk menambahkan).
-                                    </td>
-                                </tr>
-                            ) : (
-                                selectedScopes.map((s) => (
-                                    <tr key={s.scope_id}>
-                                        <td className="py-2 pl-4 font-semibold text-slate-900 dark:text-white">{s.tenant_name}</td>
-                                        <td className="py-2 text-slate-700 dark:text-slate-300">{s.entity_name}</td>
-                                        <td className="py-2 text-slate-700 dark:text-slate-300">{s.branch_name}</td>
-                                        <td className="py-2 text-slate-700 dark:text-slate-300">{s.outlet_name}</td>
-                                        <td className="py-2 pr-4 font-semibold text-indigo-700 dark:text-indigo-400">{s.role_name}</td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+                <DataGridTable
+                    rows={scopeGrid.visibleRows}
+                    exportRows={scopeGrid.sortedRows}
+                    columns={scopeColumns}
+                    getRowId={(s) => s.scope_id}
+                    sortKey={scopeGrid.sortKey}
+                    sortDir={scopeGrid.sortDir}
+                    onSort={scopeGrid.toggleSort}
+                    showInlineFilter
+                    columnFilters={scopeGrid.columnFilters}
+                    onColumnFilterChange={scopeGrid.setColumnFilter}
+                    hasMore={scopeGrid.hasMore}
+                    onLoadMore={scopeGrid.loadMore}
+                    emptyText={
+                        !selectedUser
+                            ? 'Klik salah satu baris user untuk melihat cakupan akses hierarkinya.'
+                            : 'User ini belum memiliki baris di t_user_scope (klik "Kelola Scope User Ini" untuk menambahkan).'
+                    }
+                    hideFooterExport
+                />
             </div>
 
-            {/* Role RBAC Matrix (All 9 Permissions + User Count + Link to frmSettingAkses) */}
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            {/* Role RBAC Matrix (Standardized DataGridTable) */}
+            <div className="space-y-2">
+                <div className="px-1 text-xs font-bold text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         <Shield className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                         <span>MATRIKS HAK AKSES ROLE (`t_user_role`)</span>
@@ -98,63 +173,22 @@ export function UserDetailAndRolesSection({
                         <ArrowUpRight className="h-3.5 w-3.5" />
                     </Link>
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                        <thead className="bg-slate-50/60 dark:bg-slate-800/50 text-[11px] uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                            <tr>
-                                <th className="py-2.5 pl-4 text-left">Role</th>
-                                <th className="py-2.5 text-center">User</th>
-                                <th className="py-2.5 text-center">Void</th>
-                                <th className="py-2.5 text-center">Edit Tx</th>
-                                <th className="py-2.5 text-center">Diskon</th>
-                                <th className="py-2.5 text-center">Refund</th>
-                                <th className="py-2.5 text-center">Inventori</th>
-                                <th className="py-2.5 text-center">Users</th>
-                                <th className="py-2.5 text-center">Laporan</th>
-                                <th className="py-2.5 text-center">Override</th>
-                                <th className="py-2.5 text-center pr-4">Member</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {manageableRoles.map((r) => (
-                                <tr key={r.role_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                                    <td className="py-2.5 pl-4">
-                                        <div className="font-bold text-slate-900 dark:text-white">
-                                            #{r.role_id} {r.role_name}
-                                        </div>
-                                        {r.description && (
-                                            <div className="text-[10px] text-slate-400 dark:text-slate-500">{r.description}</div>
-                                        )}
-                                    </td>
-                                    <td className="py-2.5 text-center">
-                                        <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[10px]">
-                                            {roleCounts.get(r.role_id) ?? 0}
-                                        </span>
-                                    </td>
-                                    {[
-                                        r.can_cancel_transaction,
-                                        r.can_edit_transaction,
-                                        r.can_give_discount,
-                                        r.can_issue_refund,
-                                        r.can_manage_inventory,
-                                        r.can_manage_users,
-                                        r.can_view_reports,
-                                        r.can_override_price,
-                                        r.can_process_membership,
-                                    ].map((flag, i) => (
-                                        <td key={i} className="py-2.5 text-center">
-                                            {flag ? (
-                                                <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400 mx-auto" />
-                                            ) : (
-                                                <X className="h-4 w-4 text-slate-300 dark:text-slate-600 mx-auto" />
-                                            )}
-                                        </td>
-                                    ))}
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
+                <DataGridTable
+                    rows={roleGrid.visibleRows}
+                    exportRows={roleGrid.sortedRows}
+                    columns={roleColumns}
+                    getRowId={(r) => r.role_id}
+                    sortKey={roleGrid.sortKey}
+                    sortDir={roleGrid.sortDir}
+                    onSort={roleGrid.toggleSort}
+                    showInlineFilter
+                    columnFilters={roleGrid.columnFilters}
+                    onColumnFilterChange={roleGrid.setColumnFilter}
+                    hasMore={roleGrid.hasMore}
+                    onLoadMore={roleGrid.loadMore}
+                    emptyText="Belum ada role yang tersedia."
+                    hideFooterExport
+                />
             </div>
         </>
     );

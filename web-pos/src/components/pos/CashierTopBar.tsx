@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
     ArrowLeftRight,
     Bluetooth,
@@ -13,25 +14,22 @@ import {
     MonitorOff,
     Printer,
     ReceiptText,
-    Store,
     Volume2,
     VolumeX,
     Wallet,
 } from 'lucide-react';
 import { ThemeMenuDropdown } from '../layout/ThemeMenuDropdown';
 import { PWAInstallBanner } from '../PWAInstallBanner';
+import { TenantBrandLogo } from '../common/TenantBrandLogo';
+import { useBrandingStore } from '../../store/brandingStore';
 import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
-import type { Outlet, Pameran } from '../../types/pos';
+import type { Outlet } from '../../types/pos';
 
 interface CashierTopBarProps {
     terminalId: string;
-    nowClock: Date;
     accessibleOutlets: Outlet[];
     activeOutlet: Outlet | null;
     onSelectOutlet: (outlet: Outlet | null) => void;
-    accessiblePameran: Pameran[];
-    activePameran: Pameran | null;
-    onSelectPameran: (pameran: Pameran | null) => void;
     showQuickCatalog: boolean;
     onToggleQuickCatalog: () => void;
     onOpenCameraScanner: () => void;
@@ -65,13 +63,9 @@ interface CashierTopBarProps {
 
 export function CashierTopBar({
     terminalId,
-    nowClock,
     accessibleOutlets,
     activeOutlet,
     onSelectOutlet,
-    accessiblePameran,
-    activePameran,
-    onSelectPameran,
     showQuickCatalog,
     onToggleQuickCatalog,
     onOpenCameraScanner,
@@ -102,17 +96,21 @@ export function CashierTopBar({
     onLogout,
     onOpenMobileMenuSheet,
 }: CashierTopBarProps) {
+    const branding = useBrandingStore((s) => s.branding);
+    const loaded = useBrandingStore((s) => s.loaded);
+    const loadSessionBranding = useBrandingStore((s) => s.loadSessionBranding);
+
+    useEffect(() => {
+        if (!loaded) void loadSessionBranding();
+    }, [loaded, loadSessionBranding]);
+
     return (
-        <header className="h-14 bg-slate-900 text-white px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0 border-b border-slate-800 pt-safe">
+        <header className="h-14 syspro-sidebar bg-slate-900 text-white px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0 border-b border-slate-800 pt-safe">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shrink-0 shadow">
-                    <Store className="h-4 w-4 text-white" />
-                </div>
+                <TenantBrandLogo size="sm" />
                 <div className="leading-tight hidden md:block">
-                    <div className="font-bold text-sm tracking-tight">SYSPro POS</div>
-                    <div className="text-[10px] text-slate-400 font-mono">
-                        {terminalId} • {nowClock.toLocaleTimeString('id-ID')}
-                    </div>
+                    <div className="font-bold text-sm tracking-tight">{branding.app_title || 'Syaamil Group'}</div>
+                    <div className="text-[10px] text-slate-400 font-mono">{terminalId}</div>
                 </div>
 
                 {accessibleOutlets.length > 0 && (
@@ -127,24 +125,6 @@ export function CashierTopBar({
                         {accessibleOutlets.map((o) => (
                             <option key={o.outlet_id} value={o.outlet_id}>
                                 {o.outlet_code} — {o.outlet_name}
-                            </option>
-                        ))}
-                    </select>
-                )}
-
-                {accessiblePameran.length > 0 && (
-                    <select
-                        value={activePameran?.kode_pameran ?? ''}
-                        onChange={(e) => {
-                            const found = accessiblePameran.find((p) => p.kode_pameran === e.target.value) ?? null;
-                            onSelectPameran(found);
-                        }}
-                        className="rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-400 hidden xl:block"
-                    >
-                        <option value="">Tanpa Pameran</option>
-                        {accessiblePameran.map((p) => (
-                            <option key={p.kode_pameran} value={p.kode_pameran}>
-                                Pameran: {p.kode_pameran} — {p.nama_pameran}
                             </option>
                         ))}
                     </select>
@@ -286,7 +266,7 @@ export function CashierTopBar({
                 <button
                     type="button"
                     onClick={onOpenCustomerDisplay}
-                    title="Buka Customer Display (F11)"
+                    title="Buka Customer Display (Alt+D / F11)"
                     className="hidden lg:inline-flex p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-400"
                 >
                     <Monitor className="h-3.5 w-3.5" />

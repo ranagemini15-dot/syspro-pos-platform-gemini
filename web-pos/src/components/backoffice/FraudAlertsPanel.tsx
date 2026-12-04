@@ -10,12 +10,13 @@ import {
     RefreshCw,
     Search,
     ShieldAlert,
-    ShieldCheck,
     Wallet,
 } from 'lucide-react';
 import { backofficeApi, type FraudAlertItem } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
 import { exportToExcel } from '../../lib/exportUtils';
+import { DataGridTable } from '../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../hooks/useDataGrid';
 
 type CategoryFilter = 'ALL' | 'VOID' | 'SHIFT_VARIANCE' | 'CASH_DRAWER_NO_SALE' | 'DISCOUNT_OVERRIDE';
 
@@ -144,6 +145,177 @@ export function FraudAlertsPanel({
 
     const s = data?.summary;
 
+    type CashierRiskRow = NonNullable<typeof data>['cashiers'][number];
+
+    const cashierColumns = useMemo<DataGridColumn<CashierRiskRow>[]>(
+        () => [
+            {
+                key: 'cashier',
+                header: 'Kasir',
+                render: (c) => <span className="font-bold text-slate-900 dark:text-white">{c.cashier}</span>,
+            },
+            {
+                key: 'risk_score',
+                header: 'Level Risiko',
+                align: 'center',
+                accessor: (c) => `${c.risk_level} ${c.risk_score}`,
+                render: (c) => (
+                    <span>
+                        {severityBadge(c.risk_level)}{' '}
+                        <span className="text-[10px] font-mono text-slate-400 ml-1">({c.risk_score})</span>
+                    </span>
+                ),
+            },
+            {
+                key: 'void_count',
+                header: 'Void',
+                align: 'right',
+                render: (c) =>
+                    c.void_count > 0 ? (
+                        <span className="font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+                            {c.void_count}× ({formatCurrency(c.void_total)})
+                        </span>
+                    ) : (
+                        <span className="text-slate-400">-</span>
+                    ),
+            },
+            {
+                key: 'shift_variance_count',
+                header: 'Selisih Shift',
+                align: 'right',
+                render: (c) =>
+                    c.shift_variance_count > 0 ? (
+                        <span
+                            className={`font-bold tabular-nums ${
+                                c.shift_variance_total < 0
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                        >
+                            {c.shift_variance_count}× ({formatCurrency(c.shift_variance_total)})
+                        </span>
+                    ) : (
+                        <span className="text-slate-400">-</span>
+                    ),
+            },
+            {
+                key: 'drawer_no_sale_count',
+                header: 'Laci No-Sale',
+                align: 'right',
+                render: (c) => (
+                    <span className="font-semibold tabular-nums">
+                        {c.drawer_no_sale_count > 0 ? `${c.drawer_no_sale_count}×` : '-'}
+                    </span>
+                ),
+            },
+            {
+                key: 'override_action_count',
+                header: 'Diskon/Override',
+                align: 'right',
+                accessor: (c) => c.extreme_discount_count + c.override_action_count,
+                render: (c) => (
+                    <span className="font-semibold tabular-nums">
+                        {c.extreme_discount_count + c.override_action_count > 0
+                            ? `${c.extreme_discount_count + c.override_action_count}×`
+                            : '-'}
+                    </span>
+                ),
+            },
+        ],
+        [],
+    );
+
+    const incidentColumns = useMemo<DataGridColumn<FraudAlertItem>[]>(
+        () => [
+            {
+                key: 'timestamp',
+                header: 'Waktu & Risiko',
+                accessor: (it) => `${it.severity} ${it.timestamp}`,
+                render: (it) => (
+                    <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        {severityBadge(it.severity)}
+                        <span className="font-mono text-[11px] text-slate-500">{it.timestamp}</span>
+                    </div>
+                ),
+            },
+            {
+                key: 'category',
+                header: 'Kategori',
+                accessor: (it) => categoryLabel(it.category),
+                render: (it) => (
+                    <span className="whitespace-nowrap font-bold text-slate-700 dark:text-slate-200">
+                        {categoryLabel(it.category)}
+                    </span>
+                ),
+            },
+            {
+                key: 'cashier',
+                header: 'Kasir / Lokasi',
+                accessor: (it) => `${it.cashier} ${it.location}`,
+                render: (it) => (
+                    <div>
+                        <div className="font-bold text-slate-900 dark:text-white">{it.cashier}</div>
+                        <div className="text-[10px] font-mono text-slate-400">{it.location}</div>
+                    </div>
+                ),
+            },
+            {
+                key: 'title',
+                header: 'Rincian Kejadian',
+                accessor: (it) => `${it.title} ${it.description} ${it.kode_penjualan ?? ''}`,
+                render: (it) => {
+                    const canDrill = Boolean(it.kode_penjualan && onInspectInvoice);
+                    return (
+                        <div>
+                            <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1">
+                                <span>{it.title}</span>
+                                {canDrill && <ChevronRight className="h-3.5 w-3.5 text-rose-500 opacity-60 shrink-0" />}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">{it.description}</div>
+                        </div>
+                    );
+                },
+            },
+            {
+                key: 'amount',
+                header: 'Nominal',
+                isMoney: true,
+                align: 'right',
+                render: (it) =>
+                    it.amount !== 0 ? (
+                        <span
+                            className={`font-extrabold whitespace-nowrap tabular-nums ${
+                                it.amount < 0 || it.category === 'VOID'
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                        >
+                            {formatCurrency(it.amount)}
+                        </span>
+                    ) : (
+                        <span className="text-slate-400 inline-flex items-center gap-1 text-[10px]">
+                            <AlertTriangle className="h-3 w-3" /> Log
+                        </span>
+                    ),
+            },
+        ],
+        [onInspectInvoice],
+    );
+
+    const cashierGrid = useDataGrid({
+        rows: data?.cashiers ?? [],
+        columns: cashierColumns,
+        getRowId: (c) => c.cashier,
+        pageSize: 50,
+    });
+
+    const incidentGrid = useDataGrid({
+        rows: filteredItems,
+        columns: incidentColumns,
+        getRowId: (it) => it.id,
+        pageSize: 60,
+    });
+
     return (
         <div className="space-y-4">
             {/* 4 KPI Filter Cards */}
@@ -225,10 +397,10 @@ export function FraudAlertsPanel({
                 </button>
             </div>
 
-            {/* Cashier Risk Leaderboard */}
+            {/* Cashier Risk Table (Standardized DataGridTable) */}
             {(data?.cashiers ?? []).length > 0 && (
-                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                    <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
+                <div className="space-y-2">
+                    <div className="px-1 flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
                         <span className="flex items-center gap-1.5">
                             <ShieldAlert className="h-4 w-4 text-rose-500" />
                             Skor Risiko per Kasir (Klik nama kasir untuk filter kejadian)
@@ -243,72 +415,25 @@ export function FraudAlertsPanel({
                             </button>
                         )}
                     </div>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-xs tabular-nums">
-                            <thead className="bg-slate-50/60 dark:bg-slate-800/40 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                                <tr>
-                                    <th className="py-2 pl-4 text-left">Kasir</th>
-                                    <th className="py-2 text-center">Level Risiko</th>
-                                    <th className="py-2 text-right">Void</th>
-                                    <th className="py-2 text-right">Selisih Shift</th>
-                                    <th className="py-2 text-right">Laci No-Sale</th>
-                                    <th className="py-2 pr-4 text-right">Diskon/Override</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                {data?.cashiers.map((c) => {
-                                    const selected = cashierFilter.toLowerCase() === c.cashier.toLowerCase();
-                                    return (
-                                        <tr
-                                            key={c.cashier}
-                                            onClick={() => setCashierFilter(selected ? '' : c.cashier)}
-                                            className={`cursor-pointer transition ${selected
-                                                    ? 'bg-indigo-50/80 dark:bg-indigo-950/40'
-                                                    : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
-                                                }`}
-                                        >
-                                            <td className="py-2.5 pl-4 font-bold text-slate-900 dark:text-white">{c.cashier}</td>
-                                            <td className="py-2.5 text-center">
-                                                {severityBadge(c.risk_level)}{' '}
-                                                <span className="text-[10px] font-mono text-slate-400 ml-1">({c.risk_score})</span>
-                                            </td>
-                                            <td className="py-2.5 text-right">
-                                                {c.void_count > 0 ? (
-                                                    <span className="font-bold text-rose-600 dark:text-rose-400">
-                                                        {c.void_count}× ({formatCurrency(c.void_total)})
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-slate-400">-</span>
-                                                )}
-                                            </td>
-                                            <td className="py-2.5 text-right">
-                                                {c.shift_variance_count > 0 ? (
-                                                    <span
-                                                        className={`font-bold ${c.shift_variance_total < 0
-                                                                ? 'text-rose-600 dark:text-rose-400'
-                                                                : 'text-amber-600 dark:text-amber-400'
-                                                            }`}
-                                                    >
-                                                        {c.shift_variance_count}× ({formatCurrency(c.shift_variance_total)})
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-slate-400">-</span>
-                                                )}
-                                            </td>
-                                            <td className="py-2.5 text-right font-semibold">
-                                                {c.drawer_no_sale_count > 0 ? `${c.drawer_no_sale_count}×` : '-'}
-                                            </td>
-                                            <td className="py-2.5 pr-4 text-right font-semibold">
-                                                {c.extreme_discount_count + c.override_action_count > 0
-                                                    ? `${c.extreme_discount_count + c.override_action_count}×`
-                                                    : '-'}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
+                    <DataGridTable
+                        rows={cashierGrid.visibleRows}
+                        exportRows={cashierGrid.sortedRows}
+                        columns={cashierColumns}
+                        getRowId={(c) => c.cashier}
+                        sortKey={cashierGrid.sortKey}
+                        sortDir={cashierGrid.sortDir}
+                        onSort={cashierGrid.toggleSort}
+                        showInlineFilter
+                        columnFilters={cashierGrid.columnFilters}
+                        onColumnFilterChange={cashierGrid.setColumnFilter}
+                        activeRowId={cashierFilter || null}
+                        onRowClick={(c) =>
+                            setCashierFilter(cashierFilter.toLowerCase() === c.cashier.toLowerCase() ? '' : c.cashier)
+                        }
+                        hasMore={cashierGrid.hasMore}
+                        onLoadMore={cashierGrid.loadMore}
+                        hideFooterExport
+                    />
                 </div>
             )}
 
@@ -368,102 +493,33 @@ export function FraudAlertsPanel({
                 </div>
             </div>
 
-            {/* Incident Timeline Table */}
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-xs tabular-nums">
-                        <thead className="bg-slate-50 dark:bg-slate-800/80 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                            <tr>
-                                <th className="py-2.5 pl-4 text-left">Waktu &amp; Risiko</th>
-                                <th className="py-2.5 text-left">Kategori</th>
-                                <th className="py-2.5 text-left">Kasir / Lokasi</th>
-                                <th className="py-2.5 text-left">Rincian Kejadian</th>
-                                <th className="py-2.5 pr-4 text-right">Nominal</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {isFetching && !data ? (
-                                <tr>
-                                    <td colSpan={5} className="py-10 text-center text-slate-400">
-                                        Memindai anomali transaksi &amp; shift...
-                                    </td>
-                                </tr>
-                            ) : filteredItems.length === 0 ? (
-                                <tr>
-                                    <td colSpan={5} className="py-10 text-center text-emerald-600 dark:text-emerald-400 font-semibold">
-                                        <div className="inline-flex items-center gap-1.5">
-                                            <ShieldCheck className="h-4 w-4" />
-                                            Tidak ditemukan anomali pada filter periode ini.
-                                        </div>
-                                    </td>
-                                </tr>
-                            ) : (
-                                filteredItems.map((it) => {
-                                    const canDrill = Boolean(it.kode_penjualan && onInspectInvoice);
-                                    return (
-                                        <tr
-                                            key={it.id}
-                                            onClick={() => {
-                                                if (canDrill && onInspectInvoice) {
-                                                    onInspectInvoice(
-                                                        it.kode_penjualan,
-                                                        `Audit ${categoryLabel(it.category)}: ${it.kode_penjualan}`,
-                                                        `${it.timestamp} • Kasir: ${it.cashier} • ${it.description}`,
-                                                    );
-                                                }
-                                            }}
-                                            className={`${canDrill
-                                                    ? 'cursor-pointer hover:bg-rose-50/50 dark:hover:bg-rose-950/25 group'
-                                                    : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
-                                                } transition`}
-                                        >
-                                            <td className="py-2.5 pl-4 whitespace-nowrap">
-                                                <div className="flex items-center gap-1.5">
-                                                    {severityBadge(it.severity)}
-                                                    <span className="font-mono text-[11px] text-slate-500">{it.timestamp}</span>
-                                                </div>
-                                            </td>
-                                            <td className="py-2.5 whitespace-nowrap font-bold text-slate-700 dark:text-slate-200">
-                                                {categoryLabel(it.category)}
-                                            </td>
-                                            <td className="py-2.5">
-                                                <div className="font-bold text-slate-900 dark:text-white">{it.cashier}</div>
-                                                <div className="text-[10px] font-mono text-slate-400">{it.location}</div>
-                                            </td>
-                                            <td className="py-2.5">
-                                                <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1">
-                                                    <span>{it.title}</span>
-                                                    {canDrill && (
-                                                        <ChevronRight className="h-3.5 w-3.5 text-rose-500 opacity-0 group-hover:opacity-100 transition" />
-                                                    )}
-                                                </div>
-                                                <div className="text-[11px] text-slate-500 dark:text-slate-400">{it.description}</div>
-                                            </td>
-                                            <td className="py-2.5 pr-4 text-right font-extrabold whitespace-nowrap">
-                                                {it.amount !== 0 ? (
-                                                    <span
-                                                        className={
-                                                            it.amount < 0 || it.category === 'VOID'
-                                                                ? 'text-rose-600 dark:text-rose-400'
-                                                                : 'text-amber-700 dark:text-amber-400'
-                                                        }
-                                                    >
-                                                        {formatCurrency(it.amount)}
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-slate-400 inline-flex items-center gap-1 text-[10px]">
-                                                        <AlertTriangle className="h-3 w-3" /> Log
-                                                    </span>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    );
-                                })
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            {/* Incident Timeline Table (Standardized DataGridTable) */}
+            <DataGridTable
+                rows={incidentGrid.visibleRows}
+                exportRows={incidentGrid.sortedRows}
+                columns={incidentColumns}
+                getRowId={(it) => it.id}
+                loading={isFetching && !data}
+                sortKey={incidentGrid.sortKey}
+                sortDir={incidentGrid.sortDir}
+                onSort={incidentGrid.toggleSort}
+                showInlineFilter
+                columnFilters={incidentGrid.columnFilters}
+                onColumnFilterChange={incidentGrid.setColumnFilter}
+                onRowClick={(it) => {
+                    if (it.kode_penjualan && onInspectInvoice) {
+                        onInspectInvoice(
+                            it.kode_penjualan,
+                            `Audit ${categoryLabel(it.category)}: ${it.kode_penjualan}`,
+                            `${it.timestamp} • Kasir: ${it.cashier} • ${it.description}`,
+                        );
+                    }
+                }}
+                hasMore={incidentGrid.hasMore}
+                onLoadMore={incidentGrid.loadMore}
+                emptyText="Tidak ditemukan anomali pada filter periode ini."
+                hideFooterExport
+            />
         </div>
     );
 }

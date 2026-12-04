@@ -7,6 +7,8 @@ import {
     type PICType,
 } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
+import { DataGridTable } from '../../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import type { Customer } from '../../../types/pos';
 
 interface MasterPICsTabProps {
@@ -173,6 +175,127 @@ export function MasterPICsTab({
     };
 
     const isExternalType = form.pic_type !== 'KARYAWAN';
+
+    const picColumns = useMemo<DataGridColumn<PICRow>[]>(
+        () => [
+            {
+                key: 'nama_pic',
+                header: 'Nama & Tipe PIC',
+                accessor: (p) => `${p.nama_pic} ${p.kode_customer} ${p.pic_type}`,
+                render: (p) => {
+                    const meta = picTypeMeta(p.pic_type);
+                    return (
+                        <div>
+                            <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                                <span>{p.nama_pic}</span>
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${meta.badgeClass}`}>
+                                    {meta.label}
+                                </span>
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex items-center gap-1.5">
+                                <span>{p.kode_customer}</span>
+                                {p.is_employee && (
+                                    <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
+                                        <Briefcase className="h-2.5 w-2.5" /> HRIS Aktif
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    );
+                },
+            },
+            {
+                key: 'organization_name',
+                header: 'Instansi / Kontak',
+                accessor: (p) => `${p.organization_name ?? ''} ${p.phone ?? ''} ${p.assigned_area ?? ''}`,
+                render: (p) => (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                        {p.organization_name && (
+                            <div className="flex items-center gap-1 font-medium">
+                                <Building2 className="h-3 w-3 text-slate-400" />
+                                {p.organization_name}
+                            </div>
+                        )}
+                        {p.phone && (
+                            <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                                <Phone className="h-2.5 w-2.5" />
+                                {p.phone}
+                            </div>
+                        )}
+                        {!p.organization_name && !p.phone && (
+                            <span className="text-slate-400">{p.assigned_area || '—'}</span>
+                        )}
+                    </div>
+                ),
+            },
+            {
+                key: 'default_commission_pct',
+                header: 'Komisi & Cair',
+                align: 'right',
+                accessor: (p) => p.default_commission_pct ?? 0,
+                render: (p) => (
+                    <div className="tabular-nums">
+                        <div className="font-bold text-indigo-700 dark:text-indigo-400">
+                            {p.default_commission_pct}%
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                            {p.payout_method || 'TRANSFER'}
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                key: 'is_active',
+                header: 'Status',
+                align: 'center',
+                accessor: (p) => (p.is_active ? 'Aktif' : 'Non-Aktif'),
+                render: (p) => (
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            void handleToggleStatus(p);
+                        }}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            p.is_active
+                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                                : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
+                        }`}
+                    >
+                        {p.is_active ? 'Aktif' : 'Non-Aktif'}
+                    </button>
+                ),
+            },
+            {
+                key: '_actions',
+                header: 'Aksi',
+                align: 'right',
+                sortable: false,
+                filterable: false,
+                render: (p) => (
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            handleEdit(p);
+                        }}
+                        title="Edit PIC"
+                        className="p-1.5 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-950 text-indigo-700 dark:text-indigo-400"
+                    >
+                        <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                ),
+            },
+        ],
+        [picsList],
+    );
+
+    const picGrid = useDataGrid({
+        rows: filteredPics,
+        columns: picColumns,
+        getRowId: (p) => p.sales_id,
+        pageSize: 50,
+    });
 
     return (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -396,99 +519,24 @@ export function MasterPICsTab({
                     </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                        <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                            <tr>
-                                <th className="py-2.5 pl-4 text-left">Nama &amp; Tipe PIC</th>
-                                <th className="py-2.5 text-left">Instansi / Kontak</th>
-                                <th className="py-2.5 text-right">Komisi &amp; Cair</th>
-                                <th className="py-2.5 text-center">Status</th>
-                                <th className="py-2.5 pr-4 text-right">Aksi</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {filteredPics.length === 0 ? (
-                                <tr>
-                                    <td colSpan={5} className="py-10 text-center text-slate-400">
-                                        Belum ada PIC yang cocok dengan filter ini.
-                                    </td>
-                                </tr>
-                            ) : (
-                                filteredPics.map((p) => {
-                                    const meta = picTypeMeta(p.pic_type);
-                                    return (
-                                        <tr key={p.sales_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                                            <td className="py-2.5 pl-4">
-                                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
-                                                    <span>{p.nama_pic}</span>
-                                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${meta.badgeClass}`}>
-                                                        {meta.label}
-                                                    </span>
-                                                </div>
-                                                <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex items-center gap-1.5">
-                                                    <span>{p.kode_customer}</span>
-                                                    {p.is_employee && (
-                                                        <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400">
-                                                            <Briefcase className="h-2.5 w-2.5" /> HRIS Aktif
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </td>
-                                            <td className="py-2.5 text-[11px] text-slate-600 dark:text-slate-300">
-                                                {p.organization_name && (
-                                                    <div className="flex items-center gap-1 font-medium">
-                                                        <Building2 className="h-3 w-3 text-slate-400" />
-                                                        {p.organization_name}
-                                                    </div>
-                                                )}
-                                                {p.phone && (
-                                                    <div className="flex items-center gap-1 text-[10px] text-slate-400">
-                                                        <Phone className="h-2.5 w-2.5" />
-                                                        {p.phone}
-                                                    </div>
-                                                )}
-                                                {!p.organization_name && !p.phone && (
-                                                    <span className="text-slate-400">{p.assigned_area || '—'}</span>
-                                                )}
-                                            </td>
-                                            <td className="py-2.5 text-right tabular-nums">
-                                                <div className="font-bold text-indigo-700 dark:text-indigo-400">
-                                                    {p.default_commission_pct}%
-                                                </div>
-                                                <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                                    {p.payout_method || 'TRANSFER'}
-                                                </div>
-                                            </td>
-                                            <td className="py-2.5 text-center">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => void handleToggleStatus(p)}
-                                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.is_active
-                                                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
-                                                            : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                                                        }`}
-                                                >
-                                                    {p.is_active ? 'Aktif' : 'Non-Aktif'}
-                                                </button>
-                                            </td>
-                                            <td className="py-2.5 pr-4 text-right">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleEdit(p)}
-                                                    title="Edit PIC"
-                                                    className="p-1.5 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-950 text-indigo-700 dark:text-indigo-400"
-                                                >
-                                                    <Pencil className="h-3.5 w-3.5" />
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    );
-                                })
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+                <DataGridTable
+                    rows={picGrid.visibleRows}
+                    exportRows={picGrid.sortedRows}
+                    columns={picColumns}
+                    getRowId={(p) => p.sales_id}
+                    sortKey={picGrid.sortKey}
+                    sortDir={picGrid.sortDir}
+                    onSort={picGrid.toggleSort}
+                    showInlineFilter
+                    columnFilters={picGrid.columnFilters}
+                    onColumnFilterChange={picGrid.setColumnFilter}
+                    activeRowId={form.sales_id > 0 ? form.sales_id : null}
+                    onRowDoubleClick={handleEdit}
+                    hasMore={picGrid.hasMore}
+                    onLoadMore={picGrid.loadMore}
+                    emptyText="Belum ada PIC yang cocok dengan filter ini."
+                    hideFooterExport
+                />
             </div>
         </div>
     );

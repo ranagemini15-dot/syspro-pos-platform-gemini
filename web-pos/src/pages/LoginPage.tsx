@@ -8,12 +8,14 @@ import {
   KeyRound,
   Monitor,
   ShieldCheck,
-  Store,
   User,
 } from 'lucide-react';
 import { APIError, posApi } from '../lib/api';
 import { resolvePostLoginRoute, resolveSessionRoleId } from '../lib/roleAccess';
 import { useAuthStore } from '../store/authStore';
+import { useBrandingStore } from '../store/brandingStore';
+import { useThemeStore } from '../store/themeStore';
+import { TenantBrandLogo } from '../components/common/TenantBrandLogo';
 import { PWAInstallBanner } from '../components/PWAInstallBanner';
 
 type LoginMode = 'pin' | 'standard';
@@ -23,6 +25,14 @@ const REMEMBER_USER_KEY = 'syspro-pos-remember-username';
 export function LoginPage() {
   const navigate = useNavigate();
   const setSession = useAuthStore((s) => s.setSession);
+  const branding = useBrandingStore((s) => s.branding);
+  const loadPublicBranding = useBrandingStore((s) => s.loadPublicBranding);
+  const applyToDom = useThemeStore((s) => s.applyToDom);
+
+  useEffect(() => {
+    applyToDom();
+    void loadPublicBranding();
+  }, [applyToDom, loadPublicBranding]);
   const savedTerminal = useAuthStore((s) => s.terminalId);
 
   // Porting frmLogin.vb: default login mode is 6-digit PIN with quick toggle to Standard Username/Password.
@@ -133,12 +143,14 @@ export function LoginPage() {
         {/* Header */}
         <div className="bg-slate-900 dark:bg-slate-950 px-5 sm:px-7 py-4 sm:py-5 text-white border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-indigo-500 flex items-center justify-center shadow-lg shrink-0">
-              <Store className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
-            </div>
+            <TenantBrandLogo size="lg" className="shadow-lg" />
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">SYSPro Point of Sales</h1>
-              <p className="text-xs text-slate-300 truncate">Mobile POS, Tablet Kasir &amp; Backoffice WFA</p>
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
+                {branding.app_title || 'Syaamil Group'}
+              </h1>
+              <p className="text-xs text-slate-300 truncate">
+                {branding.app_subtitle || 'Mobile POS, Tablet Kasir & Backoffice WFA'}
+              </p>
             </div>
           </div>
 

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { CreditCard, LayoutGrid, Printer, ShoppingCart, Users } from 'lucide-react';
+import { Clock, CreditCard, LayoutGrid, Monitor, Printer, ShoppingCart, Users } from 'lucide-react';
 import { formatCurrency } from '../../lib/format';
 import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
 import { getPrintBridgeCandidates } from '../../lib/printBridge';
+import type { Pameran } from '../../types/pos';
 
 export type CashierMobileTab = 'keranjang' | 'katalog' | 'detail';
 
@@ -110,10 +111,20 @@ export function CashierMobileBottomBar({
 }
 
 export function CashierShortcutFooter({
+    nowClock,
+    accessiblePameran,
+    activePameran,
+    onSelectPameran,
+    onOpenCustomerDisplay,
     onResetCart,
     showBackofficeShortcut = false,
     onNavigateBackoffice,
 }: {
+    nowClock: Date;
+    accessiblePameran: Pameran[];
+    activePameran: Pameran | null;
+    onSelectPameran: (pameran: Pameran | null) => void;
+    onOpenCustomerDisplay: () => void;
     onResetCart: () => void;
     showBackofficeShortcut?: boolean;
     onNavigateBackoffice?: () => void;
@@ -148,13 +159,13 @@ export function CashierShortcutFooter({
     }, []);
 
     return (
-        <footer className="hidden lg:flex h-8 bg-slate-200/90 dark:bg-slate-900 border-t border-slate-300 dark:border-slate-800 px-4 items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 shrink-0">
-            <div className="flex items-center gap-3 overflow-x-auto">
+        <footer className="hidden lg:flex h-9 bg-slate-200/90 dark:bg-slate-900 border-t border-slate-300 dark:border-slate-800 px-3 items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 shrink-0 gap-2">
+            <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar min-w-0">
                 <span>
                     <kbd className="font-mono font-bold">F2</kbd> Scan
                 </span>
                 <span>
-                    <kbd className="font-mono font-bold">F3</kbd> Cari Produk
+                    <kbd className="font-mono font-bold">F3</kbd> Cari
                 </span>
                 <span>
                     <kbd className="font-mono font-bold">F4</kbd> Riwayat
@@ -175,31 +186,65 @@ export function CashierShortcutFooter({
                     <kbd className="font-mono font-bold">F10</kbd> Shift
                 </span>
                 <span>
-                    <kbd className="font-mono font-bold">F11</kbd> Display
-                </span>
-                <span>
                     <kbd className="font-mono font-bold">F12</kbd> Bayar
                 </span>
                 <span>
                     <kbd className="font-mono font-bold">↑↓/Q/Del</kbd> Baris
                 </span>
                 <span>
-                    <kbd className="font-mono font-bold">Ctrl+K</kbd> Menu Cepat
+                    <kbd className="font-mono font-bold">Ctrl+K</kbd> Menu
                 </span>
                 {showBackofficeShortcut && (
                     <button
                         type="button"
                         onClick={onNavigateBackoffice}
                         title={`Kembali ke halaman Backoffice terakhir (${PORTAL_SWITCH_SHORTCUT})`}
-                        className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 hover:underline font-semibold"
+                        className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 hover:underline font-semibold shrink-0"
                     >
                         <kbd className="font-mono font-bold">{PORTAL_SWITCH_SHORTCUT}</kbd>
                         <span>Backoffice</span>
                     </button>
                 )}
+                <button
+                    type="button"
+                    onClick={onOpenCustomerDisplay}
+                    title="Buka Customer Display (Alt+D / F11)"
+                    className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 hover:underline font-semibold shrink-0"
+                >
+                    <Monitor className="h-3 w-3" />
+                    <kbd className="font-mono font-bold">Alt+D</kbd>
+                    <span>Display</span>
+                </button>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0 ml-2">
+            <div className="flex items-center gap-2.5 shrink-0">
+                {accessiblePameran.length > 0 && (
+                    <select
+                        value={activePameran?.kode_pameran ?? ''}
+                        onChange={(e) => {
+                            const found = accessiblePameran.find((p) => p.kode_pameran === e.target.value) ?? null;
+                            onSelectPameran(found);
+                        }}
+                        title="Pilih Lokasi Pameran Aktif"
+                        className="rounded-lg bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500 max-w-[230px] truncate"
+                    >
+                        <option value="">Tanpa Pameran</option>
+                        {accessiblePameran.map((p) => (
+                            <option key={p.kode_pameran} value={p.kode_pameran}>
+                                Pameran: {p.kode_pameran} — {p.nama_pameran}
+                            </option>
+                        ))}
+                    </select>
+                )}
+
+                <span
+                    title="Jam Sistem Kasir (WIB)"
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-300/60 dark:bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-800 dark:text-slate-200 tabular-nums shrink-0"
+                >
+                    <Clock className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
+                    {nowClock.toLocaleTimeString('id-ID')}
+                </span>
+
                 <button
                     type="button"
                     onClick={() => void checkBridge()}
@@ -225,7 +270,7 @@ export function CashierShortcutFooter({
                     />
                     <Printer className="h-3 w-3" />
                     <span>
-                        Print Bridge: {bridgeOnline === true ? 'ON' : bridgeOnline === false ? 'OFF' : '...'}
+                        Bridge: {bridgeOnline === true ? 'ON' : bridgeOnline === false ? 'OFF' : '...'}
                     </span>
                 </button>
 
@@ -234,7 +279,7 @@ export function CashierShortcutFooter({
                     onClick={onResetCart}
                     className="text-rose-600 dark:text-rose-400 hover:underline font-semibold shrink-0"
                 >
-                    Reset Keranjang
+                    Reset
                 </button>
             </div>
         </footer>

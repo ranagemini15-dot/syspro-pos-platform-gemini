@@ -4,6 +4,8 @@ import { Building2, Download, Eye, Search, X } from 'lucide-react';
 import { backofficeApi, type SupplierSalesReportRow } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
 import { exportToExcel } from '../../lib/exportUtils';
+import { DataGridTable } from '../../components/common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../hooks/useDataGrid';
 
 function todayIso(): string {
     return new Date().toISOString().slice(0, 10);
@@ -59,6 +61,92 @@ export function SupplierSalesReportPage() {
             { qty: 0, omzetKotor: 0, diskon: 0, omzetBersih: 0, hpp: 0 },
         );
     }, [rows]);
+
+    const columns = useMemo<DataGridColumn<SupplierSalesReportRow>[]>(
+        () => [
+            {
+                key: 'nama_suplier',
+                header: 'Supplier',
+                accessor: (r) => `${r.nama_suplier} ${r.kode_suplier} ${r.kota_suplier ?? ''}`,
+                render: (r) => (
+                    <div>
+                        <div className="font-bold text-slate-900 dark:text-white">{r.nama_suplier}</div>
+                        <div className="text-[10px] font-mono text-slate-400">
+                            {r.kode_suplier}
+                            {r.kota_suplier ? ` · ${r.kota_suplier}` : ''}
+                            {r.telepon_suplier ? ` · ${r.telepon_suplier}` : ''}
+                        </div>
+                    </div>
+                ),
+            },
+            { key: 'jumlah_faktur', header: 'Faktur', align: 'right' },
+            { key: 'jumlah_sku', header: 'SKU', align: 'right' },
+            {
+                key: 'total_qty',
+                header: 'Qty',
+                align: 'right',
+                render: (r) => <span className="font-bold tabular-nums">{r.total_qty}</span>,
+            },
+            { key: 'omzet_kotor', header: 'Omzet Kotor', isMoney: true, align: 'right' },
+            {
+                key: 'total_diskon_item',
+                header: 'Diskon Item',
+                isMoney: true,
+                align: 'right',
+                render: (r) => (
+                    <span className="text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        -{formatCurrency(r.total_diskon_item)}
+                    </span>
+                ),
+            },
+            {
+                key: 'omzet_bersih',
+                header: 'Omzet Bersih',
+                isMoney: true,
+                align: 'right',
+                render: (r) => <span className="font-extrabold tabular-nums">{formatCurrency(r.omzet_bersih)}</span>,
+            },
+            {
+                key: 'total_hpp',
+                header: 'Total HPP',
+                isMoney: true,
+                align: 'right',
+                render: (r) => (
+                    <span className="text-indigo-600 dark:text-indigo-400 font-semibold tabular-nums">
+                        {formatCurrency(r.total_hpp)}
+                    </span>
+                ),
+            },
+            {
+                key: '_detail',
+                header: 'Detail',
+                align: 'center',
+                sortable: false,
+                filterable: false,
+                render: (r) => (
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedSupplier(r);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                    >
+                        <Eye className="h-3.5 w-3.5" />
+                        Rincian
+                    </button>
+                ),
+            },
+        ],
+        [],
+    );
+
+    const supplierGrid = useDataGrid({
+        rows,
+        columns,
+        getRowId: (r) => r.kode_suplier,
+        pageSize: 50,
+    });
 
     const handleExportExcel = () => {
         if (rows.length === 0) return;
@@ -210,75 +298,25 @@ export function SupplierSalesReportPage() {
                 </div>
             </div>
 
-            {/* Table */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                        <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-[11px] uppercase text-slate-500">
-                            <th className="py-3 px-4">Supplier</th>
-                            <th className="py-3 px-3 text-right">Faktur</th>
-                            <th className="py-3 px-3 text-right">SKU</th>
-                            <th className="py-3 px-3 text-right">Qty</th>
-                            <th className="py-3 px-3 text-right">Omzet Kotor</th>
-                            <th className="py-3 px-3 text-right">Diskon Item</th>
-                            <th className="py-3 px-3 text-right">Omzet Bersih</th>
-                            <th className="py-3 px-3 text-right">Total HPP</th>
-                            <th className="py-3 px-4 text-center">Detail</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                        {isLoading ? (
-                            <tr>
-                                <td colSpan={9} className="py-8 text-center text-slate-400">
-                                    Memuat laporan penjualan per supplier...
-                                </td>
-                            </tr>
-                        ) : rows.length === 0 ? (
-                            <tr>
-                                <td colSpan={9} className="py-8 text-center text-slate-400">
-                                    Tidak ada data penjualan supplier pada rentang tanggal ini.
-                                </td>
-                            </tr>
-                        ) : (
-                            rows.map((r) => (
-                                <tr key={r.kode_suplier} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
-                                    <td className="py-3 px-4">
-                                        <div className="font-bold text-slate-900 dark:text-white">{r.nama_suplier}</div>
-                                        <div className="text-[10px] font-mono text-slate-400">
-                                            {r.kode_suplier}
-                                            {r.kota_suplier ? ` · ${r.kota_suplier}` : ''}
-                                            {r.telepon_suplier ? ` · ${r.telepon_suplier}` : ''}
-                                        </div>
-                                    </td>
-                                    <td className="py-3 px-3 text-right tabular-nums">{r.jumlah_faktur}</td>
-                                    <td className="py-3 px-3 text-right tabular-nums">{r.jumlah_sku}</td>
-                                    <td className="py-3 px-3 text-right font-bold tabular-nums">{r.total_qty}</td>
-                                    <td className="py-3 px-3 text-right tabular-nums">{formatCurrency(r.omzet_kotor)}</td>
-                                    <td className="py-3 px-3 text-right text-emerald-600 dark:text-emerald-400 tabular-nums">
-                                        -{formatCurrency(r.total_diskon_item)}
-                                    </td>
-                                    <td className="py-3 px-3 text-right font-extrabold tabular-nums">
-                                        {formatCurrency(r.omzet_bersih)}
-                                    </td>
-                                    <td className="py-3 px-3 text-right text-indigo-600 dark:text-indigo-400 font-semibold tabular-nums">
-                                        {formatCurrency(r.total_hpp)}
-                                    </td>
-                                    <td className="py-3 px-4 text-center">
-                                        <button
-                                            type="button"
-                                            onClick={() => setSelectedSupplier(r)}
-                                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
-                                        >
-                                            <Eye className="h-3.5 w-3.5" />
-                                            Rincian
-                                        </button>
-                                    </td>
-                                </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
-            </div>
+            {/* Table (Standardized DataGridTable) */}
+            <DataGridTable
+                rows={supplierGrid.visibleRows}
+                exportRows={supplierGrid.sortedRows}
+                columns={columns}
+                getRowId={(r) => r.kode_suplier}
+                loading={isLoading}
+                sortKey={supplierGrid.sortKey}
+                sortDir={supplierGrid.sortDir}
+                onSort={supplierGrid.toggleSort}
+                showInlineFilter
+                columnFilters={supplierGrid.columnFilters}
+                onColumnFilterChange={supplierGrid.setColumnFilter}
+                onRowClick={setSelectedSupplier}
+                hasMore={supplierGrid.hasMore}
+                onLoadMore={supplierGrid.loadMore}
+                emptyText="Tidak ada data penjualan supplier pada rentang tanggal ini."
+                hideFooterExport
+            />
 
             {/* Detail Modal */}
             {selectedSupplier && (

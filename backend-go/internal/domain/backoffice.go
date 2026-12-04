@@ -204,9 +204,40 @@ type EventStatusInput struct {
 }
 
 type OrgTenantOption struct {
-	TenantID   int64  `json:"tenant_id"`
-	TenantCode string `json:"tenant_code"`
-	TenantName string `json:"tenant_name"`
+	TenantID           int64  `json:"tenant_id"`
+	TenantCode         string `json:"tenant_code"`
+	TenantName         string `json:"tenant_name"`
+	BrandName          string `json:"brand_name,omitempty"`
+	BaseCurrencyCode   string `json:"base_currency_code,omitempty"`
+	LogoURL            string `json:"logo_url,omitempty"`
+	AppTitle           string `json:"app_title,omitempty"`
+	AppSubtitle        string `json:"app_subtitle,omitempty"`
+	DefaultThemeMode   string `json:"default_theme_mode,omitempty"`
+	DefaultThemePreset string `json:"default_theme_preset,omitempty"`
+	PrimaryColor       string `json:"primary_color,omitempty"`
+}
+
+type TenantBranding struct {
+	TenantID           int64  `json:"tenant_id"`
+	TenantCode         string `json:"tenant_code"`
+	TenantName         string `json:"tenant_name"`
+	BrandName          string `json:"brand_name"`
+	AppTitle           string `json:"app_title"`
+	AppSubtitle        string `json:"app_subtitle"`
+	LogoURL            string `json:"logo_url"`
+	DefaultThemeMode   string `json:"default_theme_mode"`
+	DefaultThemePreset string `json:"default_theme_preset"`
+	PrimaryColor       string `json:"primary_color,omitempty"`
+}
+
+type TenantBrandingUpdateInput struct {
+	BrandName          string `json:"brand_name"`
+	AppTitle           string `json:"app_title"`
+	AppSubtitle        string `json:"app_subtitle"`
+	LogoURL            string `json:"logo_url"`
+	DefaultThemeMode   string `json:"default_theme_mode"`
+	DefaultThemePreset string `json:"default_theme_preset"`
+	PrimaryColor       string `json:"primary_color"`
 }
 
 type OrgEntityOption struct {
@@ -401,14 +432,20 @@ type SaveRoleMenuAccessInput struct {
 }
 
 type TenantUpsertInput struct {
-	TenantID         int64  `json:"tenant_id"`
-	TenantCode       string `json:"tenant_code" binding:"required"`
-	TenantName       string `json:"tenant_name" binding:"required"`
-	TenantType       string `json:"tenant_type"`
-	BaseCurrencyCode string `json:"base_currency_code"`
-	BrandName        string `json:"brand_name"`
-	LegalName        string `json:"legal_name"`
-	IsActive         bool   `json:"is_active"`
+	TenantID           int64  `json:"tenant_id"`
+	TenantCode         string `json:"tenant_code" binding:"required"`
+	TenantName         string `json:"tenant_name" binding:"required"`
+	TenantType         string `json:"tenant_type"`
+	BaseCurrencyCode   string `json:"base_currency_code"`
+	BrandName          string `json:"brand_name"`
+	LegalName          string `json:"legal_name"`
+	IsActive           bool   `json:"is_active"`
+	LogoURL            string `json:"logo_url"`
+	AppTitle           string `json:"app_title"`
+	AppSubtitle        string `json:"app_subtitle"`
+	DefaultThemeMode   string `json:"default_theme_mode"`
+	DefaultThemePreset string `json:"default_theme_preset"`
+	PrimaryColor       string `json:"primary_color"`
 }
 
 type EntityUpsertInput struct {
@@ -441,6 +478,7 @@ type CustomerUpsertInput struct {
 	IsEmployee      bool   `json:"is_employee"`
 	IsInstitution   bool   `json:"is_institution"`
 	IsMember        bool   `json:"is_member"`
+	MembershipID    *int64 `json:"membership_id"`
 	Remark          string `json:"remark"`
 }
 

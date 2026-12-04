@@ -283,6 +283,7 @@ export const inventoryMasterApi = {
         is_employee: boolean;
         is_institution: boolean;
         is_member: boolean;
+        membership_id?: number | null;
         remark?: string;
     }) => boFetch<Customer>('/api/v1/backoffice/customers', { method: 'POST', body: JSON.stringify(payload) }),
 

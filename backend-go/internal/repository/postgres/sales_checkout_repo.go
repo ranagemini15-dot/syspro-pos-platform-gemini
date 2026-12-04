@@ -481,14 +481,24 @@ func applyCrmLoyaltyTx(ctx context.Context, tx pgx.Tx, invoiceNo, custCodeClean 
 		crmOK = false
 	} else if custID > 0 {
 		var cbPct float64
+		var spendPerPt float64
+		var ptEarned int
+		var curAutoUpgrade bool
 		if err := tx.QueryRow(ctx, `
-			SELECT COALESCE(m.cashback_percentage, 0)::float8
+			SELECT
+				COALESCE(m.cashback_percentage, 0)::float8,
+				COALESCE(m.spend_per_point, 0)::float8,
+				COALESCE(m.point_earned, 0),
+				COALESCE(m.auto_upgrade, true)
 			FROM public.t_customer_membership cm
 			LEFT JOIN public.t_membership m ON m.membership_id = cm.membership_id
 			WHERE cm.customer_id = $1
 			LIMIT 1
-		`, custID).Scan(&cbPct); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		`, custID).Scan(&cbPct, &spendPerPt, &ptEarned, &curAutoUpgrade); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			crmOK = false
+		}
+		if spendPerPt > 0 && ptEarned > 0 {
+			earnedPoints = float64(int(roundCurrency(params.GrandTotal)/spendPerPt) * ptEarned)
 		}
 
 		if crmOK {
@@ -507,7 +517,14 @@ func applyCrmLoyaltyTx(ctx context.Context, tx pgx.Tx, invoiceNo, custCodeClean 
 			`, custID, roundCurrency(params.GrandTotal), params.RedeemPoints, earnedPoints, params.RedeemCashback, earnedCashback, truncateString(params.CashierName, 50)).Scan(&curMemID, &newSpent, &newPoints)
 			if errors.Is(mErr, pgx.ErrNoRows) {
 				var defaultMemID int64
-				if dErr := tx.QueryRow(ctx, `SELECT membership_id FROM public.t_membership ORDER BY membership_id ASC LIMIT 1`).Scan(&defaultMemID); dErr == nil {
+				if dErr := tx.QueryRow(ctx, `
+					SELECT membership_id
+					FROM public.t_membership
+					WHERE COALESCE(is_active, true) = true
+					  AND COALESCE(auto_upgrade, true) = true
+					ORDER BY COALESCE(tier_order, membership_id) ASC, membership_id ASC
+					LIMIT 1
+				`).Scan(&defaultMemID); dErr == nil {
 					if _, insErr := tx.Exec(ctx, `
 						INSERT INTO public.t_customer_membership (
 							customer_id, membership_id, joined_at, total_spent, total_points, cashback_balance, is_active, created_at, created_by
@@ -517,6 +534,7 @@ func applyCrmLoyaltyTx(ctx context.Context, tx pgx.Tx, invoiceNo, custCodeClean 
 						crmOK = false
 					} else {
 						curMemID = defaultMemID
+						curAutoUpgrade = true
 						newSpent = roundCurrency(params.GrandTotal)
 						newPoints = earnedPoints
 					}
@@ -525,20 +543,23 @@ func applyCrmLoyaltyTx(ctx context.Context, tx pgx.Tx, invoiceNo, custCodeClean 
 				crmOK = false
 			}
 
-			if crmOK && curMemID >= 0 && curMemID <= 3 {
+			if crmOK && curAutoUpgrade {
 				var targetTier int64
+				var targetOrder, curOrder int
+				_ = tx.QueryRow(ctx, `SELECT COALESCE(tier_order, membership_id) FROM public.t_membership WHERE membership_id = $1`, curMemID).Scan(&curOrder)
 				tErr := tx.QueryRow(ctx, `
-					SELECT membership_id
+					SELECT membership_id, COALESCE(tier_order, membership_id)
 					FROM public.t_membership
-					WHERE membership_id BETWEEN 0 AND 3
+					WHERE COALESCE(is_active, true) = true
+					  AND COALESCE(auto_upgrade, true) = true
 					  AND (
 						(COALESCE(min_points, 0) > 0 AND $1 >= COALESCE(min_points, 0))
 						OR (COALESCE(min_spending, 0) > 0 AND $2 >= COALESCE(min_spending, 0))
 					  )
-					ORDER BY membership_id DESC
+					ORDER BY COALESCE(tier_order, membership_id) DESC, COALESCE(min_spending, 0) DESC
 					LIMIT 1
-				`, newPoints, newSpent).Scan(&targetTier)
-				if tErr == nil && targetTier > curMemID {
+				`, newPoints, newSpent).Scan(&targetTier, &targetOrder)
+				if tErr == nil && targetOrder > curOrder {
 					if _, upErr := tx.Exec(ctx, `
 						UPDATE public.t_customer_membership
 						SET membership_id = $2, updated_at = NOW(), updated_by = $3

@@ -74,7 +74,7 @@ func (h *BackofficeHandler) ListProducts(c *gin.Context) {
 		c.Query("q"),
 		c.Query("status_aktif"),
 		c.Query("kode_cabang"),
-		parseIntQuery(c, "limit", 50),
+		parseIntQuery(c, "limit", 1000),
 		parseIntQuery(c, "offset", 0),
 	)
 	if err != nil {

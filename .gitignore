@@ -46,3 +46,8 @@ backend-go/cmd/print-bridge-installer/print-bridge.exe
 .env.hris-sync
 backend-go/.env.hris-sync
 backups/
+
+# Artefak rilis lama & npm root nyasar
+release-pkg/
+/package-lock.json
+/node_modules/

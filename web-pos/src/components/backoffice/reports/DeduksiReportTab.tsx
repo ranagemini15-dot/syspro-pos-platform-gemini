@@ -1,6 +1,9 @@
+import { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { DeduksiReportRow } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { DataGridTable } from '../../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import type { DrilldownState } from './salesReportHelpers';
 
 interface DeduksiReportTabProps {
@@ -10,69 +13,90 @@ interface DeduksiReportTabProps {
 }
 
 export function DeduksiReportTab({ items, isFetching, onOpenDrilldown }: DeduksiReportTabProps) {
+    const columns = useMemo<DataGridColumn<DeduksiReportRow>[]>(
+        () => [
+            {
+                key: 'kode_penjualan',
+                header: 'No. Faktur',
+                render: (r) => (
+                    <span className="font-mono font-bold text-violet-700 dark:text-violet-300 inline-flex items-center gap-1">
+                        <span>{r.kode_penjualan}</span>
+                        <ChevronRight className="h-3.5 w-3.5 opacity-60" />
+                    </span>
+                ),
+            },
+            {
+                key: 'tanggal',
+                header: 'Tanggal',
+                render: (r) => <span className="font-mono">{r.tanggal}</span>,
+            },
+            {
+                key: 'cust_name',
+                header: 'NIK / Karyawan',
+                accessor: (r) => `${r.cust_name} ${r.cust_kode}`,
+                render: (r) => (
+                    <div>
+                        <div className="font-bold text-slate-900 dark:text-white">{r.cust_name}</div>
+                        <div className="text-[10px] font-mono text-slate-400">{r.cust_kode}</div>
+                    </div>
+                ),
+            },
+            {
+                key: 'keterangan',
+                header: 'Detail Periode & Tenor',
+                accessor: (r) => r.keterangan || '-',
+            },
+            {
+                key: 'amount',
+                header: 'Nominal Deduksi',
+                isMoney: true,
+                align: 'right',
+                render: (r) => <span className="font-extrabold tabular-nums">{formatCurrency(r.amount)}</span>,
+            },
+        ],
+        [],
+    );
+
+    const grid = useDataGrid({
+        rows: items,
+        columns,
+        getRowId: (r) => r.kode_penjualan,
+        pageSize: 50,
+    });
+
     return (
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div className="px-4 py-3 bg-violet-50/70 dark:bg-violet-950/30 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-violet-900 dark:text-violet-200">
+        <div className="space-y-2.5">
+            <div className="rounded-2xl px-4 py-3 bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200/70 dark:border-violet-900/50 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-violet-900 dark:text-violet-200">
                 <span>Rekap Potong Gaji Karyawan (Deduksi) — Klik baris untuk lihat item belanja</span>
                 <span className="tabular-nums">
                     Total Potongan: {formatCurrency(items.reduce((s, r) => s + r.amount, 0))}
                 </span>
             </div>
-            <div className="overflow-x-auto">
-                <table className="w-full text-xs tabular-nums">
-                    <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                            <th className="py-2.5 pl-4 text-left">No. Faktur</th>
-                            <th className="py-2.5 text-left">Tanggal</th>
-                            <th className="py-2.5 text-left">NIK / Karyawan</th>
-                            <th className="py-2.5 text-left">Detail Periode &amp; Tenor</th>
-                            <th className="py-2.5 pr-4 text-right">Nominal Deduksi</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {isFetching ? (
-                            <tr>
-                                <td colSpan={5} className="py-8 text-center text-slate-400">
-                                    Memuat data deduksi...
-                                </td>
-                            </tr>
-                        ) : items.length === 0 ? (
-                            <tr>
-                                <td colSpan={5} className="py-8 text-center text-slate-400">
-                                    Belum ada transaksi Deduksi pada periode ini.
-                                </td>
-                            </tr>
-                        ) : (
-                            items.map((r) => (
-                                <tr
-                                    key={r.kode_penjualan}
-                                    onClick={() =>
-                                        onOpenDrilldown({
-                                            kind: 'invoice_direct',
-                                            kodePenjualan: r.kode_penjualan,
-                                            title: `Detail Faktur Deduksi ${r.kode_penjualan}`,
-                                            subtitle: `${r.cust_name} (${r.cust_kode}) • ${r.tanggal} • Potongan ${formatCurrency(r.amount)}`,
-                                        })
-                                    }
-                                    className="cursor-pointer hover:bg-violet-50/60 dark:hover:bg-violet-950/30 transition group"
-                                >
-                                    <td className="py-2.5 pl-4 font-mono font-bold text-violet-700 dark:text-violet-300 flex items-center gap-1.5">
-                                        <span>{r.kode_penjualan}</span>
-                                        <ChevronRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition" />
-                                    </td>
-                                    <td className="py-2.5 font-mono">{r.tanggal}</td>
-                                    <td className="py-2.5">
-                                        <div className="font-bold">{r.cust_name}</div>
-                                        <div className="text-[10px] font-mono text-slate-400">{r.cust_kode}</div>
-                                    </td>
-                                    <td className="py-2.5 text-slate-600 dark:text-slate-300">{r.keterangan || '-'}</td>
-                                    <td className="py-2.5 pr-4 text-right font-extrabold">{formatCurrency(r.amount)}</td>
-                                </tr>
-                            ))
-                        )}
-                    </tbody>
-                </table>
-            </div>
+            <DataGridTable
+                rows={grid.visibleRows}
+                exportRows={grid.sortedRows}
+                columns={columns}
+                getRowId={(r) => r.kode_penjualan}
+                loading={isFetching}
+                sortKey={grid.sortKey}
+                sortDir={grid.sortDir}
+                onSort={grid.toggleSort}
+                showInlineFilter
+                columnFilters={grid.columnFilters}
+                onColumnFilterChange={grid.setColumnFilter}
+                onRowClick={(r) =>
+                    onOpenDrilldown({
+                        kind: 'invoice_direct',
+                        kodePenjualan: r.kode_penjualan,
+                        title: `Detail Faktur Deduksi ${r.kode_penjualan}`,
+                        subtitle: `${r.cust_name} (${r.cust_kode}) • ${r.tanggal} • Potongan ${formatCurrency(r.amount)}`,
+                    })
+                }
+                hasMore={grid.hasMore}
+                onLoadMore={grid.loadMore}
+                emptyText="Belum ada transaksi Deduksi pada periode ini."
+                hideFooterExport
+            />
         </div>
     );
 }

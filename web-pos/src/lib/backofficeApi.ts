@@ -5,6 +5,7 @@ import { usersOrgRbacApi } from './backoffice/usersOrgRbacApi';
 import { cfdSettingsDevApi } from './backoffice/cfdSettingsDevApi';
 import { integrationApi } from './backoffice/integrationApi';
 import { picApi } from './backoffice/picApi';
+import { membershipApi } from './backoffice/membershipApi';
 
 export * from './backoffice/salesReportApi';
 export * from './backoffice/inventoryMasterApi';
@@ -13,6 +14,7 @@ export * from './backoffice/usersOrgRbacApi';
 export * from './backoffice/cfdSettingsDevApi';
 export * from './backoffice/integrationApi';
 export * from './backoffice/picApi';
+export * from './backoffice/membershipApi';
 
 export const backofficeApi = {
   ...salesReportApi,
@@ -22,4 +24,5 @@ export const backofficeApi = {
   ...cfdSettingsDevApi,
   ...integrationApi,
   ...picApi,
+  ...membershipApi,
 };

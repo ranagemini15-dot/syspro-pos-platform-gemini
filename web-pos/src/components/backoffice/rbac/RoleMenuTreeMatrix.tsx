@@ -142,8 +142,8 @@ export function RoleMenuTreeMatrix({
                 {isLoading ? (
                     <LoadingSpinner label="Memuat matriks hak akses menu..." />
                 ) : (
-                    <div className="overflow-x-auto max-h-[65vh] overflow-y-auto">
-                        <table className="w-full min-w-[680px] text-xs">
+                    <div className="overflow-x-auto max-h-[65vh] overflow-y-auto no-scrollbar">
+                        <table className="w-full text-xs">
                             <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-[11px] uppercase text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
                                 <tr>
                                     <th className="py-2.5 pl-4 text-left w-10">

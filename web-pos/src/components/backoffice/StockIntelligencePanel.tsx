@@ -15,6 +15,8 @@ import { backofficeApi, type StockIntelligenceItem } from '../../lib/backofficeA
 import { APIError } from '../../lib/api';
 import { formatCurrency } from '../../lib/format';
 import { exportToExcel } from '../../lib/exportUtils';
+import { DataGridTable } from '../common/DataGridTable';
+import { type DataGridColumn, useDataGrid } from '../../hooks/useDataGrid';
 import { ProductImage } from '../common/ProductImage';
 
 type StatusFilter = 'ALL' | 'RESTOCK_ACTION' | 'DEAD_STOCK' | 'SLOW_MOVING' | 'HEALTHY';
@@ -175,6 +177,129 @@ export function StockIntelligencePanel({ kodeCabang = '' }: { kodeCabang?: strin
                 return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">SEHAT</span>;
         }
     };
+
+    const stockIntelColumns = useMemo<DataGridColumn<StockIntelligenceItem>[]>(
+        () => [
+            {
+                key: 'nama_produk',
+                header: 'Produk',
+                accessor: (it) => `${it.nama_produk} ${it.kode_produk}`,
+                render: (it) => (
+                    <div className="flex items-center gap-2.5">
+                        <ProductImage
+                            src={it.image_url}
+                            alt={it.nama_produk}
+                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                        />
+                        <div className="min-w-0">
+                            <div className="font-semibold text-slate-900 dark:text-white truncate max-w-[240px]">
+                                {it.nama_produk}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-400">
+                                {it.kode_produk}
+                                {it.last_sold_date ? ` · Terakhir laku ${it.last_sold_date}` : ' · Belum pernah terjual'}
+                            </div>
+                        </div>
+                    </div>
+                ),
+            },
+            {
+                key: 'status',
+                header: 'Status',
+                align: 'center',
+                render: (it) => badgeForStatus(it.status),
+            },
+            {
+                key: 'qty_available',
+                header: 'Stok',
+                align: 'right',
+                render: (it) => <span className="font-bold tabular-nums">{it.qty_available}</span>,
+            },
+            {
+                key: 'sold_qty_period',
+                header: `Terjual (${lookbackDays}h)`,
+                align: 'right',
+                render: (it) => (
+                    <div className="tabular-nums">
+                        <div className="font-semibold">{it.sold_qty_period} pcs</div>
+                        <div className="text-[10px] text-slate-400">{it.avg_daily_sales}/hari</div>
+                    </div>
+                ),
+            },
+            {
+                key: 'days_of_inventory',
+                header: 'DOI (Hari)',
+                align: 'right',
+                render: (it) => (
+                    <span className="font-bold tabular-nums">
+                        {it.days_of_inventory >= 9999 ? (
+                            <span className="text-purple-600 dark:text-purple-400">∞</span>
+                        ) : (
+                            <span
+                                className={
+                                    it.days_of_inventory <= 7
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : it.days_of_inventory <= 14
+                                            ? 'text-amber-600 dark:text-amber-400'
+                                            : 'text-slate-700 dark:text-slate-200'
+                                }
+                            >
+                                {it.days_of_inventory} h
+                            </span>
+                        )}
+                    </span>
+                ),
+            },
+            {
+                key: 'suggested_restock',
+                header: 'Saran Restock',
+                align: 'right',
+                render: (it) =>
+                    it.suggested_restock > 0 ? (
+                        <span className="font-extrabold text-indigo-700 dark:text-indigo-400 tabular-nums">
+                            +{it.suggested_restock} pcs
+                        </span>
+                    ) : (
+                        <span className="text-slate-400">-</span>
+                    ),
+            },
+            {
+                key: 'stock_value_hpp',
+                header: 'Modal HPP',
+                isMoney: true,
+                align: 'right',
+                render: (it) => <span className="font-semibold tabular-nums">{formatCurrency(it.stock_value_hpp)}</span>,
+            },
+            {
+                key: '_aksi',
+                header: 'Aksi Cepat',
+                align: 'right',
+                sortable: false,
+                filterable: false,
+                render: (it) =>
+                    it.status === 'DEAD_STOCK' || it.status === 'SLOW_MOVING' ? (
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenClearancePromo(it);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 text-[11px] font-extrabold transition"
+                        >
+                            <Sparkles className="h-3 w-3" /> Promo
+                        </button>
+                    ) : null,
+            },
+        ],
+        [lookbackDays],
+    );
+
+    const intelGrid = useDataGrid({
+        rows: filteredItems,
+        columns: stockIntelColumns,
+        getRowId: (it) => it.kode_produk,
+        pageSize: 60,
+    });
 
     return (
         <div className="space-y-4">
@@ -340,107 +465,24 @@ export function StockIntelligencePanel({ kodeCabang = '' }: { kodeCabang?: strin
                 </div>
             </div>
 
-            {/* Table */}
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-xs tabular-nums">
-                        <thead className="bg-slate-50 dark:bg-slate-800/80 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                            <tr>
-                                <th className="py-2.5 pl-4 text-left">Produk</th>
-                                <th className="py-2.5 text-center">Status</th>
-                                <th className="py-2.5 text-right">Stok</th>
-                                <th className="py-2.5 text-right">Terjual ({lookbackDays}h)</th>
-                                <th className="py-2.5 text-right">DOI (Hari)</th>
-                                <th className="py-2.5 text-right">Saran Restock</th>
-                                <th className="py-2.5 text-right">Modal HPP</th>
-                                <th className="py-2.5 pr-4 text-right">Aksi Cepat</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {isFetching && !data ? (
-                                <tr>
-                                    <td colSpan={8} className="py-10 text-center text-slate-400">
-                                        Menganalisis kecepatan jual &amp; stok...
-                                    </td>
-                                </tr>
-                            ) : filteredItems.length === 0 ? (
-                                <tr>
-                                    <td colSpan={8} className="py-10 text-center text-slate-400">
-                                        Tidak ada SKU pada kategori ini.
-                                    </td>
-                                </tr>
-                            ) : (
-                                filteredItems.slice(0, 150).map((it) => (
-                                    <tr key={it.kode_produk} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                                        <td className="py-2.5 pl-4">
-                                            <div className="flex items-center gap-2.5">
-                                                <ProductImage
-                                                    src={it.image_url}
-                                                    alt={it.nama_produk}
-                                                    className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                                                />
-                                                <div className="min-w-0">
-                                                    <div className="font-semibold text-slate-900 dark:text-white truncate max-w-[240px]">
-                                                        {it.nama_produk}
-                                                    </div>
-                                                    <div className="text-[10px] font-mono text-slate-400">
-                                                        {it.kode_produk}
-                                                        {it.last_sold_date ? ` · Terakhir laku ${it.last_sold_date}` : ' · Belum pernah terjual'}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="py-2.5 text-center">{badgeForStatus(it.status)}</td>
-                                        <td className="py-2.5 text-right font-bold">{it.qty_available}</td>
-                                        <td className="py-2.5 text-right">
-                                            <div className="font-semibold">{it.sold_qty_period} pcs</div>
-                                            <div className="text-[10px] text-slate-400">{it.avg_daily_sales}/hari</div>
-                                        </td>
-                                        <td className="py-2.5 text-right font-bold">
-                                            {it.days_of_inventory >= 9999 ? (
-                                                <span className="text-purple-600 dark:text-purple-400">∞</span>
-                                            ) : (
-                                                <span
-                                                    className={
-                                                        it.days_of_inventory <= 7
-                                                            ? 'text-rose-600 dark:text-rose-400'
-                                                            : it.days_of_inventory <= 14
-                                                                ? 'text-amber-600 dark:text-amber-400'
-                                                                : 'text-slate-700 dark:text-slate-200'
-                                                    }
-                                                >
-                                                    {it.days_of_inventory} h
-                                                </span>
-                                            )}
-                                        </td>
-                                        <td className="py-2.5 text-right">
-                                            {it.suggested_restock > 0 ? (
-                                                <span className="font-extrabold text-indigo-700 dark:text-indigo-400">
-                                                    +{it.suggested_restock} pcs
-                                                </span>
-                                            ) : (
-                                                <span className="text-slate-400">-</span>
-                                            )}
-                                        </td>
-                                        <td className="py-2.5 text-right font-semibold">{formatCurrency(it.stock_value_hpp)}</td>
-                                        <td className="py-2.5 pr-4 text-right">
-                                            {(it.status === 'DEAD_STOCK' || it.status === 'SLOW_MOVING') && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleOpenClearancePromo(it)}
-                                                    className="inline-flex items-center gap-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 text-[11px] font-extrabold transition"
-                                                >
-                                                    <Sparkles className="h-3 w-3" /> Promo
-                                                </button>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            {/* Table (Standardized DataGridTable) */}
+            <DataGridTable
+                rows={intelGrid.visibleRows}
+                exportRows={intelGrid.sortedRows}
+                columns={stockIntelColumns}
+                getRowId={(it) => it.kode_produk}
+                loading={isFetching && !data}
+                sortKey={intelGrid.sortKey}
+                sortDir={intelGrid.sortDir}
+                onSort={intelGrid.toggleSort}
+                showInlineFilter
+                columnFilters={intelGrid.columnFilters}
+                onColumnFilterChange={intelGrid.setColumnFilter}
+                hasMore={intelGrid.hasMore}
+                onLoadMore={intelGrid.loadMore}
+                emptyText="Tidak ada SKU pada kategori ini."
+                hideFooterExport
+            />
 
             {/* Modal 1-Klik Buat Promo Clearance */}
             {promoTarget && (

@@ -18,7 +18,7 @@ import (
 
 const (
 	createNoWindow     = 0x08000000
-	printBridgeVersion = "2.7-1to1"
+	printBridgeVersion = "2.8-1to1"
 )
 
 var (
@@ -496,7 +496,7 @@ func main() {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "printers": printers, "data": printers})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "printers": printers, "data": printers})
 	}))
 
 	handleReceipt := corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
@@ -571,7 +571,7 @@ func main() {
 		defer cancel()
 
 		action := pickString(body, "action")
-		rawText := pickString(body, "raw_text", "rawText", "tspl", "zpl", "commands", "content", "data", "payload")
+		rawText := pickString(body, "raw_text", "rawText", "raw_commands", "rawCommands", "tspl", "zpl", "commands", "content", "data", "payload")
 		var data []byte
 		docName := "SYSPro Raw Job"
 		if r.URL.Path == "/drawer/open" || action == "drawer" {
@@ -586,14 +586,21 @@ func main() {
 			data = decoded
 			docName = "SYSPro Label TSPL"
 		} else {
-			data = []byte(rawText)
+			if rawText == "" {
+writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Payload raw_text/raw_commands kosong"})
+return
+}
+if !strings.HasSuffix(rawText, "\n") {
+rawText += "\r\n"
+}
+data = []byte(rawText)
 			docName = "SYSPro Label TSPL"
 		}
 		if err := sendRawWinSpool(ctx, prn, data, docName); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "printer_name": prn})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "printer_name": prn})
 	})
 
 	mux.HandleFunc("/print/label", handleRaw)
@@ -1078,7 +1085,7 @@ func main() {
 // mux := http.NewServeMux()
 
 // mux.HandleFunc("/health", corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
-// writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "syspro-print-bridge", "os": "windows"})
+// writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "service": "syspro-print-bridge", "os": "windows"})
 // }))
 
 // mux.HandleFunc("/printers", corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
@@ -1089,7 +1096,7 @@ func main() {
 // writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 // return
 // }
-// writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "printers": printers, "data": printers})
+// writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "printers": printers, "data": printers})
 // }))
 
 // handleReceipt := corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
@@ -1162,7 +1169,7 @@ func main() {
 // defer cancel()
 
 // action := pickString(body, "action")
-// rawText := pickString(body, "raw_text", "rawText", "tspl", "zpl", "commands", "content", "data", "payload")
+// rawText := pickString(body, "raw_text", "rawText", "raw_commands", "rawCommands", "tspl", "zpl", "commands", "content", "data", "payload")
 // var data []byte
 // docName := "SYSPro Raw Job"
 // if r.URL.Path == "/drawer/open" || action == "drawer" {
@@ -1184,7 +1191,7 @@ func main() {
 // writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 // return
 // }
-// writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "printer_name": prn})
+// writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "printer_name": prn})
 // })
 
 // mux.HandleFunc("/print/label", handleRaw)

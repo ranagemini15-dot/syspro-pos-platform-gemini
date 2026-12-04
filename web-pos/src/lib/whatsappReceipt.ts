@@ -7,7 +7,7 @@ import {
   type ReceiptPdfOptions,
 } from './receiptPdf';
 
-export function normalizeWhatsAppNumber(rawPhone: string): string {
+export function normalizeWhatsAppNumber(rawPhone?: string | null): string {
   const digits = (rawPhone ?? '').replace(/\D+/g, '');
   if (!digits) return '';
   if (digits.startsWith('0')) return `62${digits.slice(1)}`;
@@ -74,7 +74,7 @@ export interface WhatsAppPdfResult {
  * 3. Buka wa.me/62... langsung berisi link unduh PDF 1-klik (tanpa perlu seret file di PC).
  */
 export async function sendWhatsAppReceiptPdf(
-  phone: string,
+  phone: string | null | undefined,
   receipt: ReceiptPayload,
   options: ReceiptPdfOptions = {},
 ): Promise<WhatsAppPdfResult> {
@@ -152,7 +152,7 @@ export async function sendWhatsAppReceiptPdf(
  * Wrapper kompatibel untuk pemanggil lain (ShiftHistoryModal, POSCashierPage, dll).
  */
 export function openWhatsAppReceipt(
-  phone: string,
+  phone: string | null | undefined,
   receipt: ReceiptPayload,
   options: ReceiptPdfOptions = {},
 ): Promise<WhatsAppPdfResult> {

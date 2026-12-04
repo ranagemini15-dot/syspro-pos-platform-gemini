@@ -61,7 +61,7 @@ _ = json.NewEncoder(w).Encode(data)
 func main() {
 mux := http.NewServeMux()
 mux.HandleFunc("/health", corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
-writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "syspro-print-bridge", "os": "darwin"})
+writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "service": "syspro-print-bridge", "os": "darwin"})
 }))
 mux.HandleFunc("/printers", corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
 ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
@@ -71,7 +71,7 @@ if err != nil {
 writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 return
 }
-writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "printers": printers, "data": printers})
+writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "printers": printers, "data": printers})
 }))
 handleReceipt := corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
 if r.Method != http.MethodPost {
@@ -95,7 +95,7 @@ if err := sendRawCUPS(ctx, req.PrinterName, raw, "SYSPro Receipt"); err != nil {
 writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 return
 }
-writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "printer_name": req.PrinterName})
+writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "printer_name": req.PrinterName})
 })
 mux.HandleFunc("/print/receipt", handleReceipt)
 mux.HandleFunc("/print/closing", handleReceipt)
@@ -119,7 +119,7 @@ return
 ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 defer cancel()
 action := pickString(body, "action")
-rawText := pickString(body, "raw_text", "rawText", "tspl", "zpl", "commands", "content", "data", "payload")
+rawText := pickString(body, "raw_text", "rawText", "raw_commands", "rawCommands", "tspl", "zpl", "commands", "content", "data", "payload")
 var data []byte
 docName := "SYSPro Raw Job"
 if r.URL.Path == "/drawer/open" || action == "drawer" {
@@ -134,6 +134,13 @@ return
 data = decoded
 docName = "SYSPro Label TSPL"
 } else {
+if rawText == "" {
+writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Payload raw_text/raw_commands kosong"})
+return
+}
+if !strings.HasSuffix(rawText, "\n") {
+rawText += "\r\n"
+}
 data = []byte(rawText)
 docName = "SYSPro Label TSPL"
 }
@@ -141,7 +148,7 @@ if err := sendRawCUPS(ctx, prn, data, docName); err != nil {
 writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 return
 }
-writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "printer_name": prn})
+writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "printer_name": prn})
 })
 mux.HandleFunc("/print/label", handleRaw)
 mux.HandleFunc("/print/raw", handleRaw)

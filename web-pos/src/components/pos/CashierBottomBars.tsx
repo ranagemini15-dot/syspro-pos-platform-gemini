@@ -1,8 +1,7 @@
-import { useEffect, useState } from 'react';
-import { Clock, CreditCard, LayoutGrid, MapPin, Monitor, Printer, ShoppingCart, Users } from 'lucide-react';
+import { PrintBridgeBadge } from '../common/PrintBridgeBadge';
+import { Clock, CreditCard, LayoutGrid, MapPin, Monitor, ShoppingCart, Users } from 'lucide-react';
 import { formatCurrency } from '../../lib/format';
 import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
-import { getPrintBridgeCandidates } from '../../lib/printBridge';
 import type { Outlet } from '../../types/pos';
 
 export type CashierMobileTab = 'keranjang' | 'katalog' | 'detail';
@@ -125,34 +124,6 @@ export function CashierShortcutFooter({
     showBackofficeShortcut?: boolean;
     onNavigateBackoffice?: () => void;
 }) {
-    const [bridgeOnline, setBridgeOnline] = useState<boolean | null>(null);
-
-    const checkBridge = async () => {
-        const candidates = getPrintBridgeCandidates();
-        for (const baseUrl of candidates) {
-            try {
-                const controller = new AbortController();
-                const timer = window.setTimeout(() => controller.abort(), 1400);
-                const res = await fetch(`${baseUrl}/health`, { signal: controller.signal });
-                window.clearTimeout(timer);
-                if (res.ok) {
-                    setBridgeOnline(true);
-                    return;
-                }
-            } catch {
-                // coba kandidat berikutnya
-            }
-        }
-        setBridgeOnline(false);
-    };
-
-    useEffect(() => {
-        void checkBridge();
-        const interval = window.setInterval(() => {
-            void checkBridge();
-        }, 6000);
-        return () => window.clearInterval(interval);
-    }, []);
 
     return (
         <footer className="hidden lg:flex h-9 bg-slate-200/90 dark:bg-slate-900 border-t border-slate-300 dark:border-slate-800 px-3 items-center justify-between text-[11px] text-slate-600 dark:text-slate-400 shrink-0 gap-2">
@@ -240,34 +211,7 @@ export function CashierShortcutFooter({
                     {nowClock.toLocaleTimeString('id-ID')}
                 </span>
 
-                <button
-                    type="button"
-                    onClick={() => void checkBridge()}
-                    title={
-                        bridgeOnline
-                            ? 'Print Bridge Aktif (127.0.0.1:9100) — Klik untuk cek ulang'
-                            : 'Print Bridge Tidak Aktif — Pasang installer di Pengaturan Hardware atau klik untuk cek ulang'
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold border transition ${bridgeOnline === true
-                            ? 'bg-emerald-100/90 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                            : bridgeOnline === false
-                                ? 'bg-rose-100/90 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-700'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700'
-                        }`}
-                >
-                    <span
-                        className={`h-1.5 w-1.5 rounded-full ${bridgeOnline === true
-                                ? 'bg-emerald-500 animate-pulse'
-                                : bridgeOnline === false
-                                    ? 'bg-rose-500'
-                                    : 'bg-slate-400'
-                            }`}
-                    />
-                    <Printer className="h-3 w-3" />
-                    <span>
-                        Bridge: {bridgeOnline === true ? 'ON' : bridgeOnline === false ? 'OFF' : '...'}
-                    </span>
-                </button>
+                <PrintBridgeBadge compact />
 
                 <button
                     type="button"

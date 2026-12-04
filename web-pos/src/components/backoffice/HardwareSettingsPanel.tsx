@@ -29,6 +29,14 @@ import {
   setReceiptShowLogo,
 } from '../../lib/printBridge';
 import {
+  FALLBACK_LATEST_BRIDGE_VERSION,
+  fetchLatestBridgeManifest,
+  formatShortBridgeVersion,
+  isBridgeUpdateAvailable,
+  isMacOSClient,
+  triggerInstallerZipDownload,
+} from '../../lib/printBridgeVersion';
+import {
   buildReceiptTextLines,
   getPaperCharWidth,
   normalizePaperSize,
@@ -183,6 +191,7 @@ export function HardwareSettingsPanel() {
     version: string;
     isLegacyNode: boolean;
   }>({ service: '', version: '', isLegacyNode: false });
+  const [latestBridgeVersion, setLatestBridgeVersion] = useState<string>(FALLBACK_LATEST_BRIDGE_VERSION);
 
   const [installerUrl, setInstallerUrl] = useState<string>(() => {
     try {
@@ -300,6 +309,8 @@ export function HardwareSettingsPanel() {
   );
 
   const checkLocalBridgeStatus = async (autoRefreshDrivers = false) => {
+    const manifest = await fetchLatestBridgeManifest(autoRefreshDrivers);
+    setLatestBridgeVersion(manifest.version);
     const candidates = getPrintBridgeCandidates();
     for (const baseUrl of candidates) {
       try {
@@ -554,6 +565,19 @@ export function HardwareSettingsPanel() {
     }
   };
 
+  const hasBridgeUpdate =
+    bridgeStatus === 'on' &&
+    isBridgeUpdateAvailable(bridgeVersionInfo.version, latestBridgeVersion, bridgeVersionInfo.isLegacyNode);
+  const installedShortVer = formatShortBridgeVersion(bridgeVersionInfo.version);
+  const latestShortVer = formatShortBridgeVersion(latestBridgeVersion);
+  const handleDownloadLatestZip = () => {
+    if (isMacOSClient()) {
+      triggerInstallerZipDownload(resolveMacInstallerUrl(installerUrl), 'SYSPro-PrintBridge-Mac.zip');
+    } else {
+      triggerInstallerZipDownload(installerUrl, 'SYSPro-PrintBridge-Setup.zip');
+    }
+  };
+
   const tabs: Array<{ key: HardwareTabKey; label: string; icon: typeof Printer }> = [
     { key: 'cfd', label: '1. Customer Display (CFD)', icon: Monitor },
     { key: 'printer', label: '2. Printer Kasir (Nota & Logo)', icon: Printer },
@@ -600,37 +624,49 @@ export function HardwareSettingsPanel() {
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm text-xs space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-3">
-            <div
-              className={`mt-0.5 sm:mt-0 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold border shrink-0 ${bridgeStatus === 'on' && !bridgeVersionInfo.isLegacyNode
+            <button
+              type="button"
+              onClick={hasBridgeUpdate || bridgeStatus === 'off' ? handleDownloadLatestZip : undefined}
+              title={
+                hasBridgeUpdate
+                  ? `Update Print Bridge ${latestShortVer} tersedia. Klik untuk unduh installer (.ZIP)`
+                  : bridgeStatus === 'off'
+                    ? 'Klik untuk mengunduh installer Print Bridge (.ZIP)'
+                    : `Print Bridge aktif (${bridgeVersionInfo.version || latestShortVer})`
+              }
+              className={`mt-0.5 sm:mt-0 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold border shrink-0 transition ${bridgeStatus === 'on' && !hasBridgeUpdate
                   ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                  : bridgeStatus === 'on' && bridgeVersionInfo.isLegacyNode
-                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                  : bridgeStatus === 'on' && hasBridgeUpdate
+                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-400 dark:border-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer ring-1 ring-amber-400/40'
                     : bridgeStatus === 'off'
-                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700'
+                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700 cursor-pointer'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                 }`}
             >
               <span
-                className={`h-2.5 w-2.5 rounded-full ${bridgeStatus === 'on' && !bridgeVersionInfo.isLegacyNode
+                className={`h-2.5 w-2.5 rounded-full ${bridgeStatus === 'on' && !hasBridgeUpdate
                     ? 'bg-emerald-500 animate-pulse'
-                    : bridgeStatus === 'on' && bridgeVersionInfo.isLegacyNode
-                      ? 'bg-amber-500'
+                    : bridgeStatus === 'on' && hasBridgeUpdate
+                      ? 'bg-amber-500 animate-pulse'
                       : bridgeStatus === 'off'
                         ? 'bg-rose-500'
                         : 'bg-slate-400'
                   }`}
               />
+              {hasBridgeUpdate && <Download className="h-3.5 w-3.5 shrink-0" />}
               <span>
                 Print Bridge:{' '}
                 {bridgeStatus === 'on'
                   ? bridgeVersionInfo.isLegacyNode
                     ? 'VERSI LAMA (NODE)'
-                    : `ON${bridgeVersionInfo.version ? ` (${bridgeVersionInfo.version})` : ''}`
+                    : hasBridgeUpdate
+                      ? `ON ${installedShortVer || 'Lama'} · UPDATE ${latestShortVer}`
+                      : `ON (${bridgeVersionInfo.version || latestShortVer})`
                   : bridgeStatus === 'off'
                     ? 'OFF'
                     : 'MEMERIKSA...'}
               </span>
-            </div>
+            </button>
 
             <div>
               <div className="font-bold text-slate-900 dark:text-white">
@@ -722,13 +758,34 @@ export function HardwareSettingsPanel() {
             </span>
           </div>
         )}
+
+        {bridgeStatus === 'on' && hasBridgeUpdate && !bridgeVersionInfo.isLegacyNode && (
+          <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2 font-semibold">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+              <span>
+                Update Print Bridge tersedia: terpasang{' '}
+                <code className="font-mono">{bridgeVersionInfo.version || 'lama'}</code>, terbaru{' '}
+                <code className="font-mono">{latestBridgeVersion}</code>. Unduh ZIP, ekstrak, lalu jalankan installer
+                (versi lama otomatis di-uninstall &amp; diganti versi baru).
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadLatestZip}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 px-3 py-1.5 font-extrabold shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" /> Download Update {latestShortVer} (.ZIP)
+            </button>
+          </div>
+        )}
       </div>
 
       {feedback && (
         <div
           className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center gap-2 ${feedback.type === 'ok'
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+            ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+            : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
             }`}
         >
           <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -747,8 +804,8 @@ export function HardwareSettingsPanel() {
               type="button"
               onClick={() => setActiveTab(t.key)}
               className={`flex-1 min-w-[180px] inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${active
-                  ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm ring-1 ring-slate-200 dark:ring-slate-700'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                ? 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm ring-1 ring-slate-200 dark:ring-slate-700'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
             >
               <Icon className="h-4 w-4" />

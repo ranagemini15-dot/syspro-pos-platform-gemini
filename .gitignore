@@ -51,3 +51,7 @@ backups/
 release-pkg/
 /package-lock.json
 /node_modules/
+
+build-deploy.ps1
+# Build, archive, local script & env artifacts
+web-pos/.env.local

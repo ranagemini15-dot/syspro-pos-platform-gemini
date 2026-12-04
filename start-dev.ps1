@@ -2,75 +2,57 @@ param(
     [switch]$NoPrintBridge
 )
 
-$ErrorActionPreference = "Stop"
-$RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ErrorActionPreference = "Continue"
+$RootDir = $PSScriptRoot
 
-function Stop-PortListener([int]$Port) {
-    $conns = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
-    if ($conns) {
-        $pids = $conns | Select-Object -ExpandProperty OwningProcess -Unique
-        foreach ($procId in $pids) {
-            if ($procId -gt 0) {
-                Write-Host "Menghentikan proses lama di port $Port (PID $procId)..." -ForegroundColor Yellow
-                Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
-            }
+function Stop-PortListener {
+    param([int]$Port)
+    $pids = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique
+    foreach ($procId in $pids) {
+        if ($procId -and $procId -ne $PID) {
+            Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
         }
-        Start-Sleep -Milliseconds 400
     }
 }
 
-Write-Host "Menyiapkan & menjalankan SYSPro POS Platform..." -ForegroundColor Cyan
+Write-Host "Menyiapkan SYSPro Point of Sales (DEV)..." -ForegroundColor Cyan
 
-# Bersihkan proses lama agar kode terbaru langsung aktif
+# 1. Backend Go API (:8080)
 Stop-PortListener -Port 8080
+Start-Process powershell -WorkingDirectory "$RootDir\backend-go" -ArgumentList @(
+    "-NoExit",
+    "-Command",
+    "`$Host.UI.RawUI.WindowTitle = 'SYSPro Backend API (:8080)'; go run ./cmd/api"
+)
+
+# 2. Frontend Web POS (:5173)
 Stop-PortListener -Port 5173
-
-# 1. Backend Golang API (:8080)
-Start-Process powershell -WorkingDirectory $RootDir -ArgumentList @(
+Start-Process powershell -WorkingDirectory "$RootDir\web-pos" -ArgumentList @(
     "-NoExit",
     "-Command",
-    "`$Host.UI.RawUI.WindowTitle = 'SYSPro Backend API (:8080)'; go -C backend-go run ./cmd/api"
+    "`$Host.UI.RawUI.WindowTitle = 'SYSPro Web POS (:5173)'; npm run dev"
 )
 
-# 2. Web POS & Customer Display (:5173)
-Start-Process powershell -WorkingDirectory $RootDir -ArgumentList @(
-    "-NoExit",
-    "-Command",
-    "`$Host.UI.RawUI.WindowTitle = 'SYSPro Web POS (:5173)'; npm --prefix web-pos run dev"
-)
-
-# 3. Local Print Bridge (:9100 — aktif otomatis untuk Direct Print tanpa preview)
+# 3. Local Print Bridge Go (:9100) — jalan langsung dari source (bukan binary terinstal)
 if (-not $NoPrintBridge) {
     Stop-PortListener -Port 9100
-    Start-Process powershell -WorkingDirectory $RootDir -ArgumentList @(
+    Stop-Process -Name "print-bridge" -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 300
+
+    Start-Process powershell -WorkingDirectory "$RootDir\backend-go" -ArgumentList @(
         "-NoExit",
         "-Command",
-        "`$Host.UI.RawUI.WindowTitle = 'SYSPro Print Bridge (:9100)'; if (-not (Get-NetTCPConnection -LocalPort 9100 -State Listen -ErrorAction SilentlyContinue)) { Start-Process 'C:\SYSPro-PrintBridge\print-bridge.exe' }; exit"
+        "`$Host.UI.RawUI.WindowTitle = 'SYSPro Print Bridge (:9100) [DEV]'; Write-Host 'SYSPro Print Bridge [DEV] berjalan dari source di http://127.0.0.1:9100' -ForegroundColor Cyan; Write-Host 'Tekan Ctrl+C atau tutup jendela ini untuk mematikan.' -ForegroundColor DarkGray; go run ./cmd/print-bridge"
     )
 }
 
 Write-Host ""
-Write-Host "Service terbaru dijalankan di jendela terminal terpisah:" -ForegroundColor Green
+Write-Host "Service DEV dijalankan di 3 jendela terpisah:" -ForegroundColor Green
 Write-Host "  - Backend API  : http://localhost:8080/api/v1/health"
 Write-Host "  - Web POS      : http://localhost:5173/login"
 if (-not $NoPrintBridge) {
-    Write-Host "  - Print Bridge : http://127.0.0.1:9100/health"
-}
-
-# Tampilkan alamat LAN agar PC kasir / HP / tablet lain bisa mengakses Web POS
-$lanIps = @()
-try {
-    $lanIps = [System.Net.Dns]::GetHostAddresses([System.Net.Dns]::GetHostName()) |
-    Where-Object { $_.AddressFamily -eq 'InterNetwork' -and $_.IPAddressToString -notlike '127.*' -and $_.IPAddressToString -notlike '169.254.*' } |
-    ForEach-Object { $_.IPAddressToString }
-}
-catch {}
-if ($lanIps.Count -gt 0) {
-    Write-Host ""
-    Write-Host "Akses dari perangkat lain di jaringan yang sama (LAN/WiFi):" -ForegroundColor Green
-    foreach ($ip in $lanIps) {
-        Write-Host "  - Web POS      : http://${ip}:5173/login"
-        Write-Host "  - Display CFD  : http://${ip}:5173/display/<terminal_id>"
-    }
-    Write-Host "  (Jika tidak bisa dibuka, izinkan port 5173 di Windows Firewall - lihat README)" -ForegroundColor DarkGray
+    Write-Host "  - Print Bridge : http://127.0.0.1:9100/health (go run ./cmd/print-bridge)" -ForegroundColor Green
+} else {
+    Write-Host "  - Print Bridge : Dilewati (-NoPrintBridge)" -ForegroundColor Yellow
 }

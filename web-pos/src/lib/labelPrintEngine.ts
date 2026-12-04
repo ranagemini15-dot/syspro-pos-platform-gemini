@@ -451,7 +451,7 @@ export async function sendRawLabelCommands(
   for (const bridgeUrl of getPrintBridgeCandidates()) {
     try {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 3000);
+      const timeout = window.setTimeout(() => controller.abort(), 12000);
       const res = await fetch(`${bridgeUrl}/print/label`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -464,7 +464,7 @@ export async function sendRawLabelCommands(
       });
       window.clearTimeout(timeout);
       const json = await res.json().catch(() => null);
-      if (res.ok && json?.ok) {
+      if (res.ok && (json?.ok === true || json?.status === 'ok' || !json?.error)) {
         return {
           via: 'bridge',
           message: `${docLabel} berhasil dikirim langsung ke "${targetPrinter || 'Print Bridge'}".`,

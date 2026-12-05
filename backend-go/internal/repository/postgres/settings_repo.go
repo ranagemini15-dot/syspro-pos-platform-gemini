@@ -87,7 +87,10 @@ func defaultPOSSettings() domain.POSSettings {
 		DefaultTaxPPNPct:      0,
 		TaxInclusive:          true,
 		EnableLoyaltyPoints:   true,
-		CFDIdleIntervalSec:    6,
+		CFDIdleIntervalSec:       6,
+IdleTimeoutCashierMin:    15,
+IdleTimeoutBackofficeMin: 15,
+IdleWarningSec:           60,
 	}
 }
 
@@ -147,6 +150,18 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 2 && n <= 60 {
 				out.CFDIdleIntervalSec = n
 			}
+case "global.idle_timeout_cashier_min":
+if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
+out.IdleTimeoutCashierMin = n
+}
+case "global.idle_timeout_backoffice_min":
+if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
+out.IdleTimeoutBackofficeMin = n
+}
+case "global.idle_warning_sec":
+if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 10 && n <= 300 {
+out.IdleWarningSec = n
+}
 		}
 	}
 	return &out, nil
@@ -167,6 +182,23 @@ func (r *BackofficeRepository) SavePOSSettings(ctx context.Context, in domain.PO
 	if in.CFDIdleIntervalSec < 2 {
 		in.CFDIdleIntervalSec = 6
 	}
+if in.IdleTimeoutCashierMin < 0 {
+in.IdleTimeoutCashierMin = 0
+} else if in.IdleTimeoutCashierMin > 240 {
+in.IdleTimeoutCashierMin = 240
+}
+if in.IdleTimeoutBackofficeMin < 0 {
+in.IdleTimeoutBackofficeMin = 0
+} else if in.IdleTimeoutBackofficeMin > 240 {
+in.IdleTimeoutBackofficeMin = 240
+}
+if in.IdleWarningSec <= 0 {
+in.IdleWarningSec = 60
+} else if in.IdleWarningSec < 10 {
+in.IdleWarningSec = 10
+} else if in.IdleWarningSec > 300 {
+in.IdleWarningSec = 300
+}
 
 	type kv struct {
 		key, val, desc, cat string
@@ -187,6 +219,9 @@ func (r *BackofficeRepository) SavePOSSettings(ctx context.Context, in domain.PO
 		{"global.tax_inclusive", strconv.FormatBool(in.TaxInclusive), "Harga produk sudah termasuk pajak (PPN inklusif)", "global"},
 		{"global.enable_loyalty_points", strconv.FormatBool(in.EnableLoyaltyPoints), "Aktifkan perolehan & penukaran poin member", "global"},
 		{"global.cfd_idle_interval_sec", strconv.Itoa(in.CFDIdleIntervalSec), "Interval rotasi slide banner CFD (detik)", "global"},
+{"global.idle_timeout_cashier_min", strconv.Itoa(in.IdleTimeoutCashierMin), "Batas diam auto-logout layar Kasir (menit, 0 = nonaktif)", "global"},
+{"global.idle_timeout_backoffice_min", strconv.Itoa(in.IdleTimeoutBackofficeMin), "Batas diam auto-logout layar Backoffice/Admin (menit, 0 = nonaktif)", "global"},
+{"global.idle_warning_sec", strconv.Itoa(in.IdleWarningSec), "Durasi hitung mundur peringatan sebelum auto-logout idle (detik)", "global"},
 	}
 
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {

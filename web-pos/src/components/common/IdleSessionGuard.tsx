@@ -1,23 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, LogOut, ShieldAlert } from 'lucide-react';
+import { posApi, type POSSettingsConfig } from '../../lib/api';
 import { setSessionRevokedNotice } from '../../lib/deviceIdentity';
 import { isCashierAuthState, useAuthStore } from '../../store/authStore';
 
-// Durasi batas diam (idle) dalam menit — mudah disesuaikan per kategori role jika diperlukan
-const CASHIER_IDLE_MINUTES = 15;
-const NON_CASHIER_IDLE_MINUTES = 15;
-const WARNING_WINDOW_MS = 60 * 1000;
+const DEFAULT_IDLE_MINUTES = 15;
+const DEFAULT_WARNING_SEC = 60;
 const ACTIVITY_STORAGE_KEY = 'syspro-pos-last-activity-at';
 
 /**
  * Penjaga Idle Auto-Logout menyeluruh (Kasir, Admin, Developer, Backoffice)
- * layaknya screen saver Windows. Memakai perbandingan waktu jam nyata (wall-clock)
- * sehingga tetap akurat walau layar tablet padam atau laptop masuk mode sleep.
- * Otomatis nonaktif pada halaman publik /display, /rate, dan /login.
+ * yang membaca durasi menit secara dinamis dari Pengaturan POS (/api/v1/pos/settings).
+ * Menggunakan perbandingan waktu jam nyata (wall-clock) sehingga tetap akurat
+ * saat layar tablet mati atau laptop masuk mode sleep.
  */
 export function IdleSessionGuard() {
   const { pathname } = useLocation();
+  const queryClient = useQueryClient();
   const accessToken = useAuthStore((s) => s.accessToken);
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
   const user = useAuthStore((s) => s.user);
@@ -27,11 +28,37 @@ export function IdleSessionGuard() {
 
   const isPublicOrLoginRoute =
     pathname === '/login' || pathname.startsWith('/display') || pathname.startsWith('/rate');
-  const isGuardActive = Boolean(accessToken) && !isPublicOrLoginRoute;
+
+  const { data: posSettings } = useQuery({
+    queryKey: ['pos-settings'],
+    queryFn: posApi.getPOSSettings,
+    enabled: Boolean(accessToken) && !isPublicOrLoginRoute,
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
+    retry: 1,
+  });
 
   const isCashier = isCashierAuthState({ isSuperAdmin, user, role, scopes });
-  const idleMinutes = isCashier ? CASHIER_IDLE_MINUTES : NON_CASHIER_IDLE_MINUTES;
+  const rawMinutes = isCashier
+    ? posSettings?.idle_timeout_cashier_min
+    : posSettings?.idle_timeout_backoffice_min;
+  const idleMinutes =
+    typeof rawMinutes === 'number' && Number.isFinite(rawMinutes)
+      ? Math.max(0, Math.min(240, Math.floor(rawMinutes)))
+      : DEFAULT_IDLE_MINUTES;
+
+  const rawWarnSec = posSettings?.idle_warning_sec;
+  const configuredWarningSec =
+    typeof rawWarnSec === 'number' && Number.isFinite(rawWarnSec)
+      ? Math.max(10, Math.min(300, Math.floor(rawWarnSec)))
+      : DEFAULT_WARNING_SEC;
+
+  // Jika Admin mengatur 0 menit -> idle timeout nonaktif sementara (close-tab re-login tetap aktif)
+  const isGuardActive = Boolean(accessToken) && !isPublicOrLoginRoute && idleMinutes > 0;
   const idleTimeoutMs = idleMinutes * 60 * 1000;
+  // Pastikan jendela peringatan tidak melebihi separuh durasi idle (aman bila diuji dengan 1 menit)
+  const warningWindowMs = Math.min(configuredWarningSec * 1000, Math.max(10_000, Math.floor(idleTimeoutMs / 2)));
 
   const [countdownSec, setCountdownSec] = useState<number | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
@@ -50,6 +77,23 @@ export function IdleSessionGuard() {
       }
     }
   }, []);
+
+  // Sinkronisasi instan saat Admin menekan "Simpan" di SettingsToolsPage
+  useEffect(() => {
+    const onSettingsUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<POSSettingsConfig>).detail;
+      if (detail) {
+        queryClient.setQueryData(['pos-settings'], detail);
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['pos-settings'] });
+      }
+      warningOpenRef.current = false;
+      setCountdownSec(null);
+      recordActivity(true);
+    };
+    window.addEventListener('syspro-pos-settings-updated', onSettingsUpdated);
+    return () => window.removeEventListener('syspro-pos-settings-updated', onSettingsUpdated);
+  }, [queryClient, recordActivity]);
 
   const performIdleLogout = useCallback(() => {
     warningOpenRef.current = false;
@@ -109,7 +153,7 @@ export function IdleSessionGuard() {
         performIdleLogout();
         return;
       }
-      if (elapsed >= idleTimeoutMs - WARNING_WINDOW_MS) {
+      if (elapsed >= idleTimeoutMs - warningWindowMs) {
         const remaining = Math.max(1, Math.ceil((idleTimeoutMs - elapsed) / 1000));
         warningOpenRef.current = true;
         setCountdownSec(remaining);
@@ -154,7 +198,7 @@ export function IdleSessionGuard() {
       document.removeEventListener('visibilitychange', onVisibilityOrFocus);
       window.removeEventListener('focus', onVisibilityOrFocus);
     };
-  }, [isGuardActive, idleTimeoutMs, performIdleLogout, recordActivity]);
+  }, [isGuardActive, idleTimeoutMs, warningWindowMs, performIdleLogout, recordActivity]);
 
   if (!isGuardActive || countdownSec === null) return null;
 

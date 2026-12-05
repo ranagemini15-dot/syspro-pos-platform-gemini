@@ -268,7 +268,10 @@ type POSSettings struct {
 	DefaultTaxPPNPct    float64 `json:"default_tax_ppn_pct"`
 	TaxInclusive        bool    `json:"tax_inclusive"`
 	EnableLoyaltyPoints bool    `json:"enable_loyalty_points"`
-	CFDIdleIntervalSec  int     `json:"cfd_idle_interval_sec"`
+	CFDIdleIntervalSec       int     `json:"cfd_idle_interval_sec"`
+IdleTimeoutCashierMin    int     `json:"idle_timeout_cashier_min"`
+IdleTimeoutBackofficeMin int     `json:"idle_timeout_backoffice_min"`
+IdleWarningSec           int     `json:"idle_warning_sec"`
 }
 
 type TerminalUpsertInput struct {

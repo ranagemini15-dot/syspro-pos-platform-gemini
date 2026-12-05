@@ -458,6 +458,9 @@ export function SettingsToolsPage() {
       tax_inclusive: true,
       enable_loyalty_points: true,
       cfd_idle_interval_sec: 6,
+      idle_timeout_cashier_min: 15,
+      idle_timeout_backoffice_min: 15,
+      idle_warning_sec: 60,
     };
 
     const saveConfig = async (e: FormEvent) => {
@@ -468,6 +471,7 @@ export function SettingsToolsPage() {
         const saved = await backofficeApi.savePOSSettings(cfg);
         setCfgDraft(saved);
         void posSettingsQ.refetch();
+        window.dispatchEvent(new CustomEvent('syspro-pos-settings-updated', { detail: saved }));
         setFeedback({ type: 'ok', text: `Pengaturan (${section.toUpperCase()}) berhasil disimpan ke t_app_config.` });
       } catch (err) {
         setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal menyimpan pengaturan.' });
@@ -660,6 +664,79 @@ export function SettingsToolsPage() {
                   className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                 />
               </label>
+            </div>
+          )}
+
+          {(section === 'kasir' || section === 'global') && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/50 dark:bg-amber-950/20 p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    Keamanan Sesi — Kunci Otomatis Saat Tidak Aktif (Idle Auto-Logout)
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                    Mengeluarkan sesi secara otomatis bila layar ditinggalkan tanpa aktivitas (seperti screen saver).
+                    Isi <strong>0</strong> menit jika ingin menonaktifkan auto-logout sementara (tutup tab tetap mewajibkan login ulang).
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    Idle Kasir (Menit)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={240}
+                    value={cfg.idle_timeout_cashier_min ?? 15}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(240, Number(e.target.value) || 0));
+                      setCfgDraft({ ...cfg, idle_timeout_cashier_min: val });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">Default: 15 menit (0 = nonaktif)</div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    Idle Backoffice / Admin (Menit)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={240}
+                    value={cfg.idle_timeout_backoffice_min ?? 15}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(240, Number(e.target.value) || 0));
+                      setCfgDraft({ ...cfg, idle_timeout_backoffice_min: val });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">Default: 15 menit (0 = nonaktif)</div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    Hitung Mundur Peringatan (Detik)
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={300}
+                    value={cfg.idle_warning_sec ?? 60}
+                    onChange={(e) => {
+                      const val = Math.max(10, Math.min(300, Number(e.target.value) || 60));
+                      setCfgDraft({ ...cfg, idle_warning_sec: val });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">Default: 60 detik (rentang 10–300 dtk)</div>
+                </div>
+              </div>
             </div>
           )}
 

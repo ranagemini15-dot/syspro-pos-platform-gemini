@@ -555,6 +555,9 @@ export interface POSSettingsConfig {
   tax_inclusive: boolean;
   enable_loyalty_points: boolean;
   cfd_idle_interval_sec: number;
+  idle_timeout_cashier_min?: number;
+  idle_timeout_backoffice_min?: number;
+  idle_warning_sec?: number;
 }
 
 export function getDisplayWSUrl(terminalId: string): string {

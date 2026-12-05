@@ -39,12 +39,22 @@ type CashierSession struct {
 	ForceCloseReason      string                      `json:"force_close_reason,omitempty"`
 }
 
+type LastClosedShiftInfo struct {
+	IDSesi        int64      `json:"id_sesi"`
+	CashierName   string     `json:"cashier_name"`
+	WaktuTutup    *time.Time `json:"waktu_tutup,omitempty"`
+	RetainedFloat float64    `json:"retained_float"`
+}
+
 type ActiveSessionInfo struct {
-	KodeCabang       string          `json:"kode_cabang"`
-	UseSesiKasir     bool            `json:"use_sesi_kasir"`
-	MustOpenSession  bool            `json:"must_open_session"`
-	HasActiveSession bool            `json:"has_active_session"`
-	Session          *CashierSession `json:"session"`
+	KodeCabang            string               `json:"kode_cabang"`
+	UseSesiKasir          bool                 `json:"use_sesi_kasir"`
+	MustOpenSession       bool                 `json:"must_open_session"`
+	HasActiveSession      bool                 `json:"has_active_session"`
+	TodayEODLocked        bool                 `json:"today_eod_locked"`
+	SuggestedOpeningFloat float64              `json:"suggested_opening_float"`
+	LastClosedShift       *LastClosedShiftInfo `json:"last_closed_shift,omitempty"`
+	Session               *CashierSession      `json:"session"`
 }
 
 type ShiftCashFlowRow struct {

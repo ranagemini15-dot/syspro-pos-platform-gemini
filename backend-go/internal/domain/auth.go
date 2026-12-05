@@ -170,9 +170,13 @@ func NormalizeRolePortalMode(roleID int64, accessMode, defaultLanding string) (s
 	if (roleID == RoleIDAdmin || roleID == RoleIDDeveloper) && mode == RoleAccessCashierOnly {
 		mode = RoleAccessBoth
 	}
+	// Cashier (2) must always retain POS Cashier access and always lands on POS.
+	if roleID == RoleIDCashier && mode == RoleAccessBackofficeOnly {
+		mode = RoleAccessBoth
+	}
 
 	landing := RoleLandingPOS
-	if defaultLanding == RoleLandingBackoffice {
+	if defaultLanding == RoleLandingBackoffice && roleID != RoleIDCashier {
 		landing = RoleLandingBackoffice
 	}
 	if mode == RoleAccessCashierOnly {

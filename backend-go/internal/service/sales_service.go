@@ -239,12 +239,26 @@ func (s *SalesService) CreateFinalSale(
 		return nil, fmt.Errorf("%w: paid %.2f < grand_total %.2f", domain.ErrInsufficientPayment, totalPaid, priced.GrandTotal)
 	}
 
-	// Setelah validasi kecukupan bayar lulus, simpan nominal settlement bersih pada single cash leg.
+	change := roundMoney(totalPaid - priced.GrandTotal)
+
+	// Setelah validasi kecukupan bayar lulus, simpan nominal settlement tunai bersih (uang masuk - kembalian)
+	// agar perhitungan expected_cash pada shift kasir 100% akurat baik single maupun split payment.
 	if len(paymentsForSave) == 1 && isCashPaymentMethod(paymentsForSave[0].PaymentMethod) {
 		paymentsForSave[0].Amount = finalGrandTotal
+	} else if len(paymentsForSave) > 1 && change > 0 {
+		remChange := change
+		for i := range paymentsForSave {
+			if remChange <= 0 {
+				break
+			}
+			if isCashPaymentMethod(paymentsForSave[i].PaymentMethod) {
+				deduct := math.Min(paymentsForSave[i].Amount, remChange)
+				paymentsForSave[i].Amount = roundMoney(paymentsForSave[i].Amount - deduct)
+				remChange = roundMoney(remChange - deduct)
+			}
+		}
 	}
 
-	change := roundMoney(totalPaid - priced.GrandTotal)
 	// Pure payroll deduction never returns cash change.
 	if usesDeduksi && len(paymentsForSave) <= 1 && isDeduksiPaymentMethod(primaryMethod) {
 		totalPaid = priced.GrandTotal

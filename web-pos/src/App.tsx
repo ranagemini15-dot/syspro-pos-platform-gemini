@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthStore } from './store/authStore';
 import {
+  ROLE_ID_CASHIER,
   canRoleAccessBackoffice,
   canRoleAccessCashier,
   isAdminOrDeveloperRole,
@@ -52,6 +53,12 @@ const ReleaseControlPage = lazy(() =>
 );
 const PromosEventsPage = lazy(() =>
   import('./pages/backoffice/PromosEventsPage').then((m) => ({ default: m.PromosEventsPage })),
+);
+const EventCalendarPage = lazy(() =>
+  import('./pages/backoffice/EventCalendarPage').then((m) => ({ default: m.EventCalendarPage })),
+);
+const WisataQuranLandingPage = lazy(() =>
+  import('./pages/WisataQuranLandingPage').then((m) => ({ default: m.WisataQuranLandingPage })),
 );
 const UsersRbacPage = lazy(() =>
   import('./pages/backoffice/UsersRbacPage').then((m) => ({ default: m.UsersRbacPage })),
@@ -135,6 +142,17 @@ function RequireBackofficePortal({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function BackofficeHomeRoute() {
+  const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+  const scopes = useAuthStore((s) => s.scopes);
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  if (roleId === ROLE_ID_CASHIER) {
+    return <Navigate to="/backoffice/settings/hardware" replace />;
+  }
+  return <BackofficeDashboardPage />;
+}
+
 /**
  * Strict numeric role_id guard per README §3 (Role Isolation):
  * Cashier (role_id = 2) and non-admin roles are strictly denied access to User/Role/Menu/Org management.
@@ -183,7 +201,7 @@ export function App() {
                 </RequireAuth>
               }
             >
-              <Route index element={<BackofficeDashboardPage />} />
+              <Route index element={<BackofficeHomeRoute />} />
               <Route path="produk" element={<MasterProductsPage />} />
               <Route path="print-tag-price" element={<PrintTagPricePage />} />
               <Route path="master/:entity" element={<MasterEntitiesPage />} />
@@ -214,6 +232,7 @@ export function App() {
               />
 
               <Route path="promos" element={<PromosEventsPage />} />
+              <Route path="event-calendar" element={<EventCalendarPage />} />
               <Route
                 path="release-control"
                 element={
@@ -265,6 +284,7 @@ export function App() {
             <Route path="/display/:terminalId" element={<CustomerDisplayPage />} />
             <Route path="/rate/:kodePenjualan" element={<CustomerFeedbackPage />} />
             <Route path="/rate" element={<CustomerFeedbackPage />} />
+            <Route path="/wisata-quran" element={<WisataQuranLandingPage />} />
             <Route path="*" element={<Navigate to="/pos" replace />} />
           </Routes>
         </Suspense>

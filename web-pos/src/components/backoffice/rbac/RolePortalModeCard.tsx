@@ -1,4 +1,6 @@
+import { Lock } from 'lucide-react';
 import type { RoleAccessMode, RoleDefaultLanding, UserRole } from '../../../types/pos';
+import { ROLE_ID_CASHIER } from '../../../lib/roleAccess';
 import { PORTAL_MODE_OPTIONS, ROLE_PERMISSION_FIELDS } from './roleAccessHelpers';
 
 interface RolePortalModeCardProps {
@@ -46,17 +48,26 @@ export function RolePortalModeCard({
                 {PORTAL_MODE_OPTIONS.map((opt) => {
                     const Icon = opt.icon;
                     const selected = portalMode === opt.mode;
-                    const disabledOpt = isAdminOrDevTarget && opt.mode === 'CASHIER_ONLY';
+                    const disabledByAdminLock = isAdminOrDevTarget && opt.mode === 'CASHIER_ONLY';
+                    const disabledByCashierLock =
+                        activeRole.role_id === ROLE_ID_CASHIER && opt.mode === 'BACKOFFICE_ONLY';
+                    const disabledOpt = disabledByAdminLock || disabledByCashierLock;
+                    const disabledTitle = disabledByAdminLock
+                        ? 'Dikunci untuk Admin (1) & Developer (99) agar tidak terkunci keluar dari halaman Backoffice / Setting Akses'
+                        : disabledByCashierLock
+                          ? 'Role Kasir (2) wajib memiliki akses Layar Kasir POS (/pos)'
+                          : undefined;
                     return (
                         <button
                             key={opt.mode}
                             type="button"
                             disabled={disabledOpt}
+                            title={disabledTitle}
                             onClick={() => onSelectPortalMode(opt.mode)}
                             className={`text-left rounded-xl border p-3 transition flex items-start gap-2.5 ${selected
                                     ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 ring-1 ring-indigo-500'
                                     : disabledOpt
-                                        ? 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/30 opacity-45 cursor-not-allowed'
+                                        ? 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/30 opacity-60 cursor-not-allowed'
                                         : 'border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 bg-slate-50/40 dark:bg-slate-800/40'
                                 }`}
                         >
@@ -69,13 +80,28 @@ export function RolePortalModeCard({
                                 <Icon className="h-4 w-4" />
                             </div>
                             <div className="min-w-0 space-y-0.5">
-                                <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
                                     <span>{opt.title}</span>
+                                    {disabledOpt && (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[9px] font-bold">
+                                            <Lock className="h-2.5 w-2.5" /> Terkunci
+                                        </span>
+                                    )}
                                 </div>
                                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">{opt.subtitle}</p>
-                                <div className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 pt-0.5">
-                                    Contoh: {opt.example}
-                                </div>
+                                {disabledByAdminLock ? (
+                                    <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 pt-0.5">
+                                        Nonaktif untuk Admin/Dev agar tidak terkunci keluar dari Backoffice.
+                                    </div>
+                                ) : disabledByCashierLock ? (
+                                    <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 pt-0.5">
+                                        Nonaktif untuk Kasir (role 2) karena kasir wajib mengakses Layar POS.
+                                    </div>
+                                ) : (
+                                    <div className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 pt-0.5">
+                                        Contoh: {opt.example}
+                                    </div>
+                                )}
                             </div>
                         </button>
                     );

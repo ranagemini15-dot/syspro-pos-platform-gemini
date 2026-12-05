@@ -33,6 +33,7 @@ export interface ShiftMonitorRow {
   is_force_closed: boolean;
   force_closed_by?: string;
   force_close_reason?: string;
+  opening_denominations?: ShiftDenomination[];
   closing_denominations?: ShiftDenomination[];
   non_cash_reconciliation?: NonCashReconciliationItem[];
   payment_breakdown?: ShiftPaymentSummary[];

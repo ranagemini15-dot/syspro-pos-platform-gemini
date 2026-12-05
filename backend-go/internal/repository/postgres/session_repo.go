@@ -129,6 +129,7 @@ func (r *SessionRepository) verifySupervisorPINTx(ctx context.Context, tx pgx.Tx
 	if len(cleanPIN) < 4 {
 		return "", fmt.Errorf("%w: PIN Supervisor wajib diisi", domain.ErrInvalidInput)
 	}
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 	var userName string
 	err := tx.QueryRow(ctx, `
 SELECT COALESCE(NULLIF(BTRIM(u.full_name), ''), u.user_name)
@@ -136,6 +137,7 @@ FROM public.t_user u
 LEFT JOIN public.t_user_role r ON r.role_id = u.role_id
 WHERE UPPER(BTRIM(COALESCE(u.active, '0'))) IN ('1', 'Y')
   AND BTRIM(COALESCE(u.pin_code, '')) = $1
+  AND ($2::bigint IS NULL OR u.role_id = 99 OR u.tenant_id IS NULL OR u.tenant_id = $2)
   AND (
       u.role_id IN (1, 99)
       OR COALESCE(r.can_manage_users, false) = true
@@ -144,7 +146,7 @@ WHERE UPPER(BTRIM(COALESCE(u.active, '0'))) IN ('1', 'Y')
   )
 ORDER BY CASE WHEN u.role_id = 99 THEN 0 WHEN u.role_id = 1 THEN 1 ELSE 2 END, u.user_id ASC
 LIMIT 1
-`, cleanPIN).Scan(&userName)
+`, cleanPIN, tenantFilter).Scan(&userName)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", fmt.Errorf("%w: PIN Supervisor tidak valid atau tidak memiliki wewenang otorisasi", domain.ErrForbidden)
@@ -152,6 +154,53 @@ LIMIT 1
 		return "", fmt.Errorf("verify supervisor pin: %w", err)
 	}
 	return strings.TrimSpace(userName), nil
+}
+
+// GetOpeningHandoverContext returns the previous closed shift's retained_float (drawer handover)
+// and whether today's WIB business day is already EOD-locked for the given branch.
+func (r *SessionRepository) GetOpeningHandoverContext(ctx context.Context, kodeCabang string) (float64, *domain.LastClosedShiftInfo, bool) {
+	branchCode := strings.TrimSpace(kodeCabang)
+	if branchCode == "" {
+		return 0, nil, false
+	}
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
+
+	var lastInfo domain.LastClosedShiftInfo
+	err := r.pool.QueryRow(ctx, `
+SELECT
+    s.id_sesi,
+    COALESCE(NULLIF(BTRIM(u.full_name), ''), NULLIF(BTRIM(u.user_name), ''), s.user_id, '-'),
+    s.waktu_tutup,
+    COALESCE(s.retained_float, 0)::float8
+FROM public.t_sesi_kasir s
+LEFT JOIN public.t_user u ON u.user_id::text = BTRIM(s.user_id::text)
+WHERE LOWER(COALESCE(s.kode_cabang, '')) = LOWER($1)
+  AND UPPER(COALESCE(s.status_sesi, '')) = 'CLOSED'
+  AND ($2::bigint IS NULL OR s.tenant_id IS NULL OR s.tenant_id = $2)
+ORDER BY s.waktu_tutup DESC NULLS LAST, s.id_sesi DESC
+LIMIT 1
+`, branchCode, tenantFilter).Scan(&lastInfo.IDSesi, &lastInfo.CashierName, &lastInfo.WaktuTutup, &lastInfo.RetainedFloat)
+
+	var lastPtr *domain.LastClosedShiftInfo
+	var suggested float64
+	if err == nil && lastInfo.IDSesi > 0 {
+		lastInfo.RetainedFloat = roundCurrency(math.Max(0, lastInfo.RetainedFloat))
+		suggested = lastInfo.RetainedFloat
+		lastPtr = &lastInfo
+	}
+
+	var eodLocked bool
+	_ = r.pool.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT 1
+    FROM public.t_store_eod_closings
+    WHERE LOWER(kode_cabang) = LOWER($1)
+      AND business_date = (NOW() AT TIME ZONE 'Asia/Jakarta')::date
+      AND ($2::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $2)
+)
+`, branchCode, tenantFilter).Scan(&eodLocked)
+
+	return suggested, lastPtr, eodLocked
 }
 
 func sanitizeDenominations(in []domain.ShiftDenomination) ([]domain.ShiftDenomination, []byte) {
@@ -217,19 +266,50 @@ func (r *SessionRepository) OpenSessionWithDenominations(
 	cleanDenoms, denomJSON := sanitizeDenominations(denoms)
 
 	var created domain.CashierSession
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		// 1. Cegah buka shift baru jika tanggal bisnis hari ini (WIB) sudah dikunci EOD
+		var eodLocked bool
+		if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_eod_open_chk`); spErr == nil {
+			_ = tx.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT 1
+    FROM public.t_store_eod_closings
+    WHERE LOWER(kode_cabang) = LOWER($1)
+      AND business_date = (NOW() AT TIME ZONE 'Asia/Jakarta')::date
+      AND ($2::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $2)
+)
+`, branchCode, tenantFilter).Scan(&eodLocked)
+			_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_eod_open_chk`)
+		}
+		if eodLocked {
+			return &domain.ShiftCloseGuardError{
+				Code:    "EOD_ALREADY_LOCKED",
+				Message: fmt.Sprintf("EOD harian outlet %s untuk hari ini sudah dikunci. Tidak dapat membuka shift baru di tanggal bisnis yang telah ditutup.", branchCode),
+			}
+		}
+
+		// 2. Pastikan kasir belum memiliki shift OPEN di cabang ini maupun cabang lain (cegah ghost shift)
 		var existingID int64
+		var existingBranch string
 		err := tx.QueryRow(ctx, `
-SELECT id_sesi
+SELECT id_sesi, COALESCE(kode_cabang, '')
 FROM public.t_sesi_kasir
-WHERE user_id = $1
-  AND kode_cabang = $2
-  AND UPPER(status_sesi) = $3
+WHERE BTRIM(user_id::text) = $1
+  AND UPPER(status_sesi) = $2
+  AND ($3::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $3)
+ORDER BY CASE WHEN LOWER(COALESCE(kode_cabang, '')) = LOWER($4) THEN 0 ELSE 1 END, waktu_buka DESC
 FOR UPDATE
 LIMIT 1
-`, userIDStr, branchCode, domain.SessionStatusOpen).Scan(&existingID)
+`, userIDStr, domain.SessionStatusOpen, tenantFilter, branchCode).Scan(&existingID, &existingBranch)
 		if err == nil {
-			return domain.ErrSessionAlreadyOpen
+			if strings.EqualFold(strings.TrimSpace(existingBranch), branchCode) {
+				return domain.ErrSessionAlreadyOpen
+			}
+			return &domain.ShiftCloseGuardError{
+				Code:    "SHIFT_OPEN_OTHER_BRANCH",
+				Message: fmt.Sprintf("Akun Anda masih memiliki Shift #%d berstatus OPEN di outlet %s. Tutup shift tersebut terlebih dahulu sebelum membuka shift di %s.", existingID, existingBranch, branchCode),
+			}
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("check existing open session: %w", err)
@@ -676,14 +756,15 @@ COUNT(DISTINCT p.kode_penjualan),
 COALESCE(SUM(p.amount), 0)::float8
 FROM public.t_payment p
 INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = p.kode_penjualan
-WHERE p.cashier_id::text = $1
+WHERE BTRIM(p.cashier_id::text) = BTRIM($1::text)
   AND p.transaction_time >= $2
   AND ($3::timestamptz IS NULL OR p.transaction_time <= $3)
+  AND ($4 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($4))
   AND COALESCE(BTRIM(m.status), 'N') = 'N'
   AND LOWER(COALESCE(p.payment_status, 'completed')) <> 'cancelled'
 GROUP BY 1
 ORDER BY 3 DESC
-`, s.UserID, s.WaktuBuka, s.WaktuTutup)
+`, s.UserID, s.WaktuBuka, s.WaktuTutup, strings.TrimSpace(s.KodeCabang))
 	if err == nil {
 		for pRows.Next() {
 			var pb domain.ShiftPaymentSummary
@@ -706,9 +787,14 @@ SELECT id_arus, tanggal, COALESCE(kode_cabang, ''), COALESCE(jenis_transaksi, ''
        COALESCE(is_safe_drop, false), COALESCE(verified_by, ''), verified_at
 FROM public.t_arus_kas
 WHERE no_referensi = $1
-   OR (LOWER(COALESCE(kode_cabang, '')) = LOWER($2) AND tanggal >= $3 AND ($4::timestamptz IS NULL OR tanggal <= $4))
+   OR (
+       COALESCE(BTRIM(no_referensi), '') = ''
+       AND LOWER(COALESCE(kode_cabang, '')) = LOWER($2)
+       AND tanggal >= $3
+       AND ($4::timestamptz IS NULL OR tanggal <= $4)
+   )
 ORDER BY tanggal DESC, id_arus DESC
-LIMIT 50
+LIMIT 100
 `, ref, s.KodeCabang, s.WaktuBuka, s.WaktuTutup)
 	if cfErr == nil {
 		for cfRows.Next() {

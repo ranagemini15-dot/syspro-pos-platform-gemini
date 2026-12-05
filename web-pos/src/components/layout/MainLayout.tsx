@@ -8,6 +8,7 @@ import {
   ChevronsDownUp,
   ChevronsUpDown,
   Columns2,
+  KeyRound,
   LayoutDashboard,
   ListTree,
   Menu,
@@ -15,6 +16,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeftOpen,
+  Printer,
   Rocket,
   ScrollText,
   Search,
@@ -38,7 +40,7 @@ import {
   resolveWebRouteFromLegacy,
   type MenuTreeNode,
 } from '../../lib/menuRegistry';
-import { canRoleAccessCashier, isDeveloperRole, resolveSessionRoleId } from '../../lib/roleAccess';
+import { ROLE_ID_CASHIER, canRoleAccessCashier, isDeveloperRole, resolveSessionRoleId } from '../../lib/roleAccess';
 import { PORTAL_SWITCH_SHORTCUT, saveLastBackofficeRoute } from '../../lib/portalSwitch';
 import { PWAInstallBanner } from '../PWAInstallBanner';
 import { TenantBrandLogo } from '../common/TenantBrandLogo';
@@ -237,6 +239,7 @@ export function MainLayout() {
 
   const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
   const isDev = isDeveloperRole(roleId);
+  const isCashier = roleId === ROLE_ID_CASHIER;
   const canOpenCashier = canRoleAccessCashier(roleId, role, authMenus?.length ?? 0);
 
   const filteredDevConsoleItems = useMemo(() => {
@@ -367,7 +370,11 @@ export function MainLayout() {
     };
   }, [resolvedMenuItems, fullCurrentPath, location.pathname]);
 
-  const [openTabs, setOpenTabs] = useState<OpenTab[]>([{ path: '/backoffice', label: 'Dashboard' }]);
+  const [openTabs, setOpenTabs] = useState<OpenTab[]>(() =>
+    isCashier
+      ? [{ path: '/backoffice/settings/hardware', label: 'Printer & Perangkat Lokal' }]
+      : [{ path: '/backoffice', label: 'Dashboard' }],
+  );
 
   useEffect(() => {
     if (!activeMeta.route) return;
@@ -536,18 +543,20 @@ export function MainLayout() {
             Mode menu fallback aktif. Ketuk untuk sinkron DB `t_menu`.
           </button>
         )}
-        <NavLink
-          to="/backoffice"
-          end
-          className={({ isActive }) =>
-            `flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition ${
-              isActive ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-            }`
-          }
-        >
-          <LayoutDashboard className="h-4 w-4 shrink-0" />
-          <span>Dashboard Ringkasan</span>
-        </NavLink>
+        {!isCashier && (
+          <NavLink
+            to="/backoffice"
+            end
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition ${
+                isActive ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+              }`
+            }
+          >
+            <LayoutDashboard className="h-4 w-4 shrink-0" />
+            <span>Dashboard Ringkasan</span>
+          </NavLink>
+        )}
 
         {/* SUPER ADMIN CONSOLE (frmMDI.vb CreateDeveloperMenu -> nbgDeveloper, strictly role_id = 99) */}
         {isDev && filteredDevConsoleItems.length > 0 && (
@@ -667,18 +676,20 @@ export function MainLayout() {
       </div>
 
       <nav className="flex-1 py-2 px-2 space-y-1.5 overflow-y-auto flex flex-col items-center no-scrollbar">
-        <NavLink
-          to="/backoffice"
-          end
-          title="Dashboard Ringkasan"
-          className={({ isActive }) =>
-            `h-9 w-9 rounded-xl flex items-center justify-center transition shrink-0 ${
-              isActive ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
-            }`
-          }
-        >
-          <LayoutDashboard className="h-4 w-4" />
-        </NavLink>
+        {!isCashier && (
+          <NavLink
+            to="/backoffice"
+            end
+            title="Dashboard Ringkasan"
+            className={({ isActive }) =>
+              `h-9 w-9 rounded-xl flex items-center justify-center transition shrink-0 ${
+                isActive ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+              }`
+            }
+          >
+            <LayoutDashboard className="h-4 w-4" />
+          </NavLink>
+        )}
 
         {isDev && (
           <NavLink
@@ -1034,43 +1045,72 @@ export function MainLayout() {
       {/* WFA Mobile & Tablet Bottom Navigation (< lg) */}
       <nav
         className={`lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid ${
-          canOpenCashier ? 'grid-cols-5' : 'grid-cols-4'
+          isCashier ? 'grid-cols-4' : canOpenCashier ? 'grid-cols-5' : 'grid-cols-4'
         } pb-safe`}
       >
-        <NavLink
-          to="/backoffice"
-          end
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center py-2 text-[10px] font-bold transition ${
-              isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
-            }`
-          }
-        >
-          <LayoutDashboard className="h-4 w-4 mb-0.5" />
-          <span>Dashboard</span>
-        </NavLink>
-        <NavLink
-          to="/backoffice/reports"
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center py-2 text-[10px] font-bold transition ${
-              isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
-            }`
-          }
-        >
-          <BarChart3 className="h-4 w-4 mb-0.5" />
-          <span>Laporan</span>
-        </NavLink>
-        <NavLink
-          to="/backoffice/reports/stok"
-          className={({ isActive }) =>
-            `flex flex-col items-center justify-center py-2 text-[10px] font-bold transition ${
-              isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
-            }`
-          }
-        >
-          <Package className="h-4 w-4 mb-0.5" />
-          <span>Stok</span>
-        </NavLink>
+        {isCashier ? (
+          <>
+            <NavLink
+              to="/backoffice/settings/hardware"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center py-2 text-[10px] font-bold transition ${
+                  isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
+                }`
+              }
+            >
+              <Printer className="h-4 w-4 mb-0.5" />
+              <span>Printer</span>
+            </NavLink>
+            <NavLink
+              to="/backoffice/settings/password"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center py-2 text-[10px] font-bold transition ${
+                  isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
+                }`
+              }
+            >
+              <KeyRound className="h-4 w-4 mb-0.5" />
+              <span>Password</span>
+            </NavLink>
+          </>
+        ) : (
+          <>
+            <NavLink
+              to="/backoffice"
+              end
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center py-2 text-[10px] font-bold transition ${
+                  isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
+                }`
+              }
+            >
+              <LayoutDashboard className="h-4 w-4 mb-0.5" />
+              <span>Dashboard</span>
+            </NavLink>
+            <NavLink
+              to="/backoffice/reports"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center py-2 text-[10px] font-bold transition ${
+                  isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
+                }`
+              }
+            >
+              <BarChart3 className="h-4 w-4 mb-0.5" />
+              <span>Laporan</span>
+            </NavLink>
+            <NavLink
+              to="/backoffice/reports/stok"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center py-2 text-[10px] font-bold transition ${
+                  isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
+                }`
+              }
+            >
+              <Package className="h-4 w-4 mb-0.5" />
+              <span>Stok</span>
+            </NavLink>
+          </>
+        )}
         {canOpenCashier && (
           <button
             type="button"

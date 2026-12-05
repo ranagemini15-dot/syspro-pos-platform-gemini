@@ -51,24 +51,27 @@ func (s *SessionService) RecordCashFlowWithActor(
 		return nil, fmt.Errorf("%w: jumlah arus kas harus lebih besar dari 0", domain.ErrInvalidInput)
 	}
 
+	canOverride := actor.IsSuperAdmin ||
+		(actor.RoleID != nil && (*actor.RoleID == domain.RoleIDAdmin || *actor.RoleID == domain.RoleIDDeveloper)) ||
+		actor.HasPermission(domain.PermManageUsers) ||
+		actor.HasPermission(domain.PermEditTransaction)
+
 	targetID := input.IDSesi
-	if targetID <= 0 {
+	if targetID <= 0 || !canOverride {
 		active, err := s.sessionRepo.FindActiveSession(ctx, actor.UserID, branch)
 		if err != nil {
 			return nil, fmt.Errorf("%w: tidak ada sesi kasir aktif untuk mencatat kas masuk/keluar/safe drop", domain.ErrNotFound)
 		}
 		if active != nil {
+			if targetID > 0 && targetID != active.IDSesi {
+				return nil, fmt.Errorf("%w: kasir hanya dapat mencatat arus kas pada sesi miliknya sendiri", domain.ErrForbidden)
+			}
 			targetID = active.IDSesi
 		}
 	}
 	if targetID <= 0 {
 		return nil, fmt.Errorf("%w: id_sesi aktif wajib tersedia", domain.ErrInvalidInput)
 	}
-
-	canOverride := actor.IsSuperAdmin ||
-		(actor.RoleID != nil && (*actor.RoleID == domain.RoleIDAdmin || *actor.RoleID == domain.RoleIDDeveloper)) ||
-		actor.HasPermission(domain.PermManageUsers) ||
-		actor.HasPermission(domain.PermEditTransaction)
 
 	if prov, ok := s.sessionRepo.(ShiftPaket2Provider); ok {
 		return prov.RecordCashFlowWithAuth(

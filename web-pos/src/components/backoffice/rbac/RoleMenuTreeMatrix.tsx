@@ -3,6 +3,7 @@ import { CheckSquare, Copy, Lock, Search, ShoppingCart } from 'lucide-react';
 import type { BackofficeMenuItem } from '../../../lib/backofficeApi';
 import type { UserRole } from '../../../types/pos';
 import { LoadingSpinner } from '../../common/LoadingSpinner';
+import { ROLE_ID_CASHIER } from '../../../lib/roleAccess';
 import { getMenuRoleRestriction, type PermState } from './roleAccessHelpers';
 
 interface RoleMenuTreeMatrixProps {
@@ -50,6 +51,21 @@ export function RoleMenuTreeMatrix({
 
     return (
         <>
+            {selectedRoleId === ROLE_ID_CASHIER && !isMatrixLockedByCashierMode && (
+                <div className="rounded-2xl border border-sky-200 dark:border-sky-800 bg-sky-50/80 dark:bg-sky-950/35 px-4 py-3 text-xs text-sky-900 dark:text-sky-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                        <div className="font-bold">
+                            Isolasi Keamanan Role Kasir (role_id: 2)
+                        </div>
+                        <p className="text-[11px] leading-relaxed">
+                            Sesuai aturan isolasi peran, <strong>Kasir (role 2)</strong> hanya boleh mengakses{' '}
+                            <strong>Layar Kasir POS</strong>, <strong>Printer &amp; Perangkat Lokal</strong>, serta{' '}
+                            <strong>Ganti Password &amp; PIN</strong>. Menu Master/Laporan/Transaksi Backoffice dikunci agar tidak memicu error <code>403</code>. Jika staf membutuhkan akses Laporan/Stok/Promo di Backoffice, gunakan role <strong>Supervisor (3)</strong> atau klik <strong>Buat Role Baru</strong>.
+                        </p>
+                    </div>
+                </div>
+            )}
+
             {isMatrixLockedByCashierMode && (
                 <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 font-semibold">
@@ -211,6 +227,11 @@ export function RoleMenuTreeMatrix({
                                                     {restriction === 'ADMIN_ONLY' && (
                                                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[9px] font-bold">
                                                             <Lock className="h-2.5 w-2.5" /> Khusus Admin
+                                                        </span>
+                                                    )}
+                                                    {restriction === 'CASHIER_BLOCKED' && (
+                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[9px] font-bold">
+                                                            <Lock className="h-2.5 w-2.5" /> Diblokir utk Kasir (2)
                                                         </span>
                                                     )}
                                                 </div>

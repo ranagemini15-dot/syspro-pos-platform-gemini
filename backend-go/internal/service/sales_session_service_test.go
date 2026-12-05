@@ -238,6 +238,10 @@ func TestSalesService_LoyaltyRedeemSplitPaymentAndEventPIC(t *testing.T) {
 	if res.Master.GrandTotal != 85000 || res.Master.Kembalian != 5000 {
 		t.Fatalf("expected grand_total=85000 kembalian=5000, got %+v", res.Master)
 	}
+	// Split payment cash leg harus disimpan sebagai kas bersih masuk laci (40.000 - 5.000 = 35.000)
+	if len(salesRepo.lastSave.Payments) != 2 || salesRepo.lastSave.Payments[1].Amount != 35000 {
+		t.Fatalf("expected net split cash leg amount=35000, got %+v", salesRepo.lastSave.Payments)
+	}
 	if salesRepo.lastSave.EventCode != "EVT-WQ-S1" || salesRepo.lastSave.PicEventID == nil || *salesRepo.lastSave.PicEventID != 42 {
 		t.Fatalf("expected EventCode=EVT-WQ-S1 and PicEventID=42 forwarded, got code=%q pic=%v", salesRepo.lastSave.EventCode, salesRepo.lastSave.PicEventID)
 	}

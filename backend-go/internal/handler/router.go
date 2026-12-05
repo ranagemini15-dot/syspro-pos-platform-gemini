@@ -70,6 +70,14 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			v1.GET("/pos/cfd-signage", deps.BackofficeHandler.GetPublicCFDSignage)
 			v1.GET("/pos/cfd-receipt/:kode", deps.BackofficeHandler.GetPublicReceipt)
 			v1.POST("/pos/cfd-feedback", deps.BackofficeHandler.SubmitCFDFeedback)
+
+			// Public Wisata Quran Landing Page & Kalender Reservasi (tanpa login)
+			v1.GET("/public/wisata-quran/cms", deps.BackofficeHandler.GetPublicWisataQuranCMS)
+			v1.GET("/public/wisata-quran/promotions", deps.BackofficeHandler.GetPublicWisataQuranPromos)
+			v1.GET("/public/wisata-quran/calendar", deps.BackofficeHandler.GetPublicWisataQuranCalendar)
+			v1.POST("/public/wisata-quran/bookings", deps.BackofficeHandler.SubmitPublicWisataQuranBooking)
+			v1.GET("/public/wisata-quran/bookings/:code", deps.BackofficeHandler.GetPublicBookingStatus)
+			v1.POST("/public/wisata-quran/bookings/:code/reschedule-request", deps.BackofficeHandler.RequestPublicWisataQuranReschedule)
 		}
 
 		// Open Integration Gateway (Multi-Tenant X-API-Key, docs/02-api-integrations/open-integration-hub-hris.md)
@@ -229,6 +237,25 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/events", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListEvents)
 					bo.POST("/events", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateEvent)
 					bo.PATCH("/events/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetEventStatus)
+
+					// Kalender Event SPV Acara / Event (Wisata Quran, Kunjungan, Bazaar) & Persetujuan PIC/SPV + WA + CMS LP + Kalender Promosi
+					bo.GET("/event-calendar", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListEventCalendar)
+					bo.POST("/event-calendar", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.UpsertEventCalendarItem)
+					bo.POST("/event-calendar/:id/decision", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.DecideEventBooking)
+					bo.POST("/event-calendar/:id/reschedule", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.RescheduleEventCalendar)
+					bo.POST("/event-calendar/:id/check-in", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.CheckInEventCalendar)
+					bo.POST("/event-calendar/:id/reminder-wa", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.SendReminderEventCalendar)
+					bo.GET("/event-calendar/slots", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListEventSlotTemplates)
+					bo.POST("/event-calendar/slots", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.UpsertEventSlotTemplate)
+					bo.GET("/event-calendar/packages", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListEventPackages)
+					bo.POST("/event-calendar/packages", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.UpsertEventPackage)
+					bo.GET("/event-calendar/blackouts", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListEventBlackoutDates)
+					bo.POST("/event-calendar/blackouts", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.UpsertEventBlackoutDate)
+					bo.DELETE("/event-calendar/blackouts/:id", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.DeleteEventBlackoutDate)
+					bo.GET("/event-calendar/promotions", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPromoCalendarItems)
+					bo.GET("/event-calendar/cms", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetBackofficeLPCMS)
+					bo.POST("/event-calendar/cms", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.UpsertBackofficeLPCMS)
+					bo.POST("/event-calendar/cms/upload-media", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.UploadLPCMSMedia)
 
 					// Master PIC Event & Pembawa Rombongan (public.t_sales: KARYAWAN / MITRA_EKSTERNAL / TOUR_LEADER / OUTSOURCE_EO)
 					bo.GET("/pics", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPICs)

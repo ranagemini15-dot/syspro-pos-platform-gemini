@@ -61,12 +61,20 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/company/branch"
 	case "frmmasteroutlet":
 		return "/backoffice/outlets"
+	case "frmmasterwarehouse":
+		return "/backoffice/warehouses"
 	case "frmmasterpromosinew":
 		return "/backoffice/promos"
 	case "frmmasterevent":
 		return "/backoffice/promos?tab=events"
 	case "frmmasterpic":
 		return "/backoffice/promos?tab=pics"
+	case "frmeventcalendar":
+		return "/backoffice/event-calendar"
+	case "frmreleasecontrol":
+		return "/backoffice/release-control"
+	case "frmscmhub":
+		return "/backoffice/scm"
 	case "frmpenjualanpameran":
 		return "/backoffice/penjualan-pameran"
 	case "frmmasterpaketbundling", "frmmasterpaket":
@@ -79,6 +87,10 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/transaksi/stok-opname"
 	case "frmreportpenjualan":
 		return "/backoffice/reports"
+	case "frmmonitorshifteod":
+		return "/backoffice/reports/shifts"
+	case "frmreportsuppliersales":
+		return "/backoffice/reports/supplier-sales"
 	case "frmreportpenjualandetail":
 		return "/backoffice/reports?view=detail"
 	case "frmreportpenjualantotal":
@@ -135,6 +147,15 @@ func ResolveMenuWebRoute(formKey string) string {
 func isDeveloperOnlyForm(formKey string) bool {
 	switch strings.ToLower(strings.TrimSpace(formKey)) {
 	case "frmbackupdb", "frmrestoredb", "frmsystemlog", "frmentryupdate", "frmqueryconsole":
+		return true
+	default:
+		return false
+	}
+}
+
+func isCashierAllowedBackofficeForm(formKey string) bool {
+	switch strings.ToLower(strings.TrimSpace(formKey)) {
+	case "frmsettinghardware", "frmchangepassword":
 		return true
 	default:
 		return false
@@ -248,6 +269,29 @@ func (r *BackofficeRepository) ListNavigationMenus(ctx context.Context, roleID i
 			continue
 		}
 		if roleID != domain.RoleIDAdmin && isAdminBlockedForCashierForm(fk) {
+			continue
+		}
+
+		// Strict Role Isolation (GEMINI.md §3): Kasir (role_id = 2) hanya diperbolehkan
+		// mengakses perangkat lokal (Printer & Hardware) dan ganti Password/PIN pribadinya di Backoffice.
+		if roleID == domain.RoleIDCashier {
+			if m.ParentID == nil && strings.TrimSpace(m.WebRoute) == "" {
+				// Izinkan folder induk (akan otomatis di-prune di frontend jika tidak punya child aktif)
+				filtered = append(filtered, m)
+				continue
+			}
+			if !isCashierAllowedBackofficeForm(fk) {
+				continue
+			}
+			if hasRoleRows {
+				if m.CanView {
+					filtered = append(filtered, m)
+				}
+			} else {
+				m.CanView = true
+				m.CanEdit = true
+				filtered = append(filtered, m)
+			}
 			continue
 		}
 
@@ -406,12 +450,13 @@ func (r *BackofficeRepository) StandardizeMenus(ctx context.Context, actor strin
 		"frmproduk": 5, "frmmasterkategori": 5, "frmmasterpaketbundling": 5, "frmmasterpaket": 5,
 		"frmprinttagprice": 5, "frmmastermember": 5, "frmmastersuplier": 5, "frmmasterwiraniaga": 5,
 		"frmmasterbank": 5, "frmsettingpayment": 5,
-		"frmmasterpromosinew": 35, "frmmasterevent": 35,
-		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6,
+		"frmmasterpromosinew": 35, "frmmasterevent": 35, "frmmasterpic": 35, "frmeventcalendar": 35, "frmreleasecontrol": 35,
+		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6, "frmscmhub": 6,
 		"frmdashboard": 7, "frmreportpenjualan": 7, "frmreportpenjualandetail": 7,
 		"frmreportpenjualantotal": 7, "frmreportpenjualanavg": 7, "frmreportprofit": 7,
 		"frmreporthutang": 7, "frmreportstok": 7, "frmhistorystok": 7,
-		"frmmastertenant": 40, "frmmasterentity": 40, "frmmasterbranch": 40, "frmmasteroutlet": 40,
+		"frmreportsuppliersales": 7, "frmmonitorshifteod": 7,
+		"frmmastertenant": 40, "frmmasterentity": 40, "frmmasterbranch": 40, "frmmasteroutlet": 40, "frmmasterwarehouse": 40,
 		"frmsettingtoko": 8, "frmsettingglobal": 8, "frmadminsettingkasir": 8, "frmmasterterminal": 8,
 		"frmsettingcfd": 8, "frmsettingcommunication": 8, "frmsettinghardware": 8, "frmchangepassword": 8,
 		"frmmasteruser": 9, "frmsettingakses": 9, "frmmastermenu": 9, "frmauditlog": 9,
@@ -570,10 +615,40 @@ func (r *BackofficeRepository) SaveRoleMenuAccessMatrix(ctx context.Context, rol
 			}
 		}
 
+		var cashierAllowedMenuIDs map[int64]bool
+		if roleID == domain.RoleIDCashier {
+			cashierAllowedMenuIDs = make(map[int64]bool)
+			mRows, mErr := tx.Query(ctx, `
+				SELECT menu_id, parent_id, menu_url, form_name
+				FROM public.t_menu
+			`)
+			if mErr != nil {
+				return fmt.Errorf("load cashier menu whitelist: %w", mErr)
+			}
+			for mRows.Next() {
+				var mid int64
+				var pid *int64
+				var mURL, fName *string
+				if mRows.Scan(&mid, &pid, &mURL, &fName) == nil {
+					fk := ExtractFormKey(mURL, fName)
+					if isCashierAllowedBackofficeForm(fk) {
+						cashierAllowedMenuIDs[mid] = true
+						if pid != nil && *pid > 0 {
+							cashierAllowedMenuIDs[*pid] = true
+						}
+					}
+				}
+			}
+			mRows.Close()
+		}
+
 		if _, err := tx.Exec(ctx, `DELETE FROM public.t_role_menu_access WHERE role_id = $1`, roleID); err != nil {
 			return fmt.Errorf("clear t_role_menu_access: %w", err)
 		}
 		for _, it := range in.Items {
+			if roleID == domain.RoleIDCashier && !cashierAllowedMenuIDs[it.MenuID] {
+				continue
+			}
 			canView := it.CanView || it.CanAdd || it.CanEdit || it.CanDelete
 			if !canView {
 				continue

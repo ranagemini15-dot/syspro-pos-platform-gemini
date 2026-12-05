@@ -326,7 +326,7 @@ func (r *BackofficeRepository) ToggleDiscountRule(ctx context.Context, discountI
 func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool) ([]domain.EventItem, error) {
 	whereClause := ""
 	if ongoingOnly {
-		whereClause = "WHERE " + sqlEventOngoingExpr
+		whereClause = "WHERE " + sqlEventOngoingExpr + " AND COALESCE(t_event.approval_status, 'APPROVED') = 'APPROVED'"
 	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT

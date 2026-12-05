@@ -55,7 +55,7 @@ func (h *SessionHandler) GetActive(c *gin.Context) {
 
 	info, err := h.sessionService.GetActiveSession(c.Request.Context(), claims.UserID, kodeCabang, outletID)
 	if err != nil {
-		handleDomainError(c, err)
+		respondShiftGuardOrError(c, err)
 		return
 	}
 
@@ -87,7 +87,7 @@ func (h *SessionHandler) Open(c *gin.Context) {
 		OpeningDenominations: req.OpeningDenominations,
 	})
 	if err != nil {
-		handleDomainError(c, err)
+		respondShiftGuardOrError(c, err)
 		return
 	}
 
@@ -188,10 +188,12 @@ func (h *SessionHandler) Summary(c *gin.Context) {
 		return
 	}
 	canViewSystem := claims.IsSuperAdmin ||
-		(claims.RoleID != nil && (*claims.RoleID == domain.RoleIDAdmin || *claims.RoleID == domain.RoleIDDeveloper))
+		(claims.RoleID != nil && (*claims.RoleID == domain.RoleIDAdmin || *claims.RoleID == domain.RoleIDDeveloper)) ||
+		claims.HasPermission(domain.PermManageUsers) ||
+		claims.HasPermission(domain.PermEditTransaction)
 	res, err := h.sessionService.GetShiftSummaryWithBlindPolicy(c.Request.Context(), claims.UserID, kodeCabang, canViewSystem)
 	if err != nil {
-		handleDomainError(c, err)
+		respondShiftGuardOrError(c, err)
 		return
 	}
 	respondOK(c, res)

@@ -283,19 +283,38 @@ func (r *SalesRepository) VoidSale(ctx context.Context, params domain.VoidSalePa
 			}
 
 			if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_void_sesi`); spErr == nil {
+				// Kurangi total_penjualan_sistem pada shift OPEN milik kasir asli transaksi (bukan supervisor yang klik void)
+				targetCashierID := strconv.FormatInt(params.ActorUserID, 10)
+				var origCashierID string
+				if err := tx.QueryRow(ctx, `
+					SELECT COALESCE(NULLIF(BTRIM(cashier_id::text), ''), '')
+					FROM public.t_payment
+					WHERE kode_penjualan = $1
+					LIMIT 1
+				`, master.KodePenjualan).Scan(&origCashierID); err == nil && origCashierID != "" {
+					targetCashierID = origCashierID
+				} else if err := tx.QueryRow(ctx, `
+					SELECT COALESCE(NULLIF(BTRIM(cashier_id::text), ''), '')
+					FROM public.t_penjualan_detail
+					WHERE kode_penjualan = $1
+					LIMIT 1
+				`, master.KodePenjualan).Scan(&origCashierID); err == nil && origCashierID != "" {
+					targetCashierID = origCashierID
+				}
+
 				if _, uErr := tx.Exec(ctx, `
 					UPDATE public.t_sesi_kasir
 					SET total_penjualan_sistem = GREATEST(COALESCE(total_penjualan_sistem, 0) - $3, 0)
 					WHERE id_sesi = (
 						SELECT id_sesi
 						FROM public.t_sesi_kasir
-						WHERE user_id = $1
-						  AND kode_cabang = $2
+						WHERE BTRIM(user_id::text) = $1
+						  AND LOWER(COALESCE(kode_cabang, '')) = LOWER($2)
 						  AND UPPER(status_sesi) = 'OPEN'
 						ORDER BY waktu_buka DESC, id_sesi DESC
 						LIMIT 1
 					)
-				`, strconv.FormatInt(params.ActorUserID, 10), branchCode, roundCurrency(master.GrandTotal)); uErr != nil {
+				`, targetCashierID, branchCode, roundCurrency(master.GrandTotal)); uErr != nil {
 					_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_void_sesi`)
 				}
 				_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_void_sesi`)

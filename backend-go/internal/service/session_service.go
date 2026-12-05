@@ -50,6 +50,13 @@ type ShiftERPProvider interface {
 	GetShiftSummaryForActor(ctx context.Context, session *domain.CashierSession, canViewSystemAmounts bool) (*domain.ShiftSummaryResult, error)
 }
 
+type ShiftGlobalPolicyProvider interface {
+	IsRequireShiftOpen(ctx context.Context) bool
+}
+
+type ShiftOpeningContextProvider interface {
+	GetOpeningHandoverContext(ctx context.Context, kodeCabang string) (suggestedFloat float64, lastClosed *domain.LastClosedShiftInfo, todayEODLocked bool)
+}
 type SessionService struct {
 	sessionRepo domain.SessionRepository
 	outletRepo  domain.OutletRepository
@@ -85,30 +92,48 @@ func (s *SessionService) GetActiveSession(
 		}
 	}
 
+	if !useSesiKasir {
+		if polProv, ok := s.sessionRepo.(ShiftGlobalPolicyProvider); ok && polProv.IsRequireShiftOpen(ctx) {
+			useSesiKasir = true
+		}
+	}
 	if branchCode == "" {
 		return nil, fmt.Errorf("%w: unable to resolve kode_cabang", domain.ErrNotFound)
+	}
+
+	var suggestedFloat float64
+	var lastClosed *domain.LastClosedShiftInfo
+	var todayEODLocked bool
+	if hcProv, ok := s.sessionRepo.(ShiftOpeningContextProvider); ok {
+		suggestedFloat, lastClosed, todayEODLocked = hcProv.GetOpeningHandoverContext(ctx, branchCode)
 	}
 
 	session, err := s.sessionRepo.FindActiveSession(ctx, userID, branchCode)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return &domain.ActiveSessionInfo{
-				KodeCabang:       branchCode,
-				UseSesiKasir:     useSesiKasir,
-				MustOpenSession:  useSesiKasir,
-				HasActiveSession: false,
-				Session:          nil,
+				KodeCabang:            branchCode,
+				UseSesiKasir:          useSesiKasir,
+				MustOpenSession:       useSesiKasir,
+				HasActiveSession:      false,
+				TodayEODLocked:        todayEODLocked,
+				SuggestedOpeningFloat: suggestedFloat,
+				LastClosedShift:       lastClosed,
+				Session:               nil,
 			}, nil
 		}
 		return nil, err
 	}
 
 	return &domain.ActiveSessionInfo{
-		KodeCabang:       branchCode,
-		UseSesiKasir:     useSesiKasir,
-		MustOpenSession:  false,
-		HasActiveSession: true,
-		Session:          session,
+		KodeCabang:            branchCode,
+		UseSesiKasir:          useSesiKasir,
+		MustOpenSession:       false,
+		HasActiveSession:      true,
+		TodayEODLocked:        todayEODLocked,
+		SuggestedOpeningFloat: suggestedFloat,
+		LastClosedShift:       lastClosed,
+		Session:               session,
 	}, nil
 }
 

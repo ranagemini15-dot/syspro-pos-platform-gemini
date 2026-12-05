@@ -1476,6 +1476,9 @@ export function POSCashierPage() {
             mode={mustOpenSession ? 'open' : (sessionModalMode ?? 'open')}
             kodeCabang={kodeCabang}
             activeSession={sessionInfo?.session ?? null}
+            suggestedOpeningFloat={sessionInfo?.suggested_opening_float}
+            lastClosedShift={sessionInfo?.last_closed_shift}
+            todayEODLocked={Boolean(sessionInfo?.today_eod_locked)}
             required={mustOpenSession}
             onSuccess={() => {
               setSessionModalMode(null);

@@ -100,6 +100,11 @@ export interface PromotionProgramRow {
     customer_targets: string[];
     location_codes: string[];
     event_codes: string[];
+    is_public_published?: boolean;
+    public_badge?: string | null;
+    public_summary?: string | null;
+    public_banner_url?: string | null;
+    public_cta_label?: string | null;
 }
 
 export const promoEventApi = {
@@ -173,6 +178,11 @@ export const promoEventApi = {
         customer_targets: string[];
         location_codes: string[];
         event_codes: string[];
+        is_public_published?: boolean;
+        public_badge?: string;
+        public_summary?: string;
+        public_banner_url?: string;
+        public_cta_label?: string;
     }) =>
         boFetch<PromotionProgramRow>('/api/v1/backoffice/promotion-programs', {
             method: 'POST',

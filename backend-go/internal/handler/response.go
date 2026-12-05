@@ -46,6 +46,12 @@ func handleDomainError(c *gin.Context, err error) {
 		return
 	}
 
+	var guardErr *domain.ShiftCloseGuardError
+	if errors.As(err, &guardErr) {
+		respondError(c, http.StatusConflict, guardErr.Code, guardErr.Message)
+		return
+	}
+
 	switch {
 	case errors.Is(err, domain.ErrInvalidInput):
 		respondError(c, http.StatusBadRequest, "INVALID_INPUT", err.Error())

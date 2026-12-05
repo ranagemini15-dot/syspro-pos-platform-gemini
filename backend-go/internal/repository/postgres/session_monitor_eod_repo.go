@@ -130,7 +130,29 @@ func (r *SessionRepository) RecordCashFlowWithAuth(
 	}
 
 	var row domain.ShiftCashFlowRow
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		// Kunci & validasi sesi kasir masih OPEN dan berada dalam tenant yang sah
+		var sessStatus, sessBranch string
+		if err := tx.QueryRow(ctx, `
+SELECT COALESCE(status_sesi, ''), COALESCE(kode_cabang, '')
+FROM public.t_sesi_kasir
+WHERE id_sesi = $1
+  AND ($2::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $2)
+FOR UPDATE
+`, sessionID, tenantFilter).Scan(&sessStatus, &sessBranch); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.ErrNotFound
+			}
+			return fmt.Errorf("lock session for cashflow: %w", err)
+		}
+		if !strings.EqualFold(sessStatus, domain.SessionStatusOpen) {
+			return domain.ErrSessionNotOpen
+		}
+		if strings.TrimSpace(sessBranch) != "" {
+			kodeCabang = strings.TrimSpace(sessBranch)
+		}
+
 		pol := r.loadShiftPolicyTx(ctx, tx)
 		needsPin := isSafeDrop || (j == "KELUAR" && pol.CashOutPINThreshold > 0 && jumlah >= pol.CashOutPINThreshold)
 
@@ -227,6 +249,7 @@ COALESCE(s.verified_by, ''),
 COALESCE(s.is_force_closed, false),
 COALESCE(s.force_closed_by, ''),
 COALESCE(s.force_close_reason, ''),
+COALESCE(s.opening_denominations::text, ''),
 COALESCE(s.closing_denominations::text, ''),
 COALESCE(s.non_cash_reconciliation::text, '')
 FROM public.t_sesi_kasir s
@@ -246,9 +269,10 @@ LIMIT 200
 		defer rows.Close()
 
 		type rawItem struct {
-			row     domain.ShiftMonitorRow
-			denomJS string
-			ncJS    string
+			row         domain.ShiftMonitorRow
+			openDenomJS string
+			denomJS     string
+			ncJS        string
 		}
 		rawList := make([]rawItem, 0)
 		for rows.Next() {
@@ -260,9 +284,12 @@ LIMIT 200
 				&it.row.Selisih, &it.row.NonCashVarianceTotal, &it.row.RetainedFloat,
 				&it.row.CashToDeposit, &it.row.BlindClosingUsed, &it.row.VarianceReason,
 				&it.row.VerifiedBy, &it.row.IsForceClosed, &it.row.ForceClosedBy,
-				&it.row.ForceCloseReason, &it.denomJS, &it.ncJS,
+				&it.row.ForceCloseReason, &it.openDenomJS, &it.denomJS, &it.ncJS,
 			); err != nil {
 				return fmt.Errorf("scan shift monitor: %w", err)
+			}
+			if it.openDenomJS != "" {
+				_ = json.Unmarshal([]byte(it.openDenomJS), &it.row.OpeningDenominations)
 			}
 			if it.denomJS != "" {
 				_ = json.Unmarshal([]byte(it.denomJS), &it.row.ClosingDenominations)
@@ -275,20 +302,178 @@ LIMIT 200
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		if len(rawList) == 0 {
+			return nil
+		}
+
+		// Batched aggregation (2 queries total instead of 2*N queries)
+		minOpen := rawList[0].row.WaktuBuka
+		var maxClose time.Time
+		hasOpenShift := false
+		userSet := make(map[string]struct{})
+		refList := make([]string, 0, len(rawList))
+		for _, it := range rawList {
+			if it.row.WaktuBuka.Before(minOpen) {
+				minOpen = it.row.WaktuBuka
+			}
+			if it.row.WaktuTutup == nil {
+				hasOpenShift = true
+			} else if it.row.WaktuTutup.After(maxClose) {
+				maxClose = *it.row.WaktuTutup
+			}
+			uid := strings.TrimSpace(it.row.UserID)
+			if uid != "" {
+				userSet[uid] = struct{}{}
+			}
+			refList = append(refList, fmt.Sprintf("SESI-%d", it.row.IDSesi))
+		}
+		var maxCloseArg *time.Time
+		if !hasOpenShift && !maxClose.IsZero() {
+			maxCloseArg = &maxClose
+		}
+		userIDs := make([]string, 0, len(userSet))
+		for u := range userSet {
+			userIDs = append(userIDs, u)
+		}
+
+		type payRec struct {
+			cashierID string
+			branch    string
+			method    string
+			txCode    string
+			txTime    time.Time
+			amount    float64
+		}
+		payByCashier := make(map[string][]payRec)
+		if len(userIDs) > 0 {
+			pRows, pErr := tx.Query(ctx, `
+SELECT
+    BTRIM(p.cashier_id::text),
+    LOWER(COALESCE(m.kode_pameran, '')),
+    LOWER(COALESCE(NULLIF(BTRIM(p.payment_method), ''), 'cash')),
+    p.kode_penjualan,
+    p.transaction_time,
+    COALESCE(p.amount, 0)::float8
+FROM public.t_payment p
+INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = p.kode_penjualan
+WHERE BTRIM(p.cashier_id::text) = ANY($1::text[])
+  AND p.transaction_time >= $2
+  AND ($3::timestamptz IS NULL OR p.transaction_time <= $3)
+  AND COALESCE(BTRIM(m.status), 'N') = 'N'
+  AND LOWER(COALESCE(p.payment_status, 'completed')) <> 'cancelled'
+`, userIDs, minOpen, maxCloseArg)
+			if pErr == nil {
+				for pRows.Next() {
+					var pr payRec
+					if pRows.Scan(&pr.cashierID, &pr.branch, &pr.method, &pr.txCode, &pr.txTime, &pr.amount) == nil {
+						payByCashier[pr.cashierID] = append(payByCashier[pr.cashierID], pr)
+					}
+				}
+				pRows.Close()
+			}
+		}
+
+		flowsByRef := make(map[string][]domain.ShiftCashFlowRow)
+		legacyFlows := make([]domain.ShiftCashFlowRow, 0)
+		cfRows, cfErr := tx.Query(ctx, `
+SELECT id_arus, tanggal, COALESCE(kode_cabang, ''), COALESCE(jenis_transaksi, ''),
+       COALESCE(kategori, ''), COALESCE(jumlah, 0)::float8, COALESCE(keterangan, ''), COALESCE(no_referensi, ''),
+       COALESCE(is_safe_drop, false), COALESCE(verified_by, ''), verified_at
+FROM public.t_arus_kas
+WHERE no_referensi = ANY($1::text[])
+   OR (
+       COALESCE(BTRIM(no_referensi), '') = ''
+       AND tanggal >= $2
+       AND ($3::timestamptz IS NULL OR tanggal <= $3)
+   )
+ORDER BY tanggal DESC, id_arus DESC
+`, refList, minOpen, maxCloseArg)
+		if cfErr == nil {
+			for cfRows.Next() {
+				var cf domain.ShiftCashFlowRow
+				if cfRows.Scan(&cf.IDArus, &cf.Tanggal, &cf.KodeCabang, &cf.JenisTransaksi, &cf.Kategori, &cf.Jumlah, &cf.Keterangan, &cf.NoReferensi, &cf.IsSafeDrop, &cf.VerifiedBy, &cf.VerifiedAt) == nil {
+					if strings.TrimSpace(cf.NoReferensi) != "" {
+						flowsByRef[cf.NoReferensi] = append(flowsByRef[cf.NoReferensi], cf)
+					} else {
+						legacyFlows = append(legacyFlows, cf)
+					}
+				}
+			}
+			cfRows.Close()
+		}
 
 		for _, it := range rawList {
 			row := it.row
-			cs := domain.CashierSession{
-				IDSesi:               row.IDSesi,
-				KodeCabang:           row.KodeCabang,
-				UserID:               row.UserID,
-				WaktuBuka:            row.WaktuBuka,
-				WaktuTutup:           row.WaktuTutup,
-				ModalAwal:            row.ModalAwal,
-				TotalPenjualanSistem: row.TotalPenjualanSistem,
-				StatusSesi:           row.StatusSesi,
+			uid := strings.TrimSpace(row.UserID)
+			branchLow := strings.ToLower(strings.TrimSpace(row.KodeCabang))
+
+			type methodAgg struct {
+				txSet map[string]struct{}
+				total float64
 			}
-			cashSales, nonCashSales, cashIn, cashOut, breakdown, flows := r.computeShiftFinancialsWithFlowsTx(ctx, tx, cs)
+			aggByMethod := make(map[string]*methodAgg)
+			var cashSales, nonCashSales float64
+
+			for _, pr := range payByCashier[uid] {
+				if branchLow != "" && pr.branch != branchLow {
+					continue
+				}
+				if pr.txTime.Before(row.WaktuBuka) {
+					continue
+				}
+				if row.WaktuTutup != nil && pr.txTime.After(*row.WaktuTutup) {
+					continue
+				}
+				ma, ok := aggByMethod[pr.method]
+				if !ok {
+					ma = &methodAgg{txSet: make(map[string]struct{})}
+					aggByMethod[pr.method] = ma
+				}
+				ma.txSet[pr.txCode] = struct{}{}
+				ma.total += pr.amount
+				if pr.method == domain.PaymentMethodCash {
+					cashSales += pr.amount
+				} else {
+					nonCashSales += pr.amount
+				}
+			}
+
+			breakdown := make([]domain.ShiftPaymentSummary, 0, len(aggByMethod))
+			for method, ma := range aggByMethod {
+				breakdown = append(breakdown, domain.ShiftPaymentSummary{
+					PaymentMethod: method,
+					TxCount:       int64(len(ma.txSet)),
+					TotalAmount:   roundCurrency(ma.total),
+				})
+			}
+			sort.Slice(breakdown, func(i, j int) bool {
+				return breakdown[i].TotalAmount > breakdown[j].TotalAmount
+			})
+
+			ref := fmt.Sprintf("SESI-%d", row.IDSesi)
+			flows := append([]domain.ShiftCashFlowRow(nil), flowsByRef[ref]...)
+			for _, lf := range legacyFlows {
+				if branchLow != "" && strings.ToLower(strings.TrimSpace(lf.KodeCabang)) != branchLow {
+					continue
+				}
+				if lf.Tanggal.Before(row.WaktuBuka) {
+					continue
+				}
+				if row.WaktuTutup != nil && lf.Tanggal.After(*row.WaktuTutup) {
+					continue
+				}
+				flows = append(flows, lf)
+			}
+
+			var cashIn, cashOut float64
+			for _, cf := range flows {
+				if strings.EqualFold(cf.JenisTransaksi, "MASUK") {
+					cashIn += cf.Jumlah
+				} else if strings.EqualFold(cf.JenisTransaksi, "KELUAR") {
+					cashOut += cf.Jumlah
+				}
+			}
+
 			if cashSales == 0 && nonCashSales == 0 && row.TotalPenjualanSistem > 0 {
 				cashSales = row.TotalPenjualanSistem
 			}
@@ -333,8 +518,15 @@ func (r *SessionRepository) ForceCloseShift(
 		return nil, fmt.Errorf("%w: alasan Force Close wajib diisi", domain.ErrInvalidInput)
 	}
 
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		locked, err := scanSession(tx.QueryRow(ctx, `SELECT `+sessionSelectColumns+` FROM public.t_sesi_kasir WHERE id_sesi = $1 FOR UPDATE`, sessionID))
+		locked, err := scanSession(tx.QueryRow(ctx, `
+SELECT `+sessionSelectColumns+`
+FROM public.t_sesi_kasir
+WHERE id_sesi = $1
+  AND ($2::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $2)
+FOR UPDATE
+`, sessionID, tenantFilter))
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return domain.ErrNotFound

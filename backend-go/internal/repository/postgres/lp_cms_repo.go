@@ -1,0 +1,592 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"syspro-pos/backend/internal/domain"
+)
+
+func defaultLPCMSConfig(tenantID *int64, slug string) domain.LPCMSConfig {
+	if strings.TrimSpace(slug) == "" {
+		slug = "wisata-quran"
+	}
+	return domain.LPCMSConfig{
+		TenantID:            tenantID,
+		Slug:                slug,
+		IsPublished:         true,
+		ThemeAccent:         "emerald",
+		HeroBadge:           "WISATA EDUKASI & PERCETAKAN AL-QUR'AN SYAAMIL",
+		HeroTitle:           "Rasakan Pengalaman Langsung Melihat Proses Pencetakan Mushaf Al-Qur'an",
+		HeroSubtitle:        "Program kunjungan edukatif untuk sekolah, pesantren, majelis taklim, instansi, dan komunitas. Pilih tanggal & sesi secara real-time, dapatkan panduan interaktif, dan nikmati penawaran khusus rombongan.",
+		HeroCTALabel:        "Pilih Tanggal & Reservasi",
+		ShowPromoSection:    true,
+		PromoSectionTitle:   "Promo Spesial & Penawaran Aktif",
+		PromoSectionSubtitle: "Nikmati promo BOGO, diskon mushaf, dan penawaran khusus yang sedang berlangsung di galeri & toko resmi kami.",
+		ShowUpcomingPromos:  true,
+		ShowPackagesSection: true,
+		Stats: []domain.LPCMSStatItem{
+			{Value: "500+", Label: "Lembaga & Sekolah Berkunjung"},
+			{Value: "30–150", Label: "Peserta per Sesi Kunjungan"},
+			{Value: "3 Bus", Label: "Kapasitas Parkir Pariwisata"},
+			{Value: "100%", Label: "Panduan Edukatif & Interaktif"},
+		},
+		Itinerary: []domain.LPCMSItineraryItem{
+			{Step: 1, Title: "Penyambutan & Registrasi Rombongan", Duration: "20 Menit", Description: "Check-in rombongan di lobi galeri, sambutan hangat dari tim PIC Wisata Quran, dan pengarahan keselamatan."},
+			{Step: 2, Title: "Edukasi Sejarah & Proses Mushaf", Duration: "35 Menit", Description: "Mengenal perjalanan penulisan wahyu, standar tashih Kemenag RI, serta inovasi fitur pembelajaran Al-Qur'an."},
+			{Step: 3, Title: "Tur Lini Produksi Percetakan Al-Qur'an", Duration: "45 Menit", Description: "Menyaksikan langsung proses cetak, pelipatan, penjilidan, hingga quality control mushaf dengan standar adab terbaik."},
+			{Step: 4, Title: "Zona Interaktif, Belanja Mushaf & Foto Bersama", Duration: "40 Menit", Description: "Kesempatan memilih paket mushaf, memanfaatkan promo toko/BOGO aktif, dan dokumentasi foto rombongan."},
+		},
+		Gallery:      []domain.LPCMSGalleryItem{},
+		Testimonials: []domain.LPCMSTestimonialItem{},
+		FAQs:         []domain.LPCMSFAQItem{},
+		LocationAddress:         "Jl. Babakan Sari I No. 71, Kiaracondong, Kota Bandung, Jawa Barat",
+		MapsURL:                 "https://maps.google.com/?q=Syaamil+Quran+Bandung",
+		CSWhatsApp:              "081122334455",
+		CSOperationalHours:      "Senin – Sabtu, 08:00 – 16:00 WIB",
+		MinLeadDays:             1,
+		MaxBusParkingPerDay:     3,
+		AllowSelfReschedule:     true,
+		RescheduleMinDaysBefore: 2,
+		OperationalDays:         []string{"WED", "THU"},
+		AllowVIPBooking:         true,
+		VIPAllowedDays:          []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"},
+		VIPMinParticipants:      10,
+		VIPMaxParticipants:      150,
+		VIPEarliestTime:         "08:00",
+		VIPLatestTime:           "21:00",
+		VIPDescription:          "Bebas tentukan hari (termasuk di luar hari reguler) & jam kunjungan (pagi, siang, atau malam) dengan fasilitas pendampingan khusus & pilihan paket VIP eksklusif.",
+	}
+}
+
+func (r *BackofficeRepository) GetLPCMSConfig(ctx context.Context, tenantID int64, slug string) (*domain.LPCMSConfig, error) {
+	if strings.TrimSpace(slug) == "" {
+		slug = "wisata-quran"
+	}
+	tid := tenantID
+	if tid <= 0 {
+		if f := domain.EffectiveTenantFilter(ctx); f != nil && *f > 0 {
+			tid = *f
+		} else {
+			tid = r.resolvePublicTenantID(ctx, 0)
+		}
+	}
+	var tidPtr *int64
+	if tid > 0 {
+		t := tid
+		tidPtr = &t
+	}
+
+	var cfg domain.LPCMSConfig
+	var statsRaw, itinRaw, galRaw, testiRaw, faqRaw, opDaysRaw, vipDaysRaw []byte
+	err := r.pool.QueryRow(ctx, `
+		SELECT
+			cms_id, tenant_id, slug, is_published, COALESCE(theme_accent, 'emerald'),
+			COALESCE(hero_badge, ''), COALESCE(hero_title, ''), COALESCE(hero_subtitle, ''),
+			COALESCE(hero_image_url, ''), COALESCE(hero_video_url, ''), COALESCE(hero_cta_label, ''),
+			COALESCE(stats_json, '[]'::jsonb),
+			COALESCE(show_promo_section, true), COALESCE(promo_section_title, ''), COALESCE(promo_section_subtitle, ''),
+			COALESCE(show_upcoming_promos, true), COALESCE(show_packages_section, true),
+			COALESCE(itinerary_json, '[]'::jsonb), COALESCE(gallery_json, '[]'::jsonb),
+			COALESCE(testimonials_json, '[]'::jsonb), COALESCE(faq_json, '[]'::jsonb),
+			COALESCE(location_address, ''), COALESCE(maps_url, ''), COALESCE(maps_embed_url, ''),
+			COALESCE(cs_whatsapp, ''), COALESCE(cs_operational_hours, ''),
+			COALESCE(min_lead_days, 1), COALESCE(max_bus_parking_per_day, 3),
+			COALESCE(allow_self_reschedule, true), COALESCE(reschedule_min_days_before, 2),
+			COALESCE(operational_days, '["WED","THU"]'::jsonb),
+			COALESCE(allow_vip_booking, true),
+			COALESCE(vip_allowed_days, '["MON","TUE","WED","THU","FRI","SAT","SUN"]'::jsonb),
+			COALESCE(vip_min_participants, 10),
+			COALESCE(vip_max_participants, 150),
+			COALESCE(vip_earliest_time, '08:00'),
+			COALESCE(vip_latest_time, '21:00'),
+			COALESCE(vip_description, ''),
+			COALESCE(updated_by, ''), updated_at
+		FROM public.t_lp_cms_config
+		WHERE slug = $1 AND ($2 <= 0 OR tenant_id = $2 OR tenant_id IS NULL)
+		ORDER BY CASE WHEN tenant_id = $2 THEN 0 ELSE 1 END, cms_id ASC
+		LIMIT 1
+	`, slug, tid).Scan(
+		&cfg.CMSID, &cfg.TenantID, &cfg.Slug, &cfg.IsPublished, &cfg.ThemeAccent,
+		&cfg.HeroBadge, &cfg.HeroTitle, &cfg.HeroSubtitle,
+		&cfg.HeroImageURL, &cfg.HeroVideoURL, &cfg.HeroCTALabel,
+		&statsRaw,
+		&cfg.ShowPromoSection, &cfg.PromoSectionTitle, &cfg.PromoSectionSubtitle,
+		&cfg.ShowUpcomingPromos, &cfg.ShowPackagesSection,
+		&itinRaw, &galRaw, &testiRaw, &faqRaw,
+		&cfg.LocationAddress, &cfg.MapsURL, &cfg.MapsEmbedURL,
+		&cfg.CSWhatsApp, &cfg.CSOperationalHours,
+		&cfg.MinLeadDays, &cfg.MaxBusParkingPerDay,
+		&cfg.AllowSelfReschedule, &cfg.RescheduleMinDaysBefore,
+		&opDaysRaw, &cfg.AllowVIPBooking, &vipDaysRaw,
+		&cfg.VIPMinParticipants, &cfg.VIPMaxParticipants,
+		&cfg.VIPEarliestTime, &cfg.VIPLatestTime, &cfg.VIPDescription,
+		&cfg.UpdatedBy, &cfg.UpdatedAt,
+	)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			def := defaultLPCMSConfig(tidPtr, slug)
+			return &def, nil
+		}
+		return nil, fmt.Errorf("get lp cms config: %w", err)
+	}
+	_ = json.Unmarshal(statsRaw, &cfg.Stats)
+	_ = json.Unmarshal(itinRaw, &cfg.Itinerary)
+	_ = json.Unmarshal(galRaw, &cfg.Gallery)
+	_ = json.Unmarshal(testiRaw, &cfg.Testimonials)
+	_ = json.Unmarshal(faqRaw, &cfg.FAQs)
+	_ = json.Unmarshal(opDaysRaw, &cfg.OperationalDays)
+	_ = json.Unmarshal(vipDaysRaw, &cfg.VIPAllowedDays)
+	if len(cfg.OperationalDays) == 0 {
+		cfg.OperationalDays = []string{"WED", "THU"}
+	}
+	if len(cfg.VIPAllowedDays) == 0 {
+		cfg.VIPAllowedDays = []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+	}
+	if cfg.Stats == nil {
+		cfg.Stats = []domain.LPCMSStatItem{}
+	}
+	if cfg.Itinerary == nil {
+		cfg.Itinerary = []domain.LPCMSItineraryItem{}
+	}
+	if cfg.Gallery == nil {
+		cfg.Gallery = []domain.LPCMSGalleryItem{}
+	}
+	if cfg.Testimonials == nil {
+		cfg.Testimonials = []domain.LPCMSTestimonialItem{}
+	}
+	if cfg.FAQs == nil {
+		cfg.FAQs = []domain.LPCMSFAQItem{}
+	}
+	return &cfg, nil
+}
+
+func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug string, in domain.LPCMSConfigUpsertInput, actor string) (*domain.LPCMSConfig, error) {
+	if strings.TrimSpace(slug) == "" {
+		slug = strings.TrimSpace(in.Slug)
+	}
+	if slug == "" {
+		slug = "wisata-quran"
+	}
+	tid := int64(0)
+	if wTid := domain.EffectiveTenantWriteID(ctx); wTid != nil && *wTid > 0 {
+		tid = *wTid
+	} else {
+		tid = r.resolvePublicTenantID(ctx, 0)
+	}
+	var tidVal any
+	if tid > 0 {
+		tidVal = tid
+	}
+
+	accent := strings.ToLower(strings.TrimSpace(in.ThemeAccent))
+	switch accent {
+	case "emerald", "indigo", "amber", "teal", "blue":
+	default:
+		accent = "emerald"
+	}
+
+	isPublished := true
+	if in.IsPublished != nil {
+		isPublished = *in.IsPublished
+	}
+	showPromo := true
+	if in.ShowPromoSection != nil {
+		showPromo = *in.ShowPromoSection
+	}
+	showUpcoming := true
+	if in.ShowUpcomingPromos != nil {
+		showUpcoming = *in.ShowUpcomingPromos
+	}
+	showPackages := true
+	if in.ShowPackagesSection != nil {
+		showPackages = *in.ShowPackagesSection
+	}
+	allowResched := true
+	if in.AllowSelfReschedule != nil {
+		allowResched = *in.AllowSelfReschedule
+	}
+	minLead := in.MinLeadDays
+	if minLead < 0 {
+		minLead = 0
+	}
+	maxBus := in.MaxBusParkingPerDay
+	if maxBus <= 0 {
+		maxBus = 3
+	}
+	reschedMinDays := in.RescheduleMinDaysBefore
+	if reschedMinDays < 0 {
+		reschedMinDays = 0
+	}
+	opDays := normalizeActiveDays(in.OperationalDays)
+	if len(in.OperationalDays) == 0 {
+		opDays = []string{"WED", "THU"}
+	}
+	opDaysJSON, _ := json.Marshal(opDays)
+
+	allowVIP := true
+	if in.AllowVIPBooking != nil {
+		allowVIP = *in.AllowVIPBooking
+	}
+	vipDays := normalizeActiveDays(in.VIPAllowedDays)
+	vipDaysJSON, _ := json.Marshal(vipDays)
+	vipMinP := in.VIPMinParticipants
+	if vipMinP <= 0 {
+		vipMinP = 10
+	}
+	vipMaxP := in.VIPMaxParticipants
+	if vipMaxP < vipMinP {
+		vipMaxP = 150
+	}
+	vipEarliest := strings.TrimSpace(in.VIPEarliestTime)
+	if vipEarliest == "" {
+		vipEarliest = "08:00"
+	}
+	vipLatest := strings.TrimSpace(in.VIPLatestTime)
+	if vipLatest == "" {
+		vipLatest = "21:00"
+	}
+	vipDesc := strings.TrimSpace(in.VIPDescription)
+
+	statsJSON, _ := json.Marshal(in.Stats)
+	if in.Stats == nil {
+		statsJSON = []byte("[]")
+	}
+	itinJSON, _ := json.Marshal(in.Itinerary)
+	if in.Itinerary == nil {
+		itinJSON = []byte("[]")
+	}
+	galJSON, _ := json.Marshal(in.Gallery)
+	if in.Gallery == nil {
+		galJSON = []byte("[]")
+	}
+	testiJSON, _ := json.Marshal(in.Testimonials)
+	if in.Testimonials == nil {
+		testiJSON = []byte("[]")
+	}
+	faqJSON, _ := json.Marshal(in.FAQs)
+	if in.FAQs == nil {
+		faqJSON = []byte("[]")
+	}
+
+	// Update existing row for tenant+slug or insert new
+	var existingID int64
+	_ = r.pool.QueryRow(ctx, `
+		SELECT cms_id FROM public.t_lp_cms_config
+		WHERE COALESCE(tenant_id, 0) = COALESCE($1::bigint, 0) AND slug = $2
+		LIMIT 1
+	`, tidVal, slug).Scan(&existingID)
+
+	if existingID > 0 {
+		if _, err := r.pool.Exec(ctx, `
+			UPDATE public.t_lp_cms_config
+			SET is_published = $2,
+			    theme_accent = $3,
+			    hero_badge = $4,
+			    hero_title = $5,
+			    hero_subtitle = $6,
+			    hero_image_url = NULLIF($7, ''),
+			    hero_video_url = NULLIF($8, ''),
+			    hero_cta_label = $9,
+			    stats_json = $10::jsonb,
+			    show_promo_section = $11,
+			    promo_section_title = $12,
+			    promo_section_subtitle = $13,
+			    show_upcoming_promos = $14,
+			    show_packages_section = $15,
+			    itinerary_json = $16::jsonb,
+			    gallery_json = $17::jsonb,
+			    testimonials_json = $18::jsonb,
+			    faq_json = $19::jsonb,
+			    location_address = $20,
+			    maps_url = $21,
+			    maps_embed_url = NULLIF($22, ''),
+			    cs_whatsapp = $23,
+			    cs_operational_hours = $24,
+			    min_lead_days = $25,
+			    max_bus_parking_per_day = $26,
+			    allow_self_reschedule = $27,
+			    reschedule_min_days_before = $28,
+			    operational_days = $29::jsonb,
+			    allow_vip_booking = $30,
+			    vip_allowed_days = $31::jsonb,
+			    vip_min_participants = $32,
+			    vip_max_participants = $33,
+			    vip_earliest_time = $34,
+			    vip_latest_time = $35,
+			    vip_description = $36,
+			    updated_by = $37,
+			    updated_at = NOW()
+			WHERE cms_id = $1
+		`, existingID, isPublished, accent,
+			truncateString(strings.TrimSpace(in.HeroBadge), 120),
+			truncateString(strings.TrimSpace(in.HeroTitle), 220),
+			strings.TrimSpace(in.HeroSubtitle),
+			strings.TrimSpace(in.HeroImageURL),
+			strings.TrimSpace(in.HeroVideoURL),
+			truncateString(strings.TrimSpace(in.HeroCTALabel), 80),
+			string(statsJSON),
+			showPromo,
+			truncateString(strings.TrimSpace(in.PromoSectionTitle), 180),
+			strings.TrimSpace(in.PromoSectionSubtitle),
+			showUpcoming, showPackages,
+			string(itinJSON), string(galJSON), string(testiJSON), string(faqJSON),
+			strings.TrimSpace(in.LocationAddress),
+			strings.TrimSpace(in.MapsURL),
+			strings.TrimSpace(in.MapsEmbedURL),
+			truncateString(strings.TrimSpace(in.CSWhatsApp), 40),
+			truncateString(strings.TrimSpace(in.CSOperationalHours), 140),
+			minLead, maxBus, allowResched, reschedMinDays,
+			string(opDaysJSON), allowVIP, string(vipDaysJSON),
+			vipMinP, vipMaxP, truncateString(vipEarliest, 10), truncateString(vipLatest, 10), vipDesc,
+			truncateString(actor, 80),
+		); err != nil {
+			return nil, fmt.Errorf("update lp cms config: %w", err)
+		}
+	} else {
+		if _, err := r.pool.Exec(ctx, `
+			INSERT INTO public.t_lp_cms_config (
+				tenant_id, slug, is_published, theme_accent,
+				hero_badge, hero_title, hero_subtitle, hero_image_url, hero_video_url, hero_cta_label,
+				stats_json, show_promo_section, promo_section_title, promo_section_subtitle,
+				show_upcoming_promos, show_packages_section,
+				itinerary_json, gallery_json, testimonials_json, faq_json,
+				location_address, maps_url, maps_embed_url, cs_whatsapp, cs_operational_hours,
+				min_lead_days, max_bus_parking_per_day, allow_self_reschedule, reschedule_min_days_before,
+				operational_days, allow_vip_booking, vip_allowed_days,
+				vip_min_participants, vip_max_participants, vip_earliest_time, vip_latest_time, vip_description,
+				updated_by, updated_at
+			)
+			VALUES (
+				$1, $2, $3, $4,
+				$5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), $10,
+				$11::jsonb, $12, $13, $14,
+				$15, $16,
+				$17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb,
+				$21, $22, NULLIF($23, ''), $24, $25,
+				$26, $27, $28, $29,
+				$30::jsonb, $31, $32::jsonb,
+				$33, $34, $35, $36, $37,
+				$38, NOW()
+			)
+		`, tidVal, slug, isPublished, accent,
+			truncateString(strings.TrimSpace(in.HeroBadge), 120),
+			truncateString(strings.TrimSpace(in.HeroTitle), 220),
+			strings.TrimSpace(in.HeroSubtitle),
+			strings.TrimSpace(in.HeroImageURL),
+			strings.TrimSpace(in.HeroVideoURL),
+			truncateString(strings.TrimSpace(in.HeroCTALabel), 80),
+			string(statsJSON),
+			showPromo,
+			truncateString(strings.TrimSpace(in.PromoSectionTitle), 180),
+			strings.TrimSpace(in.PromoSectionSubtitle),
+			showUpcoming, showPackages,
+			string(itinJSON), string(galJSON), string(testiJSON), string(faqJSON),
+			strings.TrimSpace(in.LocationAddress),
+			strings.TrimSpace(in.MapsURL),
+			strings.TrimSpace(in.MapsEmbedURL),
+			truncateString(strings.TrimSpace(in.CSWhatsApp), 40),
+			truncateString(strings.TrimSpace(in.CSOperationalHours), 140),
+			minLead, maxBus, allowResched, reschedMinDays,
+			string(opDaysJSON), allowVIP, string(vipDaysJSON),
+			vipMinP, vipMaxP, truncateString(vipEarliest, 10), truncateString(vipLatest, 10), vipDesc,
+			truncateString(actor, 80),
+		); err != nil {
+			return nil, fmt.Errorf("insert lp cms config: %w", err)
+		}
+	}
+
+	return r.GetLPCMSConfig(ctx, tid, slug)
+}
+
+func formatPromoBenefitSummary(benefitType, discountType string, discPct, discFixed, cashback, drVal float64, bogoName, discCode string) string {
+	bt := strings.ToLower(strings.TrimSpace(benefitType))
+	dt := strings.ToLower(strings.TrimSpace(discountType))
+	switch {
+	case bt == "bogo" || dt == "buy_x_get_y":
+		if strings.TrimSpace(bogoName) != "" {
+			return fmt.Sprintf("BOGO — Gratis %s", strings.TrimSpace(bogoName))
+		}
+		return "BOGO (Beli 1 Gratis 1 / Bonus Produk)"
+	case bt == "cashback" && cashback > 0:
+		return fmt.Sprintf("Cashback Rp %s", formatRupiahInt(cashback))
+	case bt == "voucher":
+		if strings.TrimSpace(discCode) != "" {
+			return fmt.Sprintf("Voucher Kode: %s", strings.TrimSpace(discCode))
+		}
+		if discFixed > 0 {
+			return fmt.Sprintf("Voucher Rp %s", formatRupiahInt(discFixed))
+		}
+		return "Voucher Promo Spesial"
+	case bt == "free_shipping":
+		return "Gratis Ongkir / Layanan Antar"
+	case discPct > 0:
+		return fmt.Sprintf("Diskon %.0f%%", discPct)
+	case discFixed > 0:
+		return fmt.Sprintf("Potongan Rp %s", formatRupiahInt(discFixed))
+	case dt == "percentage" && drVal > 0:
+		return fmt.Sprintf("Diskon %.0f%%", drVal)
+	case dt == "fixed" && drVal > 0:
+		return fmt.Sprintf("Potongan Rp %s", formatRupiahInt(drVal))
+	default:
+		return "Penawaran Khusus Galeri & Toko"
+	}
+}
+
+// ListPublicPromotions returns ONLY opt-in published, active, non-employee promotions for the Public LP.
+func (r *BackofficeRepository) ListPublicPromotions(ctx context.Context, includeUpcoming bool) ([]domain.PublicPromoHighlight, error) {
+	todayWIB := time.Now().In(wibLocation).Format("2006-01-02")
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			p.promotion_id,
+			COALESCE(p.promotion_name, ''),
+			COALESCE(pt.promotion_type_name, 'Promo Produk'),
+			COALESCE(pb.benefit_type, 'discount'),
+			COALESCE(dr.discount_type, ''),
+			COALESCE(pb.discount_percentage, 0)::float8,
+			COALESCE(pb.discount_fixed_amount, 0)::float8,
+			COALESCE(pb.cashback_amount, 0)::float8,
+			COALESCE(dr.discount_value, 0)::float8,
+			COALESCE(bp.nama_produk, ''),
+			COALESCE(dr.discount_code, ''),
+			COALESCE(pb.min_purchase_amount, 0)::float8,
+			COALESCE(NULLIF(BTRIM(p.public_badge), ''), UPPER(COALESCE(pb.benefit_type, 'PROMO'))),
+			COALESCE(NULLIF(BTRIM(p.public_summary), ''), COALESCE(p.description, '')),
+			COALESCE(p.public_banner_url, ''),
+			COALESCE(NULLIF(BTRIM(p.public_cta_label), ''), 'Berlaku Saat Berkunjung'),
+			COALESCE(TO_CHAR(p.start_date, 'YYYY-MM-DD'), ''),
+			COALESCE(TO_CHAR(p.end_date, 'YYYY-MM-DD'), ''),
+			COALESCE(p.active_days, '["MON","TUE","WED","THU","FRI","SAT","SUN"]'::jsonb),
+			COALESCE(TO_CHAR(p.start_time, 'HH24:MI'), ''),
+			COALESCE(TO_CHAR(p.end_time, 'HH24:MI'), '')
+		FROM public.t_promotion p
+		LEFT JOIN public.t_promotion_type pt ON pt.promotion_type_id = p.promotion_type_id
+		LEFT JOIN LATERAL (
+			SELECT * FROM public.t_promotion_benefits b WHERE b.promotion_id = p.promotion_id ORDER BY b.benefit_id ASC LIMIT 1
+		) pb ON true
+		LEFT JOIN public.t_discount_rules dr ON dr.discount_id = pb.discount_id
+		LEFT JOIN public.t_produk bp ON bp.kode_produk = pb.bogo_product_id
+		WHERE COALESCE(p.is_deleted, false) = false
+		  AND COALESCE(p.is_active, false) = true
+		  AND COALESCE(p.is_public_published, false) = true
+		  AND COALESCE(dr.is_employee_only, false) = false
+		  AND LOWER(COALESCE(dr.customer_group, 'all')) <> 'employee'
+		  AND (p.end_date IS NULL OR p.end_date >= $1::date)
+		  AND ($2::boolean = true OR p.start_date <= $1::date)
+		ORDER BY CASE WHEN p.start_date <= $1::date THEN 0 ELSE 1 END, p.start_date ASC, p.promotion_id DESC
+		LIMIT 30
+	`, todayWIB, includeUpcoming)
+	if err != nil {
+		return nil, fmt.Errorf("list public promotions: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.PublicPromoHighlight, 0)
+	for rows.Next() {
+		var it domain.PublicPromoHighlight
+		var discType string
+		var discPct, discFixed, cashback, drVal float64
+		var activeDaysRaw []byte
+		if err := rows.Scan(
+			&it.PromotionID, &it.PromotionName, &it.PromotionTypeName,
+			&it.BenefitType, &discType, &discPct, &discFixed, &cashback, &drVal,
+			&it.BogoProductName, &it.DiscountCode, &it.MinPurchaseAmount,
+			&it.PublicBadge, &it.PublicSummary, &it.PublicBannerURL, &it.PublicCTALabel,
+			&it.StartDate, &it.EndDate, &activeDaysRaw, &it.StartTime, &it.EndTime,
+		); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(activeDaysRaw, &it.ActiveDays)
+		if len(it.ActiveDays) == 0 {
+			it.ActiveDays = []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+		}
+		it.IsEvergreen = it.EndDate == ""
+		it.IsUpcoming = it.StartDate > todayWIB
+		it.IsActiveToday = it.StartDate <= todayWIB && (it.EndDate == "" || it.EndDate >= todayWIB)
+		it.BenefitSummary = formatPromoBenefitSummary(it.BenefitType, discType, discPct, discFixed, cashback, drVal, it.BogoProductName, it.DiscountCode)
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// ListPromoCalendarItems loads all non-deleted promotions overlapping [dateFrom..dateTo] for the Backoffice Unified Calendar.
+func (r *BackofficeRepository) ListPromoCalendarItems(ctx context.Context, dateFrom, dateTo string) ([]domain.PromoCalendarItem, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			p.promotion_id,
+			COALESCE(p.promotion_name, ''),
+			COALESCE(pt.promotion_type_name, 'Promo Produk'),
+			COALESCE(pb.benefit_type, 'discount'),
+			COALESCE(dr.discount_type, ''),
+			COALESCE(pb.discount_percentage, 0)::float8,
+			COALESCE(pb.discount_fixed_amount, 0)::float8,
+			COALESCE(pb.cashback_amount, 0)::float8,
+			COALESCE(dr.discount_value, 0)::float8,
+			COALESCE(bp.nama_produk, ''),
+			COALESCE(dr.discount_code, ''),
+			COALESCE(TO_CHAR(p.start_date, 'YYYY-MM-DD'), ''),
+			COALESCE(TO_CHAR(p.end_date, 'YYYY-MM-DD'), ''),
+			COALESCE(p.active_days, '["MON","TUE","WED","THU","FRI","SAT","SUN"]'::jsonb),
+			COALESCE(TO_CHAR(p.start_time, 'HH24:MI'), ''),
+			COALESCE(TO_CHAR(p.end_time, 'HH24:MI'), ''),
+			COALESCE(p.is_active, false),
+			COALESCE(p.is_public_published, false),
+			(COALESCE(dr.is_employee_only, false) OR LOWER(COALESCE(dr.customer_group, 'all')) = 'employee'),
+			COALESCE(p.public_badge, ''),
+			COALESCE((
+				SELECT ARRAY_AGG(DISTINCT COALESCE(NULLIF(BTRIM(ep.event_code), ''), e.kode_event))
+				FROM public.t_event_promotion ep
+				LEFT JOIN public.t_event e ON e.event_id = ep.event_id
+				WHERE ep.promotion_id = p.promotion_id
+				  AND COALESCE(NULLIF(BTRIM(ep.event_code), ''), e.kode_event) IS NOT NULL
+			), ARRAY[]::varchar[])
+		FROM public.t_promotion p
+		LEFT JOIN public.t_promotion_type pt ON pt.promotion_type_id = p.promotion_type_id
+		LEFT JOIN LATERAL (
+			SELECT * FROM public.t_promotion_benefits b WHERE b.promotion_id = p.promotion_id ORDER BY b.benefit_id ASC LIMIT 1
+		) pb ON true
+		LEFT JOIN public.t_discount_rules dr ON dr.discount_id = pb.discount_id
+		LEFT JOIN public.t_produk bp ON bp.kode_produk = pb.bogo_product_id
+		WHERE COALESCE(p.is_deleted, false) = false
+		  AND ($1 = '' OR p.end_date IS NULL OR p.end_date >= NULLIF($1, '')::date)
+		  AND ($2 = '' OR p.start_date <= NULLIF($2, '')::date)
+		ORDER BY p.is_active DESC, p.start_date ASC, p.promotion_id DESC
+		LIMIT 150
+	`, strings.TrimSpace(dateFrom), strings.TrimSpace(dateTo))
+	if err != nil {
+		return nil, fmt.Errorf("list promo calendar items: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]domain.PromoCalendarItem, 0)
+	for rows.Next() {
+		var it domain.PromoCalendarItem
+		var discType, bogoName string
+		var discPct, discFixed, cashback, drVal float64
+		var activeDaysRaw []byte
+		if err := rows.Scan(
+			&it.PromotionID, &it.PromotionName, &it.PromotionTypeName,
+			&it.BenefitType, &discType, &discPct, &discFixed, &cashback, &drVal,
+			&bogoName, &it.DiscountCode,
+			&it.StartDate, &it.EndDate, &activeDaysRaw, &it.StartTime, &it.EndTime,
+			&it.IsActive, &it.IsPublicPublished, &it.IsEmployeeOnly, &it.PublicBadge,
+			&it.EventCodes,
+		); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(activeDaysRaw, &it.ActiveDays)
+		if len(it.ActiveDays) == 0 {
+			it.ActiveDays = []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+		}
+		it.IsEvergreen = it.EndDate == ""
+		it.BenefitSummary = formatPromoBenefitSummary(it.BenefitType, discType, discPct, discFixed, cashback, drVal, bogoName, it.DiscountCode)
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}

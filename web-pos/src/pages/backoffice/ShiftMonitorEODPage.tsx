@@ -18,14 +18,23 @@ import { APIError } from '../../lib/api';
 import { backofficeApi, type ShiftMonitorRow } from '../../lib/backofficeApi';
 import { formatCurrency, formatDateTime } from '../../lib/format';
 import { printClosingReceipt } from '../../lib/printBridge';
+import { resolveDocumentLetterhead, type PrintableDocument } from '../../lib/documentPrintStandard';
+import { PrintDocumentViewer } from '../../components/common/PrintDocumentViewer';
 import { useAuthStore } from '../../store/authStore';
+import { useBrandingStore } from '../../store/brandingStore';
 
 const todayWIB = () => {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    const now = new Date(Date.now() + 7 * 3600 * 1000);
+    return now.toISOString().slice(0, 10);
+  }
 };
 
 function payLabel(m: string): string {
@@ -50,7 +59,9 @@ function payLabel(m: string): string {
 export function ShiftMonitorEODPage() {
   const user = useAuthStore((s) => s.user);
   const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
+  const branding = useBrandingStore((s) => s.branding);
   const isAdminOrDev = Boolean(isSuperAdmin || user?.role_id === 1 || user?.role_id === 99);
+  const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
 
   const [tab, setTab] = useState<'monitor' | 'eod'>('monitor');
   const [tglAwal, setTglAwal] = useState(todayWIB());
@@ -72,6 +83,13 @@ export function ShiftMonitorEODPage() {
   const [fcReason, setFcReason] = useState('');
   const [fcSubmitting, setFcSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const orgQ = useQuery({
+    queryKey: ['bo-org-hierarchy'],
+    queryFn: () => backofficeApi.orgHierarchy(),
+    staleTime: 120_000,
+    enabled: isAdminOrDev,
+  });
 
   const outletsQ = useQuery({
     queryKey: ['bo-shift-outlets'],
@@ -217,6 +235,63 @@ export function ShiftMonitorEODPage() {
 
   const mon = monitorQ.data;
   const eod = eodPreviewQ.data;
+
+  const handlePrintEODDocument = () => {
+    if (!eod) return;
+    const letterhead = resolveDocumentLetterhead(orgQ.data, branding, {
+      outletCode: eod.kode_cabang,
+    });
+    const doc: PrintableDocument = {
+      id: `eod-${eod.kode_cabang}-${eod.business_date}`,
+      title: 'BERITA ACARA KONSOLIDASI SHIFT & EOD OUTLET',
+      subtitle: `Rekapitulasi Shift Kasir, Safe Drop, Rekonsiliasi Non-Tunai & Setoran Brankas`,
+      docNumber: eod.existing_eod ? `EOD-${eod.existing_eod.eod_id}/${eod.kode_cabang}` : `DRAFT-EOD/${eod.kode_cabang}`,
+      docDate: eod.business_date,
+      statusBadge: eod.is_locked ? 'TERKUNCI (LOCKED)' : 'PREVIEW / BELUM DIKUNCI',
+      letterhead,
+      meta: [
+        { label: 'Outlet / Lokasi', value: eod.kode_cabang },
+        { label: 'Tanggal Bisnis (WIB)', value: eod.business_date },
+        { label: 'Jumlah Shift', value: `${eod.closed_shift_count} Tutup / ${eod.open_shift_count} Aktif` },
+        { label: 'Dikunci Oleh', value: eod.existing_eod?.closed_by || user?.user_name || '-' },
+      ],
+      columns: [
+        { key: 'sesi', label: 'Sesi', width: '9%' },
+        { key: 'kasir', label: 'Kasir & Jam Shift', width: '23%' },
+        { key: 'modal', label: 'Modal Awal', align: 'right', width: '11%' },
+        { key: 'tunai', label: 'Tunai', align: 'right', width: '11%' },
+        { key: 'nontunai', label: 'Non-Tunai', align: 'right', width: '11%' },
+        { key: 'safedrop', label: 'Safe Drop', align: 'right', width: '11%' },
+        { key: 'setor', label: 'Setor Brankas', align: 'right', width: '12%' },
+        { key: 'selisih', label: 'Selisih Kas', align: 'right', width: '12%' },
+      ],
+      rows: eod.shifts.map((s) => ({
+        sesi: `#${s.id_sesi} (${s.status_sesi})`,
+        kasir: `${s.cashier_name} (${formatDateTime(s.waktu_buka)})`,
+        modal: formatCurrency(s.modal_awal),
+        tunai: formatCurrency(s.cash_sales_total),
+        nontunai: formatCurrency(s.non_cash_total),
+        safedrop: formatCurrency(s.safe_drop_total),
+        setor: formatCurrency(s.cash_to_deposit),
+        selisih: formatCurrency(s.selisih),
+      })),
+      totals: [
+        { label: 'Total Omzet Harian (Tunai + Non-Tunai)', value: formatCurrency(eod.total_gross_sales), bold: true },
+        { label: 'Total Penjualan Tunai', value: formatCurrency(eod.total_cash_sales) },
+        { label: 'Total Penjualan Non-Tunai (QRIS/EDC/Transfer)', value: formatCurrency(eod.total_non_cash_sales) },
+        { label: 'Total Safe Drop + Setoran Brankas', value: formatCurrency(eod.total_safe_drop + eod.total_cash_to_deposit), bold: true },
+        { label: 'Modal Tinggalan Laci (Shift Berikutnya)', value: formatCurrency(eod.total_retained_float) },
+        { label: 'Total Selisih Kas / Non-Tunai', value: `${formatCurrency(eod.total_cash_variance)} / ${formatCurrency(eod.total_non_cash_variance)}` },
+      ],
+      signatures: [
+        { role: 'Kepala Toko / Supervisor', name: eod.existing_eod?.closed_by || user?.user_name || '' },
+        { role: 'Kasir / Penyetor', name: '' },
+        { role: 'Finance / Penerima Brankas', name: '' },
+      ],
+      footerNote: eod.existing_eod?.notes || 'Dokumen resmi konsolidasi End of Day (EOD) SYSPro POS.',
+    };
+    setPrintDocs([doc]);
+  };
 
   return (
     <div className="space-y-5">
@@ -520,6 +595,16 @@ export function ShiftMonitorEODPage() {
               <RefreshCw className={`h-3.5 w-3.5 ${eodPreviewQ.isFetching ? 'animate-spin' : ''}`} />
               Hitung Ulang EOD
             </button>
+            {eod && (
+              <button
+                type="button"
+                onClick={handlePrintEODDocument}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-3.5 py-2 font-bold"
+              >
+                <Printer className="h-3.5 w-3.5 text-emerald-600" />
+                Cetak Berita Acara EOD (A4)
+              </button>
+            )}
           </div>
 
           {eod && (
@@ -710,9 +795,23 @@ export function ShiftMonitorEODPage() {
                 </div>
               )}
 
+              {(detailRow.opening_denominations?.length ?? 0) > 0 && (
+                <div className="rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-3 space-y-1">
+                  <div className="font-bold text-[10px] uppercase text-emerald-700 dark:text-emerald-400">
+                    Rincian Pecahan Modal Awal (Buka Shift)
+                  </div>
+                  {detailRow.opening_denominations?.map((d) => (
+                    <div key={d.denom} className="flex justify-between">
+                      <span>{formatCurrency(d.denom)} × {d.qty}</span>
+                      <span className="font-semibold">{formatCurrency(d.subtotal)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {(detailRow.closing_denominations?.length ?? 0) > 0 && (
                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1">
-                  <div className="font-bold text-[10px] uppercase text-slate-400">Rincian Pecahan Fisik</div>
+                  <div className="font-bold text-[10px] uppercase text-slate-400">Rincian Pecahan Fisik (Tutup Shift)</div>
                   {detailRow.closing_denominations?.map((d) => (
                     <div key={d.denom} className="flex justify-between">
                       <span>{formatCurrency(d.denom)} × {d.qty}</span>
@@ -822,6 +921,14 @@ export function ShiftMonitorEODPage() {
             </div>
           </div>
         </div>
+      )}
+      {printDocs && (
+        <PrintDocumentViewer
+          open={Boolean(printDocs)}
+          documents={printDocs}
+          defaultPaper="A4_LANDSCAPE"
+          onClose={() => setPrintDocs(null)}
+        />
       )}
     </div>
   );

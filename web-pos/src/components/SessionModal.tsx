@@ -27,6 +27,7 @@ import { useAuthStore } from '../store/authStore';
 import type {
   CashierSession,
   CloseSessionResult,
+  LastClosedShiftInfo,
   NonCashReconciliationItem,
   ShiftDenomination,
 } from '../types/pos';
@@ -83,10 +84,24 @@ function extractGuardDetails(err: unknown): ShiftGuardDetails | null {
   return nested;
 }
 
+function formatShiftDuration(waktuBuka?: string | null): string {
+  if (!waktuBuka) return '';
+  const openedMs = new Date(waktuBuka).getTime();
+  if (!Number.isFinite(openedMs)) return '';
+  const diffMin = Math.max(0, Math.floor((Date.now() - openedMs) / 60000));
+  const hrs = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  if (hrs <= 0) return `${mins}m`;
+  return `${hrs}j ${mins}m`;
+}
+
 interface SessionModalProps {
   mode: 'open' | 'close' | 'cashflow';
   kodeCabang: string;
   activeSession: CashierSession | null;
+  suggestedOpeningFloat?: number;
+  lastClosedShift?: LastClosedShiftInfo | null;
+  todayEODLocked?: boolean;
   required?: boolean;
   onSuccess: () => void;
   onClose: () => void;
@@ -96,6 +111,9 @@ export function SessionModal({
   mode,
   kodeCabang,
   activeSession,
+  suggestedOpeningFloat,
+  lastClosedShift,
+  todayEODLocked = false,
   required = false,
   onSuccess,
   onClose,
@@ -113,9 +131,29 @@ export function SessionModal({
   );
 
   const [activeTab, setActiveTab] = useState<'open' | 'close' | 'cashflow'>(mode);
-  const [amount, setAmount] = useState(mode === 'open' ? '500000' : '');
+  const initialOpenAmount =
+    typeof suggestedOpeningFloat === 'number' && suggestedOpeningFloat > 0
+      ? String(Math.round(suggestedOpeningFloat))
+      : '500000';
+  const [amount, setAmount] = useState(mode === 'open' ? initialOpenAmount : '');
   const [showDenomCalc, setShowDenomCalc] = useState(false);
   const [denomCounts, setDenomCounts] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    setActiveTab(mode);
+    setError(null);
+    setVarianceApprovalPrompt(null);
+    setDenomCounts({});
+    if (mode === 'open') {
+      const nextFloat =
+        typeof suggestedOpeningFloat === 'number' && suggestedOpeningFloat > 0
+          ? String(Math.round(suggestedOpeningFloat))
+          : '500000';
+      setAmount(nextFloat);
+    } else if (mode === 'close') {
+      setAmount('');
+    }
+  }, [mode, suggestedOpeningFloat]);
 
   // Paket 1 + Paket 2 Closing state
   const [retainedFloat, setRetainedFloat] = useState('0');
@@ -170,6 +208,11 @@ export function SessionModal({
   );
 
   useEffect(() => {
+    if (shiftSummary?.expected_cash_hidden) {
+      // Pada Blind Closing, tampilkan panel Non-Tunai terbuka agar kasir tetap mengisi total batch EDC/QRIS
+      setShowNonCashRecon(true);
+      return;
+    }
     if (nonCashSystemRows.length > 0) {
       setShowNonCashRecon(true);
       setNonCashInputs((prev) => {
@@ -183,7 +226,7 @@ export function SessionModal({
         return next;
       });
     }
-  }, [nonCashSystemRows]);
+  }, [nonCashSystemRows, shiftSummary?.expected_cash_hidden]);
 
   const nonCashDisplayMethods = useMemo(() => {
     const set = new Set<string>();
@@ -424,6 +467,36 @@ export function SessionModal({
     setPrintStatus(res.message);
   };
 
+  const handlePrintXReport = async () => {
+    if (!activeSession || !shiftSummary || isBlindHidden) return;
+    const res = await printClosingReceipt(
+      {
+        id_sesi: activeSession.id_sesi,
+        kode_cabang: activeSession.kode_cabang,
+        cashier_user_id: activeSession.user_id,
+        cashier_user_name: `${user?.user_name || activeSession.user_id} (X-REPORT SEMENTARA)`,
+        waktu_buka: activeSession.waktu_buka,
+        waktu_tutup: new Date().toISOString(),
+        modal_awal: activeSession.modal_awal,
+        total_penjualan_sistem: activeSession.total_penjualan_sistem,
+        cash_sales_total: shiftSummary.cash_sales_total,
+        non_cash_total: shiftSummary.non_cash_total,
+        cash_in_total: shiftSummary.cash_in_total,
+        cash_out_total: shiftSummary.cash_out_total,
+        safe_drop_total: shiftSummary.safe_drop_total,
+        expected_cash: shiftSummary.expected_cash,
+        total_uang_fisik: 0,
+        selisih: 0,
+        variance_status: 'BALANCED',
+        retained_float: 0,
+        cash_to_deposit: 0,
+        payment_breakdown: shiftSummary.payment_breakdown,
+      },
+      'bridge',
+    );
+    setPrintStatus(res.message);
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[95dvh] sm:max-h-[90vh]">
@@ -445,7 +518,10 @@ export function SessionModal({
                     : 'Tutup Sesi & Rekonsiliasi Z-Report Shift'}
               </h2>
               <p className="text-xs text-slate-400">
-                Cabang / Outlet: {kodeCabang} {activeSession ? `• Sesi #${activeSession.id_sesi}` : ''}
+                Cabang / Outlet: {kodeCabang}
+                {activeSession
+                  ? ` • Sesi #${activeSession.id_sesi}${formatShiftDuration(activeSession.waktu_buka) ? ` • Aktif ${formatShiftDuration(activeSession.waktu_buka)}` : ''}`
+                  : ''}
               </p>
             </div>
           </div>
@@ -903,6 +979,42 @@ export function SessionModal({
                 </div>
               )}
 
+              {activeTab === 'open' && todayEODLocked && (
+                <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3.5 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2">
+                  <Lock className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                  <div>
+                    <div className="font-bold">EOD Harian Outlet {kodeCabang} Sudah Dikunci</div>
+                    <div className="text-[11px]">
+                      Penutupan harian (End of Day) tanggal bisnis hari ini sudah difinalisasi. Pembukaan shift baru untuk hari ini tidak diizinkan.
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'open' && lastClosedShift && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-emerald-900 dark:text-emerald-200">
+                    <div className="font-bold">
+                      Serah Terima Kas Laci (Shift #{lastClosedShift.id_sesi} • {lastClosedShift.cashier_name})
+                    </div>
+                    <div className="text-[11px] tabular-nums">
+                      Modal tinggalan laci terakhir:{' '}
+                      <strong>{formatCurrency(lastClosedShift.retained_float)}</strong>
+                      {lastClosedShift.waktu_tutup ? ` • Tutup ${formatDateTime(lastClosedShift.waktu_tutup)}` : ''}
+                    </div>
+                  </div>
+                  {lastClosedShift.retained_float > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAmount(String(Math.round(lastClosedShift.retained_float)))}
+                      className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold shrink-0"
+                    >
+                      Gunakan Nominal Ini
+                    </button>
+                  )}
+                </div>
+              )}
+
               {activeTab === 'close' && drawerLimitExceeded && (
                 <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs flex items-center justify-between gap-2">
                   <span className="text-amber-900 dark:text-amber-200 font-semibold">
@@ -1041,6 +1153,21 @@ export function SessionModal({
                       <span className="text-indigo-700 dark:text-indigo-400">{formatCurrency(expectedCashLive)}</span>
                     </div>
 
+                    {shiftSummary && (
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-dashed border-slate-200 dark:border-slate-800">
+                        <span className="text-[11px] text-slate-400">
+                          {printStatus || 'Butuh cek kas sementara sebelum tutup shift?'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handlePrintXReport()}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0"
+                        >
+                          <Printer className="h-3 w-3 text-indigo-500" /> Cetak X-Report
+                        </button>
+                      </div>
+                    )}
+
                     {liveVariance !== null && (
                       <div className="flex justify-between text-xs font-bold pt-1">
                         <span>Estimasi Selisih Kas</span>
@@ -1101,7 +1228,10 @@ export function SessionModal({
                       {denomTotal > 0 && (
                         <button
                           type="button"
-                          onClick={() => setDenomCounts({})}
+                          onClick={() => {
+                            setDenomCounts({});
+                            setAmount('');
+                          }}
                           className="text-[10px] underline text-slate-500 hover:text-rose-600"
                         >
                           Reset
@@ -1337,7 +1467,7 @@ export function SessionModal({
                 )}
                 <button
                   type="submit"
-                  disabled={loading || isBlockedByHeld || isBlockedByOffline}
+                  disabled={loading || isBlockedByHeld || isBlockedByOffline || (activeTab === 'open' && todayEODLocked)}
                   className={`flex-1 rounded-xl py-2.5 px-3 text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition ${
                     isBlockedByOffline || isBlockedByHeld
                       ? 'bg-slate-300 dark:bg-slate-800 text-slate-600 dark:text-slate-400 cursor-not-allowed border border-slate-400/50 dark:border-slate-700'

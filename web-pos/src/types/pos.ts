@@ -186,11 +186,21 @@ export interface CashierSession {
   force_close_reason?: string;
 }
 
+export interface LastClosedShiftInfo {
+  id_sesi: number;
+  cashier_name: string;
+  waktu_tutup?: string | null;
+  retained_float: number;
+}
+
 export interface ActiveSessionInfo {
   kode_cabang: string;
   use_sesi_kasir: boolean;
   must_open_session: boolean;
   has_active_session: boolean;
+  today_eod_locked?: boolean;
+  suggested_opening_float?: number;
+  last_closed_shift?: LastClosedShiftInfo | null;
   session: CashierSession | null;
 }
 

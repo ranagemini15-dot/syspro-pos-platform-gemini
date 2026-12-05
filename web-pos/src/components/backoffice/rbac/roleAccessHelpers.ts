@@ -1,7 +1,7 @@
 import { LayoutDashboard, MonitorSmartphone, ShoppingCart } from 'lucide-react';
 import type { BackofficeMenuItem } from '../../../lib/backofficeApi';
 import { extractFormKey } from '../../../lib/menuRegistry';
-import { ROLE_ID_ADMIN, ROLE_ID_DEVELOPER } from '../../../lib/roleAccess';
+import { ROLE_ID_ADMIN, ROLE_ID_CASHIER, ROLE_ID_DEVELOPER } from '../../../lib/roleAccess';
 import type { RoleAccessMode, RoleDefaultLanding } from '../../../types/pos';
 
 export interface PermState {
@@ -52,15 +52,33 @@ export const ADMIN_ONLY_FORMS = new Set([
     'frmmasteroutlet',
 ]);
 
+export const CASHIER_ALLOWED_BACKOFFICE_FORMS = new Set([
+    'frmsettinghardware',
+    'frmchangepassword',
+]);
+
 export function getMenuRoleRestriction(
-    item: Pick<BackofficeMenuItem, 'menu_url' | 'form_name'>,
+    item: Pick<BackofficeMenuItem, 'menu_id' | 'parent_id' | 'menu_url' | 'form_name' | 'web_route'>,
     targetRoleId: number,
-): 'DEV_ONLY' | 'ADMIN_ONLY' | null {
+): 'DEV_ONLY' | 'ADMIN_ONLY' | 'CASHIER_BLOCKED' | null {
     if (targetRoleId === ROLE_ID_DEVELOPER) return null;
     const fk = extractFormKey(item.menu_url, item.form_name).toLowerCase();
-    if (!fk) return null;
-    if (DEV_ONLY_FORMS.has(fk)) return 'DEV_ONLY';
-    if (targetRoleId !== ROLE_ID_ADMIN && ADMIN_ONLY_FORMS.has(fk)) return 'ADMIN_ONLY';
+    if (fk && DEV_ONLY_FORMS.has(fk)) return 'DEV_ONLY';
+    if (targetRoleId !== ROLE_ID_ADMIN && fk && ADMIN_ONLY_FORMS.has(fk)) return 'ADMIN_ONLY';
+    if (targetRoleId === ROLE_ID_CASHIER) {
+        // Folder "Pengaturan Toko & Perangkat" (menu_id = 8) tetap bisa di-toggle karena membawahi Printer & Ganti Password
+        if (!item.parent_id && !item.web_route) {
+            return item.menu_id === 8 ? null : 'CASHIER_BLOCKED';
+        }
+        if (fk && CASHIER_ALLOWED_BACKOFFICE_FORMS.has(fk)) return null;
+        if (
+            item.web_route === '/backoffice/settings/hardware' ||
+            item.web_route === '/backoffice/settings/password'
+        ) {
+            return null;
+        }
+        return 'CASHIER_BLOCKED';
+    }
     return null;
 }
 
@@ -175,6 +193,20 @@ export const ROLE_TEMPLATES: Array<{
             flags: {
                 can_view_reports: true,
                 can_issue_refund: true,
+            },
+        },
+        {
+            id: 'spv_event',
+            label: 'SPV Acara / Event',
+            role_name: 'SPV Acara / Event',
+            description: 'Khusus Backoffice — kelola Kalender Event (Wisata Quran, Kunjungan, Bazaar), konfirmasi PIC & kirim WA',
+            access_mode: 'BACKOFFICE_ONLY',
+            default_landing: 'BACKOFFICE',
+            menu_preset: 'supervisor',
+            flags: {
+                can_give_discount: true,
+                can_view_reports: true,
+                can_process_membership: true,
             },
         },
         {

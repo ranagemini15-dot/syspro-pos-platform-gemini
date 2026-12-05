@@ -37,6 +37,7 @@ type ShiftMonitorRow struct {
 	IsForceClosed         bool                        `json:"is_force_closed"`
 	ForceClosedBy         string                      `json:"force_closed_by,omitempty"`
 	ForceCloseReason      string                      `json:"force_close_reason,omitempty"`
+	OpeningDenominations  []ShiftDenomination         `json:"opening_denominations,omitempty"`
 	ClosingDenominations  []ShiftDenomination         `json:"closing_denominations,omitempty"`
 	NonCashReconciliation []NonCashReconciliationItem `json:"non_cash_reconciliation,omitempty"`
 	PaymentBreakdown      []ShiftPaymentSummary       `json:"payment_breakdown,omitempty"`

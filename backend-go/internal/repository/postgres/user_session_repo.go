@@ -85,8 +85,8 @@ $7, $8, $9, $10, $11,
 'ACTIVE', NOW(), NOW()
 )
 RETURNING
-session_id, tenant_id, user_id, user_name, role_id, role_name,
-device_id, terminal_id, computer_name, ip_address, user_agent,
+session_id::text, tenant_id, user_id, COALESCE(user_name, ''), role_id, COALESCE(role_name, ''),
+device_id, terminal_id, computer_name, COALESCE(ip_address, ''), COALESCE(user_agent, ''),
 status, login_at, last_seen_at, logout_at, revoked_by, revoke_reason
 `,
 		sid,
@@ -121,11 +121,11 @@ func (r *UserSessionRepository) FindByID(ctx context.Context, sessionID string) 
 	var out domain.UserDeviceSession
 	err := r.pool.QueryRow(ctx, `
 SELECT
-session_id, tenant_id, user_id, user_name, role_id, role_name,
-device_id, terminal_id, computer_name, ip_address, user_agent,
+session_id::text, tenant_id, user_id, COALESCE(user_name, ''), role_id, COALESCE(role_name, ''),
+device_id, terminal_id, computer_name, COALESCE(ip_address, ''), COALESCE(user_agent, ''),
 status, login_at, last_seen_at, logout_at, revoked_by, revoke_reason
 FROM public.t_user_sessions
-WHERE session_id = $1
+WHERE session_id::text = $1::text
 LIMIT 1
 `, sid).Scan(
 		&out.SessionID, &out.TenantID, &out.UserID, &out.UserName, &out.RoleID, &out.RoleName,
@@ -145,8 +145,8 @@ LIMIT 1
 func (r *UserSessionRepository) FindActiveByUserID(ctx context.Context, userID int64) ([]domain.UserDeviceSession, error) {
 	rows, err := r.pool.Query(ctx, `
 SELECT
-session_id, tenant_id, user_id, user_name, role_id, role_name,
-device_id, terminal_id, computer_name, ip_address, user_agent,
+session_id::text, tenant_id, user_id, COALESCE(user_name, ''), role_id, COALESCE(role_name, ''),
+device_id, terminal_id, computer_name, COALESCE(ip_address, ''), COALESCE(user_agent, ''),
 status, login_at, last_seen_at, logout_at, revoked_by, revoke_reason
 FROM public.t_user_sessions
 WHERE user_id = $1 AND status = 'ACTIVE'
@@ -193,7 +193,7 @@ func (r *UserSessionRepository) CheckActive(ctx context.Context, sessionID strin
 	err := r.pool.QueryRow(ctx, `
 SELECT status, COALESCE(revoke_reason, ''), COALESCE(revoked_by, '')
 FROM public.t_user_sessions
-WHERE session_id = $1
+WHERE session_id::text = $1::text
 LIMIT 1
 `, sid).Scan(&status, &reason, &revokedBy)
 	if err != nil {
@@ -235,7 +235,7 @@ func (r *UserSessionRepository) TouchHeartbeat(ctx context.Context, sessionID st
 UPDATE public.t_user_sessions
 SET last_seen_at = NOW(),
     ip_address = CASE WHEN $2 <> '' THEN $2 ELSE ip_address END
-WHERE session_id = $1 AND status = 'ACTIVE'
+WHERE session_id::text = $1::text AND status = 'ACTIVE'
 `, sid, strings.TrimSpace(ipAddress))
 	return err
 }
@@ -255,7 +255,7 @@ SET status = $2,
     logout_at = COALESCE(logout_at, NOW()),
     revoked_by = NULLIF($3, ''),
     revoke_reason = NULLIF($4, '')
-WHERE session_id = $1
+WHERE session_id::text = $1::text
 RETURNING user_id
 `, sid, status, strings.TrimSpace(revokedBy), strings.TrimSpace(reason)).Scan(&userID)
 	if err != nil {
@@ -282,8 +282,8 @@ SET status = $3,
     revoke_reason = NULLIF($5, '')
 WHERE user_id = $1
   AND status = 'ACTIVE'
-  AND ($2 = '' OR session_id <> $2)
-RETURNING session_id
+  AND ($2::text = '' OR session_id::text <> $2::text)
+RETURNING session_id::text
 `, userID, strings.TrimSpace(exceptSessionID), status, strings.TrimSpace(revokedBy), strings.TrimSpace(reason))
 	if err != nil {
 		return 0, fmt.Errorf("revoke active user sessions: %w", err)
@@ -313,8 +313,8 @@ func (r *UserSessionRepository) ListSessions(ctx context.Context, tenantID *int6
 
 	rows, err := r.pool.Query(ctx, `
 SELECT
-session_id, tenant_id, user_id, user_name, role_id, role_name,
-device_id, terminal_id, computer_name, ip_address, user_agent,
+session_id::text, tenant_id, user_id, COALESCE(user_name, ''), role_id, COALESCE(role_name, ''),
+device_id, terminal_id, computer_name, COALESCE(ip_address, ''), COALESCE(user_agent, ''),
 status, login_at, last_seen_at, logout_at, revoked_by, revoke_reason
 FROM public.t_user_sessions
 WHERE ($1::boolean OR tenant_id = $2)

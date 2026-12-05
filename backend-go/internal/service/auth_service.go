@@ -220,11 +220,12 @@ func (s *AuthService) finalizeLogin(ctx context.Context, user *domain.User, meta
 
 	var sessionID string
 	if s.sessionRepo != nil {
+		isCashier := user.IsCashier() || (claims.RoleID != nil && *claims.RoleID == domain.RoleIDCashier)
 		activeSessions, err := s.sessionRepo.FindActiveByUserID(ctx, user.UserID)
 		if err != nil {
 			s.logger.Warn("failed to query active user sessions", "user_id", user.UserID, "error", err)
 		} else {
-			if user.IsCashier() {
+			if isCashier {
 				var conflict *domain.UserDeviceSession
 				for i := range activeSessions {
 					if deviceID == "" || activeSessions[i].DeviceID != deviceID {
@@ -285,7 +286,9 @@ func (s *AuthService) finalizeLogin(ctx context.Context, user *domain.User, meta
 		}
 
 		var roleID int64
-		if user.RoleID != nil {
+		if claims.RoleID != nil {
+			roleID = *claims.RoleID
+		} else if user.RoleID != nil {
 			roleID = *user.RoleID
 		}
 		created, err := s.sessionRepo.Create(ctx, domain.CreateUserSessionInput{

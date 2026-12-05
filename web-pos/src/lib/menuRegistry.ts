@@ -3,6 +3,7 @@ import {
   BarChart3,
   Barcode,
   Building2,
+  Calendar,
   ClipboardCheck,
   CreditCard,
   Database,
@@ -69,9 +70,11 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmmasterpromosinew: '/backoffice/promos',
   frmmasterevent: '/backoffice/promos?tab=events',
   frmmasterpic: '/backoffice/promos?tab=pics',
+  frmeventcalendar: '/backoffice/event-calendar',
   frmreleasecontrol: '/backoffice/release-control',
   frmscmhub: '/backoffice/scm',
   frmreportsuppliersales: '/backoffice/reports/supplier-sales',
+  frmmonitorshifteod: '/backoffice/reports/shifts',
   frmpenjualanpameran: '/backoffice/penjualan-pameran',
   frmmasterpaketbundling: '/backoffice/transaksi/paket',
   frmmasterpaket: '/backoffice/transaksi/paket',
@@ -142,6 +145,14 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
     can_delete: isDev,
   });
 
+  if (roleId === 2) {
+    return [
+      mk(8, null, 'Pengaturan Toko & Perangkat', '', '', 1),
+      mk(24, 8, 'Printer & Perangkat Lokal', '/backoffice/settings/hardware', 'frmSettingHardware', 1),
+      mk(30, 8, 'Ganti Password & PIN', '/backoffice/settings/password', 'frmChangePassword', 2),
+    ];
+  }
+
   const base: BackofficeMenuItem[] = [
     mk(5, null, 'Master Data', '', '', 1),
     mk(10, 5, 'Data Barang (Produk)', '/backoffice/produk', 'frmProduk', 1),
@@ -160,6 +171,7 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
     mk(76, 35, 'Master Event & Pameran', '/backoffice/promos?tab=events', 'frmMasterEvent', 2),
     mk(93, 35, 'Master PIC & Rombongan', '/backoffice/promos?tab=pics', 'frmMasterPIC', 3),
     mk(96, 35, 'Kontrol Rilis & Payment Outlet', '/backoffice/release-control', 'frmReleaseControl', 4),
+    mk(100, 35, 'Kalender Event & Wisata Quran', '/backoffice/event-calendar', 'frmEventCalendar', 5),
 
     mk(6, null, 'Transaksi & Persediaan', '', '', 3),
     mk(15, 6, 'Daftar Transaksi Penjualan', '/backoffice/penjualan-pameran', 'frmPenjualanPameran', 1),
@@ -179,6 +191,7 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
     mk(20, 7, 'Laporan Posisi Stok', '/backoffice/reports/stok', 'frmReportStok', 8),
     mk(45, 7, 'Riwayat Mutasi Stok', '/backoffice/reports/history-stok', 'frmHistoryStok', 9),
     mk(98, 7, 'Laporan Penjualan & Stok Supplier', '/backoffice/reports/supplier-sales', 'frmReportSupplierSales', 10),
+    mk(99, 7, 'Monitor Shift & EOD Outlet', '/backoffice/reports/shifts', 'frmMonitorShiftEOD', 11),
 
     mk(8, null, 'Pengaturan Toko & Perangkat', '', '', 6),
     mk(24, 8, 'Printer & Perangkat Lokal', '/backoffice/settings/hardware', 'frmSettingHardware', 7),
@@ -242,9 +255,11 @@ const ICON_BY_FORM: Record<string, LucideIcon> = {
   frmmasterpromosinew: BadgePercent,
   frmmasterevent: BadgePercent,
   frmmasterpic: Users,
+  frmeventcalendar: Calendar,
   frmreleasecontrol: SlidersHorizontal,
   frmscmhub: Truck,
   frmreportsuppliersales: FileSpreadsheet,
+  frmmonitorshifteod: ShieldCheck,
   frmpenjualanpameran: ReceiptText,
   frmmasterpaketbundling: PackagePlus,
   frmmasterpaket: PackagePlus,
@@ -377,6 +392,7 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmMasterPromosiNew', route: '/backoffice/promos', label: 'Master Promosi & Diskon', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'tag_icon' },
   { form: 'frmMasterEvent', route: '/backoffice/promos?tab=events', label: 'Master Event & Pameran', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'tag_icon' },
   { form: 'frmMasterPIC', route: '/backoffice/promos?tab=pics', label: 'Master PIC & Rombongan', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'users_icon' },
+  { form: 'frmEventCalendar', route: '/backoffice/event-calendar', label: 'Kalender Event & Wisata Quran', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'calendar_icon' },
 
   // 6 — Transaksi & Persediaan
   { form: 'frmPenjualanPameran', route: '/backoffice/penjualan-pameran', label: 'Daftar Transaksi Penjualan', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'monitor_icon' },
@@ -394,6 +410,8 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmReportHutang', route: '/backoffice/reports?view=hutang', label: 'Laporan Piutang & Deduksi', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'money_icon' },
   { form: 'frmReportStok', route: '/backoffice/reports/stok', label: 'Laporan Posisi Stok', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'report_box' },
   { form: 'frmHistoryStok', route: '/backoffice/reports/history-stok', label: 'Riwayat Mutasi Stok', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'report_box' },
+  { form: 'frmReportSupplierSales', route: '/backoffice/reports/supplier-sales', label: 'Laporan Penjualan Supplier', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'report_sales' },
+  { form: 'frmMonitorShiftEOD', route: '/backoffice/reports/shifts', label: 'Monitor Shift & EOD Outlet', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'shield_icon' },
 
   // 40 — Struktur Organisasi
   { form: 'frmMasterTenant', route: '/backoffice/company/tenant', label: 'Tenant / Holding', recommendedParentId: 40, categoryLabel: 'Struktur Organisasi', defaultIcon: 'shop_icon' },

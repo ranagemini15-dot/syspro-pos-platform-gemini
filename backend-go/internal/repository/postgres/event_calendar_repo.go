@@ -1,0 +1,1711 @@
+package postgres
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"syspro-pos/backend/internal/database"
+	"syspro-pos/backend/internal/domain"
+)
+
+func normalizeEventCategory(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case domain.EventCategoryWisataQuran, "WISATA QURAN", "WISATA_QURAN_TOUR":
+		return domain.EventCategoryWisataQuran
+	case domain.EventCategoryBazaar, "BAZAR", "PAMERAN":
+		return domain.EventCategoryBazaar
+	case domain.EventCategoryLainnya, "OTHER":
+		return domain.EventCategoryLainnya
+	default:
+		return domain.EventCategoryKunjungan
+	}
+}
+
+func normalizeApprovalStatus(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case domain.EventApprovalPending, "PENDING":
+		return domain.EventApprovalPending
+	case domain.EventApprovalRejected:
+		return domain.EventApprovalRejected
+	case domain.EventApprovalCancelled, "CANCELED":
+		return domain.EventApprovalCancelled
+	default:
+		return domain.EventApprovalApproved
+	}
+}
+
+func normalizeWhatsAppDigits(raw string) string {
+	var b strings.Builder
+	for _, ch := range raw {
+		if ch >= '0' && ch <= '9' {
+			b.WriteRune(ch)
+		}
+	}
+	d := b.String()
+	if d == "" {
+		return ""
+	}
+	if strings.HasPrefix(d, "0") {
+		return "62" + d[1:]
+	}
+	if strings.HasPrefix(d, "8") {
+		return "62" + d
+	}
+	return d
+}
+
+func randomBookingSuffix() string {
+	buf := make([]byte, 2)
+	if _, err := rand.Read(buf); err != nil {
+		return fmt.Sprintf("%04d", time.Now().UnixNano()%10000)
+	}
+	return strings.ToUpper(hex.EncodeToString(buf))
+}
+
+func (r *BackofficeRepository) resolvePublicTenantID(ctx context.Context, requestedTenantID int64) int64 {
+	if requestedTenantID > 0 {
+		return requestedTenantID
+	}
+	var tid int64
+	if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_tenant WHERE COALESCE(is_active, true) = true ORDER BY tenant_id ASC LIMIT 1`).Scan(&tid); err == nil && tid > 0 {
+		return tid
+	}
+	return 1
+}
+
+// ListEventSlotTemplates returns configured time slots for an event category (default WISATA_QURAN).
+func (r *BackofficeRepository) ListEventSlotTemplates(ctx context.Context, tenantID int64, category string, activeOnly bool) ([]domain.EventSlotTemplate, error) {
+	cat := normalizeEventCategory(category)
+	if strings.TrimSpace(category) == "" {
+		cat = domain.EventCategoryWisataQuran
+	}
+	var tFilter *int64
+	if tenantID > 0 {
+		v := tenantID
+		tFilter = &v
+	} else {
+		tFilter = domain.EffectiveTenantFilter(ctx)
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			slot_id,
+			tenant_id,
+			event_category,
+			slot_code,
+			slot_label,
+			COALESCE(slot_type, 'REGULAR'),
+			TO_CHAR(start_time, 'HH24:MI'),
+			TO_CHAR(end_time, 'HH24:MI'),
+			COALESCE(min_participants, 30),
+			COALESCE(max_participants, 150),
+			COALESCE(active_days, '[]'::jsonb),
+			COALESCE(is_active, true),
+			COALESCE(sort_order, 1)
+		FROM public.t_event_slot_template
+		WHERE event_category = $1
+		  AND ($2::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $2)
+		  AND ($3 = false OR COALESCE(is_active, true) = true)
+		ORDER BY sort_order ASC, start_time ASC, slot_id ASC
+	`, cat, tFilter, activeOnly)
+	if err != nil {
+		return nil, fmt.Errorf("list event slot templates: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]domain.EventSlotTemplate, 0)
+	for rows.Next() {
+		var s domain.EventSlotTemplate
+		var activeDaysRaw []byte
+		if err := rows.Scan(
+			&s.SlotID, &s.TenantID, &s.EventCategory, &s.SlotCode, &s.SlotLabel,
+			&s.SlotType, &s.StartTime, &s.EndTime, &s.MinParticipants, &s.MaxParticipants,
+			&activeDaysRaw, &s.IsActive, &s.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(activeDaysRaw, &s.ActiveDays)
+		if s.ActiveDays == nil {
+			s.ActiveDays = []string{}
+		}
+		items = append(items, s)
+	}
+	return items, rows.Err()
+}
+
+// UpsertEventSlotTemplate creates or updates a slot template for SPV Event / Admin.
+func (r *BackofficeRepository) UpsertEventSlotTemplate(ctx context.Context, in domain.EventSlotTemplateUpsertInput, actor string) (*domain.EventSlotTemplate, error) {
+	cat := normalizeEventCategory(in.EventCategory)
+	if strings.TrimSpace(in.EventCategory) == "" {
+		cat = domain.EventCategoryWisataQuran
+	}
+	code := strings.ToUpper(strings.TrimSpace(in.SlotCode))
+	label := strings.TrimSpace(in.SlotLabel)
+	slotType := strings.ToUpper(strings.TrimSpace(in.SlotType))
+	if slotType != "NIGHT" {
+		slotType = "REGULAR"
+	}
+	start := strings.TrimSpace(in.StartTime)
+	end := strings.TrimSpace(in.EndTime)
+	if code == "" || label == "" || start == "" || end == "" {
+		return nil, fmt.Errorf("%w: slot_code, slot_label, start_time, dan end_time wajib diisi", domain.ErrInvalidInput)
+	}
+	if end <= start {
+		return nil, fmt.Errorf("%w: jam selesai harus lebih besar dari jam mulai", domain.ErrInvalidInput)
+	}
+	minP := in.MinParticipants
+	if minP <= 0 {
+		minP = 30
+	}
+	maxP := in.MaxParticipants
+	if maxP <= 0 {
+		maxP = 150
+	}
+	if maxP < minP {
+		maxP = minP
+	}
+	active := true
+	if in.IsActive != nil {
+		active = *in.IsActive
+	}
+	sortOrd := in.SortOrder
+	if sortOrd <= 0 {
+		sortOrd = 1
+	}
+	// Empty active_days means "inherit global operational_days"
+	cleanDays := make([]string, 0, len(in.ActiveDays))
+	validDay := map[string]bool{"MON": true, "TUE": true, "WED": true, "THU": true, "FRI": true, "SAT": true, "SUN": true}
+	seenDay := map[string]bool{}
+	for _, d := range in.ActiveDays {
+		u := strings.ToUpper(strings.TrimSpace(d))
+		if validDay[u] && !seenDay[u] {
+			seenDay[u] = true
+			cleanDays = append(cleanDays, u)
+		}
+	}
+	activeDaysJSON, _ := json.Marshal(cleanDays)
+
+	tid := int64(1)
+	if wTid := domain.EffectiveTenantWriteID(ctx); wTid != nil && *wTid > 0 {
+		tid = *wTid
+	} else {
+		tid = r.resolvePublicTenantID(ctx, 0)
+	}
+
+	var out domain.EventSlotTemplate
+	var outDaysRaw []byte
+	if in.SlotID > 0 {
+		err := r.pool.QueryRow(ctx, `
+			UPDATE public.t_event_slot_template
+			SET event_category   = $2,
+			    slot_code        = $3,
+			    slot_label       = $4,
+			    slot_type        = $5,
+			    start_time       = $6::time,
+			    end_time         = $7::time,
+			    min_participants = $8,
+			    max_participants = $9,
+			    active_days      = $10::jsonb,
+			    is_active        = $11,
+			    sort_order       = $12,
+			    updated_by       = $13,
+			    updated_at       = NOW()
+			WHERE slot_id = $1
+			  AND ($14::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $14)
+			RETURNING slot_id, tenant_id, event_category, slot_code, slot_label, COALESCE(slot_type, 'REGULAR'),
+			          TO_CHAR(start_time, 'HH24:MI'), TO_CHAR(end_time, 'HH24:MI'),
+			          min_participants, max_participants, COALESCE(active_days, '[]'::jsonb), is_active, sort_order
+		`, in.SlotID, cat, code, label, slotType, start, end, minP, maxP, string(activeDaysJSON), active, sortOrd, truncateString(actor, 50), domain.EffectiveTenantFilter(ctx)).Scan(
+			&out.SlotID, &out.TenantID, &out.EventCategory, &out.SlotCode, &out.SlotLabel, &out.SlotType,
+			&out.StartTime, &out.EndTime, &out.MinParticipants, &out.MaxParticipants, &outDaysRaw, &out.IsActive, &out.SortOrder,
+		)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, domain.ErrNotFound
+			}
+			return nil, fmt.Errorf("update event slot template: %w", err)
+		}
+		_ = json.Unmarshal(outDaysRaw, &out.ActiveDays)
+		if out.ActiveDays == nil {
+			out.ActiveDays = []string{}
+		}
+		return &out, nil
+	}
+
+	err := r.pool.QueryRow(ctx, `
+		INSERT INTO public.t_event_slot_template (
+			tenant_id, event_category, slot_code, slot_label, slot_type, start_time, end_time,
+			min_participants, max_participants, active_days, is_active, sort_order, created_by, updated_by
+		)
+		VALUES ($1, $2, $3, $4, $5, $6::time, $7::time, $8, $9, $10::jsonb, $11, $12, $13, $13)
+		ON CONFLICT (tenant_id, event_category, slot_code)
+		DO UPDATE SET
+			slot_label       = EXCLUDED.slot_label,
+			slot_type        = EXCLUDED.slot_type,
+			start_time       = EXCLUDED.start_time,
+			end_time         = EXCLUDED.end_time,
+			min_participants = EXCLUDED.min_participants,
+			max_participants = EXCLUDED.max_participants,
+			active_days      = EXCLUDED.active_days,
+			is_active        = EXCLUDED.is_active,
+			sort_order       = EXCLUDED.sort_order,
+			updated_by       = EXCLUDED.updated_by,
+			updated_at       = NOW()
+		RETURNING slot_id, tenant_id, event_category, slot_code, slot_label, COALESCE(slot_type, 'REGULAR'),
+		          TO_CHAR(start_time, 'HH24:MI'), TO_CHAR(end_time, 'HH24:MI'),
+		          min_participants, max_participants, COALESCE(active_days, '[]'::jsonb), is_active, sort_order
+	`, tid, cat, code, label, slotType, start, end, minP, maxP, string(activeDaysJSON), active, sortOrd, truncateString(actor, 50)).Scan(
+		&out.SlotID, &out.TenantID, &out.EventCategory, &out.SlotCode, &out.SlotLabel, &out.SlotType,
+		&out.StartTime, &out.EndTime, &out.MinParticipants, &out.MaxParticipants, &outDaysRaw, &out.IsActive, &out.SortOrder,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("upsert event slot template: %w", err)
+	}
+	_ = json.Unmarshal(outDaysRaw, &out.ActiveDays)
+	if out.ActiveDays == nil {
+		out.ActiveDays = []string{}
+	}
+	return &out, nil
+}
+
+func dayInList(dayCode string, list []string) bool {
+	for _, d := range list {
+		if strings.EqualFold(strings.TrimSpace(d), dayCode) {
+			return true
+		}
+	}
+	return false
+}
+
+func formatIndonesianDaysList(days []string) string {
+	names := map[string]string{
+		"MON": "Senin", "TUE": "Selasa", "WED": "Rabu", "THU": "Kamis",
+		"FRI": "Jumat", "SAT": "Sabtu", "SUN": "Minggu",
+	}
+	order := []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+	out := make([]string, 0, len(days))
+	for _, code := range order {
+		if dayInList(code, days) {
+			out = append(out, names[code])
+		}
+	}
+	if len(out) == 0 {
+		return "Rabu, Kamis"
+	}
+	return strings.Join(out, ", ")
+}
+
+// GetPublicWisataQuranCalendar builds the sanitized public monthly calendar for the Wisata Quran landing page.
+func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context, tenantID int64, monthYYYYMM string) (*domain.PublicWisataQuranCalendarResult, error) {
+	loc := wibLocation
+	nowWIB := time.Now().In(loc)
+	todayStr := nowWIB.Format("2006-01-02")
+
+	monthStr := strings.TrimSpace(monthYYYYMM)
+	if monthStr == "" {
+		monthStr = nowWIB.Format("2006-01")
+	}
+	monthStart, err := time.ParseInLocation("2006-01", monthStr, loc)
+	if err != nil {
+		return nil, fmt.Errorf("%w: format bulan harus YYYY-MM", domain.ErrInvalidInput)
+	}
+	monthEnd := monthStart.AddDate(0, 1, -1)
+
+	tid := r.resolvePublicTenantID(ctx, tenantID)
+	cmsCfg, _ := r.GetLPCMSConfig(ctx, tid, "wisata-quran")
+	minLeadDays := 1
+	maxBusParking := 3
+	includeUpcomingPromos := true
+	operationalDays := []string{"WED", "THU"}
+	allowVIPBooking := true
+	vipAllowedDays := []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+	vipMinPax := 10
+	vipMaxPax := 150
+	vipEarliest := "08:00"
+	vipLatest := "21:00"
+	vipDesc := ""
+	if cmsCfg != nil {
+		minLeadDays = cmsCfg.MinLeadDays
+		if cmsCfg.MaxBusParkingPerDay > 0 {
+			maxBusParking = cmsCfg.MaxBusParkingPerDay
+		}
+		includeUpcomingPromos = cmsCfg.ShowUpcomingPromos
+		if len(cmsCfg.OperationalDays) > 0 {
+			operationalDays = cmsCfg.OperationalDays
+		}
+		allowVIPBooking = cmsCfg.AllowVIPBooking
+		if len(cmsCfg.VIPAllowedDays) > 0 {
+			vipAllowedDays = cmsCfg.VIPAllowedDays
+		}
+		if cmsCfg.VIPMinParticipants > 0 {
+			vipMinPax = cmsCfg.VIPMinParticipants
+		}
+		if cmsCfg.VIPMaxParticipants >= vipMinPax {
+			vipMaxPax = cmsCfg.VIPMaxParticipants
+		}
+		if cmsCfg.VIPEarliestTime != "" {
+			vipEarliest = cmsCfg.VIPEarliestTime
+		}
+		if cmsCfg.VIPLatestTime != "" {
+			vipLatest = cmsCfg.VIPLatestTime
+		}
+		vipDesc = cmsCfg.VIPDescription
+	}
+
+	slots, err := r.ListEventSlotTemplates(ctx, tid, domain.EventCategoryWisataQuran, true)
+	if err != nil {
+		return nil, err
+	}
+	packages, err := r.ListEventPackages(ctx, tid, domain.EventCategoryWisataQuran, true)
+	if err != nil {
+		packages = []domain.EventPackageItem{}
+	}
+	blackouts, _ := r.ListEventBlackoutDates(ctx, tid, domain.EventCategoryWisataQuran, monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02"))
+	publicPromos, _ := r.ListPublicPromotions(ctx, includeUpcomingPromos)
+	if publicPromos == nil {
+		publicPromos = []domain.PublicPromoHighlight{}
+	}
+
+	type bookingMark struct {
+		date         string
+		slotCode     string
+		bookingTier  string
+		startTime    string
+		status       string
+		orgMasked    string
+		vehicleType  string
+		vehicleCount int
+	}
+	marks := make([]bookingMark, 0)
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			TO_CHAR(event_start_date, 'YYYY-MM-DD'),
+			COALESCE(BTRIM(slot_code), ''),
+			COALESCE(booking_tier, 'REGULAR'),
+			COALESCE(TO_CHAR(event_start_time, 'HH24:MI'), ''),
+			COALESCE(approval_status, 'APPROVED'),
+			COALESCE(NULLIF(BTRIM(visitor_org_name), ''), COALESCE(nama_event, '')),
+			COALESCE(vehicle_type, ''),
+			COALESCE(vehicle_count, 0)
+		FROM public.t_event
+		WHERE COALESCE(tenant_id, $1) = $1
+		  AND event_category = 'WISATA_QURAN'
+		  AND event_start_date BETWEEN $2::date AND $3::date
+		  AND (
+		      (approval_status = 'APPROVED' AND COALESCE(is_active, true) = true)
+		      OR approval_status = 'PENDING_CONFIRMATION'
+		  )
+	`, tid, monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02"))
+	if err != nil {
+		return nil, fmt.Errorf("query public wisata quran bookings: %w", err)
+	}
+	for rows.Next() {
+		var m bookingMark
+		if rows.Scan(&m.date, &m.slotCode, &m.bookingTier, &m.startTime, &m.status, &m.orgMasked, &m.vehicleType, &m.vehicleCount) == nil {
+			marks = append(marks, m)
+		}
+	}
+	rows.Close()
+
+	minBookDate := nowWIB.AddDate(0, 0, minLeadDays).Format("2006-01-02")
+	nextAvailDate := ""
+	nextAvailSlot := ""
+
+	days := make([]domain.PublicCalendarDay, 0, monthEnd.Day())
+	for d := monthStart; !d.After(monthEnd); d = d.AddDate(0, 0, 1) {
+		dateStr := d.Format("2006-01-02")
+		dayCode := strings.ToUpper(d.Weekday().String()[:3])
+
+		// Check whole-day blackout
+		isDayBlackout := false
+		dayBlackoutReason := ""
+		slotBlackout := map[string]string{}
+		for _, b := range blackouts {
+			if b.BlackoutDate != dateStr {
+				continue
+			}
+			if strings.TrimSpace(b.SlotCode) == "" {
+				isDayBlackout = true
+				dayBlackoutReason = b.Reason
+			} else {
+				slotBlackout[strings.ToUpper(strings.TrimSpace(b.SlotCode))] = b.Reason
+			}
+		}
+
+		// Count booked buses & VIP count for this day
+		bookedBuses := 0
+		vipBookedCount := 0
+		for _, m := range marks {
+			if m.date == dateStr && m.status == domain.EventApprovalApproved {
+				if strings.EqualFold(m.bookingTier, domain.BookingTierVIP) {
+					vipBookedCount++
+				}
+				vt := strings.ToLower(m.vehicleType)
+				if strings.Contains(vt, "bus") || strings.Contains(vt, "bis") {
+					bookedBuses += m.vehicleCount
+				}
+			}
+		}
+
+		// Collect active public promo badges for this date
+		promoBadges := make([]string, 0)
+		for _, pr := range publicPromos {
+			if pr.StartDate > dateStr {
+				continue
+			}
+			if pr.EndDate != "" && pr.EndDate < dateStr {
+				continue
+			}
+			dayOK := len(pr.ActiveDays) == 0
+			for _, ad := range pr.ActiveDays {
+				if strings.EqualFold(ad, dayCode) {
+					dayOK = true
+					break
+				}
+			}
+			if dayOK {
+				badge := strings.TrimSpace(pr.PublicBadge)
+				if badge == "" {
+					badge = pr.PromotionName
+				}
+				if len(promoBadges) < 3 {
+					promoBadges = append(promoBadges, badge)
+				}
+			}
+		}
+
+		daySlots := make([]domain.PublicCalendarSlotStatus, 0, len(slots))
+		for _, sl := range slots {
+			// Dynamic operational day check: per-slot active_days overrides global operational_days when non-empty
+			effDays := operationalDays
+			if len(sl.ActiveDays) > 0 {
+				effDays = sl.ActiveDays
+			}
+			if !dayInList(dayCode, effDays) {
+				continue
+			}
+
+			st := domain.PublicCalendarSlotStatus{
+				SlotCode:        sl.SlotCode,
+				SlotLabel:       sl.SlotLabel,
+				StartTime:       sl.StartTime,
+				EndTime:         sl.EndTime,
+				MinParticipants: sl.MinParticipants,
+				MaxParticipants: sl.MaxParticipants,
+				Status:          domain.PublicSlotAvailable,
+			}
+			if isDayBlackout {
+				st.Status = domain.PublicSlotBlackout
+				st.BlackoutReason = dayBlackoutReason
+			} else if reason, ok := slotBlackout[strings.ToUpper(sl.SlotCode)]; ok {
+				st.Status = domain.PublicSlotBlackout
+				st.BlackoutReason = reason
+			} else {
+				for _, m := range marks {
+					if m.date != dateStr {
+						continue
+					}
+					if strings.EqualFold(m.bookingTier, domain.BookingTierVIP) && strings.EqualFold(m.slotCode, "VIP_CUSTOM") {
+						continue
+					}
+					matched := (m.slotCode != "" && strings.EqualFold(m.slotCode, sl.SlotCode)) ||
+						(m.slotCode == "" && m.startTime == sl.StartTime)
+					if !matched {
+						continue
+					}
+					if m.status == domain.EventApprovalApproved {
+						st.Status = domain.PublicSlotLocked
+						st.LockedLabel = "Terkunci / Terjadwal"
+					} else if m.status == domain.EventApprovalPending {
+						st.PendingCount++
+						if st.Status != domain.PublicSlotLocked {
+							st.Status = domain.PublicSlotPending
+						}
+					}
+				}
+			}
+			if nextAvailDate == "" && dateStr >= minBookDate && st.Status == domain.PublicSlotAvailable {
+				nextAvailDate = dateStr
+				nextAvailSlot = sl.SlotCode
+			}
+			daySlots = append(daySlots, st)
+		}
+		isOpDay := len(daySlots) > 0 && !isDayBlackout
+		allowVIPDay := allowVIPBooking && dayInList(dayCode, vipAllowedDays) && !isDayBlackout
+		days = append(days, domain.PublicCalendarDay{
+			Date:             dateStr,
+			DayCode:          dayCode,
+			IsOperationalDay: isOpDay,
+			AllowVIPDay:      allowVIPDay,
+			VIPBookedCount:   vipBookedCount,
+			IsBlackoutDay:    isDayBlackout,
+			BlackoutReason:   dayBlackoutReason,
+			BookedBuses:      bookedBuses,
+			PromoBadges:      promoBadges,
+			Slots:            daySlots,
+		})
+	}
+
+	return &domain.PublicWisataQuranCalendarResult{
+		TenantID:           tid,
+		Month:              monthStr,
+		TodayWIB:           todayStr,
+		MinLeadDays:        minLeadDays,
+		MaxBusParking:      maxBusParking,
+		OperationalDays:    operationalDays,
+		AllowVIPBooking:    allowVIPBooking,
+		VIPAllowedDays:     vipAllowedDays,
+		VIPMinParticipants: vipMinPax,
+		VIPMaxParticipants: vipMaxPax,
+		VIPEarliestTime:    vipEarliest,
+		VIPLatestTime:      vipLatest,
+		VIPDescription:     vipDesc,
+		NextAvailableDate:  nextAvailDate,
+		NextAvailableSlot:  nextAvailSlot,
+		Slots:              slots,
+		Packages:           packages,
+		Promotions:         publicPromos,
+		Days:               days,
+	}, nil
+}
+
+// SubmitPublicWisataQuranBooking accepts a public reservation request from the Wisata Quran landing page
+// and puts it in PENDING_CONFIRMATION ("Sedang Dikonfirmasi") for PIC & SPV Event review.
+func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Context, in domain.PublicWisataQuranBookingInput) (*domain.PublicBookingStatusResult, error) {
+	loc := wibLocation
+	todayWIB := time.Now().In(loc).Format("2006-01-02")
+
+	visitDate := strings.TrimSpace(in.VisitDate)
+	parsedVisitDate, err := time.ParseInLocation("2006-01-02", visitDate, loc)
+	if err != nil {
+		return nil, fmt.Errorf("%w: format tanggal kunjungan harus YYYY-MM-DD", domain.ErrInvalidInput)
+	}
+	if visitDate < todayWIB {
+		return nil, fmt.Errorf("%w: tanggal kunjungan tidak boleh di masa lalu", domain.ErrInvalidInput)
+	}
+	visitDayCode := strings.ToUpper(parsedVisitDate.Weekday().String()[:3])
+
+	bookingTier := strings.ToUpper(strings.TrimSpace(in.BookingTier))
+	if bookingTier != domain.BookingTierVIP {
+		bookingTier = domain.BookingTierRegular
+	}
+	isVIP := bookingTier == domain.BookingTierVIP
+
+	orgName := strings.TrimSpace(in.VisitorOrgName)
+	originCity := strings.TrimSpace(in.VisitorOriginCity)
+	contactName := strings.TrimSpace(in.VisitorContactName)
+	phone := strings.TrimSpace(in.VisitorPhone)
+	email := strings.TrimSpace(in.VisitorEmail)
+	vehicleType := strings.TrimSpace(in.VehicleType)
+	slotCode := strings.ToUpper(strings.TrimSpace(in.SlotCode))
+	if isVIP && slotCode == "" {
+		slotCode = "VIP_CUSTOM"
+	}
+	if orgName == "" || originCity == "" || contactName == "" || phone == "" || email == "" || vehicleType == "" || (!isVIP && slotCode == "") {
+		return nil, fmt.Errorf("%w: nama lembaga, email, asal daerah, penanggungjawab, WA, jenis kendaraan, dan sesi wajib diisi", domain.ErrInvalidInput)
+	}
+	if !strings.Contains(email, "@") {
+		return nil, fmt.Errorf("%w: format email tidak valid", domain.ErrInvalidInput)
+	}
+	if normalizeWhatsAppDigits(phone) == "" {
+		return nil, fmt.Errorf("%w: nomor WhatsApp tidak valid", domain.ErrInvalidInput)
+	}
+	if in.VehicleCount <= 0 {
+		return nil, fmt.Errorf("%w: jumlah kendaraan minimal 1 unit", domain.ErrInvalidInput)
+	}
+	if !in.DataConfirmed {
+		return nil, fmt.Errorf("%w: harap centang konfirmasi 'Semua data sudah sesuai' sebelum mengirim reservasi", domain.ErrInvalidInput)
+	}
+
+	cleanReferrals := make([]string, 0, len(in.ReferralSources))
+	for _, ref := range in.ReferralSources {
+		if t := strings.TrimSpace(ref); t != "" {
+			cleanReferrals = append(cleanReferrals, t)
+		}
+	}
+	refJSON, _ := json.Marshal(cleanReferrals)
+
+	tid := r.resolvePublicTenantID(ctx, in.TenantID)
+	cmsCfg, _ := r.GetLPCMSConfig(ctx, tid, "wisata-quran")
+	operationalDays := []string{"WED", "THU"}
+	allowVIP := true
+	vipAllowedDays := []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+	vipMinP, vipMaxP := 10, 150
+	vipEarliest, vipLatest := "08:00", "21:00"
+	if cmsCfg != nil {
+		if cmsCfg.MinLeadDays > 0 {
+			minDate := time.Now().In(loc).AddDate(0, 0, cmsCfg.MinLeadDays).Format("2006-01-02")
+			if visitDate < minDate {
+				return nil, fmt.Errorf("%w: reservasi minimal H-%d sebelum tanggal kunjungan (paling cepat %s)", domain.ErrInvalidInput, cmsCfg.MinLeadDays, minDate)
+			}
+		}
+		if len(cmsCfg.OperationalDays) > 0 {
+			operationalDays = cmsCfg.OperationalDays
+		}
+		allowVIP = cmsCfg.AllowVIPBooking
+		if len(cmsCfg.VIPAllowedDays) > 0 {
+			vipAllowedDays = cmsCfg.VIPAllowedDays
+		}
+		if cmsCfg.VIPMinParticipants > 0 {
+			vipMinP = cmsCfg.VIPMinParticipants
+		}
+		if cmsCfg.VIPMaxParticipants >= vipMinP {
+			vipMaxP = cmsCfg.VIPMaxParticipants
+		}
+		if cmsCfg.VIPEarliestTime != "" {
+			vipEarliest = cmsCfg.VIPEarliestTime
+		}
+		if cmsCfg.VIPLatestTime != "" {
+			vipLatest = cmsCfg.VIPLatestTime
+		}
+	}
+	if blocked, reason := r.isSlotBlackedOut(ctx, tid, domain.EventCategoryWisataQuran, visitDate, slotCode); blocked {
+		return nil, &domain.ShiftCloseGuardError{
+			Code:    "EVENT_DATE_BLACKOUT",
+			Message: fmt.Sprintf("Tanggal/sesi %s (%s) sedang ditutup (%s). Silakan pilih tanggal lain.", visitDate, slotCode, reason),
+		}
+	}
+
+	var out domain.PublicBookingStatusResult
+	err = database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var slotLabel, startTime, endTime string
+		var minP, maxP int
+
+		if isVIP {
+			if !allowVIP {
+				return fmt.Errorf("%w: layanan Reservasi VIP sedang dinonaktifkan sementara", domain.ErrInvalidInput)
+			}
+			if !dayInList(visitDayCode, vipAllowedDays) {
+				return fmt.Errorf("%w: Reservasi VIP hanya tersedia pada hari %s", domain.ErrInvalidInput, formatIndonesianDaysList(vipAllowedDays))
+			}
+			startTime = strings.TrimSpace(in.CustomStartTime)
+			endTime = strings.TrimSpace(in.CustomEndTime)
+			if len(startTime) != 5 || len(endTime) != 5 || startTime[2] != ':' || endTime[2] != ':' {
+				return fmt.Errorf("%w: untuk Reservasi VIP, jam mulai & jam selesai wajib diisi dalam format HH:MM (mis. 10:00 dan 12:30)", domain.ErrInvalidInput)
+			}
+			if endTime <= startTime {
+				return fmt.Errorf("%w: jam selesai VIP harus lebih besar dari jam mulai", domain.ErrInvalidInput)
+			}
+			if startTime < vipEarliest || endTime > vipLatest {
+				return fmt.Errorf("%w: jam kunjungan VIP harus berada di rentang %s – %s WIB", domain.ErrInvalidInput, vipEarliest, vipLatest)
+			}
+			minP, maxP = vipMinP, vipMaxP
+			slotCode = "VIP_CUSTOM"
+			slotLabel = fmt.Sprintf("Reservasi VIP (%s - %s WIB)", startTime, endTime)
+		} else {
+			var slotDaysRaw []byte
+			if err := tx.QueryRow(ctx, `
+				SELECT slot_label, TO_CHAR(start_time, 'HH24:MI'), TO_CHAR(end_time, 'HH24:MI'),
+				       COALESCE(min_participants, 30), COALESCE(max_participants, 150),
+				       COALESCE(active_days, '[]'::jsonb)
+				FROM public.t_event_slot_template
+				WHERE COALESCE(tenant_id, $1) = $1
+				  AND event_category = 'WISATA_QURAN'
+				  AND UPPER(slot_code) = $2
+				  AND COALESCE(is_active, true) = true
+				LIMIT 1
+			`, tid, slotCode).Scan(&slotLabel, &startTime, &endTime, &minP, &maxP, &slotDaysRaw); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return fmt.Errorf("%w: sesi Wisata Quran tidak ditemukan atau tidak aktif", domain.ErrInvalidInput)
+				}
+				return err
+			}
+			var slotDays []string
+			_ = json.Unmarshal(slotDaysRaw, &slotDays)
+			effDays := operationalDays
+			if len(slotDays) > 0 {
+				effDays = slotDays
+			}
+			if !dayInList(visitDayCode, effDays) {
+				return fmt.Errorf("%w: kunjungan reguler sesi ini hanya dibuka pada hari %s. Untuk hari lain, silakan pilih mode Reservasi VIP (Hari & Jam Fleksibel)", domain.ErrInvalidInput, formatIndonesianDaysList(effDays))
+			}
+		}
+
+		if in.VisitorCount < minP || in.VisitorCount > maxP {
+			return fmt.Errorf("%w: jumlah peserta untuk %s harus antara %d hingga %d orang", domain.ErrInvalidInput, slotLabel, minP, maxP)
+		}
+
+		// Validasi & resolusi Paket Mushaf Wisata Quran dari public.t_event_package (mendukung tier REGULAR / VIP / ALL)
+		pkgCode := strings.ToUpper(strings.TrimSpace(in.PackageCode))
+		pkgName := "Tanpa paket"
+		pkgPrice := 0.0
+		if pkgCode == "" {
+			if isVIP {
+				pkgCode = "VIP-CUSTOM"
+			} else {
+				pkgCode = "TANPA-PAKET"
+			}
+		}
+		var dbPkgName, dbPkgTier string
+		var dbPkgPrice float64
+		var dbPkgAvail bool
+		if pErr := tx.QueryRow(ctx, `
+			SELECT package_name, COALESCE(price_per_pax, 0)::float8, COALESCE(package_tier, 'REGULAR'), COALESCE(is_available, true)
+			FROM public.t_event_package
+			WHERE COALESCE(tenant_id, $1) = $1
+			  AND event_category = 'WISATA_QURAN'
+			  AND UPPER(package_code) = $2
+			  AND COALESCE(is_active, true) = true
+			LIMIT 1
+		`, tid, pkgCode).Scan(&dbPkgName, &dbPkgPrice, &dbPkgTier, &dbPkgAvail); pErr == nil {
+			if !dbPkgAvail {
+				return fmt.Errorf("%w: paket %s saat ini sedang HABIS, silakan pilih paket lain", domain.ErrInvalidInput, dbPkgName)
+			}
+			dbPkgTier = strings.ToUpper(strings.TrimSpace(dbPkgTier))
+			if isVIP && dbPkgTier != "VIP" && dbPkgTier != "ALL" {
+				return fmt.Errorf("%w: paket %s khusus kunjungan Reguler — silakan pilih Paket VIP", domain.ErrInvalidInput, dbPkgName)
+			}
+			if !isVIP && dbPkgTier == "VIP" {
+				return fmt.Errorf("%w: paket %s khusus untuk Reservasi VIP", domain.ErrInvalidInput, dbPkgName)
+			}
+			pkgName = dbPkgName
+			pkgPrice = roundCurrency(dbPkgPrice)
+		} else if pkgCode != "TANPA-PAKET" && pkgCode != "VIP-CUSTOM" {
+			return fmt.Errorf("%w: paket Wisata Quran (%s) tidak ditemukan", domain.ErrInvalidInput, pkgCode)
+		}
+		estTotal := roundCurrency(float64(in.VisitorCount) * pkgPrice)
+
+		// Pastikan slot / jam belum dikunci oleh jadwal APPROVED
+		var lockedExists bool
+		if isVIP {
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT 1
+					FROM public.t_event
+					WHERE COALESCE(tenant_id, $1) = $1
+					  AND event_category = 'WISATA_QURAN'
+					  AND event_start_date = $2::date
+					  AND COALESCE(booking_tier, 'REGULAR') = 'VIP'
+					  AND approval_status = 'APPROVED'
+					  AND COALESCE(is_active, true) = true
+					  AND event_start_time < $4::time
+					  AND event_end_time > $3::time
+				)
+			`, tid, visitDate, startTime, endTime).Scan(&lockedExists); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.QueryRow(ctx, `
+				SELECT EXISTS (
+					SELECT 1
+					FROM public.t_event
+					WHERE COALESCE(tenant_id, $1) = $1
+					  AND event_category = 'WISATA_QURAN'
+					  AND event_start_date = $2::date
+					  AND UPPER(COALESCE(slot_code, '')) = $3
+					  AND approval_status = 'APPROVED'
+					  AND COALESCE(is_active, true) = true
+				)
+			`, tid, visitDate, slotCode).Scan(&lockedExists); err != nil {
+				return err
+			}
+		}
+		if lockedExists {
+			return &domain.ShiftCloseGuardError{
+				Code:    "EVENT_SLOT_ALREADY_LOCKED",
+				Message: fmt.Sprintf("Maaf, jadwal Wisata Quran tanggal %s (%s) sudah dikunci oleh rombongan lain. Silakan pilih sesi/jam atau tanggal lain.", visitDate, slotLabel),
+			}
+		}
+
+		dateCompact := strings.ReplaceAll(visitDate, "-", "")
+		codePrefix := "WQ"
+		namaEvent := fmt.Sprintf("Wisata Quran — %s (%s)", orgName, slotCode)
+		if isVIP {
+			codePrefix = "WQ-VIP"
+			namaEvent = fmt.Sprintf("Wisata Quran [VIP] — %s (%s-%s)", orgName, startTime, endTime)
+		}
+		bookingCode := fmt.Sprintf("%s-%s-%s", codePrefix, dateCompact, randomBookingSuffix())
+		kodeEvent := bookingCode
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO public.t_event (
+				tenant_id, kode_event, booking_code, nama_event, event_category, booking_tier,
+				event_desc, event_start_date, event_end_date,
+				is_all_day, slot_code, event_start_time, event_end_time,
+				visitor_org_name, visitor_origin_city, visitor_contact_name, visitor_phone, visitor_email, visitor_count,
+				vehicle_type, vehicle_count,
+				package_code, package_name, package_price_per_pax, estimated_package_total,
+				referral_sources, data_confirmed,
+				approval_status, is_public_published, source_channel,
+				is_active, is_current_event, event_status,
+				event_sls_comm_prctg, created_by, created_at
+			)
+			VALUES (
+				$1, $2, $3, $4, 'WISATA_QURAN', $5,
+				NULLIF($6, ''), $7::date, $7::date,
+				FALSE, $8, $9::time, $10::time,
+				$11, $12, $13, $14, $15, $16,
+				$17, $18,
+				$19, $20, $21, $22,
+				$23::jsonb, TRUE,
+				'PENDING_CONFIRMATION', TRUE, 'PUBLIC_LP',
+				FALSE, FALSE, 'Sedang Dikonfirmasi',
+				0, 'public_lp', NOW()
+			)
+		`,
+			tid, kodeEvent, bookingCode, truncateString(namaEvent, 150), bookingTier,
+			strings.TrimSpace(in.Notes), visitDate,
+			slotCode, startTime, endTime,
+			truncateString(orgName, 150), truncateString(originCity, 120),
+			truncateString(contactName, 120), truncateString(phone, 30), truncateString(email, 120), in.VisitorCount,
+			truncateString(vehicleType, 80), in.VehicleCount,
+			truncateString(pkgCode, 40), truncateString(pkgName, 180), pkgPrice, estTotal,
+			string(refJSON),
+		); err != nil {
+			return fmt.Errorf("insert public wisata quran booking: %w", err)
+		}
+
+		out = domain.PublicBookingStatusResult{
+			BookingCode:           bookingCode,
+			BookingTier:           bookingTier,
+			NamaEvent:             namaEvent,
+			VisitDate:             visitDate,
+			SlotCode:              slotCode,
+			SlotLabel:             slotLabel,
+			StartTime:             startTime,
+			EndTime:               endTime,
+			VisitorOrgName:        orgName,
+			VisitorOriginCity:     originCity,
+			VisitorContactName:    contactName,
+			VisitorEmail:          email,
+			VisitorCount:          in.VisitorCount,
+			VehicleType:           vehicleType,
+			VehicleCount:          in.VehicleCount,
+			PackageCode:           pkgCode,
+			PackageName:           pkgName,
+			PackagePricePerPax:    pkgPrice,
+			EstimatedPackageTotal: estTotal,
+			ReferralSources:       cleanReferrals,
+			ApprovalStatus:        domain.EventApprovalPending,
+			StatusLabel:           "Sedang Dikonfirmasi oleh Tim PIC & SPV Event",
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetPublicBookingStatus lets customers check the live confirmation status of their booking code.
+func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, bookingCode string) (*domain.PublicBookingStatusResult, error) {
+	code := strings.ToUpper(strings.TrimSpace(bookingCode))
+	if code == "" {
+		return nil, fmt.Errorf("%w: kode booking wajib diisi", domain.ErrInvalidInput)
+	}
+	var out domain.PublicBookingStatusResult
+	var refJSON string
+	err := r.pool.QueryRow(ctx, `
+		SELECT
+			COALESCE(e.booking_code, e.kode_event),
+			COALESCE(e.booking_tier, 'REGULAR'),
+			COALESCE(e.nama_event, ''),
+			COALESCE(TO_CHAR(e.event_start_date, 'YYYY-MM-DD'), ''),
+			COALESCE(e.slot_code, ''),
+			COALESCE(st.slot_label, COALESCE(e.slot_code, 'Sesi Kunjungan')),
+			COALESCE(TO_CHAR(e.event_start_time, 'HH24:MI'), ''),
+			COALESCE(TO_CHAR(e.event_end_time, 'HH24:MI'), ''),
+			COALESCE(e.visitor_org_name, ''),
+			COALESCE(e.visitor_origin_city, ''),
+			COALESCE(e.visitor_contact_name, ''),
+			COALESCE(e.visitor_email, ''),
+			COALESCE(e.visitor_count, 0),
+			COALESCE(e.vehicle_type, ''),
+			COALESCE(e.vehicle_count, 0),
+			COALESCE(e.package_code, ''),
+			COALESCE(e.package_name, ''),
+			COALESCE(e.package_price_per_pax, 0)::float8,
+			COALESCE(e.estimated_package_total, 0)::float8,
+			COALESCE(e.referral_sources::text, '[]'),
+			COALESCE(e.approval_status, 'PENDING_CONFIRMATION'),
+			COALESCE(c.nama_customer, ''),
+			COALESCE(e.approved_by, ''),
+			e.approved_at,
+			COALESCE(e.approval_notes, ''),
+			COALESCE(e.cancel_reason, ''),
+			COALESCE(e.reschedule_count, 0),
+			COALESCE(TO_CHAR(e.rescheduled_from_date, 'YYYY-MM-DD'), ''),
+			COALESCE(e.rescheduled_from_slot, ''),
+			COALESCE(e.reschedule_reason, ''),
+			COALESCE(TO_CHAR(e.reschedule_requested_date, 'YYYY-MM-DD'), ''),
+			COALESCE(e.reschedule_requested_slot, ''),
+			COALESCE(e.reschedule_request_status, ''),
+			e.checked_in_at
+		FROM public.t_event e
+		LEFT JOIN public.t_event_slot_template st
+		  ON st.event_category = e.event_category
+		 AND UPPER(st.slot_code) = UPPER(COALESCE(e.slot_code, ''))
+		 AND (st.tenant_id IS NULL OR e.tenant_id IS NULL OR st.tenant_id = e.tenant_id)
+		LEFT JOIN public.t_sales s ON s.sales_id = e.event_sls_id
+		LEFT JOIN public.t_customer c ON c.customer_id = s.customer_id
+		WHERE UPPER(COALESCE(e.booking_code, '')) = $1
+		   OR UPPER(COALESCE(e.kode_event, '')) = $1
+		LIMIT 1
+	`, code).Scan(
+		&out.BookingCode, &out.BookingTier, &out.NamaEvent, &out.VisitDate, &out.SlotCode, &out.SlotLabel,
+		&out.StartTime, &out.EndTime, &out.VisitorOrgName, &out.VisitorOriginCity,
+		&out.VisitorContactName, &out.VisitorEmail, &out.VisitorCount,
+		&out.VehicleType, &out.VehicleCount,
+		&out.PackageCode, &out.PackageName, &out.PackagePricePerPax, &out.EstimatedPackageTotal,
+		&refJSON, &out.ApprovalStatus, &out.PICName,
+		&out.ApprovedBy, &out.ApprovedAt, &out.ApprovalNotes, &out.CancelReason,
+		&out.RescheduleCount, &out.RescheduledFromDate, &out.RescheduledFromSlot,
+		&out.RescheduleReason, &out.RescheduleRequestedDate, &out.RescheduleRequestedSlot,
+		&out.RescheduleRequestStatus, &out.CheckedInAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, fmt.Errorf("get public booking status: %w", err)
+	}
+	_ = json.Unmarshal([]byte(refJSON), &out.ReferralSources)
+	switch out.ApprovalStatus {
+	case domain.EventApprovalApproved:
+		out.StatusLabel = "Terkonfirmasi & Jadwal Terkunci"
+	case domain.EventApprovalRejected:
+		out.StatusLabel = "Jadwal Ditolak / Perlu Penjadwalan Ulang"
+	case domain.EventApprovalCancelled:
+		out.StatusLabel = "Dibatalkan"
+	default:
+		out.StatusLabel = "Sedang Dikonfirmasi oleh Tim PIC & SPV Event"
+	}
+	return &out, nil
+}
+
+// ListEventCalendar returns backoffice calendar events (Wisata Quran, Kunjungan, Bazaar, Lainnya) scoped by tenant.
+func (r *BackofficeRepository) ListEventCalendar(
+	ctx context.Context,
+	monthYYYYMM, category, approvalStatus string,
+	picSalesID int64,
+) ([]domain.EventCalendarItem, error) {
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
+	catFilter := ""
+	if strings.TrimSpace(category) != "" && !strings.EqualFold(strings.TrimSpace(category), "ALL") {
+		catFilter = normalizeEventCategory(category)
+	}
+	statusFilter := ""
+	if strings.TrimSpace(approvalStatus) != "" && !strings.EqualFold(strings.TrimSpace(approvalStatus), "ALL") {
+		statusFilter = normalizeApprovalStatus(approvalStatus)
+	}
+
+	var startDateStr, endDateStr string
+	if m := strings.TrimSpace(monthYYYYMM); m != "" {
+		if ms, err := time.Parse("2006-01", m); err == nil {
+			startDateStr = ms.Format("2006-01-02")
+			endDateStr = ms.AddDate(0, 1, -1).Format("2006-01-02")
+		}
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			e.event_id,
+			e.tenant_id,
+			COALESCE(BTRIM(e.kode_event), ''),
+			COALESCE(e.booking_code, ''),
+			COALESCE(e.nama_event, ''),
+			COALESCE(e.event_category, 'KUNJUNGAN'),
+			COALESCE(e.booking_tier, 'REGULAR'),
+			COALESCE(e.event_desc, ''),
+			COALESCE(TO_CHAR(e.event_start_date, 'YYYY-MM-DD'), ''),
+			COALESCE(TO_CHAR(COALESCE(e.event_end_date, e.event_start_date), 'YYYY-MM-DD'), ''),
+			COALESCE(e.is_all_day, true),
+			COALESCE(e.slot_code, ''),
+			COALESCE(TO_CHAR(e.event_start_time, 'HH24:MI'), ''),
+			COALESCE(TO_CHAR(e.event_end_time, 'HH24:MI'), ''),
+			COALESCE(e.location_name, ''),
+			COALESCE(e.visitor_org_name, ''),
+			COALESCE(e.visitor_origin_city, ''),
+			COALESCE(e.visitor_contact_name, ''),
+			COALESCE(e.visitor_phone, ''),
+			COALESCE(e.visitor_email, ''),
+			COALESCE(e.visitor_count, 0),
+			COALESCE(e.vehicle_type, ''),
+			COALESCE(e.vehicle_count, 0),
+			COALESCE(e.package_code, ''),
+			COALESCE(e.package_name, ''),
+			COALESCE(e.package_price_per_pax, 0)::float8,
+			COALESCE(e.estimated_package_total, 0)::float8,
+			COALESCE(e.referral_sources::text, '[]'),
+			COALESCE(e.data_confirmed, false),
+			COALESCE(e.approval_status, 'APPROVED'),
+			COALESCE(e.is_public_published, false),
+			COALESCE(e.source_channel, 'BACKOFFICE'),
+			COALESCE(e.is_active, true),
+			COALESCE(e.event_status, 'Aktif'),
+			e.event_sls_id,
+			COALESCE(c.nama_customer, ''),
+			COALESCE(s.pic_type, ''),
+			COALESCE(e.event_sls_comm_prctg, 0)::float8,
+			COALESCE(e.approved_by, ''),
+			e.approved_at,
+			COALESCE(e.approval_notes, ''),
+			COALESCE(e.cancel_reason, ''),
+			e.wa_notified_at,
+			COALESCE(e.wa_notification_status, ''),
+			COALESCE(e.reschedule_count, 0),
+			COALESCE(TO_CHAR(e.rescheduled_from_date, 'YYYY-MM-DD'), ''),
+			COALESCE(e.rescheduled_from_slot, ''),
+			COALESCE(e.reschedule_reason, ''),
+			COALESCE(TO_CHAR(e.reschedule_requested_date, 'YYYY-MM-DD'), ''),
+			COALESCE(e.reschedule_requested_slot, ''),
+			COALESCE(e.reschedule_request_status, ''),
+			e.checked_in_at,
+			COALESCE(e.checked_in_by, ''),
+			e.created_at
+		FROM public.t_event e
+		LEFT JOIN public.t_sales s ON s.sales_id = e.event_sls_id
+		LEFT JOIN public.t_customer c ON c.customer_id = s.customer_id
+		WHERE ($1::bigint IS NULL OR e.tenant_id IS NULL OR e.tenant_id = $1)
+		  AND ($2 = '' OR e.event_category = $2)
+		  AND ($3 = '' OR e.approval_status = $3)
+		  AND ($4::bigint <= 0 OR e.event_sls_id = $4)
+		  AND (
+		      $5 = ''
+		      OR (
+		          e.event_start_date IS NOT NULL
+		          AND e.event_start_date <= NULLIF($6, '')::date
+		          AND COALESCE(e.event_end_date, e.event_start_date) >= NULLIF($5, '')::date
+		      )
+		  )
+		ORDER BY
+			CASE WHEN e.approval_status = 'PENDING_CONFIRMATION' THEN 0 ELSE 1 END,
+			e.event_start_date ASC NULLS LAST,
+			e.event_start_time ASC NULLS FIRST,
+			e.event_id DESC
+		LIMIT 300
+	`, tenantFilter, catFilter, statusFilter, picSalesID, startDateStr, endDateStr)
+	if err != nil {
+		return nil, fmt.Errorf("list event calendar: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]domain.EventCalendarItem, 0)
+	for rows.Next() {
+		var it domain.EventCalendarItem
+		var refJSON string
+		if err := rows.Scan(
+			&it.EventID, &it.TenantID, &it.KodeEvent, &it.BookingCode, &it.NamaEvent,
+			&it.EventCategory, &it.BookingTier, &it.EventDesc, &it.EventStartDate, &it.EventEndDate,
+			&it.IsAllDay, &it.SlotCode, &it.EventStartTime, &it.EventEndTime,
+			&it.LocationName, &it.VisitorOrgName, &it.VisitorOriginCity, &it.VisitorContactName,
+			&it.VisitorPhone, &it.VisitorEmail, &it.VisitorCount,
+			&it.VehicleType, &it.VehicleCount,
+			&it.PackageCode, &it.PackageName, &it.PackagePricePerPax, &it.EstimatedPackageTotal,
+			&refJSON, &it.DataConfirmed,
+			&it.ApprovalStatus, &it.IsPublicPublished, &it.SourceChannel,
+			&it.IsActive, &it.EventStatus, &it.EventSalesID, &it.PICName, &it.PICType,
+			&it.CommPercentage, &it.ApprovedBy, &it.ApprovedAt, &it.ApprovalNotes,
+			&it.CancelReason, &it.WANotifiedAt, &it.WANotificationStatus,
+			&it.RescheduleCount, &it.RescheduledFromDate, &it.RescheduledFromSlot,
+			&it.RescheduleReason, &it.RescheduleRequestedDate, &it.RescheduleRequestedSlot,
+			&it.RescheduleRequestStatus, &it.CheckedInAt, &it.CheckedInBy, &it.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan event calendar: %w", err)
+		}
+		_ = json.Unmarshal([]byte(refJSON), &it.ReferralSources)
+		items = append(items, it)
+	}
+	return items, rows.Err()
+}
+
+// UpsertEventCalendarItem creates or updates a calendar event (Wisata Quran, Kunjungan, Bazaar) from SPV Event Backoffice.
+func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in domain.EventCalendarUpsertInput, actor string) (*domain.EventCalendarItem, error) {
+	nama := strings.TrimSpace(in.NamaEvent)
+	startDate := strings.TrimSpace(in.EventStartDate)
+	endDate := strings.TrimSpace(in.EventEndDate)
+	if endDate == "" {
+		endDate = startDate
+	}
+	if nama == "" || startDate == "" {
+		return nil, fmt.Errorf("%w: nama_event dan event_start_date wajib diisi", domain.ErrInvalidInput)
+	}
+	if endDate < startDate {
+		return nil, fmt.Errorf("%w: tanggal selesai tidak boleh sebelum tanggal mulai", domain.ErrInvalidInput)
+	}
+
+	cat := normalizeEventCategory(in.EventCategory)
+	approval := domain.EventApprovalApproved
+	if strings.TrimSpace(in.ApprovalStatus) != "" {
+		approval = normalizeApprovalStatus(in.ApprovalStatus)
+	}
+	isActive := approval == domain.EventApprovalApproved
+	evStatus := "Aktif"
+	switch approval {
+	case domain.EventApprovalPending:
+		evStatus = "Sedang Dikonfirmasi"
+	case domain.EventApprovalRejected:
+		evStatus = "Ditolak"
+	case domain.EventApprovalCancelled:
+		evStatus = "Batal"
+	}
+
+	isAllDay := false
+	if in.IsAllDay != nil {
+		isAllDay = *in.IsAllDay
+	} else if cat == domain.EventCategoryBazaar {
+		isAllDay = true
+	}
+
+	slotCode := strings.ToUpper(strings.TrimSpace(in.SlotCode))
+	startTime := strings.TrimSpace(in.EventStartTime)
+	endTime := strings.TrimSpace(in.EventEndTime)
+	if isAllDay {
+		startTime, endTime = "", ""
+	} else if startTime != "" && endTime != "" && endTime <= startTime {
+		return nil, fmt.Errorf("%w: jam selesai harus lebih besar dari jam mulai", domain.ErrInvalidInput)
+	}
+
+	isPublic := cat == domain.EventCategoryWisataQuran
+	if in.IsPublicPublished != nil {
+		isPublic = *in.IsPublicPublished
+	}
+
+	kode := strings.TrimSpace(in.KodeEvent)
+	if kode == "" {
+		prefix := "EVT"
+		switch cat {
+		case domain.EventCategoryWisataQuran:
+			prefix = "WQ"
+		case domain.EventCategoryBazaar:
+			prefix = "BZR"
+		case domain.EventCategoryKunjungan:
+			prefix = "KNJ"
+		}
+		kode = fmt.Sprintf("%s-%s-%s", prefix, strings.ReplaceAll(startDate, "-", ""), randomBookingSuffix())
+	}
+
+	var tid int64 = 1
+	if wTid := domain.EffectiveTenantWriteID(ctx); wTid != nil && *wTid > 0 {
+		tid = *wTid
+	} else {
+		tid = r.resolvePublicTenantID(ctx, 0)
+	}
+
+	var picPtr *int64
+	if in.EventSalesID != nil && *in.EventSalesID > 0 {
+		v := *in.EventSalesID
+		picPtr = &v
+	}
+
+	var savedID int64
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		// Jika Wisata Quran menggunakan slot_code dan jam belum diisi, lengkapi otomatis dari template sesi
+		if cat == domain.EventCategoryWisataQuran && slotCode != "" && (startTime == "" || endTime == "") {
+			var st, et string
+			if err := tx.QueryRow(ctx, `
+				SELECT TO_CHAR(start_time, 'HH24:MI'), TO_CHAR(end_time, 'HH24:MI')
+				FROM public.t_event_slot_template
+				WHERE COALESCE(tenant_id, $1) = $1
+				  AND event_category = 'WISATA_QURAN'
+				  AND UPPER(slot_code) = $2
+				LIMIT 1
+			`, tid, slotCode).Scan(&st, &et); err == nil {
+				startTime, endTime = st, et
+				isAllDay = false
+			}
+		}
+
+		// Cek bentrok slot jika Wisata Quran berstatus APPROVED
+		if cat == domain.EventCategoryWisataQuran && approval == domain.EventApprovalApproved && slotCode != "" {
+			var clashID int64
+			if err := tx.QueryRow(ctx, `
+				SELECT event_id
+				FROM public.t_event
+				WHERE COALESCE(tenant_id, $1) = $1
+				  AND event_category = 'WISATA_QURAN'
+				  AND event_start_date = $2::date
+				  AND UPPER(COALESCE(slot_code, '')) = $3
+				  AND approval_status = 'APPROVED'
+				  AND COALESCE(is_active, true) = true
+				  AND event_id <> $4
+				LIMIT 1
+			`, tid, startDate, slotCode, in.EventID).Scan(&clashID); err == nil && clashID > 0 {
+				return &domain.ShiftCloseGuardError{
+					Code:    "EVENT_SLOT_ALREADY_LOCKED",
+					Message: fmt.Sprintf("Slot %s pada tanggal %s sudah dikunci oleh Event #%d. Pilih sesi lain atau batalkan event sebelumnya.", slotCode, startDate, clashID),
+				}
+			}
+		}
+
+		refJSON, _ := json.Marshal(in.ReferralSources)
+		if len(in.ReferralSources) == 0 {
+			refJSON = []byte("[]")
+		}
+		estTotal := roundCurrency(float64(in.VisitorCount) * in.PackagePricePerPax)
+
+		if in.EventID > 0 {
+			savedID = in.EventID
+			tag, err := tx.Exec(ctx, `
+				UPDATE public.t_event
+				SET kode_event              = $2,
+				    nama_event              = $3,
+				    event_category          = $4,
+				    event_desc              = NULLIF($5, ''),
+				    event_start_date        = $6::date,
+				    event_end_date          = $7::date,
+				    is_all_day              = $8,
+				    slot_code               = NULLIF($9, ''),
+				    event_start_time        = NULLIF($10, '')::time,
+				    event_end_time          = NULLIF($11, '')::time,
+				    location_name           = NULLIF($12, ''),
+				    visitor_org_name        = NULLIF($13, ''),
+				    visitor_origin_city     = NULLIF($14, ''),
+				    visitor_contact_name    = NULLIF($15, ''),
+				    visitor_phone           = NULLIF($16, ''),
+				    visitor_email           = NULLIF($17, ''),
+				    visitor_count           = $18,
+				    vehicle_type            = NULLIF($19, ''),
+				    vehicle_count           = $20,
+				    package_code            = NULLIF($21, ''),
+				    package_name            = NULLIF($22, ''),
+				    package_price_per_pax   = $23,
+				    estimated_package_total = $24,
+				    referral_sources        = $25::jsonb,
+				    event_sls_id            = $26,
+				    event_sls_comm_prctg    = $27,
+				    approval_status         = $28,
+				    is_public_published     = $29,
+				    is_active               = $30,
+				    event_status            = $31,
+				    updated_by              = $32,
+				    updated_at              = NOW()
+				WHERE event_id = $1
+				  AND ($33::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $33)
+			`,
+				in.EventID, kode, nama, cat, strings.TrimSpace(in.EventDesc),
+				startDate, endDate, isAllDay, slotCode, startTime, endTime,
+				strings.TrimSpace(in.LocationName), strings.TrimSpace(in.VisitorOrgName),
+				strings.TrimSpace(in.VisitorOriginCity),
+				strings.TrimSpace(in.VisitorContactName), strings.TrimSpace(in.VisitorPhone),
+				strings.TrimSpace(in.VisitorEmail), in.VisitorCount,
+				strings.TrimSpace(in.VehicleType), in.VehicleCount,
+				strings.TrimSpace(in.PackageCode), strings.TrimSpace(in.PackageName),
+				roundCurrency(in.PackagePricePerPax), estTotal, string(refJSON),
+				picPtr, in.CommPercentage, approval, isPublic, isActive, evStatus,
+				truncateString(actor, 50), domain.EffectiveTenantFilter(ctx),
+			)
+			if err != nil {
+				return fmt.Errorf("update event calendar item: %w", err)
+			}
+			if tag.RowsAffected() == 0 {
+				return domain.ErrNotFound
+			}
+			return nil
+		}
+
+		var approvedBy any
+		var approvedAt any
+		if approval == domain.EventApprovalApproved {
+			approvedBy = truncateString(actor, 60)
+			approvedAt = time.Now()
+		}
+
+		return tx.QueryRow(ctx, `
+			INSERT INTO public.t_event (
+				tenant_id, kode_event, booking_code, nama_event, event_category,
+				event_desc, event_start_date, event_end_date,
+				is_all_day, slot_code, event_start_time, event_end_time,
+				location_name, visitor_org_name, visitor_origin_city, visitor_contact_name, visitor_phone, visitor_email, visitor_count,
+				vehicle_type, vehicle_count,
+				package_code, package_name, package_price_per_pax, estimated_package_total, referral_sources, data_confirmed,
+				event_sls_id, event_sls_comm_prctg,
+				approval_status, is_public_published, source_channel,
+				is_active, is_current_event, event_status,
+				approved_by, approved_at, created_by, created_at
+			)
+			VALUES (
+				$1, $2, $2, $3, $4,
+				NULLIF($5, ''), $6::date, $7::date,
+				$8, NULLIF($9, ''), NULLIF($10, '')::time, NULLIF($11, '')::time,
+				NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''), NULLIF($17, ''), $18,
+				NULLIF($19, ''), $20,
+				NULLIF($21, ''), NULLIF($22, ''), $23, $24, $25::jsonb, TRUE,
+				$26, $27,
+				$28, $29, 'BACKOFFICE',
+				$30, $30, $31,
+				$32, $33, $34, NOW()
+			)
+			RETURNING event_id
+		`,
+			tid, kode, nama, cat,
+			strings.TrimSpace(in.EventDesc), startDate, endDate,
+			isAllDay, slotCode, startTime, endTime,
+			strings.TrimSpace(in.LocationName), strings.TrimSpace(in.VisitorOrgName),
+			strings.TrimSpace(in.VisitorOriginCity),
+			strings.TrimSpace(in.VisitorContactName), strings.TrimSpace(in.VisitorPhone),
+			strings.TrimSpace(in.VisitorEmail), in.VisitorCount,
+			strings.TrimSpace(in.VehicleType), in.VehicleCount,
+			strings.TrimSpace(in.PackageCode), strings.TrimSpace(in.PackageName),
+			roundCurrency(in.PackagePricePerPax), estTotal, string(refJSON),
+			picPtr, in.CommPercentage,
+			approval, isPublic, isActive, evStatus,
+			approvedBy, approvedAt, truncateString(actor, 50),
+		).Scan(&savedID)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	list, err := r.ListEventCalendar(ctx, "", "", "", 0)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].EventID == savedID {
+			return &list[i], nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+
+// DecideEventBooking executes PIC assignment or SPV Event approval/rejection/cancellation,
+// atomically locking the calendar slot on APPROVE and dispatching a WhatsApp notification.
+func (r *BackofficeRepository) DecideEventBooking(
+	ctx context.Context,
+	eventID int64,
+	in domain.EventApprovalDecisionInput,
+	actor string,
+) (*domain.EventApprovalDecisionResult, error) {
+	action := strings.ToUpper(strings.TrimSpace(in.Action))
+	if action != "APPROVE" && action != "REJECT" && action != "CANCEL" && action != "ASSIGN_PIC" {
+		return nil, fmt.Errorf("%w: action harus APPROVE, REJECT, CANCEL, atau ASSIGN_PIC", domain.ErrInvalidInput)
+	}
+
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
+	var updated domain.EventCalendarItem
+
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var curCat, curDate, curSlot, curStatus string
+		var curTenant *int64
+		if err := tx.QueryRow(ctx, `
+			SELECT
+				tenant_id,
+				COALESCE(event_category, 'KUNJUNGAN'),
+				COALESCE(TO_CHAR(event_start_date, 'YYYY-MM-DD'), ''),
+				COALESCE(slot_code, ''),
+				COALESCE(approval_status, 'PENDING_CONFIRMATION')
+			FROM public.t_event
+			WHERE event_id = $1
+			  AND ($2::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $2)
+			FOR UPDATE
+		`, eventID, tenantFilter).Scan(&curTenant, &curCat, &curDate, &curSlot, &curStatus); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.ErrNotFound
+			}
+			return err
+		}
+
+		var picPtr *int64
+		if in.EventSalesID != nil && *in.EventSalesID > 0 {
+			v := *in.EventSalesID
+			picPtr = &v
+		}
+
+		switch action {
+		case "ASSIGN_PIC":
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.t_event
+				SET event_sls_id         = COALESCE($2, event_sls_id),
+				    event_sls_comm_prctg = CASE WHEN $3 > 0 THEN $3 ELSE event_sls_comm_prctg END,
+				    location_name        = COALESCE(NULLIF($4, ''), location_name),
+				    approval_notes       = COALESCE(NULLIF($5, ''), approval_notes),
+				    updated_by           = $6,
+				    updated_at           = NOW()
+				WHERE event_id = $1
+			`, eventID, picPtr, in.CommPercentage, strings.TrimSpace(in.LocationName), strings.TrimSpace(in.Notes), truncateString(actor, 50)); err != nil {
+				return fmt.Errorf("assign pic to event: %w", err)
+			}
+
+		case "APPROVE":
+			// Cek penguncian slot Wisata Quran sebelum menyetujui (VIP_CUSTOM cek overlap jam, Reguler cek slot_code)
+			if curCat == domain.EventCategoryWisataQuran && curDate != "" && curSlot != "" && !strings.EqualFold(curSlot, "VIP_CUSTOM") {
+				var clashID int64
+				if err := tx.QueryRow(ctx, `
+					SELECT event_id
+					FROM public.t_event
+					WHERE COALESCE(tenant_id, 0) = COALESCE($1::bigint, 0)
+					  AND event_category = 'WISATA_QURAN'
+					  AND event_start_date = $2::date
+					  AND UPPER(COALESCE(slot_code, '')) = UPPER($3)
+					  AND approval_status = 'APPROVED'
+					  AND COALESCE(is_active, true) = true
+					  AND event_id <> $4
+					LIMIT 1
+				`, curTenant, curDate, curSlot, eventID).Scan(&clashID); err == nil && clashID > 0 {
+					return &domain.ShiftCloseGuardError{
+						Code:    "EVENT_SLOT_ALREADY_LOCKED",
+						Message: fmt.Sprintf("Tanggal %s sesi %s sudah dikunci oleh Event #%d. Tidak dapat menyetujui jadwal ganda.", curDate, curSlot, clashID),
+					}
+				}
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.t_event
+				SET approval_status      = 'APPROVED',
+				    is_active            = TRUE,
+				    is_current_event     = TRUE,
+				    event_status         = 'Aktif',
+				    event_closed_at      = NULL,
+				    cancel_reason        = NULL,
+				    event_sls_id         = COALESCE($2, event_sls_id),
+				    event_sls_comm_prctg = CASE WHEN $3 > 0 THEN $3 ELSE event_sls_comm_prctg END,
+				    location_name        = COALESCE(NULLIF($4, ''), location_name),
+				    approved_by          = $5,
+				    approved_at          = NOW(),
+				    approval_notes       = NULLIF($6, ''),
+				    updated_by           = $5,
+				    updated_at           = NOW()
+				WHERE event_id = $1
+			`, eventID, picPtr, in.CommPercentage, strings.TrimSpace(in.LocationName), truncateString(actor, 50), strings.TrimSpace(in.Notes)); err != nil {
+				return fmt.Errorf("approve event booking: %w", err)
+			}
+
+		case "REJECT", "CANCEL":
+			nextApproval := domain.EventApprovalRejected
+			nextStatus := "Ditolak"
+			if action == "CANCEL" {
+				nextApproval = domain.EventApprovalCancelled
+				nextStatus = "Batal"
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.t_event
+				SET approval_status = $2,
+				    is_active       = FALSE,
+				    is_current_event= FALSE,
+				    event_status    = $3,
+				    event_closed_at = NOW(),
+				    cancel_reason   = NULLIF($4, ''),
+				    approval_notes  = NULLIF($4, ''),
+				    approved_by     = $5,
+				    approved_at     = NOW(),
+				    updated_by      = $5,
+				    updated_at      = NOW()
+				WHERE event_id = $1
+			`, eventID, nextApproval, nextStatus, strings.TrimSpace(in.Notes), truncateString(actor, 50)); err != nil {
+				return fmt.Errorf("reject/cancel event booking: %w", err)
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	items, err := r.ListEventCalendar(ctx, "", "", "", 0)
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for i := range items {
+		if items[i].EventID == eventID {
+			updated = items[i]
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, domain.ErrNotFound
+	}
+
+	shouldSendWA := action == "APPROVE" || action == "REJECT" || action == "CANCEL"
+	if in.SendWhatsApp != nil {
+		shouldSendWA = *in.SendWhatsApp
+	}
+
+	waStatus := "SKIPPED"
+	waDetail := "Pengiriman WhatsApp dilewati."
+	waURL := ""
+	waMsg := ""
+
+	if shouldSendWA && strings.TrimSpace(updated.VisitorPhone) != "" {
+		waStatus, waDetail, waURL, waMsg = r.dispatchEventWhatsApp(ctx, updated, action)
+		_, _ = r.pool.Exec(ctx, `
+			UPDATE public.t_event
+			SET wa_notified_at = CASE WHEN $2 IN ('SENT_GATEWAY', 'MANUAL_LINK') THEN NOW() ELSE wa_notified_at END,
+			    wa_notification_status = $2
+			WHERE event_id = $1
+		`, eventID, waStatus)
+		now := time.Now()
+		updated.WANotificationStatus = waStatus
+		if waStatus == "SENT_GATEWAY" || waStatus == "MANUAL_LINK" {
+			updated.WANotifiedAt = &now
+		}
+	} else if shouldSendWA {
+		waStatus = "SKIPPED"
+		waDetail = "Nomor WhatsApp pemesan belum diisi pada event ini."
+	}
+
+	r.RecordAuditLog(ctx, actor, action, "t_event", fmt.Sprintf("%d", eventID), nil, map[string]any{
+		"booking_code": updated.BookingCode,
+		"status":       updated.ApprovalStatus,
+		"wa_status":    waStatus,
+	}, "", fmt.Sprintf("%s jadwal event %s", action, updated.NamaEvent))
+
+	return &domain.EventApprovalDecisionResult{
+		Event:           updated,
+		WhatsAppStatus:  waStatus,
+		WhatsAppDetail:  waDetail,
+		WhatsAppURL:     waURL,
+		WhatsAppMessage: waMsg,
+	}, nil
+}
+
+func (r *BackofficeRepository) dispatchEventWhatsApp(
+	ctx context.Context,
+	ev domain.EventCalendarItem,
+	action string,
+) (status, detail, waURL, message string) {
+	digits := normalizeWhatsAppDigits(ev.VisitorPhone)
+	if digits == "" {
+		return "SKIPPED", "Nomor WhatsApp tidak valid.", "", ""
+	}
+
+	timeInfo := "All Day"
+	if !ev.IsAllDay && ev.EventStartTime != "" && ev.EventEndTime != "" {
+		timeInfo = fmt.Sprintf("%s - %s WIB", ev.EventStartTime, ev.EventEndTime)
+	}
+	if ev.SlotCode != "" {
+		timeInfo = fmt.Sprintf("%s (%s)", ev.SlotCode, timeInfo)
+	}
+
+	contact := ev.VisitorContactName
+	if contact == "" {
+		contact = "Bapak/Ibu"
+	}
+	org := ev.VisitorOrgName
+	if org == "" {
+		org = ev.NamaEvent
+	}
+
+	switch action {
+	case "APPROVE":
+		lines := []string{
+			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
+			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
+			"",
+			"Alhamdulillah, jadwal *Wisata Quran / Kunjungan* Anda telah *DIKONFIRMASI & DISETUJUI* oleh SPV Acara/Event kami. Slot tanggal & waktu telah *DIKUNCI* khusus untuk rombongan Anda:",
+			"",
+			fmt.Sprintf("• Kode Booking : *%s*%s", ev.BookingCode, func() string {
+				if strings.EqualFold(ev.BookingTier, domain.BookingTierVIP) {
+					return " ⭐ *(RESERVASI VIP)*"
+				}
+				return ""
+			}()),
+			fmt.Sprintf("• Tanggal      : *%s*", ev.EventStartDate),
+			fmt.Sprintf("• Sesi / Jam   : *%s*", timeInfo),
+			fmt.Sprintf("• Peserta      : *%d orang*", ev.VisitorCount),
+		}
+		if ev.VisitorOriginCity != "" {
+			lines = append(lines, fmt.Sprintf("• Asal Daerah  : %s", ev.VisitorOriginCity))
+		}
+		if ev.VehicleType != "" {
+			lines = append(lines, fmt.Sprintf("• Kendaraan    : %s (%d unit)", ev.VehicleType, ev.VehicleCount))
+		}
+		if ev.PackageName != "" {
+			if ev.EstimatedPackageTotal > 0 {
+				lines = append(lines, fmt.Sprintf("• Paket Mushaf : *%s* (Est. Rp %s)", ev.PackageName, formatRupiahInt(ev.EstimatedPackageTotal)))
+			} else {
+				lines = append(lines, fmt.Sprintf("• Paket Mushaf : %s", ev.PackageName))
+			}
+		}
+		if ev.LocationName != "" {
+			lines = append(lines, fmt.Sprintf("• Lokasi       : %s", ev.LocationName))
+		}
+		if ev.PICName != "" {
+			lines = append(lines, fmt.Sprintf("• PIC Pendamping: *%s*", ev.PICName))
+		}
+		if ev.ApprovalNotes != "" {
+			lines = append(lines, fmt.Sprintf("• Catatan SPV  : %s", ev.ApprovalNotes))
+		}
+		lines = append(lines, "", "Mohon hadir 15 menit sebelum sesi dimulai. Terima kasih dan sampai jumpa!", "— Tim Wisata Quran & Event")
+		message = strings.Join(lines, "\n")
+	default:
+		reason := ev.CancelReason
+		if reason == "" {
+			reason = "Slot jadwal belum tersedia / perlu penyesuaian waktu."
+		}
+		message = strings.Join([]string{
+			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
+			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
+			"",
+			fmt.Sprintf("Mohon maaf, pengajuan jadwal *%s* (Kode: *%s*) untuk tanggal *%s* (%s) belum dapat disetujui / dibatalkan.", ev.NamaEvent, ev.BookingCode, ev.EventStartDate, timeInfo),
+			fmt.Sprintf("Catatan: %s", reason),
+			"",
+			"Silakan memilih tanggal atau sesi alternatif melalui halaman Kalender Wisata Quran kami. Terima kasih.",
+		}, "\n")
+	}
+
+	waURL = fmt.Sprintf("https://wa.me/%s?text=%s", digits, url.QueryEscape(message))
+
+	comm, err := r.GetCommunicationSettings(ctx)
+	if err != nil || comm == nil || strings.TrimSpace(comm.WaAPIURL) == "" || strings.TrimSpace(comm.WaAPIToken) == "" {
+		return "MANUAL_LINK", "Gateway WhatsApp API belum dikonfigurasi — klik tombol Kirim WA (wa.me) untuk mengirim langsung.", waURL, message
+	}
+
+	payload, _ := json.Marshal(map[string]string{
+		"target":  digits,
+		"phone":   digits,
+		"message": message,
+	})
+	reqCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, strings.TrimSpace(comm.WaAPIURL), bytes.NewReader(payload))
+	if err != nil {
+		return "FAILED", fmt.Sprintf("URL WhatsApp Gateway tidak valid (%v) — gunakan link wa.me manual.", err), waURL, message
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", strings.TrimSpace(comm.WaAPIToken))
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "FAILED", fmt.Sprintf("Gagal menghubungi WhatsApp Gateway (%v) — gunakan tombol Kirim WA manual.", err), waURL, message
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return "SENT_GATEWAY", fmt.Sprintf("Notifikasi WhatsApp otomatis berhasil dikirim ke %s melalui Gateway API.", digits), waURL, message
+	}
+	return "FAILED", fmt.Sprintf("WhatsApp Gateway merespons HTTP %d — gunakan tombol Kirim WA manual.", resp.StatusCode), waURL, message
+}
+
+func formatRupiahInt(v float64) string {
+	n := int64(v + 0.5)
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	s := fmt.Sprintf("%d", n)
+	var b strings.Builder
+	if neg {
+		b.WriteByte('-')
+	}
+	rem := len(s) % 3
+	if rem > 0 {
+		b.WriteString(s[:rem])
+		if len(s) > rem {
+			b.WriteByte('.')
+		}
+	}
+	for i := rem; i < len(s); i += 3 {
+		if i > rem {
+			b.WriteByte('.')
+		}
+		b.WriteString(s[i : i+3])
+	}
+	return b.String()
+}

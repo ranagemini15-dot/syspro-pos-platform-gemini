@@ -244,9 +244,11 @@ export function RoleAccessMatrixPage() {
 
   const handleSelectPortalMode = (nextMode: RoleAccessMode) => {
     if (isAdminOrDevTarget && nextMode === 'CASHIER_ONLY') return;
+    if (selectedRoleId === ROLE_ID_CASHIER && nextMode === 'BACKOFFICE_ONLY') return;
     setPortalMode(nextMode);
     if (nextMode === 'BACKOFFICE_ONLY') setDefaultLanding('BACKOFFICE');
     if (nextMode === 'CASHIER_ONLY') setDefaultLanding('POS');
+    if (selectedRoleId === ROLE_ID_CASHIER && nextMode === 'BOTH') setDefaultLanding('POS');
     setIsDirty(true);
   };
 

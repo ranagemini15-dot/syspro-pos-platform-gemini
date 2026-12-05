@@ -736,6 +736,11 @@ type PromotionProgramRow struct {
 	CustomerTargets     []string `json:"customer_targets"`
 	LocationCodes       []string `json:"location_codes"`
 	EventCodes          []string `json:"event_codes"`
+	IsPublicPublished   bool     `json:"is_public_published"`
+	PublicBadge         *string  `json:"public_badge,omitempty"`
+	PublicSummary       *string  `json:"public_summary,omitempty"`
+	PublicBannerURL     *string  `json:"public_banner_url,omitempty"`
+	PublicCTALabel      *string  `json:"public_cta_label,omitempty"`
 }
 
 type PromotionProgramUpsertInput struct {
@@ -763,6 +768,11 @@ type PromotionProgramUpsertInput struct {
 	CustomerTargets     []string `json:"customer_targets"` // e.g. ["MEMBER"], ["ALL"], or specific kode_customer
 	LocationCodes       []string `json:"location_codes"`   // empty = GLOBAL
 	EventCodes          []string `json:"event_codes"`      // empty = standalone (not bound to event)
+	IsPublicPublished   bool     `json:"is_public_published"`
+	PublicBadge         string   `json:"public_badge"`
+	PublicSummary       string   `json:"public_summary"`
+	PublicBannerURL     string   `json:"public_banner_url"`
+	PublicCTALabel      string   `json:"public_cta_label"`
 }
 
 type TerminalRow struct {

@@ -233,6 +233,7 @@ export const posApi = {
       supervisor_pin?: string;
       retained_float?: number;
       force_ignore_held?: boolean;
+      non_cash_reconciliation?: import('../types/pos').NonCashReconciliationItem[];
     },
   ) =>
     rawFetch<CloseSessionResult>('/api/v1/pos/session/close', {
@@ -254,6 +255,8 @@ export const posApi = {
     id_sesi?: number;
     kode_cabang: string;
     jenis_transaksi: 'MASUK' | 'KELUAR';
+    is_safe_drop?: boolean;
+    supervisor_pin?: string;
     kategori: string;
     jumlah: number;
     keterangan?: string;
@@ -569,6 +572,8 @@ export interface POSSettingsConfig {
   blind_closing?: boolean;
   shift_variance_tolerance?: number;
   block_close_if_held?: boolean;
+  cash_drawer_limit?: number;
+  cash_out_pin_threshold?: number;
   store_display_name: string;
   store_address: string;
   store_phone: string;

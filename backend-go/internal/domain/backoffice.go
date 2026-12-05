@@ -285,25 +285,25 @@ type OrgOutletOption struct {
 	DefaultWarehouseID   *int64  `json:"default_warehouse_id,omitempty"`
 	DefaultWarehouseCode string  `json:"default_warehouse_code,omitempty"`
 	OutletCode           string  `json:"outlet_code"`
-	OutletName        string  `json:"outlet_name"`
-	OutletType        string  `json:"outlet_type,omitempty"`
-	Alamat            string  `json:"alamat,omitempty"`
-	Kota              string  `json:"kota,omitempty"`
-	Phone             string  `json:"phone,omitempty"`
-	LogoURL           string  `json:"logo_url,omitempty"`
-	IsActive          bool    `json:"is_active"`
-	IsPKP             bool    `json:"is_pkp"`
-	TaxRate           float64 `json:"tax_rate"`
-	ServiceChargeRate float64 `json:"service_charge_rate"`
-	RoundingMode      string  `json:"rounding_mode,omitempty"`
-	RoundingValue     int     `json:"rounding_value,omitempty"`
-	IsTaxIncluded     bool    `json:"is_tax_included"`
-	IsCurrentEvent    bool    `json:"is_current_event"`
-	ReceiptHeader     string  `json:"receipt_header,omitempty"`
-	ReceiptHeader2    string  `json:"receipt_header_2,omitempty"`
-	ReceiptFooter     string  `json:"receipt_footer,omitempty"`
-	ReceiptFooter2    string  `json:"receipt_footer_2,omitempty"`
-	UseSesiKasir      bool    `json:"use_sesi_kasir"`
+	OutletName           string  `json:"outlet_name"`
+	OutletType           string  `json:"outlet_type,omitempty"`
+	Alamat               string  `json:"alamat,omitempty"`
+	Kota                 string  `json:"kota,omitempty"`
+	Phone                string  `json:"phone,omitempty"`
+	LogoURL              string  `json:"logo_url,omitempty"`
+	IsActive             bool    `json:"is_active"`
+	IsPKP                bool    `json:"is_pkp"`
+	TaxRate              float64 `json:"tax_rate"`
+	ServiceChargeRate    float64 `json:"service_charge_rate"`
+	RoundingMode         string  `json:"rounding_mode,omitempty"`
+	RoundingValue        int     `json:"rounding_value,omitempty"`
+	IsTaxIncluded        bool    `json:"is_tax_included"`
+	IsCurrentEvent       bool    `json:"is_current_event"`
+	ReceiptHeader        string  `json:"receipt_header,omitempty"`
+	ReceiptHeader2       string  `json:"receipt_header_2,omitempty"`
+	ReceiptFooter        string  `json:"receipt_footer,omitempty"`
+	ReceiptFooter2       string  `json:"receipt_footer_2,omitempty"`
+	UseSesiKasir         bool    `json:"use_sesi_kasir"`
 }
 
 type OrgHierarchyResult struct {

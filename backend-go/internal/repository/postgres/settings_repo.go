@@ -73,24 +73,29 @@ func parseConfigBool(raw string, def bool) bool {
 
 func defaultPOSSettings() domain.POSSettings {
 	return domain.POSSettings{
-		AllowNegativeStock:    true,
-		RequireShiftOpen:      false,
-		AutoPrintReceipt:      true,
-		AutoKickDrawer:        true,
-		AllowManualDiscount:   true,
-		MaxCashierDiscountPct: 100,
-		StoreDisplayName:      "Syaamil Store",
-		StoreAddress:          "",
-		StorePhone:            "",
-		ReceiptHeader:         "",
-		ReceiptFooter:         "Terima kasih telah berbelanja!",
-		DefaultTaxPPNPct:      0,
-		TaxInclusive:          true,
-		EnableLoyaltyPoints:   true,
+		AllowNegativeStock:       true,
+		RequireShiftOpen:         false,
+		AutoPrintReceipt:         true,
+		AutoKickDrawer:           true,
+		AllowManualDiscount:      true,
+		MaxCashierDiscountPct:    100,
+		BlindClosing:             false,
+		ShiftVarianceTolerance:   5000,
+		BlockCloseIfHeld:         true,
+		CashDrawerLimit:          5000000,
+		CashOutPINThreshold:      500000,
+		StoreDisplayName:         "Syaamil Store",
+		StoreAddress:             "",
+		StorePhone:               "",
+		ReceiptHeader:            "",
+		ReceiptFooter:            "Terima kasih telah berbelanja!",
+		DefaultTaxPPNPct:         0,
+		TaxInclusive:             true,
+		EnableLoyaltyPoints:      true,
 		CFDIdleIntervalSec:       6,
-IdleTimeoutCashierMin:    15,
-IdleTimeoutBackofficeMin: 15,
-IdleWarningSec:           60,
+		IdleTimeoutCashierMin:    15,
+		IdleTimeoutBackofficeMin: 15,
+		IdleWarningSec:           60,
 	}
 }
 
@@ -126,6 +131,22 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 && f <= 100 {
 				out.MaxCashierDiscountPct = f
 			}
+		case "pos.blind_closing":
+			out.BlindClosing = parseConfigBool(v, false)
+		case "pos.shift_variance_tolerance":
+			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 && f <= 10000000 {
+				out.ShiftVarianceTolerance = f
+			}
+		case "pos.block_close_if_held":
+			out.BlockCloseIfHeld = parseConfigBool(v, true)
+		case "pos.cash_drawer_limit":
+			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 && f <= 500000000 {
+				out.CashDrawerLimit = f
+			}
+		case "pos.cash_out_pin_threshold":
+			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 && f <= 100000000 {
+				out.CashOutPINThreshold = f
+			}
 		case "store.display_name":
 			if strings.TrimSpace(v) != "" {
 				out.StoreDisplayName = v
@@ -150,18 +171,18 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 2 && n <= 60 {
 				out.CFDIdleIntervalSec = n
 			}
-case "global.idle_timeout_cashier_min":
-if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
-out.IdleTimeoutCashierMin = n
-}
-case "global.idle_timeout_backoffice_min":
-if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
-out.IdleTimeoutBackofficeMin = n
-}
-case "global.idle_warning_sec":
-if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 10 && n <= 300 {
-out.IdleWarningSec = n
-}
+		case "global.idle_timeout_cashier_min":
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
+				out.IdleTimeoutCashierMin = n
+			}
+		case "global.idle_timeout_backoffice_min":
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
+				out.IdleTimeoutBackofficeMin = n
+			}
+		case "global.idle_warning_sec":
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 10 && n <= 300 {
+				out.IdleWarningSec = n
+			}
 		}
 	}
 	return &out, nil
@@ -169,6 +190,21 @@ out.IdleWarningSec = n
 
 func (r *BackofficeRepository) SavePOSSettings(ctx context.Context, in domain.POSSettings, actor string) (*domain.POSSettings, error) {
 	oldCfg, _ := r.GetPOSSettings(ctx)
+	if in.ShiftVarianceTolerance < 0 {
+		in.ShiftVarianceTolerance = 0
+	} else if in.ShiftVarianceTolerance > 10000000 {
+		in.ShiftVarianceTolerance = 10000000
+	}
+	if in.CashDrawerLimit < 0 {
+		in.CashDrawerLimit = 0
+	} else if in.CashDrawerLimit > 500000000 {
+		in.CashDrawerLimit = 500000000
+	}
+	if in.CashOutPINThreshold < 0 {
+		in.CashOutPINThreshold = 0
+	} else if in.CashOutPINThreshold > 100000000 {
+		in.CashOutPINThreshold = 100000000
+	}
 	if in.MaxCashierDiscountPct < 0 {
 		in.MaxCashierDiscountPct = 0
 	} else if in.MaxCashierDiscountPct > 100 {
@@ -182,23 +218,23 @@ func (r *BackofficeRepository) SavePOSSettings(ctx context.Context, in domain.PO
 	if in.CFDIdleIntervalSec < 2 {
 		in.CFDIdleIntervalSec = 6
 	}
-if in.IdleTimeoutCashierMin < 0 {
-in.IdleTimeoutCashierMin = 0
-} else if in.IdleTimeoutCashierMin > 240 {
-in.IdleTimeoutCashierMin = 240
-}
-if in.IdleTimeoutBackofficeMin < 0 {
-in.IdleTimeoutBackofficeMin = 0
-} else if in.IdleTimeoutBackofficeMin > 240 {
-in.IdleTimeoutBackofficeMin = 240
-}
-if in.IdleWarningSec <= 0 {
-in.IdleWarningSec = 60
-} else if in.IdleWarningSec < 10 {
-in.IdleWarningSec = 10
-} else if in.IdleWarningSec > 300 {
-in.IdleWarningSec = 300
-}
+	if in.IdleTimeoutCashierMin < 0 {
+		in.IdleTimeoutCashierMin = 0
+	} else if in.IdleTimeoutCashierMin > 240 {
+		in.IdleTimeoutCashierMin = 240
+	}
+	if in.IdleTimeoutBackofficeMin < 0 {
+		in.IdleTimeoutBackofficeMin = 0
+	} else if in.IdleTimeoutBackofficeMin > 240 {
+		in.IdleTimeoutBackofficeMin = 240
+	}
+	if in.IdleWarningSec <= 0 {
+		in.IdleWarningSec = 60
+	} else if in.IdleWarningSec < 10 {
+		in.IdleWarningSec = 10
+	} else if in.IdleWarningSec > 300 {
+		in.IdleWarningSec = 300
+	}
 
 	type kv struct {
 		key, val, desc, cat string
@@ -210,6 +246,11 @@ in.IdleWarningSec = 300
 		{"pos.auto_kick_drawer", strconv.FormatBool(in.AutoKickDrawer), "Buka laci kasir otomatis untuk transaksi tunai", "pos"},
 		{"pos.allow_manual_discount", strconv.FormatBool(in.AllowManualDiscount), "Izinkan diskon manual di layar kasir", "pos"},
 		{"pos.max_cashier_discount_pct", strconv.FormatFloat(in.MaxCashierDiscountPct, 'f', -1, 64), "Batas maksimum diskon manual kasir (%)", "pos"},
+		{"pos.blind_closing", strconv.FormatBool(in.BlindClosing), "Sembunyikan ekspektasi kas sistem sebelum kasir menginput hitungan fisik (Blind Closing)", "pos"},
+		{"pos.shift_variance_tolerance", strconv.FormatFloat(in.ShiftVarianceTolerance, 'f', -1, 64), "Batas toleransi selisih kas tutup shift sebelum wajib alasan & PIN Supervisor (Rp)", "pos"},
+		{"pos.block_close_if_held", strconv.FormatBool(in.BlockCloseIfHeld), "Blokir tutup shift jika masih ada transaksi Hold yang belum diselesaikan", "pos"},
+		{"pos.cash_drawer_limit", strconv.FormatFloat(in.CashDrawerLimit, 'f', -1, 64), "Batas maksimal uang tunai di laci sebelum peringatan Safe Drop (Rp)", "pos"},
+		{"pos.cash_out_pin_threshold", strconv.FormatFloat(in.CashOutPINThreshold, 'f', -1, 64), "Nominal kas keluar yang mewajibkan PIN 6-digit Supervisor (Rp)", "pos"},
 		{"store.display_name", strings.TrimSpace(in.StoreDisplayName), "Nama toko pada header struk & layar", "store"},
 		{"store.address", strings.TrimSpace(in.StoreAddress), "Alamat toko pada struk", "store"},
 		{"store.phone", strings.TrimSpace(in.StorePhone), "Nomor telepon toko pada struk", "store"},
@@ -219,9 +260,9 @@ in.IdleWarningSec = 300
 		{"global.tax_inclusive", strconv.FormatBool(in.TaxInclusive), "Harga produk sudah termasuk pajak (PPN inklusif)", "global"},
 		{"global.enable_loyalty_points", strconv.FormatBool(in.EnableLoyaltyPoints), "Aktifkan perolehan & penukaran poin member", "global"},
 		{"global.cfd_idle_interval_sec", strconv.Itoa(in.CFDIdleIntervalSec), "Interval rotasi slide banner CFD (detik)", "global"},
-{"global.idle_timeout_cashier_min", strconv.Itoa(in.IdleTimeoutCashierMin), "Batas diam auto-logout layar Kasir (menit, 0 = nonaktif)", "global"},
-{"global.idle_timeout_backoffice_min", strconv.Itoa(in.IdleTimeoutBackofficeMin), "Batas diam auto-logout layar Backoffice/Admin (menit, 0 = nonaktif)", "global"},
-{"global.idle_warning_sec", strconv.Itoa(in.IdleWarningSec), "Durasi hitung mundur peringatan sebelum auto-logout idle (detik)", "global"},
+		{"global.idle_timeout_cashier_min", strconv.Itoa(in.IdleTimeoutCashierMin), "Batas diam auto-logout layar Kasir (menit, 0 = nonaktif)", "global"},
+		{"global.idle_timeout_backoffice_min", strconv.Itoa(in.IdleTimeoutBackofficeMin), "Batas diam auto-logout layar Backoffice/Admin (menit, 0 = nonaktif)", "global"},
+		{"global.idle_warning_sec", strconv.Itoa(in.IdleWarningSec), "Durasi hitung mundur peringatan sebelum auto-logout idle (detik)", "global"},
 	}
 
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {

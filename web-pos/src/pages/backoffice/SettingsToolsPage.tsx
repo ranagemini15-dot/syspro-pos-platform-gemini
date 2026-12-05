@@ -452,6 +452,8 @@ export function SettingsToolsPage() {
       blind_closing: false,
       shift_variance_tolerance: 5000,
       block_close_if_held: true,
+      cash_drawer_limit: 5000000,
+      cash_out_pin_threshold: 500000,
       store_display_name: 'Syaamil Store',
       store_address: '',
       store_phone: '',
@@ -707,24 +709,68 @@ export function SettingsToolsPage() {
                 </label>
               </div>
 
-              <div className="max-w-xs">
-                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
-                  Batas Toleransi Selisih Kas Tutup Shift (Rp)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={10000000}
-                  step={500}
-                  value={cfg.shift_variance_tolerance ?? 5000}
-                  onChange={(e) => {
-                    const val = Math.max(0, Math.min(10000000, Number(e.target.value) || 0));
-                    setCfgDraft({ ...cfg, shift_variance_tolerance: val });
-                  }}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
-                />
-                <div className="text-[10px] text-slate-500 mt-0.5">
-                  Jika |selisih| &gt; batas ini, wajib isi alasan &amp; PIN 6-digit Supervisor (default Rp 5.000).
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    Toleransi Selisih Kas Tutup Shift (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000000}
+                    step={500}
+                    value={cfg.shift_variance_tolerance ?? 5000}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(10000000, Number(e.target.value) || 0));
+                      setCfgDraft({ ...cfg, shift_variance_tolerance: val });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    Di atas batas ini wajib alasan &amp; PIN Supervisor.
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    Limit Kas Laci / Alert Safe Drop (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500000000}
+                    step={100000}
+                    value={cfg.cash_drawer_limit ?? 5000000}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(500000000, Number(e.target.value) || 0));
+                      setCfgDraft({ ...cfg, cash_drawer_limit: val });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    Peringatan setor brankas muncul jika kas laci mencapai batas (0 = nonaktif).
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                    Batas Kas Keluar Wajib PIN SPV (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000000}
+                    step={50000}
+                    value={cfg.cash_out_pin_threshold ?? 500000}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(100000000, Number(e.target.value) || 0));
+                      setCfgDraft({ ...cfg, cash_out_pin_threshold: val });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                  />
+                  <div className="text-[10px] text-slate-500 mt-0.5">
+                    Safe Drop selalu wajib PIN SPV; Kas Keluar &gt;= batas ini juga wajib PIN SPV.
+                  </div>
                 </div>
               </div>
             </div>

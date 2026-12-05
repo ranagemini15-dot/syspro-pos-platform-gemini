@@ -301,8 +301,8 @@ type StockTransferItemPayload struct {
 }
 
 type StockTransferReceiveInput struct {
-	Notes string                           `json:"notes"`
-	Items []StockTransferReceiveItemInput  `json:"items,omitempty"`
+	Notes string                          `json:"notes"`
+	Items []StockTransferReceiveItemInput `json:"items,omitempty"`
 }
 
 type StockTransferReceiveItemInput struct {

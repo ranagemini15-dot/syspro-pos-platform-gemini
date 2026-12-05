@@ -143,6 +143,9 @@ export function buildClosingReceiptLines(
   if ((closing.cash_out_total ?? 0) > 0) {
     push(padLR('Kas Keluar/Drop', '-' + fmtRp(closing.cash_out_total ?? 0), width));
   }
+  if ((closing.safe_drop_total ?? 0) > 0) {
+    push(padLR('  (Termasuk Safe Drop)', fmtRp(closing.safe_drop_total ?? 0), width));
+  }
 
   if (closing.payment_breakdown && closing.payment_breakdown.length > 0) {
     push(sep);
@@ -182,6 +185,27 @@ export function buildClosingReceiptLines(
   push(padLR('Modal Laci Next', fmtRp(retained), width));
   push(padLR('SETORAN BRANKAS', fmtRp(deposit), width), 'left', true);
 
+  // Rekonsiliasi Non-Tunai (EDC / QRIS / Transfer / Deduksi)
+  const ncItems = closing.non_cash_reconciliation ?? [];
+  if (ncItems.length > 0) {
+    push(sep);
+    push('REKONSILIASI NON-TUNAI', 'left', true);
+    for (const nc of ncItems) {
+      push(
+        padLR(
+          `${payMethodLabel(nc.payment_method)} Akt/Sys`,
+          `${fmtRp(nc.actual_amount)}`,
+          width,
+        ),
+      );
+      if (Math.abs(nc.variance) > 0) {
+        push(padLR('  Selisih Non-Tunai', fmtSignedRp(nc.variance), width), 'left', true);
+      }
+      if (nc.ref_note) {
+        push(`  Ref: ${nc.ref_note.slice(0, Math.max(8, width - 7))}`);
+      }
+    }
+  }
   // Rincian Pecahan Fisik (bila diisi via Kalkulator Pecahan)
   const denoms = (closing.closing_denominations ?? []).filter((d) => d.qty > 0);
   if (denoms.length > 0) {

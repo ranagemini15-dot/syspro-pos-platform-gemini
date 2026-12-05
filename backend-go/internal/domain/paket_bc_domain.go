@@ -250,15 +250,17 @@ type AuditLogRow struct {
 
 type POSSettings struct {
 	// Cashier policy (frmSettingCashier)
-	AllowNegativeStock    bool    `json:"allow_negative_stock"`
-	RequireShiftOpen      bool    `json:"require_shift_open"`
-	AutoPrintReceipt      bool    `json:"auto_print_receipt"`
-	AutoKickDrawer        bool    `json:"auto_kick_drawer"`
-	AllowManualDiscount   bool    `json:"allow_manual_discount"`
+	AllowNegativeStock     bool    `json:"allow_negative_stock"`
+	RequireShiftOpen       bool    `json:"require_shift_open"`
+	AutoPrintReceipt       bool    `json:"auto_print_receipt"`
+	AutoKickDrawer         bool    `json:"auto_kick_drawer"`
+	AllowManualDiscount    bool    `json:"allow_manual_discount"`
 	MaxCashierDiscountPct  float64 `json:"max_cashier_discount_pct"`
-BlindClosing           bool    `json:"blind_closing"`
-ShiftVarianceTolerance float64 `json:"shift_variance_tolerance"`
-BlockCloseIfHeld       bool    `json:"block_close_if_held"`
+	BlindClosing           bool    `json:"blind_closing"`
+	ShiftVarianceTolerance float64 `json:"shift_variance_tolerance"`
+	BlockCloseIfHeld       bool    `json:"block_close_if_held"`
+	CashDrawerLimit        float64 `json:"cash_drawer_limit"`
+	CashOutPINThreshold    float64 `json:"cash_out_pin_threshold"`
 
 	// Store / Outlet info & receipt (frmSettingToko)
 	StoreDisplayName string `json:"store_display_name"`
@@ -268,13 +270,13 @@ BlockCloseIfHeld       bool    `json:"block_close_if_held"`
 	ReceiptFooter    string `json:"receipt_footer"`
 
 	// Global system policy (frmSettingGlobal)
-	DefaultTaxPPNPct    float64 `json:"default_tax_ppn_pct"`
-	TaxInclusive        bool    `json:"tax_inclusive"`
-	EnableLoyaltyPoints bool    `json:"enable_loyalty_points"`
+	DefaultTaxPPNPct         float64 `json:"default_tax_ppn_pct"`
+	TaxInclusive             bool    `json:"tax_inclusive"`
+	EnableLoyaltyPoints      bool    `json:"enable_loyalty_points"`
 	CFDIdleIntervalSec       int     `json:"cfd_idle_interval_sec"`
-IdleTimeoutCashierMin    int     `json:"idle_timeout_cashier_min"`
-IdleTimeoutBackofficeMin int     `json:"idle_timeout_backoffice_min"`
-IdleWarningSec           int     `json:"idle_warning_sec"`
+	IdleTimeoutCashierMin    int     `json:"idle_timeout_cashier_min"`
+	IdleTimeoutBackofficeMin int     `json:"idle_timeout_backoffice_min"`
+	IdleWarningSec           int     `json:"idle_warning_sec"`
 }
 
 type TerminalUpsertInput struct {

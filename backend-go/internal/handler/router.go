@@ -87,17 +87,17 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		// Protected endpoints (JWT required)
 		protected := v1.Group("")
 		if deps.UserSessionRepo != nil {
-protected.Use(middleware.JWTAuth(deps.JWTManager, deps.UserSessionRepo))
-} else {
-protected.Use(middleware.JWTAuth(deps.JWTManager))
-}
+			protected.Use(middleware.JWTAuth(deps.JWTManager, deps.UserSessionRepo))
+		} else {
+			protected.Use(middleware.JWTAuth(deps.JWTManager))
+		}
 		{
 			protected.GET("/auth/me", deps.AuthHandler.Me)
 			protected.POST("/auth/verify-pin", deps.AuthHandler.VerifyPIN)
-protected.POST("/auth/logout", deps.AuthHandler.Logout)
-protected.POST("/auth/heartbeat", deps.AuthHandler.Heartbeat)
-protected.GET("/backoffice/device-sessions", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.ListDeviceSessions)
-protected.POST("/backoffice/device-sessions/:sid/revoke", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.RevokeDeviceSession)
+			protected.POST("/auth/logout", deps.AuthHandler.Logout)
+			protected.POST("/auth/heartbeat", deps.AuthHandler.Heartbeat)
+			protected.GET("/backoffice/device-sessions", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.ListDeviceSessions)
+			protected.POST("/backoffice/device-sessions/:sid/revoke", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.RevokeDeviceSession)
 
 			// Stage 1 session routes
 			sessions := protected.Group("/sessions")
@@ -334,6 +334,14 @@ protected.POST("/backoffice/device-sessions/:sid/revoke", middleware.RequireAdmi
 					bo.POST("/dev/reset-transactions", middleware.RequireDeveloper(), deps.BackofficeHandler.ResetTransactions)
 					bo.POST("/change-password", deps.BackofficeHandler.ChangeOwnPassword)
 					bo.POST("/change-pin", deps.BackofficeHandler.ChangeOwnPIN)
+
+					if deps.SessionHandler != nil {
+						bo.GET("/shifts", middleware.RequirePermission("can_view_reports"), deps.SessionHandler.ListShiftMonitor)
+						bo.POST("/shifts/:id/force-close", middleware.RequireAdminOrDeveloper(), deps.SessionHandler.ForceCloseShift)
+						bo.GET("/shifts/eod/preview", middleware.RequirePermission("can_view_reports"), deps.SessionHandler.GetStoreEODPreview)
+						bo.POST("/shifts/eod/finalize", middleware.RequireAdminOrDeveloper(), deps.SessionHandler.FinalizeStoreEOD)
+						bo.GET("/shifts/eod/history", middleware.RequirePermission("can_view_reports"), deps.SessionHandler.ListStoreEODHistory)
+					}
 
 					bo.GET("/reports/sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SalesReport)
 					bo.GET("/reports/deduksi", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListDeduksiReport)

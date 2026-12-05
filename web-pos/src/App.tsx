@@ -56,6 +56,9 @@ const PromosEventsPage = lazy(() =>
 const UsersRbacPage = lazy(() =>
   import('./pages/backoffice/UsersRbacPage').then((m) => ({ default: m.UsersRbacPage })),
 );
+const ShiftMonitorEODPage = lazy(() =>
+  import('./pages/backoffice/ShiftMonitorEODPage').then((m) => ({ default: m.ShiftMonitorEODPage })),
+);
 const SalesReportPage = lazy(() =>
   import('./pages/backoffice/SalesReportPage').then((m) => ({ default: m.SalesReportPage })),
 );
@@ -227,6 +230,7 @@ export function App() {
               <Route path="transaksi/paket" element={<InventoryOpsPage view="paket" />} />
 
               <Route path="reports" element={<SalesReportPage />} />
+          <Route path="reports/shifts" element={<ShiftMonitorEODPage />} />
               <Route path="reports/supplier-sales" element={<SupplierSalesReportPage />} />
               <Route path="reports/stok" element={<InventoryOpsPage view="stok" />} />
               <Route path="reports/history-stok" element={<InventoryOpsPage view="history-stok" />} />

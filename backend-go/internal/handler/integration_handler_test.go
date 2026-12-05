@@ -16,11 +16,11 @@ import (
 )
 
 type stubIntegrationStore struct {
-	clientsByHash     map[string]*domain.IntegrationClient
-	lastCreateTenant  int64
-	lastSyncTenant    int64
-	lastSyncIdemKey   string
-	lastListFilter    *int64
+	clientsByHash    map[string]*domain.IntegrationClient
+	lastCreateTenant int64
+	lastSyncTenant   int64
+	lastSyncIdemKey  string
+	lastListFilter   *int64
 }
 
 func (s *stubIntegrationStore) FindActiveClientByAPIKeyHash(_ context.Context, keyHash string) (*domain.IntegrationClient, error) {

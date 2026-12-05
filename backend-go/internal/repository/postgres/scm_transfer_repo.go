@@ -303,11 +303,11 @@ func (r *BackofficeRepository) ShipStockTransfer(ctx context.Context, transferID
 			return err
 		}
 		type itemRow struct {
-			id                         int64
-			code, batch                string
-			fromLoc                    *int64
-			exp                        *string
-			qtyReq, unitCost, trPrice  float64
+			id                        int64
+			code, batch               string
+			fromLoc                   *int64
+			exp                       *string
+			qtyReq, unitCost, trPrice float64
 		}
 		items := make([]itemRow, 0)
 		for rows.Next() {
@@ -411,11 +411,11 @@ func (r *BackofficeRepository) ReceiveStockTransfer(ctx context.Context, transfe
 			return err
 		}
 		type itemRow struct {
-			id                                  int64
-			code, batch                         string
-			toLoc                               *int64
-			exp                                 *string
-			qtyShip, qtyRcvPrev, cost, trPrice  float64
+			id                                 int64
+			code, batch                        string
+			toLoc                              *int64
+			exp                                *string
+			qtyShip, qtyRcvPrev, cost, trPrice float64
 		}
 		items := make([]itemRow, 0)
 		for rows.Next() {

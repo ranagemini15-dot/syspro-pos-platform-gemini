@@ -152,6 +152,14 @@ export interface ShiftDenomination {
   subtotal: number;
 }
 
+export interface NonCashReconciliationItem {
+  payment_method: string;
+  system_amount: number;
+  actual_amount: number;
+  variance: number;
+  ref_note?: string;
+}
+
 export interface CashierSession {
   id_sesi: number;
   kode_cabang: string;
@@ -171,6 +179,11 @@ export interface CashierSession {
   retained_float?: number;
   cash_to_deposit?: number;
   blind_closing_used?: boolean;
+  non_cash_reconciliation?: NonCashReconciliationItem[];
+  non_cash_variance_total?: number;
+  is_force_closed?: boolean;
+  force_closed_by?: string;
+  force_close_reason?: string;
 }
 
 export interface ActiveSessionInfo {
@@ -190,6 +203,9 @@ export interface ShiftCashFlowRow {
   jumlah: number;
   keterangan: string;
   no_referensi: string;
+  is_safe_drop?: boolean;
+  verified_by?: string;
+  verified_at?: string | null;
 }
 
 export interface ShiftPaymentSummary {
@@ -212,6 +228,10 @@ export interface ShiftSummaryResult {
   expected_cash_hidden?: boolean;
   variance_tolerance?: number;
   block_close_if_held?: boolean;
+  safe_drop_total?: number;
+  cash_drawer_limit?: number;
+  drawer_limit_exceeded?: boolean;
+  cash_out_pin_threshold?: number;
 }
 
 export interface ClosingReceipt {
@@ -238,6 +258,9 @@ export interface ClosingReceipt {
   cash_to_deposit?: number;
   blind_closing_used?: boolean;
   closing_denominations?: ShiftDenomination[];
+  safe_drop_total?: number;
+  non_cash_reconciliation?: NonCashReconciliationItem[];
+  non_cash_variance_total?: number;
 }
 
 export interface CloseSessionResult {

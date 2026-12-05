@@ -8,12 +8,14 @@ import {
   Bluetooth,
   Calculator,
   CheckCircle2,
+  CreditCard,
   EyeOff,
   KeyRound,
   Lock,
   Printer,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Wallet,
   X,
 } from 'lucide-react';
@@ -22,9 +24,15 @@ import { formatCurrency, formatDateTime } from '../lib/format';
 import { getOfflineQueue, syncOfflineQueue } from '../lib/offlineQueue';
 import { printClosingReceipt } from '../lib/printBridge';
 import { useAuthStore } from '../store/authStore';
-import type { CashierSession, CloseSessionResult, ShiftDenomination } from '../types/pos';
+import type {
+  CashierSession,
+  CloseSessionResult,
+  NonCashReconciliationItem,
+  ShiftDenomination,
+} from '../types/pos';
 
 const DENOMINATIONS = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100];
+const DEFAULT_NON_CASH_METHODS = ['qris', 'debit_card', 'credit_card', 'transfer', 'deduksi'];
 
 interface ShiftGuardDetails {
   code?: string;
@@ -45,11 +53,11 @@ function payMethodLabel(m: string): string {
     case 'qris':
       return 'QRIS';
     case 'debit_card':
-      return 'Debit';
+      return 'Debit / EDC';
     case 'credit_card':
-      return 'Kredit';
+      return 'Kredit / EDC';
     case 'transfer':
-      return 'Transfer';
+      return 'Transfer Bank';
     case 'deduksi':
       return 'Deduksi (Potong Gaji)';
     case 'ewallet':
@@ -96,7 +104,7 @@ export function SessionModal({
   const user = useAuthStore((s) => s.user);
   const role = useAuthStore((s) => s.role);
 
-  const canSelfApproveVariance = Boolean(
+  const canSelfApprove = Boolean(
     isSuperAdmin ||
       user?.role_id === 1 ||
       user?.role_id === 99 ||
@@ -109,6 +117,7 @@ export function SessionModal({
   const [showDenomCalc, setShowDenomCalc] = useState(false);
   const [denomCounts, setDenomCounts] = useState<Record<number, number>>({});
 
+  // Paket 1 + Paket 2 Closing state
   const [retainedFloat, setRetainedFloat] = useState('0');
   const [varianceReason, setVarianceReason] = useState('');
   const [supervisorPin, setSupervisorPin] = useState('');
@@ -117,10 +126,16 @@ export function SessionModal({
   const [offlineQueueCount, setOfflineQueueCount] = useState<number>(() => getOfflineQueue().length);
   const [syncingOffline, setSyncingOffline] = useState(false);
 
-  const [cfType, setCfType] = useState<'MASUK' | 'KELUAR'>('KELUAR');
+  // Paket 2: Non-Cash Reconciliation (EDC / QRIS / Transfer / Deduksi)
+  const [showNonCashRecon, setShowNonCashRecon] = useState(false);
+  const [nonCashInputs, setNonCashInputs] = useState<Record<string, { actual: string; ref: string }>>({});
+
+  // Paket 2: Shift Cash In / Cash Out / Safe Drop (ber-PIN)
+  const [cfMode, setCfMode] = useState<'KELUAR' | 'MASUK' | 'SAFE_DROP'>('KELUAR');
   const [cfCategory, setCfCategory] = useState('Petty Cash / Operasional');
   const [cfAmount, setCfAmount] = useState('');
   const [cfNote, setCfNote] = useState('');
+  const [cfSupervisorPin, setCfSupervisorPin] = useState('');
   const [cfSavedMsg, setCfSavedMsg] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
@@ -146,6 +161,41 @@ export function SessionModal({
     staleTime: 10_000,
   });
 
+  const nonCashSystemRows = useMemo(
+    () =>
+      (shiftSummary?.payment_breakdown ?? []).filter(
+        (pb) => pb.payment_method.toLowerCase() !== 'cash',
+      ),
+    [shiftSummary?.payment_breakdown],
+  );
+
+  useEffect(() => {
+    if (nonCashSystemRows.length > 0) {
+      setShowNonCashRecon(true);
+      setNonCashInputs((prev) => {
+        const next = { ...prev };
+        for (const pb of nonCashSystemRows) {
+          const k = pb.payment_method.toLowerCase();
+          if (!next[k]) {
+            next[k] = { actual: String(Math.round(pb.total_amount)), ref: '' };
+          }
+        }
+        return next;
+      });
+    }
+  }, [nonCashSystemRows]);
+
+  const nonCashDisplayMethods = useMemo(() => {
+    const set = new Set<string>();
+    for (const pb of nonCashSystemRows) set.add(pb.payment_method.toLowerCase());
+    if (set.size === 0 || showNonCashRecon) {
+      for (const m of DEFAULT_NON_CASH_METHODS) {
+        if (nonCashSystemRows.length === 0 || nonCashInputs[m]) set.add(m);
+      }
+    }
+    return Array.from(set);
+  }, [nonCashSystemRows, nonCashInputs, showNonCashRecon]);
+
   const denomItems = useMemo<ShiftDenomination[]>(
     () =>
       DENOMINATIONS.map((d) => ({
@@ -169,10 +219,6 @@ export function SessionModal({
     setAmount(String(total));
   };
 
-  const resetDenomCounts = () => {
-    setDenomCounts({});
-  };
-
   const handleSyncOfflineNow = async () => {
     setSyncingOffline(true);
     setError(null);
@@ -194,6 +240,9 @@ export function SessionModal({
   const heldTxCount = shiftSummary?.held_tx_count ?? 0;
   const blockCloseIfHeld = shiftSummary?.block_close_if_held !== false;
   const varianceTolerance = shiftSummary?.variance_tolerance ?? 5000;
+  const cashDrawerLimit = shiftSummary?.cash_drawer_limit ?? 5000000;
+  const drawerLimitExceeded = Boolean(shiftSummary?.drawer_limit_exceeded);
+  const cashOutPinThreshold = shiftSummary?.cash_out_pin_threshold ?? 500000;
 
   const expectedCashLive =
     shiftSummary?.expected_cash ??
@@ -226,6 +275,32 @@ export function SessionModal({
     activeTab === 'close' && blockCloseIfHeld && heldTxCount > 0 && !forceIgnoreHeld;
   const isBlockedByOffline = activeTab === 'close' && offlineQueueCount > 0;
 
+  const cfNumericAmt = Number(cfAmount) || 0;
+  const cfNeedsSupervisorPin =
+    !canSelfApprove &&
+    (cfMode === 'SAFE_DROP' ||
+      (cfMode === 'KELUAR' && cashOutPinThreshold > 0 && cfNumericAmt >= cashOutPinThreshold));
+
+  const buildNonCashPayload = (): NonCashReconciliationItem[] | undefined => {
+    const list: NonCashReconciliationItem[] = [];
+    for (const m of nonCashDisplayMethods) {
+      const entry = nonCashInputs[m];
+      const sysRow = nonCashSystemRows.find((r) => r.payment_method.toLowerCase() === m);
+      const hasInput = entry && (entry.actual.trim() !== '' || entry.ref.trim() !== '');
+      if (!sysRow && !hasInput) continue;
+      const actualVal = entry && entry.actual.trim() !== '' ? Math.max(0, Number(entry.actual) || 0) : (sysRow?.total_amount ?? 0);
+      const sysVal = sysRow?.total_amount ?? 0;
+      list.push({
+        payment_method: m,
+        system_amount: sysVal,
+        actual_amount: actualVal,
+        variance: Math.round((actualVal - sysVal) * 100) / 100,
+        ref_note: entry?.ref?.trim() || undefined,
+      });
+    }
+    return list.length > 0 ? list : undefined;
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const numeric = Number(amount);
@@ -248,7 +323,7 @@ export function SessionModal({
           setError('Alasan selisih kas wajib diisi karena melampaui batas toleransi.');
           return;
         }
-        if (!canSelfApproveVariance && supervisorPin.trim().length < 4) {
+        if (!canSelfApprove && supervisorPin.trim().length < 4) {
           setError('Masukkan PIN 6-digit Supervisor untuk mengotorisasi selisih kas.');
           return;
         }
@@ -265,6 +340,7 @@ export function SessionModal({
       } else {
         const res = await posApi.closeSession(activeSession?.id_sesi, kodeCabang, numeric, {
           closing_denominations: payloadDenoms,
+          non_cash_reconciliation: buildNonCashPayload(),
           variance_reason: varianceReason.trim() || undefined,
           supervisor_pin: supervisorPin.trim() || undefined,
           retained_float: numericRetained,
@@ -280,7 +356,7 @@ export function SessionModal({
           message: err.message,
           tolerance: varianceTolerance,
           needs_reason: true,
-          needs_supervisor_pin: !canSelfApproveVariance,
+          needs_supervisor_pin: !canSelfApprove,
         };
         setVarianceApprovalPrompt(details);
         setError(err.message);
@@ -302,22 +378,37 @@ export function SessionModal({
       setError('Nominal arus kas harus lebih dari 0.');
       return;
     }
+    if (cfNeedsSupervisorPin && cfSupervisorPin.trim().length < 4) {
+      setError(
+        cfMode === 'SAFE_DROP'
+          ? 'Safe Drop (Setor Brankas) wajib otorisasi PIN 6-digit Supervisor.'
+          : `Kas keluar >= ${formatCurrency(cashOutPinThreshold)} wajib otorisasi PIN 6-digit Supervisor.`,
+      );
+      return;
+    }
+
     setError(null);
     setCfSavedMsg(null);
     setLoading(true);
     try {
-      await posApi.recordShiftCashFlow({
+      const isSafeDrop = cfMode === 'SAFE_DROP';
+      const saved = await posApi.recordShiftCashFlow({
         id_sesi: activeSession?.id_sesi,
         kode_cabang: kodeCabang,
-        jenis_transaksi: cfType,
+        jenis_transaksi: cfMode === 'MASUK' ? 'MASUK' : 'KELUAR',
         kategori: cfCategory,
         jumlah: amt,
         keterangan: cfNote.trim(),
+        is_safe_drop: isSafeDrop,
+        supervisor_pin: cfSupervisorPin.trim() || undefined,
       });
       setCfAmount('');
       setCfNote('');
+      setCfSupervisorPin('');
       setCfSavedMsg(
-        `Kas ${cfType === 'MASUK' ? 'Masuk' : 'Keluar'} sebesar ${formatCurrency(amt)} berhasil dicatat ke t_arus_kas.`,
+        isSafeDrop
+          ? `Safe Drop ${formatCurrency(amt)} berhasil dicatat${saved.verified_by ? ` (Otorisasi: ${saved.verified_by})` : ''}.`
+          : `Kas ${cfMode === 'MASUK' ? 'Masuk' : 'Keluar'} ${formatCurrency(amt)} berhasil dicatat ke t_arus_kas.`,
       );
       void refetchSummary();
     } catch (err) {
@@ -350,7 +441,7 @@ export function SessionModal({
                 {activeTab === 'open'
                   ? 'Buka Sesi Kasir'
                   : activeTab === 'cashflow'
-                    ? 'Kas Masuk / Keluar Shift (Petty Cash & Cash Drop)'
+                    ? 'Kas Masuk / Keluar & Safe Drop Shift'
                     : 'Tutup Sesi & Rekonsiliasi Z-Report Shift'}
               </h2>
               <p className="text-xs text-slate-400">
@@ -379,7 +470,7 @@ export function SessionModal({
                   : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
               }`}
             >
-              <Wallet className="h-3.5 w-3.5" /> Kas Masuk / Keluar Shift
+              <Wallet className="h-3.5 w-3.5" /> Kas Masuk / Keluar / Safe Drop
             </button>
             <button
               type="button"
@@ -436,7 +527,7 @@ export function SessionModal({
                 </div>
                 {(closeResult.closing_receipt.non_cash_total ?? 0) > 0 && (
                   <div className="flex justify-between text-indigo-600 dark:text-indigo-400">
-                    <span>Penjualan Non-Tunai (QRIS/Bank/Deduksi)</span>
+                    <span>Penjualan Non-Tunai (QRIS/EDC/Transfer/Deduksi)</span>
                     <span className="font-semibold">
                       {formatCurrency(closeResult.closing_receipt.non_cash_total ?? 0)}
                     </span>
@@ -458,18 +549,12 @@ export function SessionModal({
                     </span>
                   </div>
                 )}
-
-                {(closeResult.closing_receipt.payment_breakdown?.length ?? 0) > 0 && (
-                  <div className="border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 space-y-1">
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Rincian Per Metode Bayar</div>
-                    {closeResult.closing_receipt.payment_breakdown?.map((pb) => (
-                      <div key={pb.payment_method} className="flex justify-between text-[11px]">
-                        <span>
-                          {payMethodLabel(pb.payment_method)} ({pb.tx_count} trx)
-                        </span>
-                        <span className="font-semibold">{formatCurrency(pb.total_amount)}</span>
-                      </div>
-                    ))}
+                {(closeResult.closing_receipt.safe_drop_total ?? 0) > 0 && (
+                  <div className="flex justify-between text-amber-700 dark:text-amber-400 text-[11px]">
+                    <span>Termasuk Safe Drop (Setor Brankas Tengah Shift)</span>
+                    <span className="font-semibold">
+                      {formatCurrency(closeResult.closing_receipt.safe_drop_total ?? 0)}
+                    </span>
                   </div>
                 )}
 
@@ -482,7 +567,7 @@ export function SessionModal({
                   <span>{formatCurrency(closeResult.closing_receipt.total_uang_fisik)}</span>
                 </div>
                 <div className="flex justify-between border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 font-bold text-sm">
-                  <span>Selisih ({closeResult.closing_receipt.variance_status})</span>
+                  <span>Selisih Kas ({closeResult.closing_receipt.variance_status})</span>
                   <span
                     className={
                       closeResult.closing_receipt.selisih === 0
@@ -495,6 +580,32 @@ export function SessionModal({
                     {formatCurrency(closeResult.closing_receipt.selisih)}
                   </span>
                 </div>
+
+                {(closeResult.closing_receipt.non_cash_reconciliation?.length ?? 0) > 0 && (
+                  <div className="border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 space-y-1">
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Rekonsiliasi Non-Tunai (Aktual Batch vs Sistem)
+                    </div>
+                    {closeResult.closing_receipt.non_cash_reconciliation?.map((nc) => (
+                      <div key={nc.payment_method} className="flex justify-between text-[11px] gap-2">
+                        <span>
+                          {payMethodLabel(nc.payment_method)}
+                          {nc.ref_note ? ` (${nc.ref_note})` : ''}
+                        </span>
+                        <span className="font-semibold">
+                          {formatCurrency(nc.actual_amount)}
+                          {nc.variance !== 0 && (
+                            <span className={nc.variance > 0 ? ' text-indigo-600' : ' text-rose-600'}>
+                              {' '}
+                              (Δ {nc.variance > 0 ? '+' : ''}
+                              {formatCurrency(nc.variance)})
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="border-t border-slate-200 dark:border-slate-800 pt-2 space-y-1 text-[11px]">
                   <div className="flex justify-between">
@@ -562,6 +673,30 @@ export function SessionModal({
             </div>
           ) : activeTab === 'cashflow' ? (
             <div className="p-6 space-y-5">
+              {drawerLimitExceeded && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
+                    <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                    <div>
+                      <div className="font-bold">Batas Aman Kas Laci Tercapai ({formatCurrency(cashDrawerLimit)})</div>
+                      <div className="text-[11px]">
+                        Segera lakukan <strong>Safe Drop (Setor Brankas)</strong> bersama Supervisor untuk menjaga keamanan kasir.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCfMode('SAFE_DROP');
+                      setCfCategory('Safe Drop (Setor Brankas)');
+                    }}
+                    className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 font-bold text-[11px]"
+                  >
+                    Pilih Safe Drop
+                  </button>
+                </div>
+              )}
+
               {error && (
                 <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-semibold">
                   {error}
@@ -574,34 +709,48 @@ export function SessionModal({
               )}
 
               <form onSubmit={handleSaveCashFlow} className="space-y-3.5 text-xs">
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      setCfType('KELUAR');
-                      setCfCategory('Petty Cash / Cash Drop');
+                      setCfMode('SAFE_DROP');
+                      setCfCategory('Safe Drop (Setor Brankas)');
                     }}
-                    className={`rounded-xl border-2 py-2.5 px-3 font-bold flex items-center justify-center gap-2 transition ${
-                      cfType === 'KELUAR'
-                        ? 'bg-rose-600 text-white border-rose-600'
+                    className={`rounded-xl border-2 py-2.5 px-3 font-bold flex items-center justify-center gap-1.5 transition ${
+                      cfMode === 'SAFE_DROP'
+                        ? 'bg-amber-500 text-slate-950 border-amber-500'
                         : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                     }`}
                   >
-                    <ArrowUpCircle className="h-4 w-4" /> Kas Keluar / Cash Drop
+                    <ShieldCheck className="h-4 w-4" /> Safe Drop (Brankas)
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      setCfType('MASUK');
+                      setCfMode('KELUAR');
+                      setCfCategory('Petty Cash / Operasional');
+                    }}
+                    className={`rounded-xl border-2 py-2.5 px-3 font-bold flex items-center justify-center gap-1.5 transition ${
+                      cfMode === 'KELUAR'
+                        ? 'bg-rose-600 text-white border-rose-600'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <ArrowUpCircle className="h-4 w-4" /> Kas Keluar (Petty)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCfMode('MASUK');
                       setCfCategory('Tambah Uang Pecahan / Modal');
                     }}
-                    className={`rounded-xl border-2 py-2.5 px-3 font-bold flex items-center justify-center gap-2 transition ${
-                      cfType === 'MASUK'
+                    className={`rounded-xl border-2 py-2.5 px-3 font-bold flex items-center justify-center gap-1.5 transition ${
+                      cfMode === 'MASUK'
                         ? 'bg-emerald-600 text-white border-emerald-600'
                         : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                     }`}
                   >
-                    <ArrowDownCircle className="h-4 w-4" /> Kas Masuk / Tambah Pecahan
+                    <ArrowDownCircle className="h-4 w-4" /> Kas Masuk / Pecahan
                   </button>
                 </div>
 
@@ -613,10 +762,14 @@ export function SessionModal({
                       onChange={(e) => setCfCategory(e.target.value)}
                       className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs"
                     >
-                      {cfType === 'KELUAR' ? (
+                      {cfMode === 'SAFE_DROP' ? (
                         <>
-                          <option value="Petty Cash / Cash Drop">Petty Cash / Operasional</option>
-                          <option value="Setor Brankas (Cash Drop)">Setor Brankas (Cash Drop)</option>
+                          <option value="Safe Drop (Setor Brankas)">Safe Drop (Setor Brankas)</option>
+                          <option value="Safe Drop (Setor Bank)">Safe Drop (Setor Bank / Pick-Up)</option>
+                        </>
+                      ) : cfMode === 'KELUAR' ? (
+                        <>
+                          <option value="Petty Cash / Operasional">Petty Cash / Operasional</option>
                           <option value="Ongkir / Kurir">Ongkir / Kurir</option>
                           <option value="Perlengkapan Toko">Perlengkapan Toko (Plastik/Kertas)</option>
                         </>
@@ -636,7 +789,7 @@ export function SessionModal({
                       required
                       value={cfAmount}
                       onChange={(e) => setCfAmount(e.target.value)}
-                      placeholder="50000"
+                      placeholder={cfMode === 'SAFE_DROP' ? '1000000' : '50000'}
                       className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-bold text-right tabular-nums"
                     />
                   </div>
@@ -648,26 +801,60 @@ export function SessionModal({
                     type="text"
                     value={cfNote}
                     onChange={(e) => setCfNote(e.target.value)}
-                    placeholder="Contoh: Beli kantong belanja / setor brankas siang"
+                    placeholder={
+                      cfMode === 'SAFE_DROP'
+                        ? 'Contoh: Setor brankas shift siang (amplop #1)'
+                        : 'Contoh: Beli kantong belanja / tambahan uang receh'
+                    }
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                   />
                 </div>
 
+                {cfNeedsSupervisorPin && (
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3.5 space-y-2">
+                    <div className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                      <KeyRound className="h-3.5 w-3.5 text-amber-600" />
+                      {cfMode === 'SAFE_DROP'
+                        ? 'Otorisasi PIN 6-Digit Supervisor (Wajib untuk Safe Drop)'
+                        : `Otorisasi PIN 6-Digit Supervisor (Kas Keluar >= ${formatCurrency(cashOutPinThreshold)})`}
+                    </div>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={cfSupervisorPin}
+                      onChange={(e) => setCfSupervisorPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="••••••"
+                      className="w-full max-w-[200px] rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono font-bold tracking-[0.35em] text-center text-sm"
+                    />
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white py-2.5 font-bold"
+                  className={`w-full rounded-xl disabled:opacity-50 py-2.5 font-bold ${
+                    cfMode === 'SAFE_DROP'
+                      ? 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                      : 'bg-sky-600 hover:bg-sky-700 text-white'
+                  }`}
                 >
-                  {loading ? 'Menyimpan...' : `Catat Kas ${cfType === 'MASUK' ? 'Masuk' : 'Keluar'}`}
+                  {loading
+                    ? 'Menyimpan...'
+                    : cfMode === 'SAFE_DROP'
+                      ? 'Konfirmasi & Catat Safe Drop'
+                      : `Catat Kas ${cfMode === 'MASUK' ? 'Masuk' : 'Keluar'}`}
                 </button>
               </form>
 
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-                <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex justify-between text-[11px] font-bold text-slate-500">
-                  <span>Mutasi Arus Kas Shift Ini (public.t_arus_kas)</span>
+                <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex flex-wrap justify-between gap-2 text-[11px] font-bold text-slate-500">
+                  <span>Mutasi Arus Kas Shift Ini</span>
                   <span className="tabular-nums">
                     Masuk: {formatCurrency(shiftSummary?.cash_in_total ?? 0)} | Keluar:{' '}
-                    {formatCurrency(shiftSummary?.cash_out_total ?? 0)}
+                    {formatCurrency(shiftSummary?.cash_out_total ?? 0)} | Safe Drop:{' '}
+                    {formatCurrency(shiftSummary?.safe_drop_total ?? 0)}
                   </span>
                 </div>
                 <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
@@ -677,17 +864,24 @@ export function SessionModal({
                     (shiftSummary?.cash_flows ?? []).map((cf) => (
                       <div key={cf.id_arus} className="px-3.5 py-2 flex items-center justify-between gap-2">
                         <div>
-                          <div className="font-semibold">
+                          <div className="font-semibold flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`mr-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                                cf.jenis_transaksi === 'MASUK'
-                                  ? 'bg-emerald-100 text-emerald-700'
-                                  : 'bg-rose-100 text-rose-700'
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                cf.is_safe_drop
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : cf.jenis_transaksi === 'MASUK'
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-rose-100 text-rose-700'
                               }`}
                             >
-                              {cf.jenis_transaksi}
+                              {cf.is_safe_drop ? 'SAFE DROP' : cf.jenis_transaksi}
                             </span>
-                            {cf.kategori}
+                            <span>{cf.kategori}</span>
+                            {cf.verified_by && (
+                              <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                                • SPV: {cf.verified_by}
+                              </span>
+                            )}
                           </div>
                           {cf.keterangan && <div className="text-[11px] text-slate-400">{cf.keterangan}</div>}
                         </div>
@@ -709,6 +903,25 @@ export function SessionModal({
                 </div>
               )}
 
+              {activeTab === 'close' && drawerLimitExceeded && (
+                <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs flex items-center justify-between gap-2">
+                  <span className="text-amber-900 dark:text-amber-200 font-semibold">
+                    Kas laci melampaui batas aman ({formatCurrency(cashDrawerLimit)}). Pertimbangkan setor brankas terlebih dahulu.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('cashflow');
+                      setCfMode('SAFE_DROP');
+                      setCfCategory('Safe Drop (Setor Brankas)');
+                    }}
+                    className="shrink-0 rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1 text-[11px] font-bold"
+                  >
+                    Safe Drop
+                  </button>
+                </div>
+              )}
+
               {activeTab === 'close' && (offlineQueueCount > 0 || heldTxCount > 0) && (
                 <div className="space-y-2">
                   {offlineQueueCount > 0 && (
@@ -718,7 +931,7 @@ export function SessionModal({
                         <div>
                           <div className="font-bold">{offlineQueueCount} Transaksi Offline Belum Tersinkron</div>
                           <div className="text-[11px]">
-                            Sinkronkan antrean offline terlebih dahulu agar total penjualan shift akurat sebelum closing.
+                            Sinkronkan antrean offline terlebih dahulu sebelum menutup shift.
                           </div>
                         </div>
                       </div>
@@ -742,12 +955,12 @@ export function SessionModal({
                           <div className="font-bold">Terdapat {heldTxCount} Transaksi Hold (Parkir) pada Shift Ini Belum Selesai</div>
                           <div className="text-[11px]">
                             {blockCloseIfHeld
-                              ? 'Kebijakan POS memblokir tutup shift selama masih ada nota Hold. Tutup modal ini lalu buka menu Recall/Hold untuk menyelesaikan atau membatalkannya.'
+                              ? 'Kebijakan POS memblokir tutup shift selama masih ada nota Hold. Tutup modal ini lalu buka menu Recall/Hold.'
                               : 'Disarankan menyelesaikan nota Hold terlebih dahulu sebelum menutup shift.'}
                           </div>
                         </div>
                       </div>
-                      {blockCloseIfHeld && canSelfApproveVariance && (
+                      {blockCloseIfHeld && canSelfApprove && (
                         <label className="inline-flex items-center gap-2 text-[11px] font-bold text-amber-900 dark:text-amber-200 cursor-pointer">
                           <input
                             type="checkbox"
@@ -771,9 +984,8 @@ export function SessionModal({
                       Mode Blind Closing Aktif (Anti-Fraud)
                     </div>
                     <p className="text-[11px] text-indigo-800/80 dark:text-indigo-300 leading-relaxed">
-                      Ekspektasi kas dan rincian penjualan sistem disembunyikan sementara. Hitung uang fisik di laci
-                      secara objektif lalu masukkan totalnya (atau gunakan <strong>Kalkulator Pecahan</strong>).
-                      Rekonsiliasi &amp; selisih akan dibuka otomatis pada Z-Report setelah Anda submit.
+                      Ekspektasi kas dan rincian penjualan sistem disembunyikan sementara. Hitung fisik uang laci serta
+                      total batch EDC/QRIS secara objektif sebelum submit.
                     </p>
                     <div className="flex flex-wrap justify-between gap-2 pt-1.5 border-t border-indigo-200/70 dark:border-indigo-800/70 text-[11px] tabular-nums">
                       <span>Waktu Buka: <strong className="font-mono">{formatDateTime(activeSession.waktu_buka)}</strong></span>
@@ -799,7 +1011,7 @@ export function SessionModal({
                     </div>
                     {(shiftSummary?.non_cash_total ?? 0) > 0 && (
                       <div className="flex justify-between">
-                        <span className="text-slate-500">Penjualan Non-Tunai (QRIS / Bank / Deduksi)</span>
+                        <span className="text-slate-500">Penjualan Non-Tunai (QRIS / EDC / Transfer / Deduksi)</span>
                         <span className="font-semibold text-indigo-700 dark:text-indigo-400">
                           {formatCurrency(shiftSummary?.non_cash_total ?? 0)}
                         </span>
@@ -817,20 +1029,10 @@ export function SessionModal({
                         <span className="font-semibold">-{formatCurrency(shiftSummary?.cash_out_total ?? 0)}</span>
                       </div>
                     )}
-
-                    {(shiftSummary?.payment_breakdown?.length ?? 0) > 0 && (
-                      <div className="border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 space-y-1">
-                        <div className="text-[10px] font-bold uppercase text-slate-400">
-                          Breakdown Per Metode Bayar Shift Ini
-                        </div>
-                        {shiftSummary?.payment_breakdown.map((pb) => (
-                          <div key={pb.payment_method} className="flex justify-between text-[11px]">
-                            <span>
-                              {payMethodLabel(pb.payment_method)} ({pb.tx_count} trx)
-                            </span>
-                            <span className="font-semibold">{formatCurrency(pb.total_amount)}</span>
-                          </div>
-                        ))}
+                    {(shiftSummary?.safe_drop_total ?? 0) > 0 && (
+                      <div className="flex justify-between text-amber-700 dark:text-amber-400 text-[11px]">
+                        <span>Termasuk Safe Drop (Setor Brankas)</span>
+                        <span className="font-semibold">{formatCurrency(shiftSummary?.safe_drop_total ?? 0)}</span>
                       </div>
                     )}
 
@@ -841,7 +1043,7 @@ export function SessionModal({
 
                     {liveVariance !== null && (
                       <div className="flex justify-between text-xs font-bold pt-1">
-                        <span>Estimasi Selisih</span>
+                        <span>Estimasi Selisih Kas</span>
                         <span
                           className={
                             liveVariance === 0
@@ -899,7 +1101,7 @@ export function SessionModal({
                       {denomTotal > 0 && (
                         <button
                           type="button"
-                          onClick={resetDenomCounts}
+                          onClick={() => setDenomCounts({})}
                           className="text-[10px] underline text-slate-500 hover:text-rose-600"
                         >
                           Reset
@@ -925,6 +1127,96 @@ export function SessionModal({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* Paket 2: Panel Rekonsiliasi Non-Tunai (EDC / QRIS / Transfer / Deduksi) */}
+              {activeTab === 'close' && activeSession && (
+                <div className="rounded-xl border border-sky-200 dark:border-sky-900/70 bg-sky-50/40 dark:bg-sky-950/20 p-3.5 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="font-bold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                      <CreditCard className="h-4 w-4 text-sky-600" />
+                      Rekonsiliasi Non-Tunai (Struk Batch EDC / Mutasi QRIS)
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowNonCashRecon((v) => !v)}
+                      className="text-[11px] font-bold text-sky-700 dark:text-sky-400 hover:underline"
+                    >
+                      {showNonCashRecon ? 'Sembunyikan' : 'Input Aktual Non-Tunai'}
+                    </button>
+                  </div>
+
+                  {showNonCashRecon && (
+                    <div className="space-y-2">
+                      {nonCashDisplayMethods.map((method) => {
+                        const sysRow = nonCashSystemRows.find((r) => r.payment_method.toLowerCase() === method);
+                        const entry = nonCashInputs[method] ?? { actual: '', ref: '' };
+                        const actualNum = entry.actual.trim() === '' ? null : Number(entry.actual);
+                        const ncVar =
+                          !isBlindHidden && sysRow && actualNum !== null && Number.isFinite(actualNum)
+                            ? Math.round((actualNum - sysRow.total_amount) * 100) / 100
+                            : null;
+                        return (
+                          <div
+                            key={method}
+                            className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                          >
+                            <div className="sm:col-span-4">
+                              <div className="font-bold text-slate-800 dark:text-slate-100">
+                                {payMethodLabel(method)}
+                              </div>
+                              {!isBlindHidden && sysRow && (
+                                <div className="text-[10px] text-slate-500 tabular-nums">
+                                  Sistem: {formatCurrency(sysRow.total_amount)} ({sysRow.tx_count} trx)
+                                </div>
+                              )}
+                            </div>
+                            <div className="sm:col-span-4">
+                              <input
+                                type="number"
+                                min="0"
+                                step="100"
+                                value={entry.actual}
+                                onChange={(e) =>
+                                  setNonCashInputs((prev) => ({
+                                    ...prev,
+                                    [method]: { ...(prev[method] ?? { actual: '', ref: '' }), actual: e.target.value },
+                                  }))
+                                }
+                                placeholder="Total aktual (Rp)"
+                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-right font-mono font-bold tabular-nums"
+                              />
+                            </div>
+                            <div className="sm:col-span-4">
+                              <input
+                                type="text"
+                                value={entry.ref}
+                                onChange={(e) =>
+                                  setNonCashInputs((prev) => ({
+                                    ...prev,
+                                    [method]: { ...(prev[method] ?? { actual: '', ref: '' }), ref: e.target.value },
+                                  }))
+                                }
+                                placeholder="No. Batch EDC / Catatan"
+                                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-[11px]"
+                              />
+                              {ncVar !== null && ncVar !== 0 && (
+                                <div
+                                  className={`text-[10px] font-bold mt-0.5 tabular-nums ${
+                                    ncVar > 0 ? 'text-indigo-600' : 'text-rose-600'
+                                  }`}
+                                >
+                                  Selisih: {ncVar > 0 ? '+' : ''}
+                                  {formatCurrency(ncVar)}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -991,7 +1283,7 @@ export function SessionModal({
                             <strong className="text-rose-700 dark:text-rose-400">
                               {formatCurrency(liveVariance ?? 0)}
                             </strong>
-                            . Isi alasan selisih{canSelfApproveVariance ? '' : ' dan minta Supervisor memasukkan PIN 6 digit'}.
+                            . Isi alasan selisih{canSelfApprove ? '' : ' dan minta Supervisor memasukkan PIN 6 digit'}.
                           </>
                         )}
                       </p>
@@ -1007,12 +1299,12 @@ export function SessionModal({
                       required
                       value={varianceReason}
                       onChange={(e) => setVarianceReason(e.target.value)}
-                      placeholder="Contoh: Salah input metode bayar QRIS terklik Tunai pada faktur terakhir / selisih kembalian"
+                      placeholder="Contoh: Salah input metode bayar QRIS terklik Tunai pada faktur terakhir"
                       className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
                     />
                   </div>
 
-                  {!canSelfApproveVariance && (
+                  {!canSelfApprove && (
                     <div>
                       <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1 inline-flex items-center gap-1.5">
                         <KeyRound className="h-3.5 w-3.5 text-amber-600" />

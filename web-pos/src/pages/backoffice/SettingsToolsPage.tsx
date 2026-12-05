@@ -1,3 +1,4 @@
+import { PaymentGatewaySettingsPanel } from '../../components/backoffice/PaymentGatewaySettingsPanel';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -61,7 +62,8 @@ export function SettingsToolsPage() {
     section === 'cfd' ||
     section === 'audit' ||
     section === 'communication' ||
-    section === 'integrations';
+    section === 'integrations' ||
+    section === 'payment-gateway';
 
   // Terminal CRUD state (frmMasterTerminal)
   const [termFormOpen, setTermFormOpen] = useState(false);
@@ -76,6 +78,7 @@ export function SettingsToolsPage() {
   });
 
   // POS / Store / Global settings draft (t_app_config)
+  const [kasirSubTab, setKasirSubTab] = useState<'policy' | 'gateway'>('policy');
   const [cfgDraft, setCfgDraft] = useState<POSSettingsConfig | null>(null);
 
   const auditQ = useQuery({
@@ -441,6 +444,33 @@ export function SettingsToolsPage() {
   }
 
   // Dedicated POS / Store / Global Configuration Forms (frmSettingCashier, frmSettingToko, frmSettingGlobal)
+  if (isAdmin && section === 'payment-gateway') {
+    return <PaymentGatewaySettingsPanel />;
+  }
+
+  if (isAdmin && section === 'kasir' && kasirSubTab === 'gateway') {
+    return (
+      <div className="space-y-4">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setKasirSubTab('policy')}
+            className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            Kebijakan Kasir
+          </button>
+          <button
+            type="button"
+            onClick={() => setKasirSubTab('gateway')}
+            className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white"
+          >
+            Payment Gateway (Dual-Mode)
+          </button>
+        </div>
+        <PaymentGatewaySettingsPanel />
+      </div>
+    );
+  }
   if (isAdmin && (section === 'kasir' || section === 'toko' || section === 'global')) {
     const cfg: POSSettingsConfig = cfgDraft ?? {
       allow_negative_stock: true,
@@ -499,6 +529,24 @@ export function SettingsToolsPage() {
           <HeaderIcon className="h-5 w-5 text-indigo-600" />
           {sectionMeta.title}
         </h1>
+        {section === 'kasir' && (
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setKasirSubTab('policy')}
+              className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white"
+            >
+              Kebijakan Kasir
+            </button>
+            <button
+              type="button"
+              onClick={() => setKasirSubTab('gateway')}
+              className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Payment Gateway (Dual-Mode)
+            </button>
+          </div>
+        )}
         {feedback && (
           <div
             className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${

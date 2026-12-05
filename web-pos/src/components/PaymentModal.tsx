@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { PaymentGatewayPanel } from './payment/PaymentGatewayPanel';
+import { isMethodGatewayMode, paymentGatewayApi, type GatewayCapableMethod, type PaymentGatewayIntent } from '../lib/paymentGatewayApi';
+import { useEffect, useMemo, useState , useRef} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Layers, Plus, X } from 'lucide-react';
 import { APIError, posApi } from '../lib/api';
@@ -89,6 +91,16 @@ export function PaymentModal({
     const [refNumber, setRefNumber] = useState('');
     const [qris, setQris] = useState<QRISGenerateResult | null>(null);
     const [qrisLoading, setQrisLoading] = useState(false);
+
+    // Dual-Mode Payment Gateway (LOCAL vs GATEWAY per metode pembayaran)
+    const { data: gatewayRouting } = useQuery({
+        queryKey: ['pos-payment-gateway-routing', kodeCabang],
+        queryFn: () => paymentGatewayApi.getPOSRouting(),
+        staleTime: 30_000,
+    });
+    const [gatewayIntent, setGatewayIntent] = useState<PaymentGatewayIntent | null>(null);
+    const [localFallbackMethods, setLocalFallbackMethods] = useState<Record<string, boolean>>({});
+    const gatewayAutoFinalizedRef = useRef<string | null>(null);
 
     // Deduksi (Potong Gaji) state
     const [selectedEmployee, setSelectedEmployee] = useState<Customer | null>(
@@ -230,6 +242,19 @@ export function PaymentModal({
         ? Math.max(1, splitRemaining || effectiveGrandTotal)
         : Math.max(1, effectiveGrandTotal);
     const activeQrisRaw = (selectedBank?.bank_qris_raw ?? '').trim() || FALLBACK_QRIS_RAW;
+    const isCurrentMethodGateway =
+        !localFallbackMethods[selectedMethodKey] &&
+        isMethodGatewayMode(gatewayRouting, selectedMethodKey);
+
+    useEffect(() => {
+        setGatewayIntent((prev) => {
+            if (!prev) return null;
+            if (prev.payment_method === selectedMethodKey && Math.abs(prev.amount - qrisAmount) <= 1) {
+                return prev;
+            }
+            return null;
+        });
+    }, [selectedMethodKey, qrisAmount]);
 
     const handleGenerateQRIS = async () => {
         setError(null);
@@ -245,13 +270,13 @@ export function PaymentModal({
     };
 
     useEffect(() => {
-        if (selectedMethodKey === 'qris') {
+        if (selectedMethodKey === 'qris' && !isCurrentMethodGateway) {
             void handleGenerateQRIS();
         } else {
             setQris(null);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedMethodKey, selectedBankId, qrisAmount]);
+    }, [selectedMethodKey, selectedBankId, qrisAmount, isCurrentMethodGateway]);
 
     const handleAddSplitLeg = () => {
         if (selectedMethodKey === 'deduksi' && !selectedEmployee) {
@@ -298,13 +323,27 @@ export function PaymentModal({
         setError(null);
     };
 
-    const handleCheckout = async () => {
+    const handleCheckout = async (paidIntentOverride?: PaymentGatewayIntent | unknown) => {
         if (usesDeduksi && !selectedEmployee) {
             setError('Pembayaran Deduksi (Potong Gaji) wajib memilih Karyawan (NIK/Kode Karyawan).');
             return;
         }
         if (!canConfirm) {
             setError('Nominal pembayaran masih kurang dari Grand Total.');
+            return;
+        }
+        const effGatewayIntent =
+            paidIntentOverride && typeof paidIntentOverride === 'object' && 'reference_id' in paidIntentOverride
+                ? (paidIntentOverride as PaymentGatewayIntent)
+                : gatewayIntent;
+        const effGatewayPaid = Boolean(
+            effGatewayIntent &&
+                effGatewayIntent.status === 'PAID' &&
+                effGatewayIntent.payment_method === selectedMethodKey &&
+                Math.abs(effGatewayIntent.amount - qrisAmount) <= 1,
+        );
+        if (!splitMode && isCurrentMethodGateway && !effGatewayPaid) {
+            setError('Metode ini menggunakan Payment Gateway. Buat tagihan dan tunggu status terverifikasi LUNAS (PAID) terlebih dahulu.');
             return;
         }
 
@@ -331,6 +370,10 @@ export function PaymentModal({
         const noteParts: string[] = [];
         if (notes.trim()) noteParts.push(notes.trim());
         if (refNumber.trim()) noteParts.push(`Ref:${refNumber.trim()}`);
+        if (effGatewayPaid && effGatewayIntent) {
+            const txSuffix = effGatewayIntent.provider_tx_id ? `|Tx:${effGatewayIntent.provider_tx_id}` : '';
+            noteParts.push(`[PG:${effGatewayIntent.provider}|Ref:${effGatewayIntent.reference_id}${txSuffix}]`);
+        }
         if (usesDeduksi && selectedEmployee) {
             const deduksiAmount = splitMode
                 ? splitLegs.filter((l) => l.method === 'deduksi').reduce((s, l) => s + l.amount, 0)
@@ -369,7 +412,7 @@ export function PaymentModal({
                     ? refNumber.trim() || selectedBank?.bank_account_number || undefined
                     : undefined,
             qris_payload:
-                primaryMethod === 'qris' || splitLegs.some((l) => l.method === 'qris') ? qris?.payload : undefined,
+                primaryMethod === 'qris' || splitLegs.some((l) => l.method === 'qris') ? (effGatewayIntent?.qr_string || qris?.payload) : undefined,
             keterangan: finalKeterangan,
             items: rawLines.map((l) => ({
                 kode_produk: l.kode_produk,
@@ -399,6 +442,9 @@ export function PaymentModal({
         setSubmitting(true);
         try {
             const tx = await posApi.createTransaction(idempotencyKey, txPayload);
+            if (effGatewayPaid && effGatewayIntent) {
+                void paymentGatewayApi.linkIntentToSale(effGatewayIntent.reference_id, tx.master.kode_penjualan).catch(() => {});
+            }
 
             let finalReceipt: ReceiptPayload;
             try {
@@ -759,7 +805,38 @@ export function PaymentModal({
                             />
                         )}
 
-                        {selectedMethodKey === 'qris' && (
+                        {isCurrentMethodGateway && gatewayRouting && (
+                            <PaymentGatewayPanel
+                                routing={gatewayRouting}
+                                paymentMethod={selectedMethodKey as GatewayCapableMethod}
+                                methodLabel={getMethodDisplayLabel(selectedMethodKey, activeMethodMeta?.pay_name)}
+                                amount={qrisAmount}
+                                kodeCabang={kodeCabang}
+                                terminalId={terminalId}
+                                customerName={customer?.nama_customer ?? ''}
+                                customerPhone={customer?.telepon_customer ?? ''}
+                                intent={gatewayIntent}
+                                onIntentChange={setGatewayIntent}
+                                onPaid={(paidIntent) => {
+                                    setGatewayIntent(paidIntent);
+                                    setRefNumber(paidIntent.provider_tx_id || paidIntent.reference_id);
+                                    if (
+                                        gatewayRouting.auto_finalize &&
+                                        !splitMode &&
+                                        gatewayAutoFinalizedRef.current !== paidIntent.reference_id
+                                    ) {
+                                        gatewayAutoFinalizedRef.current = paidIntent.reference_id;
+                                        void handleCheckout(paidIntent);
+                                    }
+                                }}
+                                onSupervisorLocalFallback={() => {
+                                    setLocalFallbackMethods((prev) => ({ ...prev, [selectedMethodKey]: true }));
+                                    setGatewayIntent(null);
+                                }}
+                            />
+                        )}
+
+                        {!isCurrentMethodGateway && selectedMethodKey === 'qris' && (
                             <QrisPaymentPanel
                                 merchantBanks={merchantBanks}
                                 selectedBankId={selectedBankId}
@@ -773,7 +850,7 @@ export function PaymentModal({
                             />
                         )}
 
-                        {showBankSelector && (
+                        {!isCurrentMethodGateway && showBankSelector && (
                             <BankTransferPanel
                                 selectedMethodKey={selectedMethodKey}
                                 activeMethodMeta={activeMethodMeta}

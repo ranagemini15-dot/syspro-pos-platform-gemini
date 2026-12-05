@@ -90,22 +90,26 @@ func main() {
 	// Wire HTTP handlers & router
 	handler.SetUploadBaseDir(cfg.UploadDir)
 	logger.Info("configured upload directory", "upload_dir", handler.UploadBaseDir())
+	pgRepo := postgres.NewPaymentGatewayRepository(pool)
+	pgService := service.NewPaymentGatewayService(pgRepo, nil, cfg.JWTSecret, logger)
+	pgHandler := handler.NewPaymentGatewayHandler(pgService)
 	router := handler.NewRouter(handler.RouterDeps{
-		AppEnv:             cfg.AppEnv,
-		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
-		Logger:             logger,
-		SystemLogger:       sysLogger,
-		JWTManager:         jwtManager,
-		UserSessionRepo:    userSessionRepo,
-		IdempotencyStore:   middleware.NewMemoryIdempotencyStore(24 * time.Hour),
-		HealthHandler:      handler.NewHealthHandlerWithRuntime(healthChecker, cfg.AppEnv, cfg.DBHost, cfg.DBPort, cfg.DBName),
-		AuthHandler:        handler.NewAuthHandler(authService),
-		SessionHandler:     handler.NewSessionHandler(sessionService),
-		POSHandler:         handler.NewPOSHandler(productService, repricingEngine, qrisService),
-		SalesHandler:       handler.NewSalesHandler(salesService, authService),
-		BackofficeHandler:  handler.NewBackofficeHandler(backofficeRepo),
-		IntegrationHandler: handler.NewIntegrationHandler(integrationRepo, hrisConnector),
-		DisplayWSHandler:   displayWSHandler,
+		AppEnv:                cfg.AppEnv,
+		CORSAllowedOrigins:    cfg.CORSAllowedOrigins,
+		Logger:                logger,
+		SystemLogger:          sysLogger,
+		JWTManager:            jwtManager,
+		UserSessionRepo:       userSessionRepo,
+		IdempotencyStore:      middleware.NewMemoryIdempotencyStore(24 * time.Hour),
+		HealthHandler:         handler.NewHealthHandlerWithRuntime(healthChecker, cfg.AppEnv, cfg.DBHost, cfg.DBPort, cfg.DBName),
+		AuthHandler:           handler.NewAuthHandler(authService),
+		SessionHandler:        handler.NewSessionHandler(sessionService),
+		POSHandler:            handler.NewPOSHandler(productService, repricingEngine, qrisService),
+		SalesHandler:          handler.NewSalesHandler(salesService, authService),
+		BackofficeHandler:     handler.NewBackofficeHandler(backofficeRepo),
+		IntegrationHandler:    handler.NewIntegrationHandler(integrationRepo, hrisConnector),
+		PaymentGatewayHandler: pgHandler,
+		DisplayWSHandler:      displayWSHandler,
 	})
 
 	srv := &http.Server{

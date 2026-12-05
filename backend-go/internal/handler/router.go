@@ -12,21 +12,22 @@ import (
 )
 
 type RouterDeps struct {
-	AppEnv             string
-	CORSAllowedOrigins []string
-	Logger             *slog.Logger
-	SystemLogger       *middleware.AsyncSystemLogger
-	JWTManager         *service.JWTManager
-	UserSessionRepo    domain.UserSessionRepository
-	IdempotencyStore   middleware.IdempotencyStore
-	HealthHandler      *HealthHandler
-	AuthHandler        *AuthHandler
-	SessionHandler     *SessionHandler
-	POSHandler         *POSHandler
-	SalesHandler       *SalesHandler
-	BackofficeHandler  *BackofficeHandler
-	IntegrationHandler *IntegrationHandler
-	DisplayWSHandler   *DisplayWSHandler
+	AppEnv                string
+	CORSAllowedOrigins    []string
+	Logger                *slog.Logger
+	SystemLogger          *middleware.AsyncSystemLogger
+	JWTManager            *service.JWTManager
+	UserSessionRepo       domain.UserSessionRepository
+	IdempotencyStore      middleware.IdempotencyStore
+	HealthHandler         *HealthHandler
+	AuthHandler           *AuthHandler
+	SessionHandler        *SessionHandler
+	POSHandler            *POSHandler
+	SalesHandler          *SalesHandler
+	BackofficeHandler     *BackofficeHandler
+	IntegrationHandler    *IntegrationHandler
+	PaymentGatewayHandler *PaymentGatewayHandler
+	DisplayWSHandler      *DisplayWSHandler
 }
 
 // NewRouter initializes the Gin engine, middleware chain, Stage 1 & Stage 2 /api/v1 routes,
@@ -65,6 +66,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		v1.POST("/auth/login", deps.AuthHandler.Login)
 		v1.POST("/auth/login-pin", deps.AuthHandler.LoginPIN)
 		v1.POST("/auth/refresh", deps.AuthHandler.Refresh)
+		if deps.PaymentGatewayHandler != nil {
+			v1.POST("/webhooks/payment/:provider", deps.PaymentGatewayHandler.HandleWebhook)
+		}
 		if deps.BackofficeHandler != nil {
 			v1.GET("/branding", deps.BackofficeHandler.GetPublicBranding)
 			v1.GET("/pos/cfd-signage", deps.BackofficeHandler.GetPublicCFDSignage)
@@ -144,6 +148,14 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 				if deps.BackofficeHandler != nil {
 					pos.GET("/branding", deps.BackofficeHandler.GetSessionBranding)
 					pos.GET("/payment-config", deps.BackofficeHandler.GetPOSPaymentConfig)
+					if deps.PaymentGatewayHandler != nil {
+						pos.GET("/payment-gateway/routing", deps.PaymentGatewayHandler.GetPOSRouting)
+						pos.POST("/payment-gateway/intents", deps.PaymentGatewayHandler.CreateIntent)
+						pos.GET("/payment-gateway/intents/:ref/status", deps.PaymentGatewayHandler.CheckIntentStatus)
+						pos.POST("/payment-gateway/intents/:ref/cancel", deps.PaymentGatewayHandler.CancelIntent)
+						pos.POST("/payment-gateway/intents/:ref/simulate-paid", deps.PaymentGatewayHandler.SimulatePaid)
+						pos.POST("/payment-gateway/intents/:ref/link-sale", deps.PaymentGatewayHandler.LinkIntentToSale)
+					}
 					pos.GET("/sales-context", deps.BackofficeHandler.GetPOSSalesContext)
 					pos.POST("/events/check-session", deps.BackofficeHandler.CheckEventSessions)
 					pos.POST("/customers/quick-add", deps.BackofficeHandler.QuickAddMember)
@@ -174,6 +186,12 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 				{
 					bo.GET("/dashboard", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.Dashboard)
 					bo.GET("/penjualan-pameran", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPenjualanPameran)
+					if deps.PaymentGatewayHandler != nil {
+						bo.GET("/payment-gateway/config", middleware.RequireAdminOrDeveloper(), deps.PaymentGatewayHandler.GetAdminConfig)
+						bo.POST("/payment-gateway/config", middleware.RequireAdminOrDeveloper(), deps.PaymentGatewayHandler.SaveAdminConfig)
+						bo.POST("/payment-gateway/test", middleware.RequireAdminOrDeveloper(), deps.PaymentGatewayHandler.TestConnection)
+						bo.GET("/payment-gateway/transactions", middleware.RequireAdminOrDeveloper(), deps.PaymentGatewayHandler.ListTransactions)
+					}
 					bo.GET("/penjualan-pameran/:id/details", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetPenjualanDetails)
 
 					bo.GET("/products", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListProducts)

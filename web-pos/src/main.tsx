@@ -4,12 +4,6 @@ import { App } from './App';
 import { useAuthStore } from './store/authStore';
 import './index.css';
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-  });
-}
-
 // Forward uncaught frontend runtime errors to public.t_system_log (frmSystemLog) silently & throttled
 let lastClientErrAt = 0;
 function reportClientError(message: string, stack?: string, moduleName = 'Web POS Frontend') {

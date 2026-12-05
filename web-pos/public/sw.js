@@ -1,15 +1,13 @@
-// Service Worker for SYSPro POS Offline-First PWA (Mobile, Tablet & WFA)
-// Uses Network-First for HTML routes and Stale-While-Revalidate for versioned static assets.
-const CACHE_NAME = 'syspro-pos-shell-v3';
-const PRECACHE_URLS = ['/', '/pos', '/backoffice', '/login', '/manifest.webmanifest', '/pwa-icon.svg', '/default-product.svg'];
+// SYSPro Point of Sales — Network-First Service Worker
+// __SYSPRO_SW_VERSION__ otomatis diisi timestamp unik oleh build-deploy.ps1 saat rilis
+const CACHE_VERSION = '__SYSPRO_SW_VERSION__';
+const CACHE_NAME = CACHE_VERSION.startsWith('__')
+  ? 'syspro-pos-nf-20261205'
+  : CACHE_VERSION;
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => undefined))
-      .then(() => self.skipWaiting()),
-  );
+  self.skipWaiting();
+  event.waitUntil(caches.open(CACHE_NAME));
 });
 
 self.addEventListener('activate', (event) => {
@@ -17,10 +15,24 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
+        Promise.all(
+          keys.map((key) => {
+            // Hapus semua cache app versi lama, tetapi pertahankan cache media offline CFD
+            if (key !== CACHE_NAME && !key.toLowerCase().includes('cfd')) {
+              return caches.delete(key);
+            }
+            return Promise.resolve(false);
+          }),
+        ),
       )
       .then(() => self.clients.claim()),
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -28,45 +40,53 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept API, WebSocket, or external Print Bridge requests.
+
+  // Lewati origin eksternal (termasuk Local Print Bridge 127.0.0.1:9100)
+  if (url.origin !== self.location.origin) return;
+
+  // Jangan pernah cache endpoint API, WebSocket, uploads, atau installer downloads
   if (
-    url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/ws/')
+    url.pathname.startsWith('/ws/') ||
+    url.pathname.startsWith('/uploads/') ||
+    url.pathname.startsWith('/downloads/') ||
+    url.pathname === '/sw.js'
   ) {
     return;
   }
 
-  // Network-first for HTML navigation with offline fallback
-  if (req.mode === 'navigate') {
+  // Navigasi HTML (index.html & SPA routes): Network-First dengan bypass HTTP cache
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
-          if (res.ok) {
+          if (res && res.ok) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {});
           }
           return res;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match('/pos') || caches.match('/'))),
+        .catch(async () => {
+          const cached = (await caches.match(req)) || (await caches.match('/index.html'));
+          return cached || Response.error();
+        }),
     );
     return;
   }
 
-  // Stale-While-Revalidate for JS/CSS/SVG/images so PWA boots instantaneously & updates silently
+  // Aset statis same-origin (JS/CSS/ikon/font): Network-First dengan fallback cache saat offline
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.match(req).then((cached) => {
-        const networkFetch = fetch(req)
-          .then((res) => {
-            if (res.ok) {
-              cache.put(req, res.clone()).catch(() => undefined);
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || networkFetch;
+    fetch(req)
+      .then((res) => {
+        if (res && res.ok && res.type === 'basic') {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(async () => {
+        const cached = await caches.match(req);
+        return cached || Response.error();
       }),
-    ),
   );
 });

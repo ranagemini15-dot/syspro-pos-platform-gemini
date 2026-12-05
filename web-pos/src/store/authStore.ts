@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import type {
   LoginResponse,
   MenuAccess,
@@ -36,6 +36,95 @@ interface AuthState {
   ) => boolean;
   logout: (opts?: { skipRemote?: boolean } | unknown) => void;
 }
+
+/**
+ * Helper penentu role Kasir (role_id = 2 atau CASHIER_ONLY).
+ */
+export function isCashierAuthState(state: {
+  isSuperAdmin?: boolean;
+  user?: Pick<UserProfile, 'role_id'> | null;
+  role?: Pick<UserRole, 'role_id' | 'access_mode'> | null;
+  scopes?: Array<Pick<UserScope, 'role_id'>>;
+}): boolean {
+  if (state.isSuperAdmin) return false;
+  const userRoleId = state.user?.role_id ?? null;
+  const roleId = state.role?.role_id ?? null;
+  if (userRoleId === 1 || userRoleId === 99 || roleId === 1 || roleId === 99) {
+    return false;
+  }
+  if (userRoleId === 2 || roleId === 2) return true;
+  if (state.role?.access_mode === 'CASHIER_ONLY') return true;
+  if ((state.scopes ?? []).some((sc) => sc.role_id === 2)) return true;
+  return false;
+}
+
+function stripSessionFields(parsed: { state?: Partial<AuthState>; version?: number }): string {
+  return JSON.stringify({
+    ...parsed,
+    state: {
+      ...parsed.state,
+      sessionId: null,
+      accessToken: null,
+      refreshToken: null,
+      isSuperAdmin: false,
+      user: null,
+      role: null,
+      scopes: [],
+      menus: [],
+      accessibleOutlets: [],
+      accessiblePameran: [],
+      activeOutlet: null,
+      activePameran: null,
+    },
+  });
+}
+
+/**
+ * Storage tab-only untuk SELURUH role (Kasir, Admin, Developer, SPV):
+ * - Token & profil sesi hanya disimpan di sessionStorage (bertahan saat F5 refresh,
+ *   tetapi langsung hilang ketika tab/browser ditutup sehingga wajib login ulang).
+ * - Hanya terminalId yang tetap disimpan di localStorage agar nama terminal PC tidak hilang.
+ */
+const tabOnlyAuthStorage: StateStorage = {
+  getItem: (name) => {
+    if (typeof window === 'undefined') return null;
+
+    const tabRaw = window.sessionStorage.getItem(name);
+    if (tabRaw) return tabRaw;
+
+    const localRaw = window.localStorage.getItem(name);
+    if (!localRaw) return null;
+
+    try {
+      const parsed = JSON.parse(localRaw) as { state?: Partial<AuthState>; version?: number };
+      if (parsed?.state?.accessToken || parsed?.state?.refreshToken) {
+        const cleaned = stripSessionFields(parsed);
+        window.localStorage.setItem(name, cleaned);
+        return cleaned;
+      }
+    } catch {
+      // Abaikan error parsing
+    }
+    return localRaw;
+  },
+
+  setItem: (name, value) => {
+    if (typeof window === 'undefined') return;
+    window.sessionStorage.setItem(name, value);
+    try {
+      const parsed = JSON.parse(value) as { state?: Partial<AuthState>; version?: number };
+      window.localStorage.setItem(name, stripSessionFields(parsed));
+    } catch {
+      window.localStorage.removeItem(name);
+    }
+  },
+
+  removeItem: (name) => {
+    if (typeof window === 'undefined') return;
+    window.sessionStorage.removeItem(name);
+    window.localStorage.removeItem(name);
+  },
+};
 
 function resolveSyncedPameran(outlet: Outlet | null, pameranList: Pameran[]): Pameran | null {
   if (!outlet) return null;
@@ -166,6 +255,7 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'syspro-pos-auth',
+      storage: createJSONStorage(() => tabOnlyAuthStorage),
     },
   ),
 );

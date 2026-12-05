@@ -14,6 +14,7 @@ import { CommandPalette } from './components/common/CommandPalette';
 import { PortalQuickSwitcher } from './components/common/PortalQuickSwitcher';
 import { SessionHeartbeatGuard } from './components/common/SessionHeartbeatGuard';
 import { ServiceWorkerUpdateGuard } from './components/common/ServiceWorkerUpdateGuard';
+import { IdleSessionGuard } from './components/common/IdleSessionGuard';
 
 // Code-split POS Cashier, Backoffice & Display routes so mobile/WFA initial bundle stays tiny (< 90 kB gzip)
 const POSCashierPage = lazy(() =>
@@ -155,6 +156,7 @@ export function App() {
         <PortalQuickSwitcher />
         <SessionHeartbeatGuard />
         <ServiceWorkerUpdateGuard />
+        <IdleSessionGuard />
         <Suspense fallback={<LoadingSpinner fullscreen label="Memuat modul SYSPro POS..." />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />

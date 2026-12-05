@@ -119,6 +119,7 @@ export interface Pameran {
 }
 
 export interface LoginResponse {
+  session_id?: string;
   access_token: string;
   refresh_token: string;
   token_type: string;

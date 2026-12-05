@@ -47,6 +47,7 @@ func main() {
 	// Wire repositories
 	healthChecker := postgres.NewHealthChecker(pool)
 	userRepo := postgres.NewUserRepository(pool)
+	userSessionRepo := postgres.NewUserSessionRepository(pool)
 	outletRepo := postgres.NewOutletRepository(pool)
 	pameranRepo := postgres.NewPameranRepository(pool)
 	sessionRepo := postgres.NewSessionRepository(pool)
@@ -73,6 +74,7 @@ func main() {
 	// Wire services
 	jwtManager := service.NewJWTManager(cfg.JWTSecret, cfg.JWTExpiry(), cfg.JWTRefreshExpiry())
 	authService := service.NewAuthService(userRepo, outletRepo, pameranRepo, jwtManager, logger)
+	authService.SetUserSessionRepository(userSessionRepo)
 	sessionService := service.NewSessionService(sessionRepo, outletRepo)
 	productService := service.NewProductService(productRepo)
 	repricingEngine := service.NewRepricingEngine(productRepo, promoRepo, outletRepo, pameranRepo, displayHub)
@@ -92,6 +94,7 @@ func main() {
 		Logger:             logger,
 		SystemLogger:       sysLogger,
 		JWTManager:         jwtManager,
+		UserSessionRepo:    userSessionRepo,
 		IdempotencyStore:   middleware.NewMemoryIdempotencyStore(24 * time.Hour),
 		HealthHandler:      handler.NewHealthHandlerWithRuntime(healthChecker, cfg.AppEnv, cfg.DBHost, cfg.DBPort, cfg.DBName),
 		AuthHandler:        handler.NewAuthHandler(authService),

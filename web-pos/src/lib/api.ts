@@ -1,3 +1,4 @@
+import { setSessionRevokedNotice } from './deviceIdentity';
 import { useAuthStore } from '../store/authStore';
 import type {
   ActiveSessionInfo,
@@ -17,14 +18,45 @@ import type {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
+export interface ActiveDeviceSession {
+  session_id: string;
+  tenant_id?: number | null;
+  user_id: number;
+  user_name: string;
+  role_id: number;
+  role_name: string;
+  device_id: string;
+  terminal_id: string;
+  computer_name: string;
+  ip_address: string;
+  user_agent: string;
+  status: string;
+  login_at: string;
+  last_seen_at: string;
+  logout_at?: string | null;
+  revoked_by?: string | null;
+  revoke_reason?: string | null;
+  is_online: boolean;
+}
+
+export interface LoginDeviceOptions {
+  device_id?: string;
+  computer_name?: string;
+  force_takeover?: boolean;
+  supervisor_pin?: string;
+  supervisor_user_name?: string;
+}
+
 export class APIError extends Error {
   status: number;
   code: string;
+  activeSession?: ActiveDeviceSession;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, activeSession?: ActiveDeviceSession) {
     super(message);
     this.status = status;
     this.code = code;
+    this.activeSession = activeSession;
   }
 }
 
@@ -62,19 +94,39 @@ async function rawFetch<T>(
     throw new APIError(431, 'HEADER_TOO_LARGE', 'Header sesi terlalu besar (431). Silakan login ulang.');
   }
 
-  // Attempt automatic refresh once on 401 when refreshToken exists.
-  if (res.status === 401 && !skipAuth && !isRetry && auth.refreshToken) {
-    try {
-      const refreshed = await rawFetch<LoginResponse>('/api/v1/auth/refresh', {
-        method: 'POST',
-        body: JSON.stringify({ refresh_token: auth.refreshToken }),
-        skipAuth: true,
-        isRetry: true,
-      });
-      auth.setSession(refreshed, auth.terminalId);
-      return rawFetch<T>(path, { ...options, isRetry: true });
-    } catch {
-      auth.logout();
+    // Tangani 401 SESSION_REVOKED seketika (tanpa retry refresh), atau coba refresh token 1x.
+  if (res.status === 401 && !skipAuth) {
+    const err401 = await res.clone().json().catch(() => ({}));
+    if (err401?.error === 'SESSION_REVOKED') {
+      const revokedMsg =
+        err401.message ?? 'Sesi Anda telah dihentikan atau dipindahkan ke perangkat lain. Silakan login kembali.';
+      setSessionRevokedNotice(revokedMsg);
+      auth.logout({ skipRemote: true });
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.location.href = '/login';
+      }
+      throw new APIError(401, 'SESSION_REVOKED', revokedMsg);
+    }
+
+    if (!isRetry && auth.refreshToken) {
+      try {
+        const refreshed = await rawFetch<LoginResponse>('/api/v1/auth/refresh', {
+          method: 'POST',
+          body: JSON.stringify({ refresh_token: auth.refreshToken }),
+          skipAuth: true,
+          isRetry: true,
+        });
+        auth.setSession(refreshed, auth.terminalId);
+        return rawFetch<T>(path, { ...options, isRetry: true });
+      } catch (refreshErr) {
+        if (refreshErr instanceof APIError && refreshErr.code === 'SESSION_REVOKED') {
+          setSessionRevokedNotice(refreshErr.message);
+        }
+        auth.logout({ skipRemote: true });
+        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+          window.location.href = '/login';
+        }
+      }
     }
   }
 
@@ -82,7 +134,7 @@ async function rawFetch<T>(
   if (!res.ok) {
     const baseMsg = json.message ?? `Permintaan gagal (${res.status})`;
     const fullMsg = json.detail ? `${baseMsg}: ${json.detail}` : baseMsg;
-    throw new APIError(res.status, json.error ?? 'API_ERROR', fullMsg);
+    throw new APIError(res.status, json.error ?? 'API_ERROR', fullMsg, json.active_session);
   }
 
   return (json.data !== undefined ? json.data : json) as T;
@@ -90,19 +142,55 @@ async function rawFetch<T>(
 
 export const posApi = {
   // Auth
-  login: (userName: string, password: string, terminal: string) =>
+  login: (userName: string, password: string, terminal: string, deviceOpts?: LoginDeviceOptions) =>
     rawFetch<LoginResponse>('/api/v1/auth/login', {
       method: 'POST',
       skipAuth: true,
-      body: JSON.stringify({ user_name: userName, password, terminal }),
+      body: JSON.stringify({
+        user_name: userName,
+        password,
+        terminal,
+        ...(deviceOpts ?? {}),
+      }),
     }),
 
-  loginWithPin: (pinCode: string, terminal: string) =>
+  loginWithPin: (pinCode: string, terminal: string, deviceOpts?: LoginDeviceOptions) =>
     rawFetch<LoginResponse>('/api/v1/auth/login-pin', {
       method: 'POST',
       skipAuth: true,
-      body: JSON.stringify({ pin_code: pinCode, terminal }),
+      body: JSON.stringify({
+        pin_code: pinCode,
+        terminal,
+        ...(deviceOpts ?? {}),
+      }),
     }),
+
+  logout: () =>
+    rawFetch<{ logged_out: boolean }>('/api/v1/auth/logout', {
+      method: 'POST',
+    }),
+
+  heartbeat: () =>
+    rawFetch<{ ok: boolean }>('/api/v1/auth/heartbeat', {
+      method: 'POST',
+    }),
+
+  listDeviceSessions: (activeOnly = false, limit = 100) => {
+    const qs = new URLSearchParams({
+      active_only: String(activeOnly),
+      limit: String(limit),
+    });
+    return rawFetch<ActiveDeviceSession[]>(`/api/v1/backoffice/device-sessions?${qs.toString()}`);
+  },
+
+  revokeDeviceSession: (sessionId: string, reason?: string) =>
+    rawFetch<{ revoked: boolean; session_id: string }>(
+      `/api/v1/backoffice/device-sessions/${encodeURIComponent(sessionId)}/revoke`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason: reason ?? '' }),
+      },
+    ),
 
   verifyPin: (pinCode: string, requiredPermission: string, supervisorUserName?: string) =>
     rawFetch<VerifyPINResponse>('/api/v1/auth/verify-pin', {

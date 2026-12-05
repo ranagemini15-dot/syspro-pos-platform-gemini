@@ -485,6 +485,7 @@ func main() {
 			"service": "syspro-print-bridge",
 			"os":      "windows",
 			"version": printBridgeVersion,
+			"hostname": func() string { h, _ := os.Hostname(); return h }(),
 		})
 	}))
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"syspro-pos/backend/internal/domain"
 	"syspro-pos/backend/internal/middleware"
 	"syspro-pos/backend/internal/service"
 )
@@ -16,6 +17,7 @@ type RouterDeps struct {
 	Logger             *slog.Logger
 	SystemLogger       *middleware.AsyncSystemLogger
 	JWTManager         *service.JWTManager
+	UserSessionRepo    domain.UserSessionRepository
 	IdempotencyStore   middleware.IdempotencyStore
 	HealthHandler      *HealthHandler
 	AuthHandler        *AuthHandler
@@ -84,10 +86,18 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 		// Protected endpoints (JWT required)
 		protected := v1.Group("")
-		protected.Use(middleware.JWTAuth(deps.JWTManager))
+		if deps.UserSessionRepo != nil {
+protected.Use(middleware.JWTAuth(deps.JWTManager, deps.UserSessionRepo))
+} else {
+protected.Use(middleware.JWTAuth(deps.JWTManager))
+}
 		{
 			protected.GET("/auth/me", deps.AuthHandler.Me)
 			protected.POST("/auth/verify-pin", deps.AuthHandler.VerifyPIN)
+protected.POST("/auth/logout", deps.AuthHandler.Logout)
+protected.POST("/auth/heartbeat", deps.AuthHandler.Heartbeat)
+protected.GET("/backoffice/device-sessions", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.ListDeviceSessions)
+protected.POST("/backoffice/device-sessions/:sid/revoke", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.RevokeDeviceSession)
 
 			// Stage 1 session routes
 			sessions := protected.Group("/sessions")

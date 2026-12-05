@@ -341,6 +341,7 @@ func EncodeMenuPerm(m MenuAccess) uint8 {
 // Note: Menu permissions are encoded as compact bitmasks (`mp`) rather than full MenuAccess structs
 // to keep the Authorization Bearer header well under HTTP server limits (preventing 431 errors).
 type AuthClaims struct {
+	SessionID      string                `json:"sid,omitempty"`
 	UserID         int64                 `json:"user_id"`
 	UserName       string                `json:"user_name"`
 	RoleID         *int64                `json:"role_id,omitempty"`

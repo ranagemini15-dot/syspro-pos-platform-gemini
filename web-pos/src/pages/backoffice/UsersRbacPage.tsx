@@ -14,6 +14,7 @@ import { UsersMasterGrid } from '../../components/backoffice/users/UsersMasterGr
 import { UserDetailAndRolesSection } from '../../components/backoffice/users/UserDetailAndRolesSection';
 import { UserFormSection } from '../../components/backoffice/users/UserFormSection';
 import { ResetCredentialsModal } from '../../components/backoffice/users/ResetCredentialsModal';
+import { DeviceSessionsPanel } from '../../components/backoffice/users/DeviceSessionsPanel';
 
 const EXPORT_COLUMNS = [
   { key: 'user_id', header: 'ID' },
@@ -37,7 +38,7 @@ export function UsersRbacPage() {
   const authRole = useAuthStore((s) => s.role);
   const callerIsDeveloper = isDeveloperRole(authUser?.role_id ?? authRole?.role_id);
 
-  const [viewMode, setViewMode] = useState<'list' | 'form'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'form' | 'sessions'>('list');
   const [editingUser, setEditingUser] = useState<BackofficeUserRow | null>(null);
   const [formInitialScopes, setFormInitialScopes] = useState<DraftScopeRow[]>([]);
   const [formKey, setFormKey] = useState(0);
@@ -373,7 +374,36 @@ export function UsersRbacPage() {
         </div>
       )}
 
-      {viewMode === 'form' ? (
+      {viewMode !== 'form' && (
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1 shadow-xs text-xs">
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className={`px-3.5 py-1.5 rounded-lg font-bold transition ${
+              viewMode === 'list'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            Pengguna &amp; Role
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('sessions')}
+            className={`px-3.5 py-1.5 rounded-lg font-bold transition ${
+              viewMode === 'sessions'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            Sesi Online &amp; Terminal
+          </button>
+        </div>
+      )}
+
+      {viewMode === 'sessions' ? (
+        <DeviceSessionsPanel />
+      ) : viewMode === 'form' ? (
         <UserFormSection
           key={formKey}
           editingUser={editingUser}

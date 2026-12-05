@@ -10,7 +10,10 @@ import type {
   UserScope,
 } from '../types/pos';
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+
 interface AuthState {
+  sessionId: string | null;
   accessToken: string | null;
   refreshToken: string | null;
   isSuperAdmin: boolean;
@@ -31,7 +34,7 @@ interface AuthState {
   hasPermission: (
     flag: keyof Omit<UserRole, 'role_id' | 'role_name' | 'description' | 'access_mode' | 'default_landing'>,
   ) => boolean;
-  logout: () => void;
+  logout: (opts?: { skipRemote?: boolean } | unknown) => void;
 }
 
 function resolveSyncedPameran(outlet: Outlet | null, pameranList: Pameran[]): Pameran | null {
@@ -64,6 +67,7 @@ function resolveSyncedPameran(outlet: Outlet | null, pameranList: Pameran[]): Pa
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
+      sessionId: null,
       accessToken: null,
       refreshToken: null,
       isSuperAdmin: false,
@@ -96,6 +100,7 @@ export const useAuthStore = create<AuthState>()(
           null;
 
         set({
+          sessionId: payload.session_id ?? null,
           accessToken: payload.access_token,
           refreshToken: payload.refresh_token,
           isSuperAdmin: payload.is_super_admin,
@@ -125,8 +130,26 @@ export const useAuthStore = create<AuthState>()(
         return Boolean(state.role?.[flag]);
       },
 
-      logout: () =>
+      logout: (opts) => {
+        const currentToken = get().accessToken;
+        const skipRemote = Boolean(
+          opts &&
+            typeof opts === 'object' &&
+            'skipRemote' in opts &&
+            (opts as { skipRemote?: boolean }).skipRemote,
+        );
+        if (!skipRemote && currentToken && typeof fetch !== 'undefined') {
+          void fetch(`${API_BASE}/api/v1/auth/logout`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${currentToken}`,
+            },
+            keepalive: true,
+          }).catch(() => {});
+        }
         set({
+          sessionId: null,
           accessToken: null,
           refreshToken: null,
           isSuperAdmin: false,
@@ -138,7 +161,8 @@ export const useAuthStore = create<AuthState>()(
           accessiblePameran: [],
           activeOutlet: null,
           activePameran: null,
-        }),
+        });
+      },
     }),
     {
       name: 'syspro-pos-auth',

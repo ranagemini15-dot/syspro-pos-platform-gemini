@@ -729,8 +729,15 @@ export function SettingsToolsPage() {
                     max={300}
                     value={cfg.idle_warning_sec ?? 60}
                     onChange={(e) => {
-                      const val = Math.max(10, Math.min(300, Number(e.target.value) || 60));
-                      setCfgDraft({ ...cfg, idle_warning_sec: val });
+                      const raw = e.target.value;
+                      const num = raw === '' ? 0 : Math.min(300, Math.max(0, Math.floor(Number(raw) || 0)));
+                      setCfgDraft({ ...cfg, idle_warning_sec: num });
+                    }}
+                    onBlur={() => {
+                      const clamped = Math.max(10, Math.min(300, cfg.idle_warning_sec || 60));
+                      if (clamped !== cfg.idle_warning_sec) {
+                        setCfgDraft({ ...cfg, idle_warning_sec: clamped });
+                      }
                     }}
                     className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
                   />

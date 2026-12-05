@@ -175,20 +175,84 @@ func normalizePaymentMethod(raw string) string {
 	}
 }
 
-func resolveLookupPaymentIDTx(ctx context.Context, tx pgx.Tx, normalizedMethod string) *int {
-	var id int
-	err := tx.QueryRow(ctx, `
-		SELECT lookup_id
-		FROM public.t_lookup
-		WHERE category = 'payment_method'
-		  AND LOWER(BTRIM(COALESCE(lookup_code, ''))) = LOWER($1)
-		ORDER BY lookup_id ASC
-		LIMIT 1
-	`, normalizedMethod).Scan(&id)
-	if err == nil && id > 0 {
-		return &id
+func paymentMethodDisplayValue(canonical string) string {
+	switch canonical {
+	case domain.PaymentMethodCash:
+		return "Cash Payment"
+	case domain.PaymentMethodCreditCard:
+		return "Credit Card"
+	case domain.PaymentMethodDebitCard:
+		return "Debit Card"
+	case domain.PaymentMethodQRIS:
+		return "QRIS"
+	case domain.PaymentMethodEWallet:
+		return "E-Wallet"
+	case domain.PaymentMethodTransfer:
+		return "Bank Transfer"
+	case domain.PaymentMethodDeduksi:
+		return "Deduksi Gaji"
+	default:
+		return strings.ToUpper(strings.TrimSpace(canonical))
 	}
-	return nil
+}
+
+func queryLookupPaymentTx(ctx context.Context, tx pgx.Tx, canonical string) (*int, string, bool) {
+	var id int
+	var code string
+	err := tx.QueryRow(ctx, `
+		SELECT lookup_id, BTRIM(lookup_code)
+		FROM public.t_lookup
+		WHERE LOWER(BTRIM(COALESCE(lookup_code, ''))) = LOWER($1::varchar)
+		ORDER BY
+			CASE WHEN category = 'payment_method' THEN 0 ELSE 1 END,
+			CASE WHEN BTRIM(lookup_code) = $1::varchar THEN 0 ELSE 1 END,
+			CASE WHEN COALESCE(is_active, true) THEN 0 ELSE 1 END,
+			lookup_id ASC
+		LIMIT 1
+	`, canonical).Scan(&id, &code)
+	if err == nil && id > 0 && code != "" {
+		return &id, code, true
+	}
+	return nil, "", false
+}
+
+// resolveLookupPaymentTx normalizes rawMethod into a canonical POS payment code,
+// matches it against public.t_lookup (preferring exact lowercase category='payment_method'),
+// and safely auto-syncs missing canonical lookup codes via SAVEPOINT so FK fk_payment_method
+// never fails during CreateFinalSale.
+func resolveLookupPaymentTx(ctx context.Context, tx pgx.Tx, rawMethod string) (*int, string) {
+	canonical := normalizePaymentMethod(rawMethod)
+	if id, code, ok := queryLookupPaymentTx(ctx, tx, canonical); ok {
+		return id, code
+	}
+
+	if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_sync_payment_lookup`); spErr == nil {
+		_, insErr := tx.Exec(ctx, `
+			INSERT INTO public.t_lookup (
+				category, lookup_code, lookup_value, is_active, created_at, updated_at
+			)
+			SELECT 'payment_method', $1::varchar, $2::varchar, true, NOW(), NOW()
+			WHERE NOT EXISTS (
+				SELECT 1
+				FROM public.t_lookup
+				WHERE LOWER(BTRIM(COALESCE(lookup_code, ''))) = LOWER($1::varchar)
+			)
+		`, canonical, paymentMethodDisplayValue(canonical))
+		if insErr != nil {
+			_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sync_payment_lookup`)
+		}
+		_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sync_payment_lookup`)
+	}
+
+	if id, code, ok := queryLookupPaymentTx(ctx, tx, canonical); ok {
+		return id, code
+	}
+	return nil, canonical
+}
+
+func resolveLookupPaymentIDTx(ctx context.Context, tx pgx.Tx, normalizedMethod string) *int {
+	id, _ := resolveLookupPaymentTx(ctx, tx, normalizedMethod)
+	return id
 }
 
 func parseDigitsInt64(raw string, maxDigits int) *int64 {

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, RefreshCw, Shield, UserPlus, X } from 'lucide-react';
 import { backofficeApi, type BackofficeUserRow } from '../../lib/backofficeApi';
@@ -38,7 +38,29 @@ export function UsersRbacPage() {
   const authRole = useAuthStore((s) => s.role);
   const callerIsDeveloper = isDeveloperRole(authUser?.role_id ?? authRole?.role_id);
 
-  const [viewMode, setViewMode] = useState<'list' | 'form' | 'sessions'>('list');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [viewMode, setViewModeState] = useState<'list' | 'form' | 'sessions'>(() =>
+    searchParams.get('tab') === 'sessions' ? 'sessions' : 'list',
+  );
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'sessions') {
+      setViewModeState('sessions');
+    } else if (viewMode === 'sessions') {
+      setViewModeState('list');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  const setViewMode = (next: 'list' | 'form' | 'sessions') => {
+    setViewModeState(next);
+    if (next === 'sessions') {
+      setSearchParams({ tab: 'sessions' }, { replace: true });
+    } else if (searchParams.has('tab')) {
+      setSearchParams({}, { replace: true });
+    }
+  };
   const [editingUser, setEditingUser] = useState<BackofficeUserRow | null>(null);
   const [formInitialScopes, setFormInitialScopes] = useState<DraftScopeRow[]>([]);
   const [formKey, setFormKey] = useState(0);

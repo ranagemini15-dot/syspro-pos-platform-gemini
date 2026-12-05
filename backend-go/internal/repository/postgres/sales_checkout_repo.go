@@ -65,10 +65,10 @@ func (r *SalesRepository) CreateFinalSale(ctx context.Context, params domain.Sav
 			kodePameranPtr = &kp
 		}
 
-		primaryPayMethod := normalizePaymentMethod(params.PaymentMethod)
+		resolvedLookupID, primaryPayMethod := resolveLookupPaymentTx(ctx, tx, params.PaymentMethod)
 		resolvedKodePayment := params.KodePayment
 		if resolvedKodePayment == nil {
-			resolvedKodePayment = resolveLookupPaymentIDTx(ctx, tx, primaryPayMethod)
+			resolvedKodePayment = resolvedLookupID
 		}
 
 		const masterQuery = `
@@ -304,6 +304,9 @@ func (r *SalesRepository) CreateFinalSale(ctx context.Context, params domain.Sav
 
 		payments := make([]domain.SalePayment, 0, len(params.Payments))
 		if pameranID != nil {
+			resolvedMethodCache := map[string]string{
+				normalizePaymentMethod(params.PaymentMethod): primaryPayMethod,
+			}
 			legs := params.Payments
 			if len(legs) == 0 {
 				legs = []domain.SalePaymentInput{{
@@ -312,7 +315,12 @@ func (r *SalesRepository) CreateFinalSale(ctx context.Context, params domain.Sav
 				}}
 			}
 			for _, leg := range legs {
-				method := normalizePaymentMethod(leg.PaymentMethod)
+				canonicalMethod := normalizePaymentMethod(leg.PaymentMethod)
+				method, ok := resolvedMethodCache[canonicalMethod]
+				if !ok {
+					_, method = resolveLookupPaymentTx(ctx, tx, canonicalMethod)
+					resolvedMethodCache[canonicalMethod] = method
+				}
 				var payID int64
 				if err := tx.QueryRow(ctx, `
 					INSERT INTO public.t_payment (

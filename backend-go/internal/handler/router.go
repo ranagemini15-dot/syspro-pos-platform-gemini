@@ -52,7 +52,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	if deps.SystemLogger != nil {
 		r.Use(deps.SystemLogger.OperationAuditMiddleware())
 	}
-	r.Static("/uploads", "./uploads")
+	r.Static("/uploads", EnsureUploadBaseDir())
 
 	if deps.DisplayWSHandler != nil {
 		r.GET("/ws/display/:terminal_id", deps.DisplayWSHandler.ServeWS)
@@ -353,6 +353,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/system-logs", middleware.RequireDeveloper(), deps.BackofficeHandler.ListSystemLogs)
 					bo.DELETE("/system-logs", middleware.RequireDeveloper(), deps.BackofficeHandler.PurgeSystemLogs)
 					bo.POST("/system-logs/test", middleware.RequireDeveloper(), deps.BackofficeHandler.TestSystemLog)
+					if deps.HealthHandler != nil {
+						bo.GET("/dev/runtime-info", middleware.RequireDeveloper(), deps.HealthHandler.DeveloperRuntimeInfo)
+					}
 					bo.GET("/dev/app-versions", middleware.RequireDeveloper(), deps.BackofficeHandler.ListAppVersions)
 					bo.POST("/dev/app-versions", middleware.RequireDeveloper(), deps.BackofficeHandler.CreateAppVersion)
 					bo.PATCH("/dev/app-versions/:id", middleware.RequireDeveloper(), deps.BackofficeHandler.UpdateAppVersionFlags)

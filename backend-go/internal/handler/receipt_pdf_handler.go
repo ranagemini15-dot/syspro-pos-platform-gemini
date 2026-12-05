@@ -64,7 +64,7 @@ func (h *SalesHandler) UploadReceiptPDF(c *gin.Context) {
 		return
 	}
 
-	uploadDir := filepath.Join("uploads", "receipts")
+	uploadDir := filepath.Join(UploadBaseDir(), "receipts")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		respondError(c, http.StatusInternalServerError, "UPLOAD_DIR_ERROR", "Gagal membuat folder uploads/receipts")
 		return

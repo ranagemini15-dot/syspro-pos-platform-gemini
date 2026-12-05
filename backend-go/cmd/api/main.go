@@ -88,6 +88,8 @@ func main() {
 	go hrisConnector.StartScheduler(schedCtx)
 
 	// Wire HTTP handlers & router
+	handler.SetUploadBaseDir(cfg.UploadDir)
+	logger.Info("configured upload directory", "upload_dir", handler.UploadBaseDir())
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:             cfg.AppEnv,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,

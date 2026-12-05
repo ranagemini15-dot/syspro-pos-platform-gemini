@@ -9,6 +9,7 @@ import {
   Database,
   FileSpreadsheet,
   FolderKanban,
+  Globe2,
   History,
   KeyRound,
   Landmark,
@@ -71,6 +72,7 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmmasterevent: '/backoffice/promos?tab=events',
   frmmasterpic: '/backoffice/promos?tab=pics',
   frmeventcalendar: '/backoffice/event-calendar',
+  frmwisataqurancms: '/backoffice/event-calendar?tab=cms',
   frmreleasecontrol: '/backoffice/release-control',
   frmscmhub: '/backoffice/scm',
   frmreportsuppliersales: '/backoffice/reports/supplier-sales',
@@ -172,6 +174,7 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
     mk(93, 35, 'Master PIC & Rombongan', '/backoffice/promos?tab=pics', 'frmMasterPIC', 3),
     mk(96, 35, 'Kontrol Rilis & Payment Outlet', '/backoffice/release-control', 'frmReleaseControl', 4),
     mk(100, 35, 'Kalender Event & Wisata Quran', '/backoffice/event-calendar', 'frmEventCalendar', 5),
+    mk(101, 35, 'CMS & Landing Page Wisata', '/backoffice/event-calendar?tab=cms', 'frmWisataQuranCMS', 6),
 
     mk(6, null, 'Transaksi & Persediaan', '', '', 3),
     mk(15, 6, 'Daftar Transaksi Penjualan', '/backoffice/penjualan-pameran', 'frmPenjualanPameran', 1),
@@ -256,6 +259,7 @@ const ICON_BY_FORM: Record<string, LucideIcon> = {
   frmmasterevent: BadgePercent,
   frmmasterpic: Users,
   frmeventcalendar: Calendar,
+  frmwisataqurancms: Globe2,
   frmreleasecontrol: SlidersHorizontal,
   frmscmhub: Truck,
   frmreportsuppliersales: FileSpreadsheet,
@@ -393,6 +397,7 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmMasterEvent', route: '/backoffice/promos?tab=events', label: 'Master Event & Pameran', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'tag_icon' },
   { form: 'frmMasterPIC', route: '/backoffice/promos?tab=pics', label: 'Master PIC & Rombongan', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'users_icon' },
   { form: 'frmEventCalendar', route: '/backoffice/event-calendar', label: 'Kalender Event & Wisata Quran', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'calendar_icon' },
+  { form: 'frmWisataQuranCMS', route: '/backoffice/event-calendar?tab=cms', label: 'CMS & Landing Page Wisata', recommendedParentId: 35, categoryLabel: 'Promosi & Event', defaultIcon: 'globe_icon' },
 
   // 6 — Transaksi & Persediaan
   { form: 'frmPenjualanPameran', route: '/backoffice/penjualan-pameran', label: 'Daftar Transaksi Penjualan', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'monitor_icon' },

@@ -203,7 +203,7 @@ func (h *BackofficeHandler) UploadCFDMedia(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "INVALID_FORMAT", "Format media harus PNG, JPG, WEBP, GIF, SVG, MP4, atau WEBM")
 		return
 	}
-	uploadDir := filepath.Join("uploads", "cfd")
+	uploadDir := filepath.Join(UploadBaseDir(), "cfd")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		respondError(c, http.StatusInternalServerError, "UPLOAD_DIR_ERROR", "Gagal membuat folder uploads/cfd")
 		return
@@ -577,7 +577,7 @@ func (h *BackofficeHandler) UploadReceiptLogo(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "INVALID_FORMAT", "Format logo harus PNG, JPG, WEBP, BMP, atau SVG")
 		return
 	}
-	uploadDir := filepath.Join("uploads", "receipt")
+	uploadDir := filepath.Join(UploadBaseDir(), "receipt")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		respondError(c, http.StatusInternalServerError, "UPLOAD_DIR_ERROR", "Gagal membuat folder uploads/receipt")
 		return

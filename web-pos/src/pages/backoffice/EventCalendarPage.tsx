@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Calendar,
@@ -69,8 +69,33 @@ function todayWIB(): string {
 export function EventCalendarPage() {
   const user = useAuthStore((s) => s.user);
   const branding = useBrandingStore((s) => s.branding);
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState<'calendar' | 'approvals' | 'slots' | 'cms'>('calendar');
+  const resolveTabFromParam = (raw: string | null): 'calendar' | 'approvals' | 'slots' | 'cms' => {
+    if (raw === 'approvals' || raw === 'slots' || raw === 'cms') return raw;
+    return 'calendar';
+  };
+
+  const [tab, setTabState] = useState<'calendar' | 'approvals' | 'slots' | 'cms'>(() =>
+    resolveTabFromParam(searchParams.get('tab')),
+  );
+
+  useEffect(() => {
+    const next = resolveTabFromParam(searchParams.get('tab'));
+    setTabState(next);
+  }, [searchParams]);
+
+  const setTab = useCallback(
+    (next: 'calendar' | 'approvals' | 'slots' | 'cms') => {
+      setTabState(next);
+      if (next === 'calendar') {
+        setSearchParams({}, { replace: true });
+      } else {
+        setSearchParams({ tab: next }, { replace: true });
+      }
+    },
+    [setSearchParams],
+  );
   const [month, setMonth] = useState(currentMonthWIB);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');

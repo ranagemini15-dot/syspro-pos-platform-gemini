@@ -108,7 +108,7 @@ func saveBrandingLogoFile(c *gin.Context, prefix string, id int64) (string, bool
 		return "", false
 	}
 
-	uploadDir := filepath.Join("uploads", "branding")
+	uploadDir := filepath.Join(UploadBaseDir(), "branding")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		respondError(c, http.StatusInternalServerError, "UPLOAD_DIR_ERROR", "gagal membuat folder uploads/branding")
 		return "", false

@@ -44,7 +44,7 @@ func (h *BackofficeHandler) UploadProductImage(c *gin.Context) {
 		return
 	}
 
-	uploadDir := filepath.Join("uploads", "products")
+	uploadDir := filepath.Join(UploadBaseDir(), "products")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		respondError(c, http.StatusInternalServerError, "UPLOAD_DIR_ERROR", "gagal membuat folder uploads/products")
 		return

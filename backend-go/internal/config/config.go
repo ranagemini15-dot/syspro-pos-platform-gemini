@@ -21,6 +21,7 @@ type Config struct {
 	AppEnv             string
 	AppPort            string
 	CORSAllowedOrigins []string
+	UploadDir          string
 
 	DBURL                string
 	DBHost               string
@@ -79,6 +80,7 @@ func Load() (*Config, error) {
 		AppEnv:                  appEnv,
 		AppPort:                 port,
 		CORSAllowedOrigins:      splitAndTrim(getEnv("CORS_ALLOWED_ORIGINS", "*")),
+		UploadDir:               getEnv("UPLOAD_DIR", "./uploads"),
 		DBURL:                   strings.TrimSpace(os.Getenv("DB_URL")),
 		DBHost:                  getEnv("DB_HOST", "127.0.0.1"),
 		DBPort:                  getEnv("DB_PORT", "5432"),

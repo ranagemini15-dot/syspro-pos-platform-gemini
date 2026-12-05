@@ -104,7 +104,7 @@ func (h *BackofficeHandler) UploadLPCMSMedia(c *gin.Context) {
 		return
 	}
 
-	uploadDir := filepath.Join("uploads", "landing-page")
+	uploadDir := filepath.Join(UploadBaseDir(), "landing-page")
 	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
 		respondError(c, http.StatusInternalServerError, "UPLOAD_DIR_ERROR", "Gagal membuat folder uploads/landing-page")
 		return

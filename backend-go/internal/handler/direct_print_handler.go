@@ -127,14 +127,14 @@ func dpFetchLogoBytes(logoURL string) []byte {
 		}
 		return nil
 	}
-	if strings.HasPrefix(src, "/uploads/") {
-		if b, err := os.ReadFile(strings.TrimPrefix(src, "/")); err == nil {
+	if localPath, ok := ResolveLocalUploadPath(src); ok {
+		if b, err := os.ReadFile(localPath); err == nil {
 			return b
 		}
 	}
 	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
-		if idx := strings.Index(src, "/uploads/"); idx >= 0 {
-			if b, err := os.ReadFile(strings.TrimPrefix(src[idx:], "/")); err == nil {
+		if localPath, ok := ResolveLocalUploadPath(src); ok {
+			if b, err := os.ReadFile(localPath); err == nil {
 				return b
 			}
 		}

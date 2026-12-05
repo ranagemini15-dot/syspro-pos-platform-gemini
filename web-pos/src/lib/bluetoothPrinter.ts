@@ -1,3 +1,4 @@
+import { buildClosingReceiptLines } from './closingReceiptLayout';
 import type { AppliedDiscountLog, ClosingReceipt, ReceiptPayload } from '../types/pos';
 
 /**
@@ -370,39 +371,29 @@ export async function printBluetoothClosing(
   allowPrompt = true,
 ): Promise<{ ok: boolean; deviceName: string; message: string }> {
   const pref = getBluetoothPrinterPref();
-  const width = pref.paperSize === '80mm' ? 48 : 32;
-  const sep = '-'.repeat(width) + '\n';
-  const buf: number[] = [ESC, 0x40, ESC, 0x61, 1, ESC, 0x45, 1];
-  const pushText = (t: string) => buf.push(...encodeAscii(t));
+  const lines = buildClosingReceiptLines(closing, pref.paperSize);
+  const buf: number[] = [ESC, 0x40];
 
-  pushText('Z-REPORT CLOSING SHIFT\n');
-  buf.push(ESC, 0x45, 0);
-  pushText(`${closing.kode_cabang} - Sesi #${closing.id_sesi}\n`);
-  pushText(sep);
-  buf.push(ESC, 0x61, 0);
-  pushText(`Kasir : ${closing.cashier_user_name}\n`);
-  pushText(padLR('Modal Awal', fmtRp(closing.modal_awal), width));
-  pushText(padLR('Penjualan Tunai', fmtRp(closing.cash_sales_total ?? closing.total_penjualan_sistem), width));
-  if ((closing.non_cash_total ?? 0) > 0) {
-    pushText(padLR('Non-Tunai', fmtRp(closing.non_cash_total ?? 0), width));
+  for (const ln of lines) {
+    if (ln.align === 'center') buf.push(ESC, 0x61, 1);
+    else if (ln.align === 'right') buf.push(ESC, 0x61, 2);
+    else buf.push(ESC, 0x61, 0);
+
+    buf.push(ESC, 0x45, ln.bold ? 1 : 0);
+    buf.push(...encodeAscii(ln.text + '\n'));
   }
-  pushText(sep);
-  pushText(padLR('Kas Seharusnya', fmtRp(closing.expected_cash), width));
-  pushText(padLR('Uang Fisik', fmtRp(closing.total_uang_fisik), width));
-  buf.push(ESC, 0x45, 1);
-  pushText(padLR(`Selisih (${closing.variance_status})`, fmtRp(closing.selisih), width));
-  buf.push(ESC, 0x45, 0);
-  pushText('\n'.repeat(Math.max(3, pref.feedLines)));
+
+  buf.push(ESC, 0x45, 0, ESC, 0x61, 0);
+  buf.push(...encodeAscii('\n'.repeat(Math.max(3, pref.feedLines))));
   if (pref.autoCut) buf.push(GS, 0x56, 0x41, 0x03);
 
   const deviceName = await writeEscPosBytes(new Uint8Array(buf), allowPrompt);
   return {
     ok: true,
     deviceName,
-    message: `Z-Report tercetak via Bluetooth ke "${deviceName}".`,
+    message: `Z-Report ERP tercetak via Bluetooth ke "${deviceName}" (${pref.paperSize}).`,
   };
 }
-
 export async function printBluetoothTestPage(): Promise<string> {
   const pref = getBluetoothPrinterPref();
   const width = pref.paperSize === '80mm' ? 48 : 32;

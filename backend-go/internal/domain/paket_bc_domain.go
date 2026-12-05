@@ -255,7 +255,10 @@ type POSSettings struct {
 	AutoPrintReceipt      bool    `json:"auto_print_receipt"`
 	AutoKickDrawer        bool    `json:"auto_kick_drawer"`
 	AllowManualDiscount   bool    `json:"allow_manual_discount"`
-	MaxCashierDiscountPct float64 `json:"max_cashier_discount_pct"`
+	MaxCashierDiscountPct  float64 `json:"max_cashier_discount_pct"`
+BlindClosing           bool    `json:"blind_closing"`
+ShiftVarianceTolerance float64 `json:"shift_variance_tolerance"`
+BlockCloseIfHeld       bool    `json:"block_close_if_held"`
 
 	// Store / Outlet info & receipt (frmSettingToko)
 	StoreDisplayName string `json:"store_display_name"`

@@ -1,410 +1,696 @@
 package postgres
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"math"
-	"strconv"
-	"strings"
-	"time"
+"context"
+"encoding/json"
+"errors"
+"fmt"
+"math"
+"strconv"
+"strings"
+"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+"github.com/jackc/pgx/v5"
+"github.com/jackc/pgx/v5/pgxpool"
 
-	"syspro-pos/backend/internal/database"
-	"syspro-pos/backend/internal/domain"
+"syspro-pos/backend/internal/database"
+"syspro-pos/backend/internal/domain"
 )
 
 type SessionRepository struct {
-	pool *pgxpool.Pool
+pool *pgxpool.Pool
 }
 
 func NewSessionRepository(pool *pgxpool.Pool) *SessionRepository {
-	return &SessionRepository{pool: pool}
+return &SessionRepository{pool: pool}
 }
 
 const sessionSelectColumns = `
-	id_sesi,
-	kode_cabang,
-	user_id,
-	waktu_buka,
-	waktu_tutup,
-	COALESCE(modal_awal, 0)::float8,
-	COALESCE(total_penjualan_sistem, 0)::float8,
-	COALESCE(total_uang_fisik, 0)::float8,
-	COALESCE(selisih, 0)::float8,
-	COALESCE(status_sesi, '')
+id_sesi,
+kode_cabang,
+user_id,
+waktu_buka,
+waktu_tutup,
+COALESCE(modal_awal, 0)::float8,
+COALESCE(total_penjualan_sistem, 0)::float8,
+COALESCE(total_uang_fisik, 0)::float8,
+COALESCE(selisih, 0)::float8,
+COALESCE(status_sesi, '')
 `
 
-// FindActiveSession finds the latest OPEN cashier session for (userID, kodeCabang).
-// Because t_sesi_kasir.user_id is VARCHAR(50), userID is converted via strconv.FormatInt.
-func (r *SessionRepository) FindActiveSession(ctx context.Context, userID int64, kodeCabang string) (*domain.CashierSession, error) {
-	userIDStr := strconv.FormatInt(userID, 10)
-	tenantFilter := domain.EffectiveTenantFilter(ctx)
-	query := `SELECT ` + sessionSelectColumns + `
-		FROM public.t_sesi_kasir
-		WHERE user_id = $1
-		  AND kode_cabang = $2
-		  AND UPPER(status_sesi) = $3
-		  AND ($4::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $4)
-		ORDER BY waktu_buka DESC, id_sesi DESC
-		LIMIT 1`
+type shiftControlPolicy struct {
+BlindClosing      bool
+VarianceTolerance float64
+BlockCloseIfHeld  bool
+}
 
-	s, err := scanSession(r.pool.QueryRow(ctx, query, userIDStr, strings.TrimSpace(kodeCabang), domain.SessionStatusOpen, tenantFilter))
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrNotFound
-		}
-		return nil, fmt.Errorf("find active session: %w", err)
-	}
-	return &s, nil
+func (r *SessionRepository) loadShiftPolicyTx(ctx context.Context, tx pgx.Tx) shiftControlPolicy {
+pol := shiftControlPolicy{
+BlindClosing:      false,
+VarianceTolerance: 5000,
+BlockCloseIfHeld:  true,
+}
+rows, err := tx.Query(ctx, `
+SELECT config_key, COALESCE(config_value, '')
+FROM public.t_app_config
+WHERE COALESCE(is_active, true) = true
+  AND config_key IN ('pos.blind_closing', 'pos.shift_variance_tolerance', 'pos.block_close_if_held')
+`)
+if err != nil {
+return pol
+}
+defer rows.Close()
+
+for rows.Next() {
+var k, v string
+if rows.Scan(&k, &v) != nil {
+continue
+}
+switch k {
+case "pos.blind_closing":
+pol.BlindClosing = parseConfigBool(v, false)
+case "pos.shift_variance_tolerance":
+if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 {
+pol.VarianceTolerance = f
+}
+case "pos.block_close_if_held":
+pol.BlockCloseIfHeld = parseConfigBool(v, true)
+}
+}
+return pol
+}
+
+func (r *SessionRepository) countHeldTransactionsTx(ctx context.Context, tx pgx.Tx, s domain.CashierSession) int64 {
+var cnt int64
+_ = tx.QueryRow(ctx, `
+SELECT COUNT(*)
+FROM public.t_penjualan_master m
+LEFT JOIN public.t_user u ON u.user_id::text = $3
+WHERE UPPER(COALESCE(BTRIM(m.status), '')) = 'H'
+  AND ($1 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($1))
+  AND m.waktu IS NOT NULL
+  AND m.waktu >= $2
+  AND (
+      EXISTS (
+          SELECT 1
+          FROM public.t_penjualan_detail d
+          WHERE d.kode_penjualan = m.kode_penjualan
+            AND BTRIM(COALESCE(d.cashier_id, '')) = $3
+      )
+      OR (
+          u.user_id IS NOT NULL
+          AND (
+              LOWER(COALESCE(BTRIM(m.user_entry), '')) = LOWER(COALESCE(BTRIM(u.user_name), ''))
+              OR (
+                  COALESCE(BTRIM(u.full_name), '') <> ''
+                  AND LOWER(COALESCE(BTRIM(m.user_entry), '')) = LOWER(BTRIM(u.full_name))
+              )
+          )
+      )
+  )
+`, strings.TrimSpace(s.KodeCabang), s.WaktuBuka, strings.TrimSpace(s.UserID)).Scan(&cnt)
+return cnt
+}
+
+func (r *SessionRepository) verifySupervisorPINTx(ctx context.Context, tx pgx.Tx, pin string) (string, error) {
+cleanPIN := strings.TrimSpace(pin)
+if len(cleanPIN) < 4 {
+return "", fmt.Errorf("%w: PIN Supervisor wajib diisi", domain.ErrInvalidInput)
+}
+var userName string
+err := tx.QueryRow(ctx, `
+SELECT COALESCE(NULLIF(BTRIM(u.full_name), ''), u.user_name)
+FROM public.t_user u
+LEFT JOIN public.t_user_role r ON r.role_id = u.role_id
+WHERE UPPER(BTRIM(COALESCE(u.active, '0'))) IN ('1', 'Y')
+  AND BTRIM(COALESCE(u.pin_code, '')) = $1
+  AND (
+      u.role_id IN (1, 99)
+      OR COALESCE(r.can_manage_users, false) = true
+      OR COALESCE(r.can_edit_transaction, false) = true
+      OR COALESCE(r.can_cancel_transaction, false) = true
+  )
+ORDER BY CASE WHEN u.role_id = 99 THEN 0 WHEN u.role_id = 1 THEN 1 ELSE 2 END, u.user_id ASC
+LIMIT 1
+`, cleanPIN).Scan(&userName)
+if err != nil {
+if errors.Is(err, pgx.ErrNoRows) {
+return "", fmt.Errorf("%w: PIN Supervisor tidak valid atau tidak memiliki wewenang otorisasi", domain.ErrForbidden)
+}
+return "", fmt.Errorf("verify supervisor pin: %w", err)
+}
+return strings.TrimSpace(userName), nil
+}
+
+func sanitizeDenominations(in []domain.ShiftDenomination) ([]domain.ShiftDenomination, []byte) {
+if len(in) == 0 {
+return nil, nil
+}
+clean := make([]domain.ShiftDenomination, 0, len(in))
+for _, d := range in {
+if d.Denom <= 0 || d.Qty <= 0 {
+continue
+}
+clean = append(clean, domain.ShiftDenomination{
+Denom:    d.Denom,
+Qty:      d.Qty,
+Subtotal: roundCurrency(float64(d.Denom) * float64(d.Qty)),
+})
+}
+if len(clean) == 0 {
+return nil, nil
+}
+b, _ := json.Marshal(clean)
+return clean, b
+}
+
+// FindActiveSession finds the latest OPEN cashier session for (userID, kodeCabang).
+func (r *SessionRepository) FindActiveSession(ctx context.Context, userID int64, kodeCabang string) (*domain.CashierSession, error) {
+userIDStr := strconv.FormatInt(userID, 10)
+tenantFilter := domain.EffectiveTenantFilter(ctx)
+query := `SELECT ` + sessionSelectColumns + `
+FROM public.t_sesi_kasir
+WHERE user_id = $1
+  AND kode_cabang = $2
+  AND UPPER(status_sesi) = $3
+  AND ($4::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $4)
+ORDER BY waktu_buka DESC, id_sesi DESC
+LIMIT 1`
+
+s, err := scanSession(r.pool.QueryRow(ctx, query, userIDStr, strings.TrimSpace(kodeCabang), domain.SessionStatusOpen, tenantFilter))
+if err != nil {
+if errors.Is(err, pgx.ErrNoRows) {
+return nil, domain.ErrNotFound
+}
+return nil, fmt.Errorf("find active session: %w", err)
+}
+return &s, nil
 }
 
 // OpenSession atomically verifies no OPEN session exists for (userID, kodeCabang) and inserts a new OPEN session.
 func (r *SessionRepository) OpenSession(ctx context.Context, userID int64, kodeCabang string, modalAwal float64) (*domain.CashierSession, error) {
-	userIDStr := strconv.FormatInt(userID, 10)
-	branchCode := strings.TrimSpace(kodeCabang)
-
-	var created domain.CashierSession
-	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		// Lock any existing OPEN session rows for this user & branch to prevent race duplicates.
-		var existingID int64
-		err := tx.QueryRow(ctx, `
-			SELECT id_sesi
-			FROM public.t_sesi_kasir
-			WHERE user_id = $1
-			  AND kode_cabang = $2
-			  AND UPPER(status_sesi) = $3
-			FOR UPDATE
-			LIMIT 1
-		`, userIDStr, branchCode, domain.SessionStatusOpen).Scan(&existingID)
-		if err == nil {
-			return domain.ErrSessionAlreadyOpen
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("check existing open session: %w", err)
-		}
-
-		insertQuery := `
-			INSERT INTO public.t_sesi_kasir (
-				kode_cabang,
-				user_id,
-				waktu_buka,
-				modal_awal,
-				total_penjualan_sistem,
-				total_uang_fisik,
-				selisih,
-				status_sesi
-			)
-			VALUES ($1, $2, NOW(), $3, 0, 0, 0, $4)
-			RETURNING ` + sessionSelectColumns
-
-		created, err = scanSession(tx.QueryRow(ctx, insertQuery, branchCode, userIDStr, roundCurrency(modalAwal), domain.SessionStatusOpen))
-		if err != nil {
-			return fmt.Errorf("insert cashier session: %w", err)
-		}
-		snap := resolveOrgSnapshotByCode(ctx, tx, branchCode)
-		if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_sesi_org`); spErr == nil {
-			if _, uErr := tx.Exec(ctx, `
-				UPDATE public.t_sesi_kasir
-				SET tenant_id = COALESCE($2, tenant_id),
-				    entity_id = COALESCE($3, entity_id),
-				    branch_id = COALESCE($4, branch_id),
-				    outlet_id = COALESCE($5, outlet_id)
-				WHERE id_sesi = $1
-			`, created.IDSesi, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID); uErr != nil {
-				_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sesi_org`)
-			}
-			_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sesi_org`)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &created, nil
+return r.OpenSessionWithDenominations(ctx, userID, kodeCabang, modalAwal, nil)
 }
 
-// CloseSession atomically locks the session row with FOR UPDATE, validates ownership & OPEN state,
-// calculates cash variance (selisih = total_uang_fisik - (modal_awal + total_penjualan_sistem)),
-// updates the session to CLOSED, and produces a closing receipt summary payload (Blueprint §4.2).
+// OpenSessionWithDenominations opens a shift and persists optional Rupiah denomination breakdown.
+func (r *SessionRepository) OpenSessionWithDenominations(
+ctx context.Context,
+userID int64,
+kodeCabang string,
+modalAwal float64,
+denoms []domain.ShiftDenomination,
+) (*domain.CashierSession, error) {
+userIDStr := strconv.FormatInt(userID, 10)
+branchCode := strings.TrimSpace(kodeCabang)
+cleanDenoms, denomJSON := sanitizeDenominations(denoms)
+
+var created domain.CashierSession
+err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+var existingID int64
+err := tx.QueryRow(ctx, `
+SELECT id_sesi
+FROM public.t_sesi_kasir
+WHERE user_id = $1
+  AND kode_cabang = $2
+  AND UPPER(status_sesi) = $3
+FOR UPDATE
+LIMIT 1
+`, userIDStr, branchCode, domain.SessionStatusOpen).Scan(&existingID)
+if err == nil {
+return domain.ErrSessionAlreadyOpen
+}
+if !errors.Is(err, pgx.ErrNoRows) {
+return fmt.Errorf("check existing open session: %w", err)
+}
+
+insertQuery := `
+INSERT INTO public.t_sesi_kasir (
+kode_cabang,
+user_id,
+waktu_buka,
+modal_awal,
+total_penjualan_sistem,
+total_uang_fisik,
+selisih,
+status_sesi
+)
+VALUES ($1, $2, NOW(), $3, 0, 0, 0, $4)
+RETURNING ` + sessionSelectColumns
+
+created, err = scanSession(tx.QueryRow(ctx, insertQuery, branchCode, userIDStr, roundCurrency(modalAwal), domain.SessionStatusOpen))
+if err != nil {
+return fmt.Errorf("insert cashier session: %w", err)
+}
+
+snap := resolveOrgSnapshotByCode(ctx, tx, branchCode)
+if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_sesi_org`); spErr == nil {
+if _, uErr := tx.Exec(ctx, `
+UPDATE public.t_sesi_kasir
+SET tenant_id = COALESCE($2, tenant_id),
+    entity_id = COALESCE($3, entity_id),
+    branch_id = COALESCE($4, branch_id),
+    outlet_id = COALESCE($5, outlet_id)
+WHERE id_sesi = $1
+`, created.IDSesi, snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID); uErr != nil {
+_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sesi_org`)
+}
+_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sesi_org`)
+}
+
+if len(denomJSON) > 0 {
+if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_sesi_open_denoms`); spErr == nil {
+if _, uErr := tx.Exec(ctx, `
+UPDATE public.t_sesi_kasir
+SET opening_denominations = $2::jsonb
+WHERE id_sesi = $1
+`, created.IDSesi, string(denomJSON)); uErr != nil {
+_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sesi_open_denoms`)
+} else {
+created.OpeningDenominations = cleanDenoms
+}
+_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sesi_open_denoms`)
+}
+}
+return nil
+})
+if err != nil {
+return nil, err
+}
+return &created, nil
+}
+
+// CloseSession maintains backward compatibility with domain.SessionRepository.
 func (r *SessionRepository) CloseSession(
-	ctx context.Context,
-	sessionID int64,
-	actorUserID int64,
-	actorUserName string,
-	canOverrideOwner bool,
-	totalUangFisik float64,
+ctx context.Context,
+sessionID int64,
+actorUserID int64,
+actorUserName string,
+canOverrideOwner bool,
+totalUangFisik float64,
 ) (*domain.CloseSessionResult, error) {
-	var result *domain.CloseSessionResult
+return r.CloseSessionWithOptions(ctx, sessionID, actorUserID, actorUserName, canOverrideOwner, domain.ShiftCloseOptions{
+TotalUangFisik: totalUangFisik,
+})
+}
 
-	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		lockQuery := `SELECT ` + sessionSelectColumns + `
-			FROM public.t_sesi_kasir
-			WHERE id_sesi = $1
-			FOR UPDATE`
+// CloseSessionWithOptions performs atomic shift reconciliation with ERP guardrails:
+// 1. Pre-closing held bills check, 2. Denomination breakdown, 3. Variance threshold + Supervisor PIN, 4. Float split.
+func (r *SessionRepository) CloseSessionWithOptions(
+ctx context.Context,
+sessionID int64,
+actorUserID int64,
+actorUserName string,
+canOverrideOwner bool,
+opts domain.ShiftCloseOptions,
+) (*domain.CloseSessionResult, error) {
+var result *domain.CloseSessionResult
+cleanDenoms, denomJSON := sanitizeDenominations(opts.ClosingDenominations)
 
-		locked, err := scanSession(tx.QueryRow(ctx, lockQuery, sessionID))
-		if err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return domain.ErrNotFound
-			}
-			return fmt.Errorf("lock cashier session: %w", err)
-		}
+err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+lockQuery := `SELECT ` + sessionSelectColumns + `
+FROM public.t_sesi_kasir
+WHERE id_sesi = $1
+FOR UPDATE`
 
-		actorUserIDStr := strconv.FormatInt(actorUserID, 10)
-		if !canOverrideOwner && locked.UserID != actorUserIDStr {
-			return domain.ErrForbidden
-		}
+locked, err := scanSession(tx.QueryRow(ctx, lockQuery, sessionID))
+if err != nil {
+if errors.Is(err, pgx.ErrNoRows) {
+return domain.ErrNotFound
+}
+return fmt.Errorf("lock cashier session: %w", err)
+}
 
-		if !strings.EqualFold(locked.StatusSesi, domain.SessionStatusOpen) {
-			return domain.ErrSessionNotOpen
-		}
+actorUserIDStr := strconv.FormatInt(actorUserID, 10)
+if !canOverrideOwner && locked.UserID != actorUserIDStr {
+return domain.ErrForbidden
+}
 
-		// Compute live shift payment breakdown (Tunai vs Non-Tunai) + Cash In/Out (public.t_arus_kas)
-		// so expected_cash accurately reflects physical cash in drawer!
-		cashSales, nonCashSales, cashIn, cashOut, breakdown, _ := r.computeShiftFinancialsTx(ctx, tx, locked)
-		// If no t_payment rows recorded yet (e.g. legacy transactions without pameran_id), fallback to total_penjualan_sistem
-		if cashSales == 0 && nonCashSales == 0 && locked.TotalPenjualanSistem > 0 {
-			cashSales = locked.TotalPenjualanSistem
-		}
+if !strings.EqualFold(locked.StatusSesi, domain.SessionStatusOpen) {
+return domain.ErrSessionNotOpen
+}
 
-		expectedCash := roundCurrency(locked.ModalAwal + cashSales + cashIn - cashOut)
-		physicalCash := roundCurrency(totalUangFisik)
-		selisih := roundCurrency(physicalCash - expectedCash)
+pol := r.loadShiftPolicyTx(ctx, tx)
 
-		updateQuery := `
-			UPDATE public.t_sesi_kasir
-			SET waktu_tutup = NOW(),
-			    total_uang_fisik = $2,
-			    selisih = $3,
-			    status_sesi = $4
-			WHERE id_sesi = $1
-			RETURNING ` + sessionSelectColumns
+// 1. Guardrail transaksi Hold yang belum diselesaikan
+if pol.BlockCloseIfHeld && !opts.ForceIgnoreHeld {
+if heldCnt := r.countHeldTransactionsTx(ctx, tx, locked); heldCnt > 0 {
+return &domain.ShiftCloseGuardError{
+Code:        "SHIFT_HELD_TRANSACTIONS_EXIST",
+Message:     fmt.Sprintf("Masih terdapat %d transaksi Hold pada shift ini di cabang %s. Selesaikan atau batalkan terlebih dahulu sebelum menutup shift.", heldCnt, locked.KodeCabang),
+HeldTxCount: heldCnt,
+}
+}
+}
 
-		updated, err := scanSession(tx.QueryRow(ctx, updateQuery, sessionID, physicalCash, selisih, domain.SessionStatusClosed))
-		if err != nil {
-			return fmt.Errorf("update closed cashier session: %w", err)
-		}
+// 2. Hitung ekspektasi kas & selisih aktual
+cashSales, nonCashSales, cashIn, cashOut, breakdown, _ := r.computeShiftFinancialsTx(ctx, tx, locked)
+if cashSales == 0 && nonCashSales == 0 && locked.TotalPenjualanSistem > 0 {
+cashSales = locked.TotalPenjualanSistem
+}
 
-		closedAt := time.Now()
-		if updated.WaktuTutup != nil {
-			closedAt = *updated.WaktuTutup
-		}
+expectedCash := roundCurrency(locked.ModalAwal + cashSales + cashIn - cashOut)
+physicalCash := roundCurrency(opts.TotalUangFisik)
+selisih := roundCurrency(physicalCash - expectedCash)
 
-		varianceStatus := "BALANCED"
-		switch {
-		case selisih > 0:
-			varianceStatus = "OVER"
-		case selisih < 0:
-			varianceStatus = "SHORT"
-		}
+// 3. Kontrol selisih (Variance Threshold -> Wajib Alasan & Otorisasi PIN Supervisor)
+varianceReason := strings.TrimSpace(opts.VarianceReason)
+verifiedBy := ""
+var verifiedAt *time.Time
 
-		result = &domain.CloseSessionResult{
-			Session:      updated,
-			ExpectedCash: expectedCash,
-			ClosingReceipt: domain.ClosingReceipt{
-				IDSesi:               updated.IDSesi,
-				KodeCabang:           updated.KodeCabang,
-				CashierUserID:        updated.UserID,
-				CashierUserName:      actorUserName,
-				WaktuBuka:            updated.WaktuBuka,
-				WaktuTutup:           closedAt,
-				ModalAwal:            updated.ModalAwal,
-				TotalPenjualanSistem: updated.TotalPenjualanSistem,
-				CashSalesTotal:       cashSales,
-				NonCashTotal:         nonCashSales,
-				CashInTotal:          cashIn,
-				CashOutTotal:         cashOut,
-				ExpectedCash:         expectedCash,
-				TotalUangFisik:       updated.TotalUangFisik,
-				Selisih:              updated.Selisih,
-				VarianceStatus:       varianceStatus,
-				PaymentBreakdown:     breakdown,
-			},
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
+if math.Abs(selisih) > pol.VarianceTolerance {
+needsReason := varianceReason == ""
+needsPin := !canOverrideOwner && strings.TrimSpace(opts.SupervisorPIN) == ""
 
-	return result, nil
+if needsReason || needsPin {
+return &domain.ShiftCloseGuardError{
+Code:               "SHIFT_VARIANCE_APPROVAL_REQUIRED",
+Message:            fmt.Sprintf("Selisih kas Rp %.0f melebihi batas toleransi Rp %.0f. Wajib mengisi alasan selisih dan otorisasi PIN Supervisor.", selisih, pol.VarianceTolerance),
+ExpectedCash:       expectedCash,
+PhysicalCash:       physicalCash,
+Selisih:            selisih,
+Tolerance:          pol.VarianceTolerance,
+NeedsReason:        needsReason,
+NeedsSupervisorPIN: needsPin,
+}
+}
+
+if strings.TrimSpace(opts.SupervisorPIN) != "" {
+spvName, pinErr := r.verifySupervisorPINTx(ctx, tx, opts.SupervisorPIN)
+if pinErr != nil {
+return pinErr
+}
+verifiedBy = spvName
+now := time.Now()
+verifiedAt = &now
+} else if canOverrideOwner {
+verifiedBy = actorUserName
+now := time.Now()
+verifiedAt = &now
+}
+}
+
+// 4. Pemisahan modal tinggalan laci (Retained Float) & setoran brankas (Cash to Deposit)
+retainedFloat := roundCurrency(opts.RetainedFloat)
+if retainedFloat < 0 {
+retainedFloat = 0
+} else if retainedFloat > physicalCash {
+retainedFloat = physicalCash
+}
+cashToDeposit := roundCurrency(physicalCash - retainedFloat)
+
+updateQuery := `
+UPDATE public.t_sesi_kasir
+SET waktu_tutup = NOW(),
+    total_uang_fisik = $2,
+    selisih = $3,
+    status_sesi = $4
+WHERE id_sesi = $1
+RETURNING ` + sessionSelectColumns
+
+updated, err := scanSession(tx.QueryRow(ctx, updateQuery, sessionID, physicalCash, selisih, domain.SessionStatusClosed))
+if err != nil {
+return fmt.Errorf("update closed cashier session: %w", err)
+}
+
+// Simpan metadata ERP (Migrasi 000039) dalam SAVEPOINT agar tetap aman di semua lingkungan
+if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_sesi_close_erp`); spErr == nil {
+var denomArg any
+if len(denomJSON) > 0 {
+denomArg = string(denomJSON)
+}
+if _, uErr := tx.Exec(ctx, `
+UPDATE public.t_sesi_kasir
+SET closing_denominations = $2::jsonb,
+    variance_reason       = NULLIF($3, ''),
+    verified_by           = NULLIF($4, ''),
+    verified_at           = $5,
+    retained_float        = $6,
+    cash_to_deposit       = $7,
+    blind_closing_used    = $8
+WHERE id_sesi = $1
+`, sessionID, denomArg, varianceReason, verifiedBy, verifiedAt, retainedFloat, cashToDeposit, pol.BlindClosing); uErr != nil {
+_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sesi_close_erp`)
+}
+_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sesi_close_erp`)
+}
+
+updated.ClosingDenominations = cleanDenoms
+updated.VarianceReason = varianceReason
+updated.VerifiedBy = verifiedBy
+updated.VerifiedAt = verifiedAt
+updated.RetainedFloat = retainedFloat
+updated.CashToDeposit = cashToDeposit
+updated.BlindClosingUsed = pol.BlindClosing
+
+closedAt := time.Now()
+if updated.WaktuTutup != nil {
+closedAt = *updated.WaktuTutup
+}
+
+varianceStatus := "BALANCED"
+switch {
+case selisih > 0:
+varianceStatus = "OVER"
+case selisih < 0:
+varianceStatus = "SHORT"
+}
+
+result = &domain.CloseSessionResult{
+Session:      updated,
+ExpectedCash: expectedCash,
+ClosingReceipt: domain.ClosingReceipt{
+IDSesi:               updated.IDSesi,
+KodeCabang:           updated.KodeCabang,
+CashierUserID:        updated.UserID,
+CashierUserName:      actorUserName,
+WaktuBuka:            updated.WaktuBuka,
+WaktuTutup:           closedAt,
+ModalAwal:            updated.ModalAwal,
+TotalPenjualanSistem: updated.TotalPenjualanSistem,
+CashSalesTotal:       cashSales,
+NonCashTotal:         nonCashSales,
+CashInTotal:          cashIn,
+CashOutTotal:         cashOut,
+ExpectedCash:         expectedCash,
+TotalUangFisik:       updated.TotalUangFisik,
+Selisih:              updated.Selisih,
+VarianceStatus:       varianceStatus,
+VarianceReason:       varianceReason,
+VerifiedBy:           verifiedBy,
+RetainedFloat:        retainedFloat,
+CashToDeposit:        cashToDeposit,
+BlindClosingUsed:     pol.BlindClosing,
+ClosingDenominations: cleanDenoms,
+PaymentBreakdown:     breakdown,
+},
+}
+return nil
+})
+if err != nil {
+return nil, err
+}
+
+return result, nil
 }
 
 func scanSession(scanner interface{ Scan(dest ...any) error }) (domain.CashierSession, error) {
-	var s domain.CashierSession
-	err := scanner.Scan(
-		&s.IDSesi,
-		&s.KodeCabang,
-		&s.UserID,
-		&s.WaktuBuka,
-		&s.WaktuTutup,
-		&s.ModalAwal,
-		&s.TotalPenjualanSistem,
-		&s.TotalUangFisik,
-		&s.Selisih,
-		&s.StatusSesi,
-	)
-	if err != nil {
-		return domain.CashierSession{}, err
-	}
-	return s, nil
+var s domain.CashierSession
+err := scanner.Scan(
+&s.IDSesi,
+&s.KodeCabang,
+&s.UserID,
+&s.WaktuBuka,
+&s.WaktuTutup,
+&s.ModalAwal,
+&s.TotalPenjualanSistem,
+&s.TotalUangFisik,
+&s.Selisih,
+&s.StatusSesi,
+)
+if err != nil {
+return domain.CashierSession{}, err
+}
+return s, nil
 }
 
 func roundCurrency(v float64) float64 {
-	return math.Round(v*100) / 100
+return math.Round(v*100) / 100
 }
 
 // RecordCashFlow inserts a shift cash movement (MASUK / KELUAR) into public.t_arus_kas.
 func (r *SessionRepository) RecordCashFlow(
-	ctx context.Context,
-	sessionID int64,
-	kodeCabang, jenis, kategori string,
-	jumlah float64,
-	keterangan string,
+ctx context.Context,
+sessionID int64,
+kodeCabang, jenis, kategori string,
+jumlah float64,
+keterangan string,
 ) (*domain.ShiftCashFlowRow, error) {
-	j := strings.ToUpper(strings.TrimSpace(jenis))
-	if j != "MASUK" && j != "KELUAR" {
-		return nil, fmt.Errorf("%w: jenis_transaksi harus MASUK atau KELUAR", domain.ErrInvalidInput)
-	}
-	if jumlah <= 0 {
-		return nil, fmt.Errorf("%w: jumlah kas harus lebih dari 0", domain.ErrInvalidInput)
-	}
-	cat := strings.TrimSpace(kategori)
-	if cat == "" {
-		if j == "MASUK" {
-			cat = "Tambah Modal / Kas Masuk"
-		} else {
-			cat = "Petty Cash / Cash Drop"
-		}
-	}
-	ref := fmt.Sprintf("SESI-%d", sessionID)
-	snap := resolveOrgSnapshotByCode(ctx, r.pool, kodeCabang)
-	var row domain.ShiftCashFlowRow
-	err := r.pool.QueryRow(ctx, `
-		INSERT INTO public.t_arus_kas (
-			tanggal, kode_cabang, tenant_id, entity_id, branch_id, outlet_id,
-			jenis_transaksi, kategori, jumlah, keterangan, no_referensi
-		)
-		VALUES (NOW(), $1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10)
-		RETURNING id_arus, tanggal, COALESCE(kode_cabang, ''), COALESCE(jenis_transaksi, ''),
-		          COALESCE(kategori, ''), COALESCE(jumlah, 0)::float8, COALESCE(keterangan, ''), COALESCE(no_referensi, '')
-	`, strings.TrimSpace(kodeCabang), snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID,
-		j, truncateString(cat, 50), roundCurrency(jumlah), strings.TrimSpace(keterangan), ref).Scan(
-		&row.IDArus, &row.Tanggal, &row.KodeCabang, &row.JenisTransaksi,
-		&row.Kategori, &row.Jumlah, &row.Keterangan, &row.NoReferensi,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("insert t_arus_kas: %w", err)
-	}
-	return &row, nil
+j := strings.ToUpper(strings.TrimSpace(jenis))
+if j != "MASUK" && j != "KELUAR" {
+return nil, fmt.Errorf("%w: jenis_transaksi harus MASUK atau KELUAR", domain.ErrInvalidInput)
+}
+if jumlah <= 0 {
+return nil, fmt.Errorf("%w: jumlah kas harus lebih dari 0", domain.ErrInvalidInput)
+}
+cat := strings.TrimSpace(kategori)
+if cat == "" {
+if j == "MASUK" {
+cat = "Tambah Modal / Kas Masuk"
+} else {
+cat = "Petty Cash / Cash Drop"
+}
+}
+ref := fmt.Sprintf("SESI-%d", sessionID)
+snap := resolveOrgSnapshotByCode(ctx, r.pool, kodeCabang)
+var row domain.ShiftCashFlowRow
+err := r.pool.QueryRow(ctx, `
+INSERT INTO public.t_arus_kas (
+tanggal, kode_cabang, tenant_id, entity_id, branch_id, outlet_id,
+jenis_transaksi, kategori, jumlah, keterangan, no_referensi
+)
+VALUES (NOW(), $1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, ''), $10)
+RETURNING id_arus, tanggal, COALESCE(kode_cabang, ''), COALESCE(jenis_transaksi, ''),
+          COALESCE(kategori, ''), COALESCE(jumlah, 0)::float8, COALESCE(keterangan, ''), COALESCE(no_referensi, '')
+`, strings.TrimSpace(kodeCabang), snap.TenantID, snap.EntityID, snap.BranchID, snap.OutletID,
+j, truncateString(cat, 50), roundCurrency(jumlah), strings.TrimSpace(keterangan), ref).Scan(
+&row.IDArus, &row.Tanggal, &row.KodeCabang, &row.JenisTransaksi,
+&row.Kategori, &row.Jumlah, &row.Keterangan, &row.NoReferensi,
+)
+if err != nil {
+return nil, fmt.Errorf("insert t_arus_kas: %w", err)
+}
+return &row, nil
 }
 
-// GetShiftSummary computes live X-Report financials (per-method sales + t_arus_kas cash in/out) for an active session.
+// GetShiftSummary computes live X-Report financials + ERP shift controls for an active session.
 func (r *SessionRepository) GetShiftSummary(ctx context.Context, session *domain.CashierSession) (*domain.ShiftSummaryResult, error) {
-	res := &domain.ShiftSummaryResult{
-		Session:          session,
-		PaymentBreakdown: []domain.ShiftPaymentSummary{},
-		CashFlows:        []domain.ShiftCashFlowRow{},
-	}
-	if session == nil {
-		return res, nil
-	}
+return r.GetShiftSummaryForActor(ctx, session, true)
+}
 
-	var cashSales, nonCashSales, cashIn, cashOut float64
-	var breakdown []domain.ShiftPaymentSummary
-	var flows []domain.ShiftCashFlowRow
+// GetShiftSummaryForActor masks system expected cash when Blind Closing is active for non-admin cashiers.
+func (r *SessionRepository) GetShiftSummaryForActor(
+ctx context.Context,
+session *domain.CashierSession,
+canViewSystemAmounts bool,
+) (*domain.ShiftSummaryResult, error) {
+res := &domain.ShiftSummaryResult{
+Session:          session,
+PaymentBreakdown: []domain.ShiftPaymentSummary{},
+CashFlows:        []domain.ShiftCashFlowRow{},
+}
+if session == nil {
+return res, nil
+}
 
-	err := database.WithTx(ctx, r.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		var calcErr error
-		cashSales, nonCashSales, cashIn, cashOut, breakdown, flows = r.computeShiftFinancialsWithFlowsTx(ctx, tx, *session)
-		return calcErr
-	})
-	if err != nil {
-		return nil, err
-	}
-	if cashSales == 0 && nonCashSales == 0 && session.TotalPenjualanSistem > 0 {
-		cashSales = session.TotalPenjualanSistem
-	}
-	res.CashSalesTotal = roundCurrency(cashSales)
-	res.NonCashTotal = roundCurrency(nonCashSales)
-	res.CashInTotal = roundCurrency(cashIn)
-	res.CashOutTotal = roundCurrency(cashOut)
-	res.ExpectedCash = roundCurrency(session.ModalAwal + cashSales + cashIn - cashOut)
-	res.PaymentBreakdown = breakdown
-	res.CashFlows = flows
-	return res, nil
+var cashSales, nonCashSales, cashIn, cashOut float64
+var breakdown []domain.ShiftPaymentSummary
+var flows []domain.ShiftCashFlowRow
+var pol shiftControlPolicy
+var heldCnt int64
+
+err := database.WithTx(ctx, r.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+pol = r.loadShiftPolicyTx(ctx, tx)
+heldCnt = r.countHeldTransactionsTx(ctx, tx, *session)
+cashSales, nonCashSales, cashIn, cashOut, breakdown, flows = r.computeShiftFinancialsWithFlowsTx(ctx, tx, *session)
+return nil
+})
+if err != nil {
+return nil, err
+}
+if cashSales == 0 && nonCashSales == 0 && session.TotalPenjualanSistem > 0 {
+cashSales = session.TotalPenjualanSistem
+}
+
+res.HeldTxCount = heldCnt
+res.BlindClosingEnabled = pol.BlindClosing
+res.VarianceTolerance = pol.VarianceTolerance
+res.BlockCloseIfHeld = pol.BlockCloseIfHeld
+res.CashInTotal = roundCurrency(cashIn)
+res.CashOutTotal = roundCurrency(cashOut)
+res.CashFlows = flows
+
+// Blind Closing anti-fraud: sembunyikan angka penjualan & ekspektasi kas sistem dari kasir sebelum closing
+if pol.BlindClosing && !canViewSystemAmounts {
+res.ExpectedCashHidden = true
+res.CashSalesTotal = 0
+res.NonCashTotal = 0
+res.ExpectedCash = 0
+res.PaymentBreakdown = []domain.ShiftPaymentSummary{}
+return res, nil
+}
+
+res.CashSalesTotal = roundCurrency(cashSales)
+res.NonCashTotal = roundCurrency(nonCashSales)
+res.ExpectedCash = roundCurrency(session.ModalAwal + cashSales + cashIn - cashOut)
+res.PaymentBreakdown = breakdown
+return res, nil
 }
 
 func (r *SessionRepository) computeShiftFinancialsTx(ctx context.Context, tx pgx.Tx, s domain.CashierSession) (cashSales, nonCashSales, cashIn, cashOut float64, breakdown []domain.ShiftPaymentSummary, err error) {
-	cashSales, nonCashSales, cashIn, cashOut, breakdown, _ = r.computeShiftFinancialsWithFlowsTx(ctx, tx, s)
-	return cashSales, nonCashSales, cashIn, cashOut, breakdown, nil
+cashSales, nonCashSales, cashIn, cashOut, breakdown, _ = r.computeShiftFinancialsWithFlowsTx(ctx, tx, s)
+return cashSales, nonCashSales, cashIn, cashOut, breakdown, nil
 }
 
 func (r *SessionRepository) computeShiftFinancialsWithFlowsTx(
-	ctx context.Context,
-	tx pgx.Tx,
-	s domain.CashierSession,
+ctx context.Context,
+tx pgx.Tx,
+s domain.CashierSession,
 ) (cashSales, nonCashSales, cashIn, cashOut float64, breakdown []domain.ShiftPaymentSummary, flows []domain.ShiftCashFlowRow) {
-	breakdown = make([]domain.ShiftPaymentSummary, 0)
-	flows = make([]domain.ShiftCashFlowRow, 0)
+breakdown = make([]domain.ShiftPaymentSummary, 0)
+flows = make([]domain.ShiftCashFlowRow, 0)
 
-	// 1. Sales breakdown by payment method during this shift (from t_payment joined with non-cancelled t_penjualan_master)
-	pRows, err := tx.Query(ctx, `
-		SELECT
-			LOWER(COALESCE(NULLIF(BTRIM(p.payment_method), ''), 'cash')) AS method,
-			COUNT(DISTINCT p.kode_penjualan),
-			COALESCE(SUM(p.amount), 0)::float8
-		FROM public.t_payment p
-		INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = p.kode_penjualan
-		WHERE p.cashier_id::text = $1
-		  AND p.transaction_time >= $2
-		  AND COALESCE(BTRIM(m.status), 'N') = 'N'
-		  AND LOWER(COALESCE(p.payment_status, 'completed')) <> 'cancelled'
-		GROUP BY 1
-		ORDER BY 3 DESC
-	`, s.UserID, s.WaktuBuka)
-	if err == nil {
-		for pRows.Next() {
-			var pb domain.ShiftPaymentSummary
-			if pRows.Scan(&pb.PaymentMethod, &pb.TxCount, &pb.TotalAmount) == nil {
-				breakdown = append(breakdown, pb)
-				if pb.PaymentMethod == domain.PaymentMethodCash {
-					cashSales += pb.TotalAmount
-				} else {
-					nonCashSales += pb.TotalAmount
-				}
-			}
-		}
-		pRows.Close()
-	}
+pRows, err := tx.Query(ctx, `
+SELECT
+LOWER(COALESCE(NULLIF(BTRIM(p.payment_method), ''), 'cash')) AS method,
+COUNT(DISTINCT p.kode_penjualan),
+COALESCE(SUM(p.amount), 0)::float8
+FROM public.t_payment p
+INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = p.kode_penjualan
+WHERE p.cashier_id::text = $1
+  AND p.transaction_time >= $2
+  AND COALESCE(BTRIM(m.status), 'N') = 'N'
+  AND LOWER(COALESCE(p.payment_status, 'completed')) <> 'cancelled'
+GROUP BY 1
+ORDER BY 3 DESC
+`, s.UserID, s.WaktuBuka)
+if err == nil {
+for pRows.Next() {
+var pb domain.ShiftPaymentSummary
+if pRows.Scan(&pb.PaymentMethod, &pb.TxCount, &pb.TotalAmount) == nil {
+breakdown = append(breakdown, pb)
+if pb.PaymentMethod == domain.PaymentMethodCash {
+cashSales += pb.TotalAmount
+} else {
+nonCashSales += pb.TotalAmount
+}
+}
+}
+pRows.Close()
+}
 
-	// 2. Shift Cash In / Out from public.t_arus_kas (referenced by SESI-<id> or same branch since waktu_buka)
-	ref := fmt.Sprintf("SESI-%d", s.IDSesi)
-	cfRows, cfErr := tx.Query(ctx, `
-		SELECT id_arus, tanggal, COALESCE(kode_cabang, ''), COALESCE(jenis_transaksi, ''),
-		       COALESCE(kategori, ''), COALESCE(jumlah, 0)::float8, COALESCE(keterangan, ''), COALESCE(no_referensi, '')
-		FROM public.t_arus_kas
-		WHERE no_referensi = $1
-		   OR (LOWER(COALESCE(kode_cabang, '')) = LOWER($2) AND tanggal >= $3)
-		ORDER BY tanggal DESC, id_arus DESC
-		LIMIT 50
-	`, ref, s.KodeCabang, s.WaktuBuka)
-	if cfErr == nil {
-		for cfRows.Next() {
-			var cf domain.ShiftCashFlowRow
-			if cfRows.Scan(&cf.IDArus, &cf.Tanggal, &cf.KodeCabang, &cf.JenisTransaksi, &cf.Kategori, &cf.Jumlah, &cf.Keterangan, &cf.NoReferensi) == nil {
-				flows = append(flows, cf)
-				if strings.EqualFold(cf.JenisTransaksi, "MASUK") {
-					cashIn += cf.Jumlah
-				} else if strings.EqualFold(cf.JenisTransaksi, "KELUAR") {
-					cashOut += cf.Jumlah
-				}
-			}
-		}
-		cfRows.Close()
-	}
-	return cashSales, nonCashSales, cashIn, cashOut, breakdown, flows
+ref := fmt.Sprintf("SESI-%d", s.IDSesi)
+cfRows, cfErr := tx.Query(ctx, `
+SELECT id_arus, tanggal, COALESCE(kode_cabang, ''), COALESCE(jenis_transaksi, ''),
+       COALESCE(kategori, ''), COALESCE(jumlah, 0)::float8, COALESCE(keterangan, ''), COALESCE(no_referensi, '')
+FROM public.t_arus_kas
+WHERE no_referensi = $1
+   OR (LOWER(COALESCE(kode_cabang, '')) = LOWER($2) AND tanggal >= $3)
+ORDER BY tanggal DESC, id_arus DESC
+LIMIT 50
+`, ref, s.KodeCabang, s.WaktuBuka)
+if cfErr == nil {
+for cfRows.Next() {
+var cf domain.ShiftCashFlowRow
+if cfRows.Scan(&cf.IDArus, &cf.Tanggal, &cf.KodeCabang, &cf.JenisTransaksi, &cf.Kategori, &cf.Jumlah, &cf.Keterangan, &cf.NoReferensi) == nil {
+flows = append(flows, cf)
+if strings.EqualFold(cf.JenisTransaksi, "MASUK") {
+cashIn += cf.Jumlah
+} else if strings.EqualFold(cf.JenisTransaksi, "KELUAR") {
+cashOut += cf.Jumlah
+}
+}
+}
+cfRows.Close()
+}
+return cashSales, nonCashSales, cashIn, cashOut, breakdown, flows
 }

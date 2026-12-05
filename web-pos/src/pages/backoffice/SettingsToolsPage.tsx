@@ -449,6 +449,9 @@ export function SettingsToolsPage() {
       auto_kick_drawer: true,
       allow_manual_discount: true,
       max_cashier_discount_pct: 100,
+      blind_closing: false,
+      shift_variance_tolerance: 5000,
+      block_close_if_held: true,
       store_display_name: 'Syaamil Store',
       store_address: '',
       store_phone: '',
@@ -664,6 +667,66 @@ export function SettingsToolsPage() {
                   className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                 />
               </label>
+            </div>
+          )}
+
+          {section === 'kasir' && (
+            <div className="rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/50 dark:bg-indigo-950/20 p-4 space-y-3">
+              <div className="font-bold text-slate-900 dark:text-white">
+                Kontrol Shift Kasir Profesional (Open &amp; Close Shift ERP)
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <label className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 cursor-pointer">
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">Aktifkan Blind Closing (Anti-Fraud)</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Sembunyikan ekspektasi kas sistem di layar tutup shift kasir sampai fisik uang selesai dihitung.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(cfg.blind_closing)}
+                    onChange={(e) => setCfgDraft({ ...cfg, blind_closing: e.target.checked })}
+                    className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600"
+                  />
+                </label>
+
+                <label className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 cursor-pointer">
+                  <div>
+                    <div className="font-bold text-slate-900 dark:text-white">Blokir Tutup Shift Jika Ada Transaksi Hold</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Mencegah penutupan shift selama masih ada nota Hold/Parkir yang belum diselesaikan.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={cfg.block_close_if_held !== false}
+                    onChange={(e) => setCfgDraft({ ...cfg, block_close_if_held: e.target.checked })}
+                    className="mt-1 h-4 w-4 rounded border-slate-300 text-indigo-600"
+                  />
+                </label>
+              </div>
+
+              <div className="max-w-xs">
+                <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                  Batas Toleransi Selisih Kas Tutup Shift (Rp)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000000}
+                  step={500}
+                  value={cfg.shift_variance_tolerance ?? 5000}
+                  onChange={(e) => {
+                    const val = Math.max(0, Math.min(10000000, Number(e.target.value) || 0));
+                    setCfgDraft({ ...cfg, shift_variance_tolerance: val });
+                  }}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                />
+                <div className="text-[10px] text-slate-500 mt-0.5">
+                  Jika |selisih| &gt; batas ini, wajib isi alasan &amp; PIN 6-digit Supervisor (default Rp 5.000).
+                </div>
+              </div>
             </div>
           )}
 

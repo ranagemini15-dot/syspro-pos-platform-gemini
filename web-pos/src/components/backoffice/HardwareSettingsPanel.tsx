@@ -27,6 +27,7 @@ import {
   printReceipt,
   resolveReceiptBranding,
   setReceiptShowLogo,
+  testPrintClosingZReport,
 } from '../../lib/printBridge';
 import {
   FALLBACK_LATEST_BRIDGE_VERSION,
@@ -182,6 +183,36 @@ export function HardwareSettingsPanel() {
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const [testingZReport, setTestingZReport] = useState<'58mm' | '80mm' | null>(null);
+
+  const handleTestPrintZReport = async (paperSize: '58mm' | '80mm') => {
+    setTestingZReport(paperSize);
+    setFeedback(null);
+    try {
+      const draftAny = hwDraft as typeof hwDraft & {
+        receipt_printer_name?: string;
+        printer_name?: string;
+      };
+      const targetPrinter = (draftAny.receipt_printer_name ?? draftAny.printer_name ?? '').trim();
+      const res = await testPrintClosingZReport({
+        paperSize,
+        printerName: targetPrinter,
+        isAutoCut: hwDraft.is_auto_cut,
+        rawPrintLineCount: hwDraft.raw_print_line_count,
+        kodeCabang: hwDraft.terminal_name || 'PMR-007',
+        cashierName: 'Kasir Uji',
+      });
+      setFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : `Gagal Test Print Z-Report (${paperSize}).`,
+      });
+    } finally {
+      setTestingZReport(null);
+    }
+  };
 
   // Status Print Bridge (ON / OFF), Versi Aktif, & Alamat Downloader Installer
   const [bridgeStatus, setBridgeStatus] = useState<'checking' | 'on' | 'off'>('checking');
@@ -1218,6 +1249,24 @@ export function HardwareSettingsPanel() {
                     className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950 px-4 py-2 font-bold"
                   >
                     <Printer className="h-3.5 w-3.5" /> Test Print Printer Kasir (1:1 Preview)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={testingZReport !== null}
+                    onClick={() => void handleTestPrintZReport('58mm')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 disabled:opacity-50 text-amber-800 dark:text-amber-200 px-3 py-2 text-xs font-bold transition"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    {testingZReport === '58mm' ? 'Mencetak 58mm...' : 'Test Z-Report (58mm)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={testingZReport !== null}
+                    onClick={() => void handleTestPrintZReport('80mm')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 disabled:opacity-50 text-indigo-800 dark:text-indigo-200 px-3 py-2 text-xs font-bold transition"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    {testingZReport === '80mm' ? 'Mencetak 80mm...' : 'Test Z-Report (80mm)'}
                   </button>
                 </div>
               </div>

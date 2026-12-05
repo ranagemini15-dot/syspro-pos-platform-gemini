@@ -1,23 +1,42 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   ArrowDownCircle,
   ArrowUpCircle,
   Banknote,
   Bluetooth,
   Calculator,
   CheckCircle2,
+  EyeOff,
+  KeyRound,
   Lock,
   Printer,
+  RefreshCw,
+  ShieldAlert,
   Wallet,
   X,
 } from 'lucide-react';
 import { APIError, posApi } from '../lib/api';
 import { formatCurrency, formatDateTime } from '../lib/format';
+import { getOfflineQueue, syncOfflineQueue } from '../lib/offlineQueue';
 import { printClosingReceipt } from '../lib/printBridge';
-import type { CashierSession, CloseSessionResult } from '../types/pos';
+import { useAuthStore } from '../store/authStore';
+import type { CashierSession, CloseSessionResult, ShiftDenomination } from '../types/pos';
 
-const DENOMINATIONS = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500];
+const DENOMINATIONS = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100];
+
+interface ShiftGuardDetails {
+  code?: string;
+  message?: string;
+  held_tx_count?: number;
+  expected_cash?: number;
+  physical_cash?: number;
+  selisih?: number;
+  tolerance?: number;
+  needs_reason?: boolean;
+  needs_supervisor_pin?: boolean;
+}
 
 function payMethodLabel(m: string): string {
   switch (m.toLowerCase()) {
@@ -40,6 +59,22 @@ function payMethodLabel(m: string): string {
   }
 }
 
+function extractGuardDetails(err: unknown): ShiftGuardDetails | null {
+  if (!(err instanceof APIError)) return null;
+  const raw = err as APIError & {
+    details?: unknown;
+    data?: unknown;
+    payload?: unknown;
+  };
+  const candidate = (raw.details ?? raw.data ?? raw.payload) as Record<string, unknown> | undefined;
+  if (!candidate || typeof candidate !== 'object') return null;
+  const nested =
+    candidate.details && typeof candidate.details === 'object'
+      ? (candidate.details as ShiftGuardDetails)
+      : (candidate as ShiftGuardDetails);
+  return nested;
+}
+
 interface SessionModalProps {
   mode: 'open' | 'close' | 'cashflow';
   kodeCabang: string;
@@ -57,12 +92,31 @@ export function SessionModal({
   onSuccess,
   onClose,
 }: SessionModalProps) {
+  const isSuperAdmin = useAuthStore((s) => s.isSuperAdmin);
+  const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+
+  const canSelfApproveVariance = Boolean(
+    isSuperAdmin ||
+      user?.role_id === 1 ||
+      user?.role_id === 99 ||
+      role?.can_manage_users ||
+      role?.can_edit_transaction,
+  );
+
   const [activeTab, setActiveTab] = useState<'open' | 'close' | 'cashflow'>(mode);
   const [amount, setAmount] = useState(mode === 'open' ? '500000' : '');
   const [showDenomCalc, setShowDenomCalc] = useState(false);
   const [denomCounts, setDenomCounts] = useState<Record<number, number>>({});
 
-  // Shift Cash In/Out state (t_arus_kas)
+  const [retainedFloat, setRetainedFloat] = useState('0');
+  const [varianceReason, setVarianceReason] = useState('');
+  const [supervisorPin, setSupervisorPin] = useState('');
+  const [forceIgnoreHeld, setForceIgnoreHeld] = useState(false);
+  const [varianceApprovalPrompt, setVarianceApprovalPrompt] = useState<ShiftGuardDetails | null>(null);
+  const [offlineQueueCount, setOfflineQueueCount] = useState<number>(() => getOfflineQueue().length);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+
   const [cfType, setCfType] = useState<'MASUK' | 'KELUAR'>('KELUAR');
   const [cfCategory, setCfCategory] = useState('Petty Cash / Operasional');
   const [cfAmount, setCfAmount] = useState('');
@@ -74,6 +128,17 @@ export function SessionModal({
   const [closeResult, setCloseResult] = useState<CloseSessionResult | null>(null);
   const [printStatus, setPrintStatus] = useState<string | null>(null);
 
+  useEffect(() => {
+    const refreshOffline = () => setOfflineQueueCount(getOfflineQueue().length);
+    refreshOffline();
+    window.addEventListener('syspro:offline-queue-changed', refreshOffline);
+    window.addEventListener('online', refreshOffline);
+    return () => {
+      window.removeEventListener('syspro:offline-queue-changed', refreshOffline);
+      window.removeEventListener('online', refreshOffline);
+    };
+  }, []);
+
   const { data: shiftSummary, refetch: refetchSummary } = useQuery({
     queryKey: ['pos-shift-summary', kodeCabang, activeSession?.id_sesi],
     queryFn: () => posApi.getShiftSummary(kodeCabang),
@@ -81,9 +146,19 @@ export function SessionModal({
     staleTime: 10_000,
   });
 
-  const denomTotal = useMemo(
-    () => DENOMINATIONS.reduce((sum, d) => sum + d * (denomCounts[d] || 0), 0),
+  const denomItems = useMemo<ShiftDenomination[]>(
+    () =>
+      DENOMINATIONS.map((d) => ({
+        denom: d,
+        qty: denomCounts[d] || 0,
+        subtotal: d * (denomCounts[d] || 0),
+      })).filter((item) => item.qty > 0),
     [denomCounts],
+  );
+
+  const denomTotal = useMemo(
+    () => denomItems.reduce((sum, item) => sum + item.subtotal, 0),
+    [denomItems],
   );
 
   const applyDenomCount = (denom: number, qty: number) => {
@@ -94,6 +169,63 @@ export function SessionModal({
     setAmount(String(total));
   };
 
+  const resetDenomCounts = () => {
+    setDenomCounts({});
+  };
+
+  const handleSyncOfflineNow = async () => {
+    setSyncingOffline(true);
+    setError(null);
+    try {
+      const res = await syncOfflineQueue();
+      setOfflineQueueCount(res.remaining);
+      void refetchSummary();
+      if (res.remaining > 0) {
+        setError(`Masih tersisa ${res.remaining} transaksi offline yang belum tersinkron.`);
+      }
+    } catch {
+      setError('Gagal menyinkronkan antrean transaksi offline. Periksa koneksi internet.');
+    } finally {
+      setSyncingOffline(false);
+    }
+  };
+
+  const isBlindHidden = Boolean(shiftSummary?.expected_cash_hidden);
+  const heldTxCount = shiftSummary?.held_tx_count ?? 0;
+  const blockCloseIfHeld = shiftSummary?.block_close_if_held !== false;
+  const varianceTolerance = shiftSummary?.variance_tolerance ?? 5000;
+
+  const expectedCashLive =
+    shiftSummary?.expected_cash ??
+    (activeSession?.modal_awal ?? 0) + (activeSession?.total_penjualan_sistem ?? 0);
+
+  const numericPhysical = amount.trim() === '' ? NaN : Number(amount);
+  const numericRetained = Math.max(
+    0,
+    Math.min(
+      Number.isFinite(numericPhysical) ? numericPhysical : 0,
+      Number(retainedFloat) || 0,
+    ),
+  );
+  const cashToDepositPreview = Number.isFinite(numericPhysical)
+    ? Math.max(0, numericPhysical - numericRetained)
+    : 0;
+
+  const liveVariance =
+    activeTab === 'close' && !isBlindHidden && Number.isFinite(numericPhysical)
+      ? Math.round((numericPhysical - expectedCashLive) * 100) / 100
+      : null;
+
+  const liveNeedsVarianceApproval =
+    liveVariance !== null && Math.abs(liveVariance) > varianceTolerance;
+
+  const showVarianceApprovalBox =
+    activeTab === 'close' && (liveNeedsVarianceApproval || varianceApprovalPrompt !== null);
+
+  const isBlockedByHeld =
+    activeTab === 'close' && blockCloseIfHeld && heldTxCount > 0 && !forceIgnoreHeld;
+  const isBlockedByOffline = activeTab === 'close' && offlineQueueCount > 0;
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const numeric = Number(amount);
@@ -102,18 +234,62 @@ export function SessionModal({
       return;
     }
 
+    if (activeTab === 'close') {
+      if (isBlockedByOffline) {
+        setError('Sinkronkan seluruh antrean transaksi offline terlebih dahulu sebelum menutup shift.');
+        return;
+      }
+      if (isBlockedByHeld) {
+        setError(`Masih ada ${heldTxCount} transaksi Hold yang belum diselesaikan.`);
+        return;
+      }
+      if (showVarianceApprovalBox) {
+        if (!varianceReason.trim()) {
+          setError('Alasan selisih kas wajib diisi karena melampaui batas toleransi.');
+          return;
+        }
+        if (!canSelfApproveVariance && supervisorPin.trim().length < 4) {
+          setError('Masukkan PIN 6-digit Supervisor untuk mengotorisasi selisih kas.');
+          return;
+        }
+      }
+    }
+
     setError(null);
     setLoading(true);
     try {
+      const payloadDenoms = denomItems.length > 0 ? denomItems : undefined;
       if (activeTab === 'open') {
-        await posApi.openSession(kodeCabang, numeric);
+        await posApi.openSession(kodeCabang, numeric, payloadDenoms);
         onSuccess();
       } else {
-        const res = await posApi.closeSession(activeSession?.id_sesi, kodeCabang, numeric);
+        const res = await posApi.closeSession(activeSession?.id_sesi, kodeCabang, numeric, {
+          closing_denominations: payloadDenoms,
+          variance_reason: varianceReason.trim() || undefined,
+          supervisor_pin: supervisorPin.trim() || undefined,
+          retained_float: numericRetained,
+          force_ignore_held: forceIgnoreHeld,
+        });
+        setVarianceApprovalPrompt(null);
         setCloseResult(res);
       }
     } catch (err) {
-      setError(err instanceof APIError ? err.message : 'Gagal memproses sesi kasir.');
+      if (err instanceof APIError && err.code === 'SHIFT_VARIANCE_APPROVAL_REQUIRED') {
+        const details = extractGuardDetails(err) ?? {
+          code: err.code,
+          message: err.message,
+          tolerance: varianceTolerance,
+          needs_reason: true,
+          needs_supervisor_pin: !canSelfApproveVariance,
+        };
+        setVarianceApprovalPrompt(details);
+        setError(err.message);
+      } else if (err instanceof APIError && err.code === 'SHIFT_HELD_TRANSACTIONS_EXIST') {
+        void refetchSummary();
+        setError(err.message);
+      } else {
+        setError(err instanceof APIError ? err.message : 'Gagal memproses sesi kasir.');
+      }
     } finally {
       setLoading(false);
     }
@@ -140,7 +316,9 @@ export function SessionModal({
       });
       setCfAmount('');
       setCfNote('');
-      setCfSavedMsg(`Kas ${cfType === 'MASUK' ? 'Masuk' : 'Keluar'} sebesar ${formatCurrency(amt)} berhasil dicatat ke t_arus_kas.`);
+      setCfSavedMsg(
+        `Kas ${cfType === 'MASUK' ? 'Masuk' : 'Keluar'} sebesar ${formatCurrency(amt)} berhasil dicatat ke t_arus_kas.`,
+      );
       void refetchSummary();
     } catch (err) {
       setError(err instanceof APIError ? err.message : 'Gagal mencatat arus kas shift.');
@@ -155,12 +333,9 @@ export function SessionModal({
     setPrintStatus(res.message);
   };
 
-  const expectedCashLive = shiftSummary?.expected_cash ?? ((activeSession?.modal_awal ?? 0) + (activeSession?.total_penjualan_sistem ?? 0));
-
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden flex flex-col max-h-[95dvh] sm:max-h-[90vh]">
-        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 bg-slate-900 dark:bg-slate-950 text-white">
           <div className="flex items-center gap-2.5">
             {activeTab === 'open' ? (
@@ -190,7 +365,6 @@ export function SessionModal({
           )}
         </div>
 
-        {/* Mode Switcher Tabs when session is active */}
         {activeSession && !closeResult && activeTab !== 'open' && (
           <div className="grid grid-cols-2 gap-1.5 p-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800">
             <button
@@ -243,45 +417,62 @@ export function SessionModal({
                   </div>
                   <div className="text-[11px] text-slate-400">
                     {formatDateTime(closeResult.closing_receipt.waktu_tutup)}
+                    {closeResult.closing_receipt.blind_closing_used ? ' • Blind Closing' : ''}
                   </div>
                 </div>
+
                 <div className="flex justify-between">
                   <span className="text-slate-500">Modal Awal</span>
                   <span className="font-semibold">{formatCurrency(closeResult.closing_receipt.modal_awal)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Penjualan Tunai (Laci)</span>
-                  <span className="font-semibold">{formatCurrency(closeResult.closing_receipt.cash_sales_total ?? closeResult.closing_receipt.total_penjualan_sistem)}</span>
+                  <span className="font-semibold">
+                    {formatCurrency(
+                      closeResult.closing_receipt.cash_sales_total ??
+                        closeResult.closing_receipt.total_penjualan_sistem,
+                    )}
+                  </span>
                 </div>
                 {(closeResult.closing_receipt.non_cash_total ?? 0) > 0 && (
                   <div className="flex justify-between text-indigo-600 dark:text-indigo-400">
                     <span>Penjualan Non-Tunai (QRIS/Bank/Deduksi)</span>
-                    <span className="font-semibold">{formatCurrency(closeResult.closing_receipt.non_cash_total ?? 0)}</span>
+                    <span className="font-semibold">
+                      {formatCurrency(closeResult.closing_receipt.non_cash_total ?? 0)}
+                    </span>
                   </div>
                 )}
                 {(closeResult.closing_receipt.cash_in_total ?? 0) > 0 && (
                   <div className="flex justify-between text-emerald-600">
                     <span>Kas Masuk Shift</span>
-                    <span className="font-semibold">+{formatCurrency(closeResult.closing_receipt.cash_in_total ?? 0)}</span>
+                    <span className="font-semibold">
+                      +{formatCurrency(closeResult.closing_receipt.cash_in_total ?? 0)}
+                    </span>
                   </div>
                 )}
                 {(closeResult.closing_receipt.cash_out_total ?? 0) > 0 && (
                   <div className="flex justify-between text-rose-600">
                     <span>Kas Keluar / Cash Drop</span>
-                    <span className="font-semibold">-{formatCurrency(closeResult.closing_receipt.cash_out_total ?? 0)}</span>
+                    <span className="font-semibold">
+                      -{formatCurrency(closeResult.closing_receipt.cash_out_total ?? 0)}
+                    </span>
                   </div>
                 )}
+
                 {(closeResult.closing_receipt.payment_breakdown?.length ?? 0) > 0 && (
                   <div className="border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 space-y-1">
                     <div className="text-[10px] font-bold uppercase text-slate-400">Rincian Per Metode Bayar</div>
                     {closeResult.closing_receipt.payment_breakdown?.map((pb) => (
                       <div key={pb.payment_method} className="flex justify-between text-[11px]">
-                        <span>{payMethodLabel(pb.payment_method)} ({pb.tx_count} trx)</span>
+                        <span>
+                          {payMethodLabel(pb.payment_method)} ({pb.tx_count} trx)
+                        </span>
                         <span className="font-semibold">{formatCurrency(pb.total_amount)}</span>
                       </div>
                     ))}
                   </div>
                 )}
+
                 <div className="flex justify-between border-t border-slate-200 dark:border-slate-800 pt-2 font-semibold">
                   <span>Kas Tunai Seharusnya di Laci</span>
                   <span>{formatCurrency(closeResult.closing_receipt.expected_cash)}</span>
@@ -304,6 +495,41 @@ export function SessionModal({
                     {formatCurrency(closeResult.closing_receipt.selisih)}
                   </span>
                 </div>
+
+                <div className="border-t border-slate-200 dark:border-slate-800 pt-2 space-y-1 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Modal Tinggalan Laci (Shift Berikutnya)</span>
+                    <span className="font-semibold">
+                      {formatCurrency(closeResult.closing_receipt.retained_float ?? 0)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-emerald-700 dark:text-emerald-400 font-bold">
+                    <span>Total Setoran Brankas / Bank</span>
+                    <span>
+                      {formatCurrency(
+                        closeResult.closing_receipt.cash_to_deposit ??
+                          closeResult.closing_receipt.total_uang_fisik,
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                {(closeResult.closing_receipt.variance_reason || closeResult.closing_receipt.verified_by) && (
+                  <div className="border-t border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 rounded-lg p-2.5 space-y-1 text-[11px]">
+                    {closeResult.closing_receipt.variance_reason && (
+                      <div>
+                        <span className="font-bold text-amber-800 dark:text-amber-300">Alasan Selisih: </span>
+                        <span>{closeResult.closing_receipt.variance_reason}</span>
+                      </div>
+                    )}
+                    {closeResult.closing_receipt.verified_by && (
+                      <div>
+                        <span className="font-bold text-amber-800 dark:text-amber-300">Otorisasi Supervisor: </span>
+                        <span>{closeResult.closing_receipt.verified_by}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {printStatus && <p className="text-xs text-slate-500">{printStatus}</p>}
@@ -335,7 +561,6 @@ export function SessionModal({
               </div>
             </div>
           ) : activeTab === 'cashflow' ? (
-            /* TAB KAS MASUK / KELUAR SHIFT (public.t_arus_kas) */
             <div className="p-6 space-y-5">
               {error && (
                 <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-semibold">
@@ -437,12 +662,12 @@ export function SessionModal({
                 </button>
               </form>
 
-              {/* Shift Cash Flow History */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
                 <div className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 flex justify-between text-[11px] font-bold text-slate-500">
                   <span>Mutasi Arus Kas Shift Ini (public.t_arus_kas)</span>
                   <span className="tabular-nums">
-                    Masuk: {formatCurrency(shiftSummary?.cash_in_total ?? 0)} | Keluar: {formatCurrency(shiftSummary?.cash_out_total ?? 0)}
+                    Masuk: {formatCurrency(shiftSummary?.cash_in_total ?? 0)} | Keluar:{' '}
+                    {formatCurrency(shiftSummary?.cash_out_total ?? 0)}
                   </span>
                 </div>
                 <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
@@ -477,68 +702,162 @@ export function SessionModal({
               </div>
             </div>
           ) : (
-            /* TAB OPEN / CLOSE Z-REPORT WITH DENOMINATION CALCULATOR */
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {error && (
-                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-sm text-rose-700 dark:text-rose-300">
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
                   {error}
                 </div>
               )}
 
+              {activeTab === 'close' && (offlineQueueCount > 0 || heldTxCount > 0) && (
+                <div className="space-y-2">
+                  {offlineQueueCount > 0 && (
+                    <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-start gap-2 text-rose-800 dark:text-rose-200">
+                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-bold">{offlineQueueCount} Transaksi Offline Belum Tersinkron</div>
+                          <div className="text-[11px]">
+                            Sinkronkan antrean offline terlebih dahulu agar total penjualan shift akurat sebelum closing.
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={syncingOffline}
+                        onClick={() => void handleSyncOfflineNow()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-3 py-1.5 font-bold text-[11px]"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${syncingOffline ? 'animate-spin' : ''}`} />
+                        {syncingOffline ? 'Menyinkronkan...' : 'Sync Sekarang'}
+                      </button>
+                    </div>
+                  )}
+
+                  {heldTxCount > 0 && (
+                    <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3.5 text-xs space-y-2">
+                      <div className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
+                        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                        <div>
+                          <div className="font-bold">Terdapat {heldTxCount} Transaksi Hold (Parkir) pada Shift Ini Belum Selesai</div>
+                          <div className="text-[11px]">
+                            {blockCloseIfHeld
+                              ? 'Kebijakan POS memblokir tutup shift selama masih ada nota Hold. Tutup modal ini lalu buka menu Recall/Hold untuk menyelesaikan atau membatalkannya.'
+                              : 'Disarankan menyelesaikan nota Hold terlebih dahulu sebelum menutup shift.'}
+                          </div>
+                        </div>
+                      </div>
+                      {blockCloseIfHeld && canSelfApproveVariance && (
+                        <label className="inline-flex items-center gap-2 text-[11px] font-bold text-amber-900 dark:text-amber-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={forceIgnoreHeld}
+                            onChange={(e) => setForceIgnoreHeld(e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-amber-400 text-amber-600"
+                          />
+                          Override Admin/SPV: Izinkan tutup shift meski masih ada transaksi Hold
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {activeTab === 'close' && activeSession && (
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 text-xs space-y-2 tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Waktu Buka Shift</span>
-                    <span className="font-mono">{formatDateTime(activeSession.waktu_buka)}</span>
+                isBlindHidden ? (
+                  <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 p-4 text-xs space-y-2">
+                    <div className="flex items-center gap-2 font-bold text-indigo-900 dark:text-indigo-200">
+                      <EyeOff className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      Mode Blind Closing Aktif (Anti-Fraud)
+                    </div>
+                    <p className="text-[11px] text-indigo-800/80 dark:text-indigo-300 leading-relaxed">
+                      Ekspektasi kas dan rincian penjualan sistem disembunyikan sementara. Hitung uang fisik di laci
+                      secara objektif lalu masukkan totalnya (atau gunakan <strong>Kalkulator Pecahan</strong>).
+                      Rekonsiliasi &amp; selisih akan dibuka otomatis pada Z-Report setelah Anda submit.
+                    </p>
+                    <div className="flex flex-wrap justify-between gap-2 pt-1.5 border-t border-indigo-200/70 dark:border-indigo-800/70 text-[11px] tabular-nums">
+                      <span>Waktu Buka: <strong className="font-mono">{formatDateTime(activeSession.waktu_buka)}</strong></span>
+                      <span>Modal Awal: <strong>{formatCurrency(activeSession.modal_awal)}</strong></span>
+                      <span>Toleransi Selisih: <strong>{formatCurrency(varianceTolerance)}</strong></span>
+                    </div>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Modal Awal</span>
-                    <span className="font-semibold">{formatCurrency(activeSession.modal_awal)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Penjualan Tunai (Masuk Laci)</span>
-                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                      +{formatCurrency(shiftSummary?.cash_sales_total ?? activeSession.total_penjualan_sistem)}
-                    </span>
-                  </div>
-                  {(shiftSummary?.non_cash_total ?? 0) > 0 && (
+                ) : (
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-4 text-xs space-y-2 tabular-nums">
                     <div className="flex justify-between">
-                      <span className="text-slate-500">Penjualan Non-Tunai (QRIS / Bank / Deduksi)</span>
-                      <span className="font-semibold text-indigo-700 dark:text-indigo-400">
-                        {formatCurrency(shiftSummary?.non_cash_total ?? 0)}
+                      <span className="text-slate-500">Waktu Buka Shift</span>
+                      <span className="font-mono">{formatDateTime(activeSession.waktu_buka)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Modal Awal</span>
+                      <span className="font-semibold">{formatCurrency(activeSession.modal_awal)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Penjualan Tunai (Masuk Laci)</span>
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                        +{formatCurrency(shiftSummary?.cash_sales_total ?? activeSession.total_penjualan_sistem)}
                       </span>
                     </div>
-                  )}
-                  {(shiftSummary?.cash_in_total ?? 0) > 0 && (
-                    <div className="flex justify-between text-emerald-600">
-                      <span>Kas Masuk Shift</span>
-                      <span className="font-semibold">+{formatCurrency(shiftSummary?.cash_in_total ?? 0)}</span>
-                    </div>
-                  )}
-                  {(shiftSummary?.cash_out_total ?? 0) > 0 && (
-                    <div className="flex justify-between text-rose-600">
-                      <span>Kas Keluar / Cash Drop</span>
-                      <span className="font-semibold">-{formatCurrency(shiftSummary?.cash_out_total ?? 0)}</span>
-                    </div>
-                  )}
+                    {(shiftSummary?.non_cash_total ?? 0) > 0 && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Penjualan Non-Tunai (QRIS / Bank / Deduksi)</span>
+                        <span className="font-semibold text-indigo-700 dark:text-indigo-400">
+                          {formatCurrency(shiftSummary?.non_cash_total ?? 0)}
+                        </span>
+                      </div>
+                    )}
+                    {(shiftSummary?.cash_in_total ?? 0) > 0 && (
+                      <div className="flex justify-between text-emerald-600">
+                        <span>Kas Masuk Shift</span>
+                        <span className="font-semibold">+{formatCurrency(shiftSummary?.cash_in_total ?? 0)}</span>
+                      </div>
+                    )}
+                    {(shiftSummary?.cash_out_total ?? 0) > 0 && (
+                      <div className="flex justify-between text-rose-600">
+                        <span>Kas Keluar / Cash Drop</span>
+                        <span className="font-semibold">-{formatCurrency(shiftSummary?.cash_out_total ?? 0)}</span>
+                      </div>
+                    )}
 
-                  {(shiftSummary?.payment_breakdown?.length ?? 0) > 0 && (
-                    <div className="border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 space-y-1">
-                      <div className="text-[10px] font-bold uppercase text-slate-400">Breakdown Per Metode Bayar Shift Ini</div>
-                      {shiftSummary?.payment_breakdown.map((pb) => (
-                        <div key={pb.payment_method} className="flex justify-between text-[11px]">
-                          <span>{payMethodLabel(pb.payment_method)} ({pb.tx_count} trx)</span>
-                          <span className="font-semibold">{formatCurrency(pb.total_amount)}</span>
+                    {(shiftSummary?.payment_breakdown?.length ?? 0) > 0 && (
+                      <div className="border-t border-dashed border-slate-300 dark:border-slate-700 pt-2 space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-slate-400">
+                          Breakdown Per Metode Bayar Shift Ini
                         </div>
-                      ))}
-                    </div>
-                  )}
+                        {shiftSummary?.payment_breakdown.map((pb) => (
+                          <div key={pb.payment_method} className="flex justify-between text-[11px]">
+                            <span>
+                              {payMethodLabel(pb.payment_method)} ({pb.tx_count} trx)
+                            </span>
+                            <span className="font-semibold">{formatCurrency(pb.total_amount)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
-                  <div className="flex justify-between border-t border-slate-200 dark:border-slate-800 pt-2 font-bold text-sm">
-                    <span>Kas Tunai Diharapkan di Laci</span>
-                    <span className="text-indigo-700 dark:text-indigo-400">{formatCurrency(expectedCashLive)}</span>
+                    <div className="flex justify-between border-t border-slate-200 dark:border-slate-800 pt-2 font-bold text-sm">
+                      <span>Kas Tunai Diharapkan di Laci</span>
+                      <span className="text-indigo-700 dark:text-indigo-400">{formatCurrency(expectedCashLive)}</span>
+                    </div>
+
+                    {liveVariance !== null && (
+                      <div className="flex justify-between text-xs font-bold pt-1">
+                        <span>Estimasi Selisih</span>
+                        <span
+                          className={
+                            liveVariance === 0
+                              ? 'text-emerald-600'
+                              : Math.abs(liveVariance) <= varianceTolerance
+                                ? 'text-amber-600'
+                                : 'text-rose-600'
+                          }
+                        >
+                          {liveVariance > 0 ? '+' : ''}
+                          {formatCurrency(liveVariance)} (Toleransi: {formatCurrency(varianceTolerance)})
+                        </span>
+                      </div>
+                    )}
                   </div>
-                </div>
+                )
               )}
 
               <div>
@@ -546,16 +865,14 @@ export function SessionModal({
                   <label className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     {activeTab === 'open' ? 'Modal Awal Kasir (Rp)' : 'Total Uang Fisik di Laci (Rp)'}
                   </label>
-                  {activeTab === 'close' && (
-                    <button
-                      type="button"
-                      onClick={() => setShowDenomCalc((v) => !v)}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
-                    >
-                      <Calculator className="h-3.5 w-3.5" />
-                      {showDenomCalc ? 'Sembunyikan Hitung Pecahan' : 'Hitung Pecahan Uang'}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowDenomCalc((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    <Calculator className="h-3.5 w-3.5" />
+                    {showDenomCalc ? 'Sembunyikan Hitung Pecahan' : 'Kalkulator Pecahan Uang'}
+                  </button>
                 </div>
                 <input
                   type="number"
@@ -564,34 +881,155 @@ export function SessionModal({
                   autoFocus
                   required
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onChange={(e) => {
+                    setAmount(e.target.value);
+                    if (varianceApprovalPrompt) setVarianceApprovalPrompt(null);
+                  }}
                   placeholder="0"
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-lg font-bold tabular-nums focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none"
                 />
               </div>
 
-              {/* Rupiah Denomination Counter */}
-              {activeTab === 'close' && showDenomCalc && (
+              {showDenomCalc && (
                 <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/25 p-3 space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold text-indigo-800 dark:text-indigo-300">
-                    <span>Kalkulator Pecahan Uang Fisik</span>
-                    <span>Total Hitung: {formatCurrency(denomTotal)}</span>
+                    <span>Kalkulator Pecahan Uang ({activeTab === 'open' ? 'Modal Awal' : 'Fisik Laci'})</span>
+                    <div className="flex items-center gap-2.5">
+                      <span>Total: {formatCurrency(denomTotal)}</span>
+                      {denomTotal > 0 && (
+                        <button
+                          type="button"
+                          onClick={resetDenomCounts}
+                          className="text-[10px] underline text-slate-500 hover:text-rose-600"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
                     {DENOMINATIONS.map((d) => (
-                      <div key={d} className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2">
+                      <div
+                        key={d}
+                        className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-2"
+                      >
                         <div className="text-[10px] font-bold text-slate-500">{formatCurrency(d)}</div>
                         <input
                           type="number"
                           min={0}
                           value={denomCounts[d] ?? ''}
                           onChange={(e) => applyDenomCount(d, Number(e.target.value))}
-                          placeholder="0 lbr"
+                          placeholder={d >= 1000 ? '0 lbr' : '0 koin'}
                           className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-right font-mono font-bold text-xs"
                         />
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {activeTab === 'close' && activeSession && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="font-bold text-slate-700 dark:text-slate-200">
+                      Modal Tinggalan di Laci untuk Shift Berikutnya (Rp)
+                    </label>
+                    {activeSession.modal_awal > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRetainedFloat(String(activeSession.modal_awal))}
+                        className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        Sama dgn Modal Awal ({formatCurrency(activeSession.modal_awal)})
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                    <input
+                      type="number"
+                      min="0"
+                      step="100"
+                      value={retainedFloat}
+                      onChange={(e) => setRetainedFloat(e.target.value)}
+                      placeholder="0"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono font-bold text-right tabular-nums"
+                    />
+                    <div className="rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3 py-2 flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                        Setoran Brankas:
+                      </span>
+                      <span className="font-extrabold text-sm text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {formatCurrency(cashToDepositPreview)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {showVarianceApprovalBox && (
+                <div className="rounded-xl border-2 border-amber-400 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-4 space-y-3 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldAlert className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-extrabold text-amber-950 dark:text-amber-200">
+                        Otorisasi Selisih Kas Diperlukan (Melebihi Toleransi {formatCurrency(varianceTolerance)})
+                      </div>
+                      <p className="text-[11px] text-amber-900/80 dark:text-amber-300 mt-0.5">
+                        {varianceApprovalPrompt && typeof varianceApprovalPrompt.selisih === 'number' ? (
+                          <>
+                            Ekspektasi sistem{' '}
+                            <strong>{formatCurrency(varianceApprovalPrompt.expected_cash ?? 0)}</strong> vs fisik{' '}
+                            <strong>{formatCurrency(varianceApprovalPrompt.physical_cash ?? 0)}</strong> → Selisih{' '}
+                            <strong className="text-rose-700 dark:text-rose-400">
+                              {formatCurrency(varianceApprovalPrompt.selisih)}
+                            </strong>
+                            .
+                          </>
+                        ) : (
+                          <>
+                            Estimasi selisih{' '}
+                            <strong className="text-rose-700 dark:text-rose-400">
+                              {formatCurrency(liveVariance ?? 0)}
+                            </strong>
+                            . Isi alasan selisih{canSelfApproveVariance ? '' : ' dan minta Supervisor memasukkan PIN 6 digit'}.
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1">
+                      Alasan / Catatan Selisih Kas *
+                    </label>
+                    <textarea
+                      rows={2}
+                      required
+                      value={varianceReason}
+                      onChange={(e) => setVarianceReason(e.target.value)}
+                      placeholder="Contoh: Salah input metode bayar QRIS terklik Tunai pada faktur terakhir / selisih kembalian"
+                      className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  {!canSelfApproveVariance && (
+                    <div>
+                      <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1 inline-flex items-center gap-1.5">
+                        <KeyRound className="h-3.5 w-3.5 text-amber-600" />
+                        PIN 6-Digit Supervisor / Admin *
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={supervisorPin}
+                        onChange={(e) => setSupervisorPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="••••••"
+                        className="w-full max-w-[200px] rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono font-bold tracking-[0.35em] text-center text-sm"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -607,14 +1045,25 @@ export function SessionModal({
                 )}
                 <button
                   type="submit"
-                  disabled={loading}
-                  className="flex-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white py-2.5 text-sm font-semibold shadow-sm"
+                  disabled={loading || isBlockedByHeld || isBlockedByOffline}
+                  className={`flex-1 rounded-xl py-2.5 px-3 text-sm font-semibold shadow-sm inline-flex items-center justify-center gap-2 transition ${
+                    isBlockedByOffline || isBlockedByHeld
+                      ? 'bg-slate-300 dark:bg-slate-800 text-slate-600 dark:text-slate-400 cursor-not-allowed border border-slate-400/50 dark:border-slate-700'
+                      : 'bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white'
+                  }`}
                 >
+                  {(isBlockedByOffline || isBlockedByHeld) && <Lock className="h-4 w-4 shrink-0" />}
                   {loading
                     ? 'Menyimpan...'
-                    : activeTab === 'open'
-                      ? 'Buka Sesi & Mulai Kasir'
-                      : 'Tutup Sesi & Cetak Z-Report'}
+                    : isBlockedByOffline
+                      ? `Terkunci — Sync ${offlineQueueCount} Transaksi Offline Dulu`
+                      : isBlockedByHeld
+                        ? `Terkunci — Selesaikan ${heldTxCount} Nota Hold Dulu`
+                        : activeTab === 'open'
+                          ? 'Buka Sesi & Mulai Kasir'
+                          : showVarianceApprovalBox
+                            ? 'Otorisasi & Tutup Shift'
+                            : 'Tutup Sesi & Cetak Z-Report'}
                 </button>
               </div>
             </form>

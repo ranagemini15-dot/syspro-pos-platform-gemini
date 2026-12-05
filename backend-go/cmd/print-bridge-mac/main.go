@@ -98,7 +98,7 @@ return
 writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "ok", "printer_name": req.PrinterName})
 })
 mux.HandleFunc("/print/receipt", handleReceipt)
-mux.HandleFunc("/print/closing", handleReceipt)
+mux.HandleFunc("/print/closing", handleClosingZReport)
 mux.HandleFunc("/api/v1/backoffice/hardware-settings/direct-print", handleReceipt)
 
 handleRaw := corsMiddleware(func(w http.ResponseWriter, r *http.Request) {

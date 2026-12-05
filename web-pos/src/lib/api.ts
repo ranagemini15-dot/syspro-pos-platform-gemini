@@ -209,19 +209,39 @@ export const posApi = {
     return rawFetch<ActiveSessionInfo>(`/api/v1/pos/session/current?${qs.toString()}`);
   },
 
-  openSession: (kodeCabang: string, modalAwal: number) =>
+  openSession: (
+    kodeCabang: string,
+    modalAwal: number,
+    openingDenominations?: import('../types/pos').ShiftDenomination[],
+  ) =>
     rawFetch<CashierSession>('/api/v1/pos/session/open', {
       method: 'POST',
-      body: JSON.stringify({ kode_cabang: kodeCabang, modal_awal: modalAwal }),
+      body: JSON.stringify({
+        kode_cabang: kodeCabang,
+        modal_awal: modalAwal,
+        opening_denominations: openingDenominations,
+      }),
     }),
 
-  closeSession: (idSesi: number | undefined, kodeCabang: string, totalUangFisik: number) =>
+  closeSession: (
+    idSesi: number | undefined,
+    kodeCabang: string,
+    totalUangFisik: number,
+    extra?: {
+      closing_denominations?: import('../types/pos').ShiftDenomination[];
+      variance_reason?: string;
+      supervisor_pin?: string;
+      retained_float?: number;
+      force_ignore_held?: boolean;
+    },
+  ) =>
     rawFetch<CloseSessionResult>('/api/v1/pos/session/close', {
       method: 'POST',
       body: JSON.stringify({
         id_sesi: idSesi ?? 0,
         kode_cabang: kodeCabang,
         total_uang_fisik: totalUangFisik,
+        ...(extra ?? {}),
       }),
     }),
 
@@ -546,6 +566,9 @@ export interface POSSettingsConfig {
   auto_kick_drawer: boolean;
   allow_manual_discount: boolean;
   max_cashier_discount_pct: number;
+  blind_closing?: boolean;
+  shift_variance_tolerance?: number;
+  block_close_if_held?: boolean;
   store_display_name: string;
   store_address: string;
   store_phone: string;

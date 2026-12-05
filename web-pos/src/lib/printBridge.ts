@@ -1,3 +1,4 @@
+import { buildClosingReceiptLines, buildSampleClosingReceipt } from './closingReceiptLayout';
 import type { ClosingReceipt, ReceiptPayload } from '../types/pos';
 import type { HardwareSettingConfig } from './api';
 import { useAuthStore } from '../store/authStore';
@@ -395,7 +396,8 @@ export async function printClosingReceipt(
       const res = await fetch(`${bridgeUrl}/print/closing`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ closing_receipt: closing, printer_name: printerName }),
+        body: JSON.stringify({
+          rendered_lines: buildClosingReceiptLines(closing, getCachedHardwareConfig()?.paper_size ?? '58mm'), closing_receipt: closing, printer_name: printerName }),
         signal: controller.signal,
       });
       window.clearTimeout(timeout);
@@ -1582,3 +1584,77 @@ export function resolveReceiptHeaderLines(hw?: Partial<HardwareSettingConfig> | 
 // export function resolveReceiptHeaderLines(hw?: Partial<HardwareSettingConfig> | null): string[] {
 //   return resolveReceiptBranding(hw).headerLines;
 // }
+/**
+ * Mengirim contoh Z-Report Closing Shift ERP (58mm / 80mm) langsung ke Print Bridge (:9100/print/closing)
+ * menggunakan konfigurasi printer pada draft HardwareSettingsPanel.
+ */
+export async function testPrintClosingZReport(options: {
+  paperSize: '58mm' | '80mm';
+  printerName?: string;
+  isAutoCut?: boolean;
+  rawPrintLineCount?: number;
+  kodeCabang?: string;
+  cashierName?: string;
+}): Promise<{ ok: boolean; via: string; message: string }> {
+  const cached = getCachedHardwareConfig() as
+    | (HardwareSettingConfig & { receipt_printer_name?: string; printer_name?: string })
+    | null;
+  const printerName = (
+    options.printerName ??
+    cached?.receipt_printer_name ??
+    cached?.printer_name ??
+    ''
+  ).trim();
+  const paperSize = options.paperSize;
+  const isAutoCut = options.isAutoCut ?? cached?.is_auto_cut ?? true;
+  const rawPrintLineCount = options.rawPrintLineCount ?? cached?.raw_print_line_count ?? 4;
+  const sample = buildSampleClosingReceipt(
+    options.kodeCabang || 'PMR-007',
+    options.cashierName || 'Kasir Uji',
+  );
+  const renderedLines = buildClosingReceiptLines(sample, paperSize);
+
+  let lastErr = 'Local Print Bridge (127.0.0.1:9100) belum aktif atau tidak terjangkau.';
+  for (const bridgeUrl of getPrintBridgeCandidates()) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(`${bridgeUrl}/print/closing`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          printer_name: printerName,
+          paper_size: paperSize,
+          is_auto_cut: isAutoCut,
+          raw_print_line_count: rawPrintLineCount,
+          closing_receipt: sample,
+          rendered_lines: renderedLines,
+        }),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timer);
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok) {
+        const hostLabel = bridgeUrl.includes('127.0.0.1')
+          ? 'Local Print Bridge'
+          : `Print Bridge LAN (${bridgeUrl})`;
+        return {
+          ok: true,
+          via: 'bridge',
+          message: `Test Z-Report (${paperSize}) berhasil dikirim ke "${printerName || 'Printer Default'}" via ${hostLabel}.`,
+        };
+      }
+      if (json?.error) {
+        lastErr = String(json.error);
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : lastErr;
+    }
+  }
+
+  return {
+    ok: false,
+    via: 'bridge',
+    message: `Gagal Test Print Z-Report (${paperSize}): ${lastErr}`,
+  };
+}

@@ -146,6 +146,12 @@ export interface VerifyPINResponse {
   verified_at: string;
 }
 
+export interface ShiftDenomination {
+  denom: number;
+  qty: number;
+  subtotal: number;
+}
+
 export interface CashierSession {
   id_sesi: number;
   kode_cabang: string;
@@ -157,6 +163,14 @@ export interface CashierSession {
   total_uang_fisik: number;
   selisih: number;
   status_sesi: string;
+  opening_denominations?: ShiftDenomination[];
+  closing_denominations?: ShiftDenomination[];
+  variance_reason?: string;
+  verified_by?: string;
+  verified_at?: string | null;
+  retained_float?: number;
+  cash_to_deposit?: number;
+  blind_closing_used?: boolean;
 }
 
 export interface ActiveSessionInfo {
@@ -193,6 +207,11 @@ export interface ShiftSummaryResult {
   expected_cash: number;
   payment_breakdown: ShiftPaymentSummary[];
   cash_flows: ShiftCashFlowRow[];
+  held_tx_count?: number;
+  blind_closing_enabled?: boolean;
+  expected_cash_hidden?: boolean;
+  variance_tolerance?: number;
+  block_close_if_held?: boolean;
 }
 
 export interface ClosingReceipt {
@@ -213,6 +232,12 @@ export interface ClosingReceipt {
   selisih: number;
   variance_status: 'BALANCED' | 'OVER' | 'SHORT';
   payment_breakdown?: ShiftPaymentSummary[];
+  variance_reason?: string;
+  verified_by?: string;
+  retained_float?: number;
+  cash_to_deposit?: number;
+  blind_closing_used?: boolean;
+  closing_denominations?: ShiftDenomination[];
 }
 
 export interface CloseSessionResult {

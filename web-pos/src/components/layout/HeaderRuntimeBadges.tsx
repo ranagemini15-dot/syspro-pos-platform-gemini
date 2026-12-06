@@ -138,7 +138,7 @@ export function HeaderRuntimeBadges() {
 
       <span
         title={versionTooltip}
-        className="hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-mono font-bold border bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+        className="hidden items-center gap-1 rounded-full px-2 py-1 text-[10px] font-mono font-bold border bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
       >
         <Tag className="h-2.5 w-2.5 shrink-0 text-indigo-500 dark:text-indigo-400" />
         <span>{displayVersion}</span>

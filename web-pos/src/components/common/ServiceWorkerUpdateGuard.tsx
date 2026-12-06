@@ -1,12 +1,71 @@
 import { useEffect } from 'react';
 
-const SW_RELOAD_GUARD_KEY = 'syspro-pos-sw-reloaded-at';
-const SW_RELOAD_COOLDOWN_MS = 15_000;
-const SW_UPDATE_POLL_MS = 5 * 60_000;
+export const SW_UPDATE_EVENT = 'syspro:sw-update-available';
+const SW_UPDATE_POLL_MS = 3 * 60_000;
+
+declare global {
+  interface Window {
+    __SYSPRO_SW_WAITING__?: boolean;
+  }
+}
+
+export function notifySwUpdateAvailable(version?: string) {
+  if (typeof window === 'undefined') return;
+  window.__SYSPRO_SW_WAITING__ = true;
+  window.dispatchEvent(
+    new CustomEvent<{ version?: string }>(SW_UPDATE_EVENT, {
+      detail: version ? { version } : {},
+    }),
+  );
+}
 
 /**
- * Memantau pembaruan Service Worker (/sw.js) di produksi dan me-reload halaman
- * tepat satu kali begitu Service Worker versi baru mengambil alih kontrol (controllerchange).
+ * Mengaktifkan Service Worker yang menunggu (SKIP_WAITING), membersihkan cache versi lama
+ * (tetap menjaga cache media offline CFD), lalu me-reload halaman ke versi terbaru.
+ */
+export async function applyAppUpdateAndReload(): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  try {
+    if ('caches' in window) {
+      const keys = await window.caches.keys();
+      await Promise.all(
+        keys
+          .filter((k) => !/cfd|media|playlist/i.test(k))
+          .map((k) => window.caches.delete(k).catch(() => false)),
+      );
+    }
+  } catch {
+    // abaikan jika Cache Storage dibatasi browser
+  }
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg?.waiting) {
+        let reloaded = false;
+        const doReload = () => {
+          if (reloaded) return;
+          reloaded = true;
+          window.location.reload();
+        };
+        navigator.serviceWorker.addEventListener('controllerchange', doReload, { once: true });
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        window.setTimeout(doReload, 700);
+        return;
+      }
+    }
+  } catch {
+    // lanjut fallback reload biasa
+  }
+
+  window.location.reload();
+}
+
+/**
+ * Memantau pembaruan Service Worker (/sw.js) di produksi.
+ * Alih-alih memaksa reload mendadak saat kasir bertransaksi, komponen ini memberi sinyal
+ * ke badge versi di bawah tombol F1 agar berubah warna dan siap diklik untuk refresh.
  */
 export function ServiceWorkerUpdateGuard() {
   useEffect(() => {
@@ -15,35 +74,12 @@ export function ServiceWorkerUpdateGuard() {
     }
 
     const sw = navigator.serviceWorker;
-    // Hanya auto-reload jika sebelumnya sudah ada SW aktif (bukan instalasi perdana)
-    const hadController = Boolean(sw.controller);
-    let hasReloaded = false;
     let cancelled = false;
     let registration: ServiceWorkerRegistration | undefined;
 
-    const triggerSafeReload = () => {
-      if (!hadController || hasReloaded) return;
-      try {
-        const lastAt = Number(sessionStorage.getItem(SW_RELOAD_GUARD_KEY) ?? '0');
-        if (lastAt > 0 && Date.now() - lastAt < SW_RELOAD_COOLDOWN_MS) {
-          return;
-        }
-        sessionStorage.setItem(SW_RELOAD_GUARD_KEY, String(Date.now()));
-      } catch {
-        // Lanjut reload jika sessionStorage dibatasi browser
-      }
-      hasReloaded = true;
-      window.location.reload();
-    };
-
-    const onControllerChange = () => {
-      triggerSafeReload();
-    };
-    sw.addEventListener('controllerchange', onControllerChange);
-
-    const activateWaiting = (reg: ServiceWorkerRegistration) => {
+    const inspectWaiting = (reg: ServiceWorkerRegistration) => {
       if (reg.waiting && sw.controller) {
-        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        notifySwUpdateAvailable();
       }
     };
 
@@ -52,7 +88,7 @@ export function ServiceWorkerUpdateGuard() {
       if (!installing) return;
       installing.addEventListener('statechange', () => {
         if (installing.state === 'installed' && sw.controller) {
-          installing.postMessage({ type: 'SKIP_WAITING' });
+          notifySwUpdateAvailable();
         }
       });
     };
@@ -67,12 +103,12 @@ export function ServiceWorkerUpdateGuard() {
       .then((reg) => {
         if (cancelled) return;
         registration = reg;
-        activateWaiting(reg);
+        inspectWaiting(reg);
         reg.addEventListener('updatefound', onUpdateFound);
         void reg.update().catch(() => {});
       })
       .catch(() => {
-        // Abaikan jika registrasi SW ditolak (misal mode private/sandbox)
+        // abaikan jika registrasi SW ditolak
       });
 
     const pollTimer = window.setInterval(checkForUpdate, SW_UPDATE_POLL_MS);
@@ -87,7 +123,6 @@ export function ServiceWorkerUpdateGuard() {
     return () => {
       cancelled = true;
       window.clearInterval(pollTimer);
-      sw.removeEventListener('controllerchange', onControllerChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       registration?.removeEventListener('updatefound', onUpdateFound);
     };

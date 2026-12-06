@@ -18,6 +18,7 @@ import {
   Tag,
   UserCheck,
   Users,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
@@ -68,6 +69,34 @@ export function EventBookingApprovalModal({
   const [error, setError] = useState<string | null>(null);
   const [decisionResult, setDecisionResult] = useState<EventApprovalDecisionResult | null>(null);
   const [checkedInNow, setCheckedInNow] = useState(Boolean(event.checked_in_at));
+  const [paymentStatus, setPaymentStatus] = useState<'UNPAID' | 'DP_PAID' | 'PAID'>(
+    (event.payment_status as 'UNPAID' | 'DP_PAID' | 'PAID') || 'UNPAID',
+  );
+  const [dpAmount, setDpAmount] = useState<string>(String(event.dp_amount ?? 0));
+  const [paidAmount, setPaidAmount] = useState<string>(String(event.paid_amount ?? 0));
+  const [paymentNotes, setPaymentNotes] = useState<string>(event.payment_notes ?? '');
+  const [savingPayment, setSavingPayment] = useState(false);
+  const [paymentSavedMsg, setPaymentSavedMsg] = useState<string | null>(null);
+
+  const handleSavePayment = async () => {
+    setSavingPayment(true);
+    setError(null);
+    setPaymentSavedMsg(null);
+    try {
+      await backofficeApi.updateEventPayment(event.event_id, {
+        payment_status: paymentStatus,
+        dp_amount: Number(dpAmount) || 0,
+        paid_amount: Number(paidAmount) || 0,
+        payment_notes: paymentNotes.trim(),
+      });
+      setPaymentSavedMsg('Status pembayaran paket tersimpan.');
+      onUpdated();
+    } catch (err) {
+      setError(err instanceof APIError ? err.message : 'Gagal memperbarui status pembayaran DP/Lunas.');
+    } finally {
+      setSavingPayment(false);
+    }
+  };
 
   const buildPrintablePayload = () => {
     const pickedPic = pics.find((p) => String(p.sales_id) === picSalesId);
@@ -319,6 +348,84 @@ export function EventBookingApprovalModal({
                 {event.reschedule_reason ? ` · Alasan: ${event.reschedule_reason}` : ''}
               </div>
             )}
+          </div>
+
+          {/* Pelacakan Pembayaran Paket (DP / Lunas) */}
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                <Wallet className="h-3.5 w-3.5 text-emerald-600" />
+                Status Pembayaran Paket (DP / Lunas)
+              </div>
+              {event.estimated_package_total > 0 && (
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                  Estimasi Tagihan: {formatCurrency(event.estimated_package_total)}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Status</label>
+                <select
+                  value={paymentStatus}
+                  onChange={(e) => {
+                    const next = e.target.value as 'UNPAID' | 'DP_PAID' | 'PAID';
+                    setPaymentStatus(next);
+                    if (next === 'PAID' && Number(paidAmount) === 0 && event.estimated_package_total > 0) {
+                      setPaidAmount(String(event.estimated_package_total));
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 font-bold"
+                >
+                  <option value="UNPAID">Belum Bayar</option>
+                  <option value="DP_PAID">DP Masuk</option>
+                  <option value="PAID">Lunas</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nominal DP (Rp)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={dpAmount}
+                  onChange={(e) => setDpAmount(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Total Dibayar (Rp)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={paidAmount}
+                  onChange={(e) => setPaidAmount(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 tabular-nums"
+                />
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  disabled={savingPayment}
+                  onClick={() => void handleSavePayment()}
+                  className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-1.5 font-extrabold"
+                >
+                  {savingPayment ? 'Menyimpan...' : 'Simpan Bayar'}
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                value={paymentNotes}
+                onChange={(e) => setPaymentNotes(e.target.value)}
+                placeholder="Catatan transfer / no. bukti DP / rekening..."
+                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-[11px]"
+              />
+              {paymentSavedMsg && (
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
+                  ✓ {paymentSavedMsg}
+                </span>
+              )}
+            </div>
           </div>
 
           {error && (

@@ -153,6 +153,10 @@ type EventCalendarItem struct {
 	PackageName           string     `json:"package_name,omitempty"`
 	PackagePricePerPax    float64    `json:"package_price_per_pax"`
 	EstimatedPackageTotal float64    `json:"estimated_package_total"`
+	PaymentStatus         string     `json:"payment_status"`
+	DPAmount              float64    `json:"dp_amount"`
+	PaidAmount            float64    `json:"paid_amount"`
+	PaymentNotes          string     `json:"payment_notes,omitempty"`
 	ReferralSources       []string   `json:"referral_sources,omitempty"`
 	DataConfirmed         bool       `json:"data_confirmed"`
 	ApprovalStatus       string     `json:"approval_status"`
@@ -314,6 +318,10 @@ type PublicBookingStatusResult struct {
 	PackageName           string     `json:"package_name,omitempty"`
 	PackagePricePerPax    float64    `json:"package_price_per_pax"`
 	EstimatedPackageTotal float64    `json:"estimated_package_total"`
+	PaymentStatus         string     `json:"payment_status"`
+	DPAmount              float64    `json:"dp_amount"`
+	PaidAmount            float64    `json:"paid_amount"`
+	PaymentNotes          string     `json:"payment_notes,omitempty"`
 	ReferralSources       []string   `json:"referral_sources,omitempty"`
 	ApprovalStatus        string     `json:"approval_status"`
 	StatusLabel           string     `json:"status_label"`

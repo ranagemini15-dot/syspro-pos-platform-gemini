@@ -75,6 +75,13 @@ func (r *PromoRepository) FindActiveDiscountRules(
 			dr.discount_code,
 			dr.usage_limit,
 			COALESCE(dr.used_count, 0),
+			dr.max_total_redemptions,
+			COALESCE(dr.used_redemptions, 0),
+			dr.max_per_customer,
+			dr.max_budget_amount::float8,
+			COALESCE(dr.used_budget_amount, 0)::float8,
+			dr.min_margin_pct::float8,
+			COALESCE(dr.outlet_codes, '[]'::jsonb),
 			COALESCE(dr.customer_group, 'all'),
 			COALESCE(dr.discount_day, 'all'),
 			COALESCE(dr.is_stackable, true),
@@ -188,6 +195,14 @@ func (r *PromoRepository) FindActiveDiscountRules(
 		    OR BTRIM(dr.discount_code) = ''
 		    OR ($6 <> '' AND LOWER(BTRIM(dr.discount_code)) = LOWER($6))
 		  )
+		  AND (dr.max_total_redemptions IS NULL OR dr.max_total_redemptions <= 0 OR COALESCE(dr.used_redemptions, 0) < dr.max_total_redemptions)
+		  AND (dr.max_budget_amount IS NULL OR dr.max_budget_amount <= 0 OR COALESCE(dr.used_budget_amount, 0) < dr.max_budget_amount)
+		  AND (
+		    dr.outlet_codes IS NULL
+		    OR jsonb_typeof(dr.outlet_codes) <> 'array'
+		    OR jsonb_array_length(dr.outlet_codes) = 0
+		    OR ($4 <> '' AND dr.outlet_codes ? $4)
+		  )
 		ORDER BY COALESCE(dr.priority, 1) ASC, dr.discount_id ASC, COALESCE(pb.benefit_id, 0) ASC
 	`
 
@@ -200,7 +215,7 @@ func (r *PromoRepository) FindActiveDiscountRules(
 	rules := make([]domain.DiscountRule, 0)
 	for rows.Next() {
 		var rule domain.DiscountRule
-		var excludedRaw []byte
+		var excludedRaw, outletCodesRaw []byte
 		if err := rows.Scan(
 			&rule.DiscountID,
 			&rule.DiscountName,
@@ -220,6 +235,13 @@ func (r *PromoRepository) FindActiveDiscountRules(
 			&rule.DiscountCode,
 			&rule.UsageLimit,
 			&rule.UsedCount,
+			&rule.MaxTotalRedemptions,
+			&rule.UsedRedemptions,
+			&rule.MaxPerCustomer,
+			&rule.MaxBudgetAmount,
+			&rule.UsedBudgetAmount,
+			&rule.MinMarginPct,
+			&outletCodesRaw,
 			&rule.CustomerGroup,
 			&rule.DiscountDay,
 			&rule.IsStackable,
@@ -239,6 +261,9 @@ func (r *PromoRepository) FindActiveDiscountRules(
 		}
 		if len(excludedRaw) > 0 {
 			_ = json.Unmarshal(excludedRaw, &rule.ExcludedTargets)
+		}
+		if len(outletCodesRaw) > 0 {
+			_ = json.Unmarshal(outletCodesRaw, &rule.OutletCodes)
 		}
 		rules = append(rules, rule)
 	}
@@ -400,13 +425,52 @@ func (r *PromoRepository) FindActivePromotionBenefits(
 	return benefits, nil
 }
 
-// FindActivePromoCodeVoucher looks up a promo voucher code in public.t_promotions.
+// FindActivePromoCodeVoucher looks up a promo voucher code in unique single-use batch vouchers
+// (public.t_promo_voucher) first, then falls back to legacy public.t_promotions.
 func (r *PromoRepository) FindActivePromoCodeVoucher(ctx context.Context, asOf time.Time, promoCode string) (*domain.PromoCodeVoucher, error) {
 	code := strings.TrimSpace(promoCode)
 	if code == "" {
 		return nil, domain.ErrNotFound
 	}
 	dateStr, _, _ := formatLocalSchedule(asOf)
+
+	// 1. Check unique / single-use batch voucher table (public.t_promo_voucher)
+	var bv domain.PromoCodeVoucher
+	var bvExpires *time.Time
+	bvErr := r.pool.QueryRow(ctx, `
+		SELECT
+			COALESCE(promotion_id, voucher_id),
+			voucher_code,
+			COALESCE(NULLIF(BTRIM(batch_name), ''), 'Voucher ' || batch_code),
+			COALESCE(discount_type, 'percentage'),
+			COALESCE(discount_value, 0)::float8,
+			COALESCE(min_purchase_amount, 0)::float8,
+			COALESCE(max_discount_amount, 0)::float8,
+			expires_at,
+			COALESCE(max_uses, 1)
+		FROM public.t_promo_voucher
+		WHERE LOWER(BTRIM(voucher_code)) = LOWER($1)
+		  AND status = 'ACTIVE'
+		  AND COALESCE(used_count, 0) < COALESCE(max_uses, 1)
+		  AND (expires_at IS NULL OR expires_at > NOW())
+		LIMIT 1
+	`, code).Scan(
+		&bv.PromotionID,
+		&bv.PromotionCode,
+		&bv.PromotionName,
+		&bv.DiscountType,
+		&bv.DiscountValue,
+		&bv.MinPurchase,
+		&bv.MaxDiscount,
+		&bvExpires,
+		&bv.MaxUsagePerCustomer,
+	)
+	if bvErr == nil {
+		if bvExpires != nil {
+			bv.PromoEndDate = *bvExpires
+		}
+		return &bv, nil
+	}
 
 	const query = `
 		SELECT

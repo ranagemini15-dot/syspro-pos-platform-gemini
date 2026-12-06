@@ -110,6 +110,7 @@ export function MasterEventsTab({
     const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
     const [eventForm, setEventForm] = useState(createInitialEventForm);
     const [categoryFilter, setCategoryFilter] = useState<'ALL' | EventCategory>('ALL');
+    const [tierFilter, setTierFilter] = useState<'ALL' | 'REGULAR' | 'VIP'>('ALL');
     const [detailEvent, setDetailEvent] = useState<EventItem | null>(null);
 
     const visitorCategoriesQ = useQuery({
@@ -210,10 +211,28 @@ export function MasterEventsTab({
         return counts;
     }, [eventsList]);
 
-    const filteredEvents = useMemo(() => {
+    const categoryFilteredEvents = useMemo(() => {
         if (categoryFilter === 'ALL') return eventsList;
         return eventsList.filter((ev) => (ev.event_category || 'KUNJUNGAN').toUpperCase() === categoryFilter);
     }, [eventsList, categoryFilter]);
+
+    const tierCounts = useMemo(() => {
+        let regular = 0;
+        let vip = 0;
+        for (const ev of categoryFilteredEvents) {
+            if ((ev.booking_tier || 'REGULAR').toUpperCase() === 'VIP') vip++;
+            else regular++;
+        }
+        return { all: categoryFilteredEvents.length, regular, vip };
+    }, [categoryFilteredEvents]);
+
+    const filteredEvents = useMemo(() => {
+        if (tierFilter === 'ALL') return categoryFilteredEvents;
+        return categoryFilteredEvents.filter((ev) => {
+            const t = (ev.booking_tier || 'REGULAR').toUpperCase();
+            return tierFilter === 'VIP' ? t === 'VIP' : t !== 'VIP';
+        });
+    }, [categoryFilteredEvents, tierFilter]);
 
     const promoNameById = useMemo(() => {
         const m = new Map<number, string>();
@@ -404,11 +423,13 @@ export function MasterEventsTab({
                 key: 'nama_event',
                 header: 'Event, Tipe & PIC',
                 accessor: (ev) =>
-                    `${ev.nama_event} ${ev.kode_event} ${ev.event_category ?? ''} ${ev.source_channel ?? ''} ${ev.location_name ?? ''} ${ev.pic_name ?? ''}`,
+                    `${ev.nama_event} ${ev.kode_event} ${ev.event_category ?? ''} ${ev.booking_tier ?? ''} ${ev.visitor_category_name ?? ''} ${ev.source_channel ?? ''} ${ev.location_name ?? ''} ${ev.pic_name ?? ''}`,
                 render: (ev) => {
                     const activeFlag = ev.is_active !== false && !ev.event_closed_at;
                     const catBadge = categoryBadgeStyle(ev.event_category);
                     const isLP = (ev.source_channel ?? '').toUpperCase() === 'PUBLIC_LP';
+                    const isVisitRow = isVisitEventCategory(ev.event_category);
+                    const isVipRow = (ev.booking_tier ?? '').toUpperCase() === 'VIP';
                     return (
                         <div>
                             <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
@@ -416,6 +437,22 @@ export function MasterEventsTab({
                                 <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold border ${catBadge.cls}`}>
                                     {catBadge.label}
                                 </span>
+                                {isVisitRow && (
+                                    isVipRow ? (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-black bg-amber-400 text-slate-950">
+                                            <Crown className="w-2.5 h-2.5" /> VIP
+                                        </span>
+                                    ) : (
+                                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                            Reguler
+                                        </span>
+                                    )
+                                )}
+                                {ev.visitor_category_name && (
+                                    <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-sky-100 dark:bg-sky-950/70 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                                        {ev.visitor_category_name}
+                                    </span>
+                                )}
                                 {isLP && (
                                     <span
                                         title="Dibuat dari Kalender Publik (/wisata-quran)"
@@ -1144,8 +1181,50 @@ export function MasterEventsTab({
                 </button>
             </form>
 
-            {/* List Master Event (Standardized DataGridTable + Filter Chip Tipe Event) */}
+            {/* List Master Event (Standardized DataGridTable + Tab Reguler/VIP + Filter Chip Tipe Event) */}
             <div className="xl:col-span-7 min-w-0 space-y-3">
+                {/* Tab Layanan: Semua / Reguler / VIP */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 text-xs">
+                    <div className="inline-flex items-center gap-1 flex-wrap">
+                        <button
+                            type="button"
+                            onClick={() => setTierFilter('ALL')}
+                            className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                                tierFilter === 'ALL'
+                                    ? 'bg-slate-900 dark:bg-indigo-600 text-white shadow-xs'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                            }`}
+                        >
+                            Semua Layanan ({tierCounts.all})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setTierFilter('REGULAR')}
+                            className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                                tierFilter === 'REGULAR'
+                                    ? 'bg-emerald-600 text-white shadow-xs'
+                                    : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                            }`}
+                        >
+                            Reguler ({tierCounts.regular})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setTierFilter('VIP')}
+                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-extrabold transition ${
+                                tierFilter === 'VIP'
+                                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                                    : 'text-amber-700 dark:text-amber-300 hover:bg-white dark:hover:bg-slate-800'
+                            }`}
+                        >
+                            <Crown className="h-3.5 w-3.5" /> VIP ({tierCounts.vip})
+                        </button>
+                    </div>
+                    <span className="text-[10.5px] text-slate-500 dark:text-slate-400 px-2 hidden sm:inline">
+                        Filter cepat kunjungan Reguler vs VIP
+                    </span>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                         <button

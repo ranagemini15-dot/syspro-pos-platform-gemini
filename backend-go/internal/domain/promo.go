@@ -23,6 +23,13 @@ type DiscountRule struct {
 	DiscountCode           *string    `json:"discount_code,omitempty"`
 	UsageLimit             *int       `json:"usage_limit,omitempty"`
 	UsedCount              int        `json:"used_count"`
+	MaxTotalRedemptions    *int       `json:"max_total_redemptions,omitempty"`
+	UsedRedemptions        int        `json:"used_redemptions"`
+	MaxPerCustomer         *int       `json:"max_per_customer,omitempty"`
+	MaxBudgetAmount        *float64   `json:"max_budget_amount,omitempty"`
+	UsedBudgetAmount       float64    `json:"used_budget_amount"`
+	MinMarginPct           *float64   `json:"min_margin_pct,omitempty"`
+	OutletCodes            []string   `json:"outlet_codes,omitempty"`
 	CustomerGroup          string     `json:"customer_group"` // all, member, silver, gold, platinum, employee, institution
 	DiscountDay            string     `json:"discount_day"`
 	IsStackable            bool       `json:"is_stackable"`

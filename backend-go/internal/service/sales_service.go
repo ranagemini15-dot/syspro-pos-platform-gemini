@@ -290,6 +290,7 @@ func (s *SalesService) CreateFinalSale(
 		KodeCabang:       input.KodeCabang,
 		KodeSalesType:    input.KodeSalesType,
 		EventCode:        input.EventCode,
+		PromoCode:        priced.AppliedPromoCode,
 		PromoCodeID:      priced.AppliedPromoID,
 		PicEventID:       input.PicEventID,
 		CustKode:         input.CustKode,

@@ -156,6 +156,11 @@ type DiscountRuleUpsertInput struct {
 	IsFirstPurchase        bool     `json:"is_first_purchase"`
 	DiscountCode           string   `json:"discount_code"`
 	UsageLimit             *int     `json:"usage_limit"`
+	MaxTotalRedemptions    *int     `json:"max_total_redemptions"`
+	MaxPerCustomer         *int     `json:"max_per_customer"`
+	MaxBudgetAmount        *float64 `json:"max_budget_amount"`
+	MinMarginPct           *float64 `json:"min_margin_pct"`
+	OutletCodes            []string `json:"outlet_codes"`
 	CustomerGroup          string   `json:"customer_group"` // all, member, silver, gold, platinum, employee, institution
 	DiscountDay            string   `json:"discount_day"`
 	IsStackable            *bool    `json:"is_stackable"` // nil = default true
@@ -219,6 +224,10 @@ type EventItem struct {
 	PackageCode           *string    `json:"package_code,omitempty"`
 	PackageName           *string    `json:"package_name,omitempty"`
 	EstimatedPackageTotal float64    `json:"estimated_package_total"`
+	PaymentStatus         string     `json:"payment_status"`
+	DPAmount              float64    `json:"dp_amount"`
+	PaidAmount            float64    `json:"paid_amount"`
+	PaymentNotes          *string    `json:"payment_notes,omitempty"`
 	ApprovedBy            *string    `json:"approved_by,omitempty"`
 	ApprovalNotes         *string    `json:"approval_notes,omitempty"`
 	CheckedInAt           *time.Time `json:"checked_in_at,omitempty"`

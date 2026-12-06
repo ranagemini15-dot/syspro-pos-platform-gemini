@@ -166,6 +166,10 @@ export interface EventCalendarItem {
   package_name?: string;
   package_price_per_pax: number;
   estimated_package_total: number;
+  payment_status?: 'UNPAID' | 'DP_PAID' | 'PAID' | string;
+  dp_amount?: number;
+  paid_amount?: number;
+  payment_notes?: string;
   referral_sources?: string[];
   data_confirmed?: boolean;
   approval_status: EventApprovalStatus | string;
@@ -428,6 +432,10 @@ export interface PublicBookingStatusResult {
   package_name?: string;
   package_price_per_pax: number;
   estimated_package_total: number;
+  payment_status?: 'UNPAID' | 'DP_PAID' | 'PAID' | string;
+  dp_amount?: number;
+  paid_amount?: number;
+  payment_notes?: string;
   referral_sources?: string[];
   approval_status: EventApprovalStatus | string;
   status_label: string;

@@ -240,6 +240,12 @@ func (e *RepricingEngine) Reprice(ctx context.Context, input domain.RepriceCartI
 		}
 	}
 
+	// Build fast rule lookup map for HPP margin-floor protection
+	ruleByID := make(map[int64]domain.DiscountRule, len(discountRules))
+	for _, r := range discountRules {
+		ruleByID[r.DiscountID] = r
+	}
+
 	// =========================================================================
 	// TAHAP 1: Evaluasi Diskon Level Item (applies_to IN 'product','category','all')
 	// =========================================================================
@@ -762,6 +768,28 @@ func (e *RepricingEngine) Reprice(ctx context.Context, input domain.RepriceCartI
 			discPct := best.percent
 			if discPct == 0 && lineGross > 0 && lineDiscAmt > 0 {
 				discPct = clampPct(roundMoney((lineDiscAmt / lineGross) * 100.0))
+			}
+
+			// Proteksi Margin HPP (Floor Price Guard): jika aturan diskon memiliki min_margin_pct > 0
+			// dan produk memiliki HPP > 0, pastikan harga jual neto tidak turun di bawah HPP * (1 + min_margin_pct/100).
+			if best.discountRuleID != nil && prod.HPP > 0 && seg.qty > 0 && lineDiscAmt > 0 {
+				if appliedRule, ok := ruleByID[*best.discountRuleID]; ok && appliedRule.MinMarginPct != nil && *appliedRule.MinMarginPct > 0 {
+					minMargin := *appliedRule.MinMarginPct
+					floorUnit := roundMoney(prod.HPP * (1.0 + minMargin/100.0))
+					floorTotal := roundMoney(floorUnit * seg.qty)
+					if lineNetTotal < floorTotal && lineGross > floorTotal {
+						lineDiscAmt = roundMoney(lineGross - floorTotal)
+						lineNetTotal = floorTotal
+						unitNet = floorUnit
+						discPct = clampPct(roundMoney((lineDiscAmt / lineGross) * 100.0))
+						alerts = append(alerts, domain.CartAlert{
+							Type:       "WARNING",
+							Title:      "Proteksi Margin HPP",
+							KodeProduk: prod.KodeProduk,
+							Message:    fmt.Sprintf("Diskon %s disesuaikan ke %.1f%% agar harga jual tidak di bawah batas margin %.1f%% HPP.", prod.NamaProduk, discPct, minMargin),
+						})
+					}
+				}
 			}
 
 			if lineDiscAmt > 0 && best.source != "" && best.source != "MASTER_PRODUCT" && !strings.HasPrefix(best.source, "EMPLOYEE_") {

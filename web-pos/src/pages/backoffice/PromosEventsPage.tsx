@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertCircle, BadgePercent, Calendar, Sparkles, Users } from 'lucide-react';
+import { AlertCircle, BadgePercent, BarChart3, Calendar, FlaskConical, Sparkles, Ticket, Users } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { posApi } from '../../lib/api';
 import { exportToExcel, exportToPDF } from '../../lib/exportUtils';
@@ -28,9 +28,32 @@ const MasterEventsTab = lazy(() =>
 const MasterPICsTab = lazy(() =>
   import('../../components/backoffice/promos/MasterPICsTab').then((m) => ({ default: m.MasterPICsTab })),
 );
+const PromoVouchersTab = lazy(() =>
+  import('../../components/backoffice/promos/PromoVouchersTab').then((m) => ({ default: m.PromoVouchersTab })),
+);
+const PromoRepricingSimulator = lazy(() =>
+  import('../../components/backoffice/promos/PromoRepricingSimulator').then((m) => ({
+    default: m.PromoRepricingSimulator,
+  })),
+);
+const PromoEventAnalyticsTab = lazy(() =>
+  import('../../components/backoffice/promos/PromoEventAnalyticsTab').then((m) => ({
+    default: m.PromoEventAnalyticsTab,
+  })),
+);
 
 function resolveTab(q: string | null): TabKey {
-  if (q === 'events' || q === 'programs' || q === 'promos' || q === 'pics') return q;
+  if (
+    q === 'events' ||
+    q === 'programs' ||
+    q === 'promos' ||
+    q === 'pics' ||
+    q === 'vouchers' ||
+    q === 'simulator' ||
+    q === 'analytics'
+  ) {
+    return q;
+  }
   return 'promos';
 }
 
@@ -42,7 +65,15 @@ export function PromosEventsPage() {
 
   useEffect(() => {
     const qTab = searchParams.get('tab');
-    if (qTab === 'events' || qTab === 'promos' || qTab === 'programs' || qTab === 'pics') {
+    if (
+      qTab === 'events' ||
+      qTab === 'promos' ||
+      qTab === 'programs' ||
+      qTab === 'pics' ||
+      qTab === 'vouchers' ||
+      qTab === 'simulator' ||
+      qTab === 'analytics'
+    ) {
       setTab(qTab);
     }
   }, [searchParams]);
@@ -107,6 +138,12 @@ export function PromosEventsPage() {
     staleTime: 60_000,
   });
 
+  const { data: orgHierarchyData } = useQuery({
+    queryKey: ['bo-org-hierarchy-promo-outlets'],
+    queryFn: backofficeApi.orgHierarchy,
+    staleTime: 120_000,
+  });
+
   const discountRules = promosData?.items ?? [];
   const promoPrograms = programsData?.items ?? [];
   const eventsList = eventsData?.items ?? [];
@@ -116,6 +153,26 @@ export function PromosEventsPage() {
     [customersData?.items],
   );
   const activeProducts = productsData?.items ?? [];
+  const productPickerOptions = useMemo(
+    () =>
+      activeProducts.map((p) => ({
+        kode_produk: p.kode_produk,
+        nama_produk: p.nama_produk,
+        category: p.category,
+        harga: p.harga,
+      })),
+    [activeProducts],
+  );
+  const outletPickerOptions = useMemo(
+    () =>
+      (orgHierarchyData?.outlets ?? [])
+        .filter((o) => o.is_active !== false && Boolean(o.outlet_code))
+        .map((o) => ({
+          outlet_code: o.outlet_code,
+          outlet_name: o.outlet_name,
+        })),
+    [orgHierarchyData?.outlets],
+  );
   const picOptions = (salesContextData?.pics ?? []) as ExtendedPICOption[];
 
   const ongoingEvents = useMemo(() => {
@@ -332,6 +389,84 @@ export function PromosEventsPage() {
         </button>
       </div>
 
+      {/* Optimization Suite Strip: Batch Vouchers, Repricing & HPP Margin Simulator, ROI & Payment Analytics */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        <button
+          type="button"
+          onClick={() => handleTabChange('vouchers')}
+          className={`text-left rounded-2xl p-3 border transition flex items-center gap-3 ${tab === 'vouchers'
+              ? 'bg-violet-600 text-white border-violet-600 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-violet-400'
+            }`}
+        >
+          <div
+            className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${tab === 'vouchers'
+                ? 'bg-white/20 text-white'
+                : 'bg-violet-50 dark:bg-violet-950 text-violet-600 dark:text-violet-400'
+              }`}
+          >
+            <Ticket className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">
+              Batch Voucher Unik
+            </div>
+            <div className="text-xs font-extrabold mt-0.5">Voucher Single-Use &amp; Kupon Event</div>
+            <div className="text-[11px] opacity-75 truncate">Generate 1–500 kode unik • Export CSV • Anti-Reuse</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('simulator')}
+          className={`text-left rounded-2xl p-3 border transition flex items-center gap-3 ${tab === 'simulator'
+              ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-amber-400'
+            }`}
+        >
+          <div
+            className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${tab === 'simulator'
+                ? 'bg-white/20 text-white'
+                : 'bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400'
+              }`}
+          >
+            <FlaskConical className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">
+              Uji Promo &amp; Proteksi HPP
+            </div>
+            <div className="text-xs font-extrabold mt-0.5">Simulator Repricing &amp; Audit Margin</div>
+            <div className="text-[11px] opacity-75 truncate">Dry-Run Mesin POS • Cek Rugi Bawah HPP &amp; Stacking</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('analytics')}
+          className={`text-left rounded-2xl p-3 border transition flex items-center gap-3 ${tab === 'analytics'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-emerald-400'
+            }`}
+        >
+          <div
+            className={`h-8 w-8 rounded-xl flex items-center justify-center shrink-0 ${tab === 'analytics'
+                ? 'bg-white/20 text-white'
+                : 'bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400'
+              }`}
+          >
+            <BarChart3 className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider opacity-80">
+              Performa &amp; Piutang Event
+            </div>
+            <div className="text-xs font-extrabold mt-0.5">Analitik ROI, Reguler vs VIP &amp; DP/Lunas</div>
+            <div className="text-[11px] opacity-75 truncate">Pengingat H-1/H-3 WA • 13 Kategori • Burn-Rate Budget</div>
+          </div>
+        </button>
+      </div>
+
       {error && (
         <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300 font-semibold flex items-center gap-2">
           <AlertCircle className="h-4 w-4 shrink-0" />
@@ -357,6 +492,8 @@ export function PromosEventsPage() {
         {tab === 'promos' ? (
           <DiscountRulesTab
             discountRules={discountRules}
+            products={productPickerOptions}
+            outlets={outletPickerOptions}
             onSaved={() => void refetchPromos()}
             onFeedback={handleFeedback}
           />
@@ -366,6 +503,8 @@ export function PromosEventsPage() {
             promoPrograms={promoPrograms}
             promoTypes={promoTypes}
             ongoingEvents={ongoingEvents}
+            products={productPickerOptions}
+            outlets={outletPickerOptions}
             onSwitchTab={handleTabChange}
             onSaved={() => {
               void refetchPrograms();
@@ -383,6 +522,19 @@ export function PromosEventsPage() {
             }}
             onFeedback={handleFeedback}
           />
+        ) : tab === 'vouchers' ? (
+          <PromoVouchersTab
+            events={eventsList}
+            onFeedback={handleFeedback}
+          />
+        ) : tab === 'simulator' ? (
+          <PromoRepricingSimulator
+            products={productPickerOptions}
+            outlets={outletPickerOptions}
+            events={eventsList}
+          />
+        ) : tab === 'analytics' ? (
+          <PromoEventAnalyticsTab onFeedback={handleFeedback} />
         ) : (
           <MasterEventsTab
             eventsList={eventsList}

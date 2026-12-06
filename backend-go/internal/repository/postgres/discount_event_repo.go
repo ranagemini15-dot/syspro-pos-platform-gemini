@@ -61,6 +61,13 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 			dr.discount_code,
 			dr.usage_limit,
 			COALESCE(dr.used_count, 0),
+			dr.max_total_redemptions,
+			COALESCE(dr.used_redemptions, 0),
+			dr.max_per_customer,
+			dr.max_budget_amount::float8,
+			COALESCE(dr.used_budget_amount, 0)::float8,
+			dr.min_margin_pct::float8,
+			COALESCE(dr.outlet_codes, '[]'::jsonb)::text,
 			COALESCE(dr.customer_group, 'all'),
 			COALESCE(dr.discount_day, 'all'),
 			COALESCE(dr.is_stackable, true),
@@ -91,13 +98,16 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 	rules := make([]domain.DiscountRule, 0)
 	for rows.Next() {
 		var dr domain.DiscountRule
-		var excludedText string
+		var excludedText, outletCodesText string
 		if err := rows.Scan(
 			&dr.DiscountID, &dr.DiscountName, &dr.DiscountType, &dr.PromotionID,
 			&dr.DiscountValue, &dr.SecondaryDiscountValue, &dr.MaxDiscountAmount, &dr.MinPurchaseAmount,
 			&dr.MinQuantity, &dr.MaxQuantity, &dr.AppliesTo, &dr.TargetID,
 			&dr.IsEmployeeOnly, &dr.IsFirstPurchase, &dr.DiscountCode,
-			&dr.UsageLimit, &dr.UsedCount, &dr.CustomerGroup,
+			&dr.UsageLimit, &dr.UsedCount,
+			&dr.MaxTotalRedemptions, &dr.UsedRedemptions, &dr.MaxPerCustomer,
+			&dr.MaxBudgetAmount, &dr.UsedBudgetAmount, &dr.MinMarginPct, &outletCodesText,
+			&dr.CustomerGroup,
 			&dr.DiscountDay, &dr.IsStackable, &dr.Priority, &dr.IsActive,
 			&dr.StartDate, &dr.EndDate, &dr.StartTime, &dr.EndTime, &excludedText,
 			&dr.Tier2TriggerType, &dr.Tier2TriggerValue, &dr.Tier2ApplyMode,
@@ -107,6 +117,9 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 		}
 		if strings.TrimSpace(excludedText) != "" {
 			_ = json.Unmarshal([]byte(excludedText), &dr.ExcludedTargets)
+		}
+		if strings.TrimSpace(outletCodesText) != "" {
+			_ = json.Unmarshal([]byte(outletCodesText), &dr.OutletCodes)
 		}
 		rules = append(rules, dr)
 	}
@@ -149,6 +162,12 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 	}
 	excludedJSON, _ := json.Marshal(excluded)
 
+	outletCodes := in.OutletCodes
+	if outletCodes == nil {
+		outletCodes = []string{}
+	}
+	outletCodesJSON, _ := json.Marshal(outletCodes)
+
 	tier2TriggerType := normalizeDiscountTier2Trigger(in.Tier2TriggerType)
 	tier2ApplyMode := normalizeDiscountTier2Mode(in.Tier2ApplyMode)
 	tier2TriggerValue := in.Tier2TriggerValue
@@ -184,6 +203,11 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			    is_first_purchase        = $13,
 			    discount_code            = NULLIF($14, ''),
 			    usage_limit              = $15,
+			    max_total_redemptions    = $35,
+			    max_per_customer         = $36,
+			    max_budget_amount        = $37,
+			    min_margin_pct           = $38,
+			    outlet_codes             = $39::jsonb,
 			    customer_group           = $16,
 			    discount_day             = $17,
 			    is_stackable             = $18,
@@ -240,6 +264,11 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			strings.TrimSpace(in.PublicSummary),
 			strings.TrimSpace(in.PublicBannerURL),
 			truncateString(actor, 50),
+			in.MaxTotalRedemptions,
+			in.MaxPerCustomer,
+			in.MaxBudgetAmount,
+			in.MinMarginPct,
+			string(outletCodesJSON),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("update t_discount_rules: %w", err)
@@ -257,7 +286,8 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 				usage_limit, customer_group, discount_day, is_stackable, priority,
 				discount_start_date, discount_end_date, discount_start_time, discount_end_time,
 				excluded_targets, tier2_trigger_type, tier2_trigger_value, tier2_apply_mode,
-				is_active, is_public_published, show_on_cfd, public_badge, public_summary, public_banner_url, created_by
+				is_active, is_public_published, show_on_cfd, public_badge, public_summary, public_banner_url, created_by,
+				max_total_redemptions, max_per_customer, max_budget_amount, min_margin_pct, outlet_codes
 			)
 			VALUES (
 				$1, $2, $3, $4,
@@ -266,7 +296,8 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 				$14, $15, $16, $17, $18,
 				NULLIF($19, '')::date, NULLIF($20, '')::date, NULLIF($21, '')::time, NULLIF($22, '')::time,
 				$23::jsonb, $24, $25, $26,
-				$27, $28, $29, NULLIF($30, ''), NULLIF($31, ''), NULLIF($32, ''), $33
+				$27, $28, $29, NULLIF($30, ''), NULLIF($31, ''), NULLIF($32, ''), $33,
+				$34, $35, $36, $37, $38::jsonb
 			)
 			RETURNING discount_id
 		`,
@@ -303,6 +334,11 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			strings.TrimSpace(in.PublicSummary),
 			strings.TrimSpace(in.PublicBannerURL),
 			truncateString(actor, 50),
+			in.MaxTotalRedemptions,
+			in.MaxPerCustomer,
+			in.MaxBudgetAmount,
+			in.MinMarginPct,
+			string(outletCodesJSON),
 		).Scan(&id)
 		if err != nil {
 			return nil, fmt.Errorf("insert t_discount_rules: %w", err)
@@ -462,6 +498,10 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 			t_event.package_code,
 			t_event.package_name,
 			COALESCE(t_event.estimated_package_total, 0)::float8,
+			COALESCE(t_event.payment_status, 'UNPAID'),
+			COALESCE(t_event.dp_amount, 0)::float8,
+			COALESCE(t_event.paid_amount, 0)::float8,
+			t_event.payment_notes,
 			t_event.approved_by,
 			t_event.approval_notes,
 			t_event.checked_in_at,
@@ -503,6 +543,7 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 			&ev.VisitorPhone, &ev.VisitorEmail, &ev.VisitorCount,
 			&ev.VehicleType, &ev.VehicleCount, &vehBreakdownRaw,
 			&ev.PackageCode, &ev.PackageName, &ev.EstimatedPackageTotal,
+			&ev.PaymentStatus, &ev.DPAmount, &ev.PaidAmount, &ev.PaymentNotes,
 			&ev.ApprovedBy, &ev.ApprovalNotes, &ev.CheckedInAt,
 			&ev.IsPublicPublished, &ev.ShowOnCFD, &ev.PublicBadge, &ev.PublicSummary, &ev.PublicBannerURL,
 		); err != nil {

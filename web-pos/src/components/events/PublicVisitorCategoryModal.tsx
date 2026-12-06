@@ -24,6 +24,7 @@ interface Props {
 export function PublicVisitorCategoryModal({ category, tenantId, todayWIB, onClose, onBookNow }: Props) {
   const [search, setSearch] = useState('');
   const [timeFilter, setTimeFilter] = useState<'ALL' | 'UPCOMING' | 'PAST'>('ALL');
+  const [tierFilter, setTierFilter] = useState<'ALL' | 'REGULAR' | 'VIP'>('ALL');
 
   const visitsQ = useQuery({
     queryKey: ['public-wq-cat-visits', category.category_id, tenantId ?? 0],
@@ -36,6 +37,9 @@ export function PublicVisitorCategoryModal({ category, tenantId, todayWIB, onClo
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allVisits.filter((v) => {
+      const tier = (v.booking_tier || 'REGULAR').toUpperCase();
+      if (tierFilter === 'VIP' && tier !== 'VIP') return false;
+      if (tierFilter === 'REGULAR' && tier === 'VIP') return false;
       if (timeFilter === 'UPCOMING' && v.visit_date < todayWIB) return false;
       if (timeFilter === 'PAST' && v.visit_date >= todayWIB) return false;
       if (!q) return true;
@@ -45,10 +49,15 @@ export function PublicVisitorCategoryModal({ category, tenantId, todayWIB, onClo
         v.visit_date.includes(q)
       );
     });
-  }, [allVisits, search, timeFilter, todayWIB]);
+  }, [allVisits, search, timeFilter, tierFilter, todayWIB]);
 
   const upcomingCount = useMemo(() => allVisits.filter((v) => v.visit_date >= todayWIB).length, [allVisits, todayWIB]);
   const pastCount = allVisits.length - upcomingCount;
+  const vipCount = useMemo(
+    () => allVisits.filter((v) => (v.booking_tier || 'REGULAR').toUpperCase() === 'VIP').length,
+    [allVisits],
+  );
+  const regularCount = allVisits.length - vipCount;
 
   return (
     <div
@@ -76,6 +85,33 @@ export function PublicVisitorCategoryModal({ category, tenantId, todayWIB, onClo
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Tier Tabs (Semua / Reguler / VIP) */}
+        <div className="px-5 pt-2.5 bg-white border-b border-slate-200 flex items-center gap-1.5 text-xs">
+          {(
+            [
+              { id: 'ALL', label: `Semua (${allVisits.length})`, vip: false },
+              { id: 'REGULAR', label: `Reguler (${regularCount})`, vip: false },
+              { id: 'VIP', label: `VIP (${vipCount})`, vip: true },
+            ] as const
+          ).map((tabItem) => (
+            <button
+              key={tabItem.id}
+              type="button"
+              onClick={() => setTierFilter(tabItem.id)}
+              className={`inline-flex items-center gap-1 px-3.5 py-2 font-extrabold border-b-2 transition -mb-px ${
+                tierFilter === tabItem.id
+                  ? tabItem.vip
+                    ? 'border-amber-500 text-amber-700 bg-amber-50/70 rounded-t-lg'
+                    : 'border-emerald-700 text-emerald-800 bg-emerald-50/60 rounded-t-lg'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {tabItem.vip && <Crown className="w-3.5 h-3.5 text-amber-500" />}
+              {tabItem.label}
+            </button>
+          ))}
         </div>
 
         {/* Filter & Search Bar */}
@@ -147,9 +183,13 @@ export function PublicVisitorCategoryModal({ category, tenantId, todayWIB, onClo
                       >
                         {isUpcoming ? 'Terjadwal' : 'Telah Berkunjung'}
                       </span>
-                      {item.booking_tier === 'VIP' && (
+                      {item.booking_tier === 'VIP' ? (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-extrabold">
                           <Crown className="w-2.5 h-2.5" /> VIP
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-2 py-0.5 text-[10px] font-bold">
+                          Reguler
                         </span>
                       )}
                       {item.visitor_origin_city && (

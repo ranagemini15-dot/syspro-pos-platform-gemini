@@ -371,6 +371,9 @@ func (r *SalesRepository) CreateFinalSale(ctx context.Context, params domain.Sav
 		if len(params.AppliedDiscounts) > 0 {
 			recordDiscountLogsTx(ctx, tx, invoiceNo, params.AppliedDiscounts)
 		}
+		if len(params.AppliedDiscounts) > 0 || strings.TrimSpace(params.PromoCode) != "" {
+			consumeDiscountBudgetsAndVouchersTx(ctx, tx, invoiceNo, params.CashierName, params.PromoCode, params.AppliedDiscounts)
+		}
 
 		custCodeClean := strings.TrimSpace(params.CustKode)
 		if custCodeClean != "" && custCodeClean != "0.00.0000" {
@@ -669,4 +672,58 @@ func incrementOpenCashierSessionTx(ctx context.Context, tx pgx.Tx, cashierUserID
 		_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_sesi_update`)
 	}
 	_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_sesi_update`)
+}
+
+// consumeDiscountBudgetsAndVouchersTx atomically updates t_discount_rules.used_redemptions,
+// used_budget_amount, and redeems any single-use batch voucher in public.t_promo_voucher.
+func consumeDiscountBudgetsAndVouchersTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	invoiceNo string,
+	cashierName string,
+	promoCode string,
+	logs []domain.AppliedDiscountLog,
+) {
+	if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_promo_budget_voucher`); spErr != nil {
+		return
+	}
+	ok := true
+	seenRule := make(map[int64]float64)
+	for _, lg := range logs {
+		if lg.DiscountID != nil && *lg.DiscountID > 0 {
+			seenRule[*lg.DiscountID] += nonNegative(roundCurrency(lg.DiscountAmount))
+		}
+	}
+	for discID, amt := range seenRule {
+		if _, err := tx.Exec(ctx, `
+			UPDATE public.t_discount_rules
+			SET used_redemptions   = COALESCE(used_redemptions, 0) + 1,
+			    used_count         = COALESCE(used_count, 0) + 1,
+			    used_budget_amount = COALESCE(used_budget_amount, 0) + $2,
+			    updated_at         = NOW()
+			WHERE discount_id = $1
+		`, discID, amt); err != nil {
+			ok = false
+			break
+		}
+	}
+	if ok && strings.TrimSpace(promoCode) != "" {
+		if _, err := tx.Exec(ctx, `
+			UPDATE public.t_promo_voucher
+			SET used_count       = COALESCE(used_count, 0) + 1,
+			    status           = CASE WHEN COALESCE(used_count, 0) + 1 >= COALESCE(max_uses, 1) THEN 'REDEEMED' ELSE status END,
+			    redeemed_at      = NOW(),
+			    redeemed_by      = $2,
+			    redeemed_invoice = $3,
+			    updated_at       = NOW()
+			WHERE UPPER(BTRIM(voucher_code)) = UPPER(BTRIM($1))
+			  AND status = 'ACTIVE'
+		`, promoCode, truncateString(cashierName, 60), truncateString(invoiceNo, 60)); err != nil {
+			ok = false
+		}
+	}
+	if !ok {
+		_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_promo_budget_voucher`)
+	}
+	_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_promo_budget_voucher`)
 }

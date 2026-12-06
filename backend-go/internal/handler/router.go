@@ -275,6 +275,13 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/promos", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListDiscountRules)
 					bo.POST("/promos", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateDiscountRule)
 					bo.PATCH("/promos/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.ToggleDiscountRule)
+					if deps.POSHandler != nil {
+						bo.POST("/promos/simulate", middleware.RequireBackofficeAccess(), deps.POSHandler.SimulatePromoCart)
+					}
+					bo.GET("/promos/analytics", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetPromoEventAnalytics)
+					bo.GET("/promos/vouchers", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPromoVouchers)
+					bo.POST("/promos/vouchers/batch", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.GeneratePromoVoucherBatch)
+					bo.PATCH("/promos/vouchers/:id/revoke", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.RevokePromoVoucher)
 
 					bo.GET("/promotion-programs", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPromotionPrograms)
 					bo.POST("/promotion-programs", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.UpsertPromotionProgram)
@@ -283,6 +290,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/events", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListEvents)
 					bo.POST("/events", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.CreateEvent)
 					bo.PATCH("/events/:id/status", middleware.RequirePermission("can_give_discount"), deps.BackofficeHandler.SetEventStatus)
+					bo.PATCH("/events/:id/payment", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.UpdateEventPaymentStatus)
 
 					// Kalender Event SPV Acara / Event (Wisata Quran, Kunjungan, Bazaar) & Persetujuan PIC/SPV + WA + CMS LP + Kalender Promosi
 					bo.GET("/event-calendar", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListEventCalendar)

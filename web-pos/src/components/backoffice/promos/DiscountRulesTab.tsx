@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Clock, Globe2, Layers, Monitor, Plus } from 'lucide-react';
+import { Clock, Copy, Globe2, Layers, Monitor, Plus, ShieldCheck } from 'lucide-react';
 import {
     backofficeApi,
     type DiscountRuleItem,
@@ -17,9 +17,19 @@ import {
 import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import { dateOnly, formatRuleValue, timeHHMM } from './promoHelpers';
 import { OmnichannelPublishBox } from './OmnichannelPublishBox';
+import {
+    CategoryPicker,
+    OutletScopePicker,
+    ProductCodePicker,
+    StackingConflictInspector,
+    type SimpleOutletOption,
+    type SimpleProductOption,
+} from './PromoTargetPickers';
 
 interface DiscountRulesTabProps {
     discountRules: DiscountRuleItem[];
+    products?: SimpleProductOption[];
+    outlets?: SimpleOutletOption[];
     onSaved: () => void;
     onFeedback: (err: string | null, ok: string | null) => void;
 }
@@ -45,6 +55,11 @@ const INITIAL_RULE_FORM = {
     is_stackable: true,
     priority: '1',
     discount_code: '',
+    max_total_redemptions: '',
+    max_per_customer: '',
+    max_budget_amount: '',
+    min_margin_pct: '',
+    outlet_codes: [] as string[],
     discount_start_date: '',
     discount_end_date: '',
     discount_start_time: '',
@@ -108,8 +123,22 @@ function formatTier2Badge(r: DiscountRuleItem): string | null {
     }
 }
 
-export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: DiscountRulesTabProps) {
+export function DiscountRulesTab({
+    discountRules,
+    products = [],
+    outlets = [],
+    onSaved,
+    onFeedback,
+}: DiscountRulesTabProps) {
     const [ruleForm, setRuleForm] = useState(INITIAL_RULE_FORM);
+
+    const productCategories = useMemo(() => {
+        const s = new Set<string>();
+        for (const p of products) {
+            if (p.category?.trim()) s.add(p.category.trim());
+        }
+        return Array.from(s).sort((a, b) => a.localeCompare(b));
+    }, [products]);
 
     const isBogo = ruleForm.discount_type === 'buy_x_get_y';
     const tier1Num = Number(ruleForm.discount_value) || 0;
@@ -242,6 +271,11 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
                 is_employee_only: ruleForm.is_employee_only || ruleForm.customer_group === 'employee',
                 is_first_purchase: ruleForm.is_first_purchase,
                 discount_code: ruleForm.discount_code.trim(),
+                max_total_redemptions: Number(ruleForm.max_total_redemptions) > 0 ? Math.floor(Number(ruleForm.max_total_redemptions)) : null,
+                max_per_customer: Number(ruleForm.max_per_customer) > 0 ? Math.floor(Number(ruleForm.max_per_customer)) : null,
+                max_budget_amount: Number(ruleForm.max_budget_amount) > 0 ? Number(ruleForm.max_budget_amount) : null,
+                min_margin_pct: ruleForm.min_margin_pct.trim() !== '' && Number(ruleForm.min_margin_pct) >= 0 ? Number(ruleForm.min_margin_pct) : null,
+                outlet_codes: ruleForm.outlet_codes,
                 customer_group: ruleForm.customer_group,
                 is_stackable: ruleForm.is_stackable,
                 priority: Math.max(1, Number(ruleForm.priority) || (ruleForm.applies_to === 'invoice' ? 2 : 1)),
@@ -308,6 +342,11 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
             is_stackable: r.is_stackable !== false,
             priority: String(r.priority ?? (r.applies_to === 'invoice' ? 2 : 1)),
             discount_code: r.discount_code ?? '',
+            max_total_redemptions: r.max_total_redemptions && r.max_total_redemptions > 0 ? String(r.max_total_redemptions) : '',
+            max_per_customer: r.max_per_customer && r.max_per_customer > 0 ? String(r.max_per_customer) : '',
+            max_budget_amount: r.max_budget_amount && r.max_budget_amount > 0 ? String(r.max_budget_amount) : '',
+            min_margin_pct: r.min_margin_pct != null && r.min_margin_pct > 0 ? String(r.min_margin_pct) : '',
+            outlet_codes: r.outlet_codes ?? [],
             discount_start_date: dateOnly(r.discount_start_date),
             discount_end_date: dateOnly(r.discount_end_date),
             discount_start_time: timeHHMM(r.discount_start_time),
@@ -475,6 +514,23 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
                                 className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
                             >
                                 Edit
+                            </button>
+                            <button
+                                type="button"
+                                title="Duplikat aturan diskon ini sebagai aturan baru"
+                                onClick={() => {
+                                    handleEditRule(r);
+                                    setRuleForm((prev) => ({
+                                        ...prev,
+                                        discount_id: 0,
+                                        discount_name: `${r.discount_name} (Salinan)`,
+                                        discount_code: '',
+                                    }));
+                                    onFeedback(null, `Menyalin "${r.discount_name}" — ubah sesuai kebutuhan lalu klik Simpan.`);
+                                }}
+                                className="inline-flex items-center gap-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-2 py-1 text-[10px] font-bold hover:bg-indigo-100"
+                            >
+                                <Copy className="h-2.5 w-2.5" /> Duplikat
                             </button>
                             <button
                                 type="button"
@@ -803,19 +859,23 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
                     </div>
                 </div>
 
-                {(ruleForm.applies_to === 'product' || ruleForm.applies_to === 'category') && (
-                    <div>
-                        <label className="font-semibold text-slate-600 dark:text-slate-300">
-                            {ruleForm.applies_to === 'product' ? 'Kode Produk Target' : 'Nama Kategori Target'}
-                        </label>
-                        <input
-                            list={ruleForm.applies_to === 'product' ? 'bo-promo-products-list' : undefined}
-                            value={ruleForm.target_id}
-                            onChange={(e) => setRuleForm({ ...ruleForm, target_id: e.target.value })}
-                            placeholder={ruleForm.applies_to === 'product' ? 'Pilih kode produk...' : 'Contoh: Al-Quran'}
-                            className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
-                        />
-                    </div>
+                {ruleForm.applies_to === 'product' && (
+                    <ProductCodePicker
+                        label="Produk Target (Cari & Pilih)"
+                        products={products}
+                        selectedCodes={ruleForm.target_id ? [ruleForm.target_id] : []}
+                        onChange={(next) => setRuleForm({ ...ruleForm, target_id: next[0] ?? '' })}
+                        single
+                    />
+                )}
+                {ruleForm.applies_to === 'category' && (
+                    <CategoryPicker
+                        label="Kategori Produk Target"
+                        categories={productCategories}
+                        selected={ruleForm.target_id ? [ruleForm.target_id] : []}
+                        onChange={(next) => setRuleForm({ ...ruleForm, target_id: next[0] ?? '' })}
+                        single
+                    />
                 )}
 
                 <div className="grid grid-cols-3 gap-2">
@@ -841,18 +901,89 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
                     </div>
                 </div>
 
-                <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-300">
-                        Pengecualian / Exclusion (Kode Produk atau Kategori margin tipis, pisah koma)
-                    </label>
-                    <input
-                        list="bo-promo-products-list"
-                        value={ruleForm.excluded_targets_csv}
-                        onChange={(e) => setRuleForm({ ...ruleForm, excluded_targets_csv: e.target.value })}
-                        placeholder="Opsional, mis: BRG-0099, Buku Paket"
-                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
-                    />
+                {/* Kuota Penukaran, Anggaran Subsidi & Proteksi Margin HPP */}
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/40 dark:bg-emerald-950/20 p-3 space-y-2">
+                    <div className="font-bold text-[11px] text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                        Proteksi Margin HPP &amp; Batas Kuota / Anggaran (Opsional)
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                        <div>
+                            <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                Kuota Maks. Nota
+                            </label>
+                            <input
+                                type="number"
+                                min="0"
+                                value={ruleForm.max_total_redemptions}
+                                onChange={(e) => setRuleForm({ ...ruleForm, max_total_redemptions: e.target.value })}
+                                placeholder="Tanpa batas"
+                                className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-right font-bold"
+                            />
+                        </div>
+                        <div>
+                            <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                Batas Subsidi (Rp)
+                            </label>
+                            <input
+                                type="number"
+                                min="0"
+                                step="10000"
+                                value={ruleForm.max_budget_amount}
+                                onChange={(e) => setRuleForm({ ...ruleForm, max_budget_amount: e.target.value })}
+                                placeholder="Tanpa batas"
+                                className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-right font-bold"
+                            />
+                        </div>
+                        <div>
+                            <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                Min. Margin HPP (%)
+                            </label>
+                            <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="0.5"
+                                value={ruleForm.min_margin_pct}
+                                onChange={(e) => setRuleForm({ ...ruleForm, min_margin_pct: e.target.value })}
+                                placeholder="Mis. 10%"
+                                className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 text-right font-bold"
+                            />
+                        </div>
+                    </div>
                 </div>
+
+                {/* Multi-Outlet Scope Picker */}
+                <OutletScopePicker
+                    outlets={outlets}
+                    selectedCodes={ruleForm.outlet_codes}
+                    onChange={(next) => setRuleForm({ ...ruleForm, outlet_codes: next })}
+                />
+
+                {/* Searchable Exclusions Picker */}
+                <ProductCodePicker
+                    label="Pengecualian / Exclusion Produk (margin tipis, tidak kena diskon ini)"
+                    products={products}
+                    selectedCodes={ruleForm.excluded_targets_csv
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean)}
+                    onChange={(next) => setRuleForm({ ...ruleForm, excluded_targets_csv: next.join(', ') })}
+                    placeholder="Cari produk untuk dikecualikan..."
+                />
+
+                {/* Live Stacking Conflict Inspector */}
+                <StackingConflictInspector
+                    currentId={ruleForm.discount_id}
+                    discountType={ruleForm.discount_type}
+                    discountValue={tier1Num}
+                    appliesTo={ruleForm.applies_to}
+                    targetId={ruleForm.target_id}
+                    customerGroup={ruleForm.customer_group}
+                    isStackable={ruleForm.is_stackable}
+                    isActive={ruleForm.is_active}
+                    existingRules={discountRules}
+                />
 
                 {/* Jadwal Opsional untuk Diskon Mandiri */}
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">

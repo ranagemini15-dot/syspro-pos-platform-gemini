@@ -118,6 +118,7 @@ export function EventCalendarPage() {
   const [month, setMonth] = useState(currentMonthWIB);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [tierFilter, setTierFilter] = useState<'ALL' | 'REGULAR' | 'VIP'>('ALL');
   const [showPromoLayer, setShowPromoLayer] = useState(true);
   const [showBlackoutLayer, setShowBlackoutLayer] = useState(true);
   const [selectedEvent, setSelectedEvent] = useState<EventCalendarItem | null>(null);
@@ -306,17 +307,52 @@ export function EventCalendarPage() {
 
   const summaryCounts = useMemo(() => {
     let wq = 0;
+    let wqRegular = 0;
+    let wqVip = 0;
     let kunj = 0;
     let bazaar = 0;
     let locked = 0;
     for (const e of events) {
-      if (e.event_category === 'WISATA_QURAN') wq++;
-      else if (e.event_category === 'BAZAAR' || e.event_category === 'PAMERAN') bazaar++;
-      else if (e.event_category === 'KUNJUNGAN') kunj++;
+      if (e.event_category === 'WISATA_QURAN') {
+        wq++;
+        if ((e.booking_tier || 'REGULAR').toUpperCase() === 'VIP') wqVip++;
+        else wqRegular++;
+      } else if (e.event_category === 'BAZAAR' || e.event_category === 'PAMERAN') bazaar++;
+      else if (e.event_category === 'KUNJUNGAN') {
+        kunj++;
+        if ((e.booking_tier || 'REGULAR').toUpperCase() === 'VIP') wqVip++;
+        else wqRegular++;
+      }
       if (e.approval_status === 'APPROVED' && e.is_active) locked++;
     }
-    return { wq, kunj, bazaar, locked };
+    return { wq, wqRegular, wqVip, kunj, bazaar, locked };
   }, [events]);
+
+  const filteredCalendarEvents = useMemo(() => {
+    if (tierFilter === 'ALL') return events;
+    return events.filter((ev) => {
+      const t = (ev.booking_tier || 'REGULAR').toUpperCase();
+      return tierFilter === 'VIP' ? t === 'VIP' : t !== 'VIP';
+    });
+  }, [events, tierFilter]);
+
+  const pendingTierCounts = useMemo(() => {
+    let reg = 0;
+    let vip = 0;
+    for (const ev of pendingItems) {
+      if ((ev.booking_tier || 'REGULAR').toUpperCase() === 'VIP') vip++;
+      else reg++;
+    }
+    return { all: pendingItems.length, reg, vip };
+  }, [pendingItems]);
+
+  const filteredPendingItems = useMemo(() => {
+    if (tierFilter === 'ALL') return pendingItems;
+    return pendingItems.filter((ev) => {
+      const t = (ev.booking_tier || 'REGULAR').toUpperCase();
+      return tierFilter === 'VIP' ? t === 'VIP' : t !== 'VIP';
+    });
+  }, [pendingItems, tierFilter]);
 
   const publicLPUrl =
     typeof window !== 'undefined' ? `${window.location.origin}/wisata-quran` : '/wisata-quran';
@@ -669,7 +705,12 @@ export function EventCalendarPage() {
         </button>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
           <div className="font-bold text-slate-500">Wisata Quran ({formatMonthLabel(month)})</div>
-          <div className="text-2xl font-black text-emerald-600 mt-1 tabular-nums">{summaryCounts.wq}</div>
+          <div className="text-2xl font-black text-emerald-600 mt-1 tabular-nums flex items-baseline gap-2">
+            <span>{summaryCounts.wq}</span>
+            <span className="text-[11px] font-bold text-slate-500">
+              Reguler {summaryCounts.wqRegular} · <span className="text-amber-600">VIP {summaryCounts.wqVip}</span>
+            </span>
+          </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
           <div className="font-bold text-slate-500">Kunjungan / Bazaar</div>
@@ -814,9 +855,52 @@ export function EventCalendarPage() {
       {/* TAB 1: Monthly Unified Event & Promo Calendar */}
       {tab === 'calendar' && (
         <div className="space-y-4">
+          {/* Tab Sub-Filter Layanan: Semua / Reguler / VIP */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-1.5 text-xs">
+            <div className="inline-flex items-center gap-1 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setTierFilter('ALL')}
+                className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                  tierFilter === 'ALL'
+                    ? 'bg-slate-900 dark:bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                }`}
+              >
+                Semua Layanan ({events.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTierFilter('REGULAR')}
+                className={`px-3 py-1.5 rounded-lg font-extrabold transition ${
+                  tierFilter === 'REGULAR'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                }`}
+              >
+                Reguler ({events.filter((e) => (e.booking_tier || 'REGULAR').toUpperCase() !== 'VIP').length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTierFilter('VIP')}
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-extrabold transition ${
+                  tierFilter === 'VIP'
+                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                    : 'text-amber-700 dark:text-amber-300 hover:bg-white dark:hover:bg-slate-800'
+                }`}
+              >
+                <Crown className="h-3.5 w-3.5" /> VIP (
+                {events.filter((e) => (e.booking_tier || 'REGULAR').toUpperCase() === 'VIP').length})
+              </button>
+            </div>
+            <span className="text-[11px] text-slate-500 px-2">
+              Menampilkan {filteredCalendarEvents.length} jadwal pada bulan {formatMonthLabel(month)}
+            </span>
+          </div>
+
           <EventCalendarGrid
             month={month}
-            events={events}
+            events={filteredCalendarEvents}
             promos={promoCalItems}
             showPromos={showPromoLayer}
             blackouts={monthBlackouts}
@@ -883,9 +967,46 @@ export function EventCalendarPage() {
       {/* TAB 2: PIC & SPV Approval Queue */}
       {tab === 'approvals' && (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-x-auto">
-          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div className="font-extrabold text-sm text-slate-900 dark:text-white">
-              Antrean Pengajuan Jadwal (Status: Sedang Dikonfirmasi)
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="font-extrabold text-sm text-slate-900 dark:text-white">
+                Antrean Pengajuan Jadwal (Status: Sedang Dikonfirmasi)
+              </div>
+              <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setTierFilter('ALL')}
+                  className={`px-2.5 py-1 rounded-md font-bold transition ${
+                    tierFilter === 'ALL'
+                      ? 'bg-slate-900 dark:bg-indigo-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Semua ({pendingTierCounts.all})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTierFilter('REGULAR')}
+                  className={`px-2.5 py-1 rounded-md font-bold transition ${
+                    tierFilter === 'REGULAR'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Reguler ({pendingTierCounts.reg})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTierFilter('VIP')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-bold transition ${
+                    tierFilter === 'VIP'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  <Crown className="h-3 w-3" /> VIP ({pendingTierCounts.vip})
+                </button>
+              </div>
             </div>
             <button
               type="button"
@@ -907,15 +1028,17 @@ export function EventCalendarPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {pendingItems.length === 0 ? (
+              {filteredPendingItems.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
                     <CheckCircle2 className="h-6 w-6 mx-auto mb-1 text-emerald-500" />
-                    Semua pengajuan jadwal Wisata Quran sudah dikonfirmasi!
+                    {tierFilter === 'ALL'
+                      ? 'Semua pengajuan jadwal Wisata Quran sudah dikonfirmasi!'
+                      : `Tidak ada antrean pengajuan bertipe ${tierFilter === 'VIP' ? 'VIP' : 'Reguler'}.`}
                   </td>
                 </tr>
               ) : (
-                pendingItems.map((ev) => (
+                filteredPendingItems.map((ev) => (
                   <tr key={ev.event_id} className="hover:bg-amber-50/40 dark:hover:bg-amber-950/20">
                     <td className="px-4 py-3">
                       <div className="font-mono font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">

@@ -59,6 +59,7 @@ type SaveSaleParams struct {
 	KodeCabang       string
 	KodeSalesType    *int
 	EventCode        string
+	PromoCode        string
 	PromoCodeID      *int64
 	PicEventID       *int64
 	CustKode         string

@@ -1,6 +1,6 @@
 import type { DiscountRuleItem, EventItem } from '../../../lib/backofficeApi';
 
-export type TabKey = 'promos' | 'programs' | 'events' | 'pics';
+export type TabKey = 'promos' | 'programs' | 'events' | 'pics' | 'vouchers' | 'simulator' | 'analytics';
 
 export interface ExtendedPICOption {
     sales_id: number;

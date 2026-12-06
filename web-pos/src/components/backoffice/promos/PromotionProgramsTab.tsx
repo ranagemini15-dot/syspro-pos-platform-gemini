@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Award, Clock, Gift, Globe2, Layers, Monitor } from 'lucide-react';
+import { Award, Clock, Copy, Gift, Globe2, Layers, Monitor } from 'lucide-react';
 import {
     backofficeApi,
     type DiscountRuleItem,
@@ -17,6 +17,12 @@ import {
 } from '../../common/EditModeBanner';
 import { OmnichannelPublishBox } from './OmnichannelPublishBox';
 import {
+    OutletScopePicker,
+    ProductCodePicker,
+    type SimpleOutletOption,
+    type SimpleProductOption,
+} from './PromoTargetPickers';
+import {
     ALL_DAYS,
     ALL_DAY_CODES,
     dateOnly,
@@ -31,6 +37,8 @@ interface PromotionProgramsTabProps {
     promoPrograms: PromotionProgramRow[];
     promoTypes: PromotionTypeOption[];
     ongoingEvents: EventItem[];
+    products?: SimpleProductOption[];
+    outlets?: SimpleOutletOption[];
     onSwitchTab: (tab: TabKey) => void;
     onSaved: () => void;
     onFeedback: (err: string | null, ok: string | null) => void;
@@ -61,7 +69,7 @@ const createInitialProgramForm = () => ({
     customer_target_mode: 'ALL' as 'ALL' | 'MEMBER' | 'CUSTOM',
     custom_customers_csv: '',
     event_code: '',
-    location_code: '',
+    location_codes: [] as string[],
     is_public_published: false,
     show_on_cfd: false,
     public_badge: '',
@@ -75,6 +83,8 @@ export function PromotionProgramsTab({
     promoPrograms,
     promoTypes,
     ongoingEvents,
+    products = [],
+    outlets = [],
     onSwitchTab,
     onSaved,
     onFeedback,
@@ -122,7 +132,7 @@ export function PromotionProgramsTab({
             }
 
             const eventCodes = programForm.event_code.trim() ? [programForm.event_code.trim()] : [];
-            const locationCodes = programForm.location_code.trim() ? [programForm.location_code.trim()] : [];
+            const locationCodes = programForm.location_codes;
 
             const supportsRuleLink = programForm.benefit_type === 'discount' || programForm.benefit_type === 'bogo';
             const parsedDiscountId =
@@ -211,7 +221,7 @@ export function PromotionProgramsTab({
             customer_target_mode: hasMember ? 'MEMBER' : isCustom ? 'CUSTOM' : 'ALL',
             custom_customers_csv: isCustom ? row.customer_targets.join(', ') : '',
             event_code: row.event_codes[0] ?? '',
-            location_code: row.location_codes[0] ?? '',
+            location_codes: row.location_codes ?? [],
             is_public_published: Boolean(row.is_public_published),
             show_on_cfd: Boolean(row.show_on_cfd),
             public_badge: row.public_badge ?? '',
@@ -386,37 +396,39 @@ export function PromotionProgramsTab({
                     </div>
                 )}
 
-                {/* Pengaitan Produk A & Produk B */}
-                <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/20 p-3 space-y-2">
+                {/* Pengaitan Produk A & Produk B (Searchable Picker) */}
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/50 dark:bg-amber-950/20 p-3 space-y-2.5">
                     <div className="font-bold text-amber-800 dark:text-amber-300">
                         Pengaitan Produk (<span className="font-mono">t_promotion_products</span> &amp;{' '}
                         <span className="font-mono">bogo_product_id</span>)
                     </div>
-                    <div>
-                        <label className="font-semibold text-slate-700 dark:text-slate-300">
-                            Produk Pemicu / Target A (pisah koma, kosong = ikut target rule / semua produk)
-                        </label>
-                        <input
-                            list="bo-promo-products-list"
-                            value={programForm.trigger_products_csv}
-                            onChange={(e) => setProgramForm({ ...programForm, trigger_products_csv: e.target.value })}
-                            placeholder="Pilih / ketik kode produk A..."
-                            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 font-mono"
-                        />
-                    </div>
-                    <div>
-                        <label className="font-semibold text-slate-700 dark:text-slate-300">
-                            Produk Pendamping / Hadiah B (Opsional — untuk BOGO atau Cross-Sell A → B)
-                        </label>
-                        <input
-                            list="bo-promo-products-list"
-                            value={programForm.bogo_product_id}
-                            onChange={(e) => setProgramForm({ ...programForm, bogo_product_id: e.target.value })}
-                            placeholder="Kosongkan jika diskon langsung pada Produk A"
-                            className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 font-mono"
-                        />
-                    </div>
+                    <ProductCodePicker
+                        label="Produk Pemicu / Target A (kosong = ikut rule / semua produk)"
+                        products={products}
+                        selectedCodes={programForm.trigger_products_csv
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean)}
+                        onChange={(next) => setProgramForm({ ...programForm, trigger_products_csv: next.join(', ') })}
+                        placeholder="Cari & pilih satu atau banyak Produk A..."
+                    />
+                    <ProductCodePicker
+                        label="Produk Pendamping / Hadiah B (Opsional — untuk BOGO atau Cross-Sell A → B)"
+                        products={products}
+                        selectedCodes={programForm.bogo_product_id ? [programForm.bogo_product_id] : []}
+                        onChange={(next) => setProgramForm({ ...programForm, bogo_product_id: next[0] ?? '' })}
+                        single
+                        placeholder="Cari & pilih 1 Produk Hadiah B..."
+                    />
                 </div>
+
+                {/* Cakupan Multi-Outlet */}
+                <OutletScopePicker
+                    outlets={outlets}
+                    selectedCodes={programForm.location_codes}
+                    onChange={(next) => setProgramForm({ ...programForm, location_codes: next })}
+                    label="Cakupan Outlet / Pameran Promo (kosong = Semua Outlet)"
+                />
 
                 {/* Jadwal Promo: Evergreen, Active Days & Jam Flash Sale */}
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5">
@@ -770,6 +782,22 @@ export function PromotionProgramsTab({
                                             }`}
                                         >
                                             {isEditingRow ? 'Sedang Diedit' : 'Edit'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            title="Duplikat program promo ini"
+                                            onClick={() => {
+                                                handleEditProgram(row);
+                                                setProgramForm((prev) => ({
+                                                    ...prev,
+                                                    promotion_id: 0,
+                                                    promotion_name: `${row.promotion_name} (Salinan)`,
+                                                }));
+                                                onFeedback(null, `Menyalin promo "${row.promotion_name}" — sesuaikan jadwal lalu klik Simpan.`);
+                                            }}
+                                            className="inline-flex items-center gap-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-2 py-1 text-[11px] font-bold hover:bg-indigo-100"
+                                        >
+                                            <Copy className="h-3 w-3" /> Duplikat
                                         </button>
                                         <button
                                             type="button"

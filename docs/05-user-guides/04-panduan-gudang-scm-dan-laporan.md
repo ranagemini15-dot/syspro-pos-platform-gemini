@@ -1,29 +1,30 @@
-# 04. Panduan Gudang, SCM Hub & Laporan Analitik
+# 04. Panduan Gudang, SCM Hub, Settlement & Laporan Keuangan
 
-Panduan untuk tim Gudang, Purchasing, dan Finance dalam mengendalikan arus barang serta membaca laporan kinerja.
+Panduan lengkap untuk **Staf Gudang (`role_id = 4`)**, **Manajer Toko (`5`)**, dan **Akuntan / Finance (`role_id = 6`)** dalam mengelola arus persediaan, konsinyasi/settlement supplier, dan laporan keuangan.
 
 ## 1. Manajemen Gudang & Rak (`/backoffice/warehouses`)
-* Daftarkan gudang pusat, gudang cabang, maupun stok lokasi pameran.
-* Atur status **Gudang Aktif**, kebijakan stok negatif (`allow_negative_stock`), serta struktur lokasi rak penyimpanan.
+Struktur gudang pusat, gudang cabang, lokasi pameran, dan rak penyimpanan dikelola oleh Admin di `/backoffice/warehouses`, lalu digunakan oleh Staf Gudang sebagai lokasi stok di seluruh transaksi persediaan.
 
-## 2. Supply Chain Hub (`/backoffice/scm`)
-Modul rantai pasok terpadu dalam 5 tab kerja:
-1. **Permintaan Stok (Inventory Request):** Pengajuan permintaan barang dari outlet/cabang ke gudang pusat.
-2. **Purchase Order (PO):** Pembuatan pesanan pembelian resmi ke supplier.
-3. **Penerimaan Barang (GRN):** Pencatatan barang datang dari PO beserta pembaruan stok otomatis.
+## 2. Supply Chain Hub (`/backoffice/scm`) — 6 Alur Kerja Terpadu
+1. **Permintaan Stok (Inventory Request):** Pengajuan kebutuhan barang dari outlet ke gudang pusat.
+2. **Purchase Order (PO):** Penerbitan PO resmi ke pemasok (otomatis terhubung ke **Portal Supplier B2B** untuk konfirmasi PO).
+3. **Penerimaan Barang (GRN):** Pencatatan barang datang berdasarkan PO atau **scan QR ASN** dari supplier beserta pencatatan selisih qty (*discrepancy*) dan penambahan stok otomatis.
 4. **Transfer Antar Gudang:** Mutasi pengiriman dan penerimaan stok antar-gudang/outlet.
-5. **Stok & Penjualan Supplier:** Pemantauan pergerakan barang per pemasok untuk kebutuhan konsinyasi dan restock.
+5. **Stok & Penjualan Supplier (`SCMSupplierStockSalesTab`):** Pemantauan omzet bersih, HPP, dan sisa stok real-time per pemasok.
+6. **Closing & Pembayaran Supplier / Settlement (`SCMSupplierSettlementTab`):**
+   * Pilih supplier, periode tanggal, dan **basis perhitungan tagihan** (HPP/pokok vs nilai jual bersih).
+   * Saat klik **Closing**, setiap baris penjualan di **`t_penjualan_detail.supplier_settlement_id`** dikunci permanen agar tidak pernah terbayar ganda.
+   * Pantau siklus status: **`CLOSED`** (menunggu konfirmasi supplier) → **`SUPPLIER_CONFIRMED`** (disetujui mitra di Portal B2B) → **`PAID`** (lunas dibayar) atau **`VOIDED`** (dibatalkan).
+   * Cetak dokumen resmi **Bukti Closing Settlement** melalui Print Studio (menggunakan template dari Desainer Dokumen).
 
-## 3. Operasional Persediaan Harian
-* **Pembelian Stok Masuk (`/backoffice/transaksi/pembelian`):** Input faktur pembelian langsung ke stok cabang.
-* **Retur Penjualan (`/backoffice/transaksi/retur`):** Proses pengembalian barang pelanggan dan penyesuaian stok.
-* **Stok Opname (`/backoffice/transaksi/stok-opname`):** Hitung fisik berkala dan penyesuaian selisih stok tercatat di kartu stok.
+## 3. Transaksi Persediaan Harian
+* **Pembelian Stok Masuk (`/backoffice/transaksi/pembelian`):** Input faktur pembelian langsung.
+* **Retur Penjualan (`/backoffice/transaksi/retur`):** Pengembalian barang pelanggan dan penyesuaian stok.
+* **Stok Opname (`/backoffice/transaksi/stok-opname`):** Hitung fisik berkala dan penyesuaian selisih kartu stok.
 
-## 4. Laporan & Analitik Bisnis
-* **Dashboard Analitik (`/backoffice`):** KPI omzet harian/bulanan, tren penjualan, produk terlaris, dan peringatan cepat.
-* **Laporan Penjualan & Profit (`/backoffice/reports`):**
-  * Tab **Penjualan & Profit** lengkap dengan *drilldown* 2-level (Rekap → Daftar Faktur → Rincian Item) dan ekspor Excel/PDF.
-  * Tab **Rekap Deduksi HRD** untuk pemotongan gaji bulanan karyawan per periode payroll.
-  * Tab **Komisi PIC Event** dan **Deteksi Fraud**.
-* **Laporan Penjualan Supplier (`/backoffice/reports/supplier-sales`):** Rekap penjualan per supplier lengkap dengan detail item terjual.
-* **Posisi & Riwayat Mutasi Stok (`/backoffice/reports/stok` & `/backoffice/reports/history-stok`):** Audit setiap perubahan stok (penjualan, void, retur, pembelian, transfer, opname).
+## 4. Laporan & Analitik Keuangan (`/backoffice/reports`)
+* **Penjualan & Profit (`sales`):** KPI omzet, HPP, margin laba kotor, rincian metode bayar, tren harian, dan **Drilldown 2-Level** (Rekap → Daftar Faktur → Rincian Item + ekspor Excel/PDF).
+* **Rekap Deduksi HRD (`deduksi`):** Daftar potongan gaji karyawan per periode payroll untuk Finance/HRD.
+* **Komisi PIC Event (`commissions`) & Deteksi Fraud (`fraud`):** Akuntan berhak meninjau dan menandai *settlement* komisi PIC.
+* **Laporan Penjualan Supplier (`/backoffice/reports/supplier-sales`):** Rekap penjualan, diskon, omzet bersih, dan total HPP per pemasok.
+* **Posisi & Riwayat Mutasi Stok (`/backoffice/reports/stok` & `/history-stok`):** Audit setiap mutasi keluar/masuk barang.

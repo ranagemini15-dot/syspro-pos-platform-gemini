@@ -1,14 +1,15 @@
-# Panduan Pengguna (User Guides) — SYSPro Point of Sales
+# Panduan Pengguna Final (User Guides) — SYSPro Point of Sales
 
-Dokumentasi operasional resmi **SYSPro Point of Sales** yang disusun berdasarkan peran pengguna dan selaras langsung dengan fitur aktif di Web POS (`/pos`), Backoffice (`/backoffice`), Customer Display (`/display/:terminalId`), serta Help Center interaktif (`/help`).
+Dokumentasi operasional resmi **SYSPro Point of Sales** yang diselaraskan penuh dengan rilis final (`v2.11.6`, migrasi hingga `000070`) dan tersinkronisasi 1:1 dengan Landing Page Help Center publik di **`/help`** (`https://syspropos.sygmacorp.com/help/`).
 
-## Daftar Panduan Berdasarkan Peran
+## Daftar 7 Modul Panduan Berdasarkan Peran
 
-| No | Panduan | Target Pengguna | Akses Web Help Center |
+| No | Panduan | Target Role (`t_user_role`) | Akses Help Center |
 | :--- | :--- | :--- | :--- |
-| 01 | [Panduan Operasional Kasir POS](01-panduan-kasir-pos.md) | Kasir (`role_id = 2`) | `/help/kasir-pos` |
-| 02 | [Panduan Otorisasi Supervisor & Keamanan Terminal](02-panduan-supervisor-dan-keamanan.md) | Supervisor, Kepala Toko, PIC Event | `/help/supervisor-keamanan` |
-| 03 | [Panduan Master Data, Promo 3-Level & Wisata Quran](03-panduan-backoffice-master-promo-wisata.md) | Admin Toko, Marketing, PIC Wisata | `/help/master-promo-wisata` |
-| 04 | [Panduan Gudang, SCM Hub & Laporan Analitik](04-panduan-gudang-scm-dan-laporan.md) | Staf Gudang, Purchasing, Finance | `/help/gudang-scm-laporan` |
-| 05 | [Panduan Admin, Payment Gateway, HRIS & RBAC](05-panduan-admin-gateway-integrasi-rbac.md) | Administrator (`role_id = 1`) & Developer (`role_id = 99`) | `/help/admin-gateway-rbac` |
-| 06 | [Instalasi Hardware, Print Bridge, CFD & Troubleshooting](06-instalasi-hardware-cfd-dan-troubleshooting.md) | Semua Pengguna & Tim IT Toko | `/help/hardware-cfd-troubleshooting` |
+| 01 | [Panduan Operasional Kasir POS](01-panduan-kasir-pos.md) | Kasir (`2`) | `/help/kasir-pos` |
+| 02 | [Panduan Supervisor, Manajer Toko & Keamanan 2-Lapis](02-panduan-supervisor-dan-keamanan.md) | Supervisor (`3`), Manajer Toko (`5`) | `/help/supervisor-keamanan` |
+| 03 | [Panduan Master Data, Promo ROI 7-Tab & Wisata Quran CMS](03-panduan-backoffice-master-promo-wisata.md) | Admin (`1`), Manajer (`5`), SPV Acara (`7`) | `/help/master-promo-wisata` |
+| 04 | [Panduan Gudang, SCM Hub, Settlement & Laporan Keuangan](04-panduan-gudang-scm-dan-laporan.md) | Staf Gudang (`4`), Akuntan/Finance (`6`) | `/help/gudang-scm-laporan` |
+| 05 | [Panduan Admin, Payment Gateway, Desainer Dokumen & RBAC](05-panduan-admin-gateway-integrasi-rbac.md) | Administrator (`1`), Developer (`99`) | `/help/admin-gateway-rbac` |
+| 06 | [Instalasi Hardware, Print Bridge, CFD, Versi PWA & Troubleshooting](06-instalasi-hardware-cfd-dan-troubleshooting.md) | Semua Pengguna & Tim IT Toko | `/help/hardware-cfd-troubleshooting` |
+| 07 | [Panduan Portal Supplier B2B (VMI, PO, ASN QR, GRN & Settlement)](07-panduan-portal-supplier-b2b.md) | Mitra Supplier B2B (`10` · `SUPPLIER_ONLY`) | `/help/supplier-b2b-portal` |

@@ -4,7 +4,17 @@ export type HelpIconKey =
   | 'store'
   | 'package'
   | 'gateway'
-  | 'printer';
+  | 'printer'
+  | 'supplier';
+
+export type HelpRoleCategory =
+  | 'ALL'
+  | 'Kasir'
+  | 'Supervisor & Manajer'
+  | 'Gudang & Finance'
+  | 'Event & Wisata'
+  | 'Admin & IT'
+  | 'Supplier B2B';
 
 export interface HelpSectionBlock {
   id: string;
@@ -22,6 +32,7 @@ export interface HelpGuideModule {
   title: string;
   shortTitle: string;
   roleBadge: string;
+  roleCategories: Exclude<HelpRoleCategory, 'ALL'>[];
   readTime: string;
   icon: HelpIconKey;
   accent: string;
@@ -47,19 +58,29 @@ export interface TroubleshootItem {
 
 export interface OnboardingChecklistItem {
   id: string;
-  role: 'Kasir' | 'Supervisor' | 'Admin / IT';
+  role: 'Kasir' | 'Supervisor' | 'Gudang / Finance' | 'Admin / IT' | 'Supplier B2B';
   text: string;
   guideSlug: string;
 }
 
 export interface HelpQuizQuestion {
   id: string;
-  role: 'Kasir' | 'Supervisor' | 'Admin';
+  role: 'Kasir' | 'Supervisor' | 'Admin' | 'Finance / B2B';
   question: string;
   options: string[];
   correctIndex: number;
   explanation: string;
 }
+
+export const HELP_ROLE_FILTERS: HelpRoleCategory[] = [
+  'ALL',
+  'Kasir',
+  'Supervisor & Manajer',
+  'Gudang & Finance',
+  'Event & Wisata',
+  'Admin & IT',
+  'Supplier B2B',
+];
 
 export const HELP_GUIDES: HelpGuideModule[] = [
   {
@@ -68,26 +89,28 @@ export const HELP_GUIDES: HelpGuideModule[] = [
     title: 'Panduan Operasional Kasir POS',
     shortTitle: 'Kasir POS',
     roleBadge: 'Kasir (role_id = 2)',
+    roleCategories: ['Kasir', 'Supervisor & Manajer'],
     readTime: '6 menit',
     icon: 'cart',
     accent: 'from-emerald-500 to-teal-600',
     routeHint: '/pos',
     description:
-      'Alur kerja harian kasir: login PIN 6-digit, buka/tutup shift ERP & safe drop, scan barcode, promo/event, pembayaran lokal & gateway, hingga mode offline.',
+      'Alur kerja harian kasir: login PIN 6-digit, header profil seragam & tombol ? F1, buka/tutup shift ERP & safe drop, scan barcode, promo/voucher/event, pembayaran dual-mode, hingga offline queue.',
     keywords: [
-      'kasir', 'login', 'pin', 'shift', 'safe drop', 'z-report', 'barcode', 'qty',
-      'diskon', 'promo', 'event', 'hold', 'recall', 'qris', 'deduksi', 'split payment',
-      'struk', 'whatsapp', 'offline', 'f12', 'f10', 'f8', 'f9',
+      'kasir', 'login', 'pin', 'shift', 'safe drop', 'z-report', 'blind closing', 'barcode', 'qty',
+      'diskon', 'promo', 'voucher', 'event', 'sesi', 'hold', 'recall', 'qris', 'deduksi',
+      'split payment', 'struk', 'copy struk', 'whatsapp', 'offline', 'versi', 'f12', 'f10', 'f8', 'f9',
     ],
     sections: [
       {
         id: 'login-dan-aktivasi',
-        heading: '1. Login PIN 6-Digit & Keamanan Sesi',
-        summary: 'Masuk cepat ke layar kasir dengan perlindungan 2-lapis dan auto-logout saat idle.',
+        heading: '1. Login PIN 6-Digit, Header Seragam & Keamanan Sesi',
+        summary: 'Masuk cepat ke layar kasir dengan penguncian 2-lapis, tombol bantuan ? F1, dan badge versi interaktif.',
         steps: [
           'Buka /login lalu masukkan PIN 6-Digit kasir (atau beralih ke tab Username & Password).',
           'Bila muncul modal merah Perangkat Belum Terdaftar (403), minta Supervisor mengaktifkan perangkat dengan PIN 6-Digit Supervisor atau Kode Aktivasi 6-Karakter.',
           'Bila muncul modal kuning Akun Kasir Sedang Aktif di Perangkat Lain (409), lakukan Logout di komputer lama atau minta Supervisor melakukan Ambil Alih Sesi (Takeover).',
+          'Di pojok kanan header POS tersedia tab profil kasir (menu Shift & Logout), tombol ringkas ? F1 (membuka panduan di tab baru tanpa menghapus keranjang), dan badge versi tepat di bawahnya.',
         ],
         warning:
           'Menutup tab browser atau meninggalkan layar tanpa aktivitas melewati batas Idle Timeout (default 15 menit) akan otomatis logout. Selalu klik Logout saat selesai bertugas.',
@@ -95,99 +118,101 @@ export const HELP_GUIDES: HelpGuideModule[] = [
       {
         id: 'shift-erp-dan-safe-drop',
         heading: '2. Buka Shift, Safe Drop & Tutup Shift (Z-Report)',
-        summary: 'Pencatatan modal laci, penyetoran uang di tengah shift, dan rekonsiliasi akhir shift standar ERP.',
+        summary: 'Pencatatan modal laci, penyetoran brankas di tengah shift, rekonsiliasi non-tunai, dan Z-Report thermal.',
         steps: [
           'Tekan F10 (atau tombol Shift di header) → pilih Buka Shift dan masukkan jumlah uang tunai Modal Awal di laci.',
-          'Jika uang tunai di laci sudah menumpuk di tengah hari, buka Arus Kas / Safe Drop → catat nominal setoran brankas dengan otorisasi PIN Supervisor.',
+          'Jika uang tunai di laci sudah menumpuk di tengah hari, buka Kas Shift / Safe Drop → catat setoran brankas dengan otorisasi PIN 6-Digit Supervisor.',
           'Saat pergantian shift atau tutup toko, tekan F10 → Tutup Shift → input uang fisik aktual & rekonsiliasi non-tunai (EDC/QRIS), lalu cetak Z-Report Thermal.',
         ],
-        tip: 'Anda bisa mengecek rekap transaksi berjalan kapan saja melalui X-Report sebelum menutup shift.',
+        tip: 'Anda dapat memantau rekap transaksi berjalan kapan saja melalui X-Report sebelum menutup shift.',
       },
       {
         id: 'scan-keranjang-promo',
-        heading: '3. Scan Barcode, Diskon 2-Tahap, Member & Event',
-        summary: 'Input barang cepat dengan repricing real-time untuk promo item, promo invoice, member, dan sesi event.',
+        heading: '3. Scan Barcode, Diskon 2-Tahap, Voucher, Member & Sesi Event',
+        summary: 'Input barang cepat dengan repricing real-time untuk promo item, promo invoice, kode voucher, member, dan sesi event.',
         steps: [
           'Tekan F2 untuk fokus ke kotak scan. Ketik format perkalian seperti 5*20004224 lalu Enter untuk langsung menambahkan 5 pcs.',
           'Tekan F3 untuk mencari barang di katalog cepat (mendukung filter kategori, produk promo, dan paket bundling).',
-          'Tekan F6 untuk mencari atau mendaftarkan cepat Member agar poin & cashback terhitung. Tekan F7 untuk mode Diskon Karyawan.',
-          'Pada penjualan Event/Pameran, pastikan mode Event dan slot sesi jam aktif sudah dipilih agar promo event dan komisi PIC tercatat akurat.',
-          'Tekan F8 untuk menahan keranjang pelanggan (Hold) dan F9 untuk memanggilnya kembali (Recall).',
+          'Tekan F6 untuk mencari/mendaftarkan cepat Member agar poin & cashback terhitung. Tekan F7 untuk mode Diskon Karyawan.',
+          'Pada penjualan Event/Pameran, pastikan mode Event dan slot sesi jam aktif (Sesi 1: 10:00–13:00, Sesi 2: 13:00–15:00, Sesi 3: 15:00–17:00, atau All Day) sudah dipilih.',
+          'Bila pelanggan membawa kode voucher, masukkan pada kolom kode promo sebelum menekan F12. Gunakan F8 (Hold) dan F9 (Recall) untuk menahan/memanggil antrean.',
         ],
       },
       {
         id: 'pembayaran-dan-struk',
-        heading: '4. Pembayaran Dual-Mode (Lokal vs Gateway), Deduksi & Struk',
-        summary: 'Menangani pembayaran Tunai, QRIS/EDC Lokal, Payment Gateway otomatis, Potong Gaji Karyawan, dan Split Payment.',
+        heading: '4. Pembayaran Dual-Mode (Lokal vs Gateway), Copy Struk & Offline',
+        summary: 'Menangani Tunai, QRIS/EDC Lokal, Payment Gateway otomatis, Deduksi Karyawan, Split Payment, dan audit Copy Struk.',
         steps: [
-          'Tekan F12 untuk membuka modal Pembayaran & Penyelesaian. Cek rincian diskon 2-tahap dan opsi tukar Poin/Cashback member.',
-          'Tunai: masukkan uang diterima (pembulatan otomatis hanya berlaku pada porsi tunai).',
-          'Mode Lokal (QRIS / Debit / Kredit / Transfer): QRIS dinamis EMVCo langsung tampil di Customer Display; untuk EDC pilih bank dan masukkan nomor referensi/approval.',
-          'Mode Payment Gateway (Midtrans / Xendit / Simulator): klik Buat Tagihan Gateway → pelanggan scan QR di Customer Display → status otomatis terverifikasi PAID dan faktur langsung tersimpan.',
-          'Deduksi Potong Gaji: wajib memilih pelanggan berstatus Karyawan; sistem otomatis mencetak slip transaksi dan bukti potong gaji HRD.',
-          'Tekan Ctrl+Enter untuk menyelesaikan transaksi. Kirim struk digital via WhatsApp 1-klik atau QR E-Receipt, dan gunakan F4 untuk riwayat shift / copy struk.',
+          'Tekan F12 untuk membuka modal Pembayaran. Cek rincian diskon 2-tahap (Item + Invoice) dan opsi tukar Poin/Cashback member.',
+          'Tunai: masukkan uang diterima (pembulatan otomatis hanya berlaku pada porsi tunai; metode non-tunai tetap eksak Rp 1).',
+          'Mode Lokal (QRIS / Debit / Kredit / Transfer): QRIS dinamis EMVCo otomatis tampil di Customer Display; untuk EDC pilih bank dan masukkan nomor approval.',
+          'Mode Payment Gateway (Midtrans / Xendit / Simulator): klik Buat Tagihan Gateway → pelanggan scan QR di Customer Display → status otomatis PAID dan faktur tersimpan.',
+          'Deduksi Potong Gaji: wajib memilih pelanggan berstatus Karyawan (mencetak slip transaksi + bukti potong gaji HRD).',
+          'Tekan Ctrl+Enter untuk menyelesaikan transaksi. Kirim struk via WhatsApp 1-klik atau QR E-Receipt. Untuk cetak ulang buka F4 (Copy Struk #2 ke atas memerlukan PIN Supervisor).',
         ],
-        tip: 'Jika koneksi internet terputus, transaksi tunai tetap bisa diproses ke antrean Offline Queue dan disinkronkan otomatis saat jaringan pulih.',
+        tip: 'Saat internet putus, transaksi tunai tetap dapat disimpan ke Offline Queue browser dan disinkronkan otomatis begitu koneksi pulih.',
       },
     ],
   },
   {
     slug: 'supervisor-keamanan',
     order: '02',
-    title: 'Otorisasi Supervisor & Keamanan Terminal',
+    title: 'Supervisor, Manajer Toko & Keamanan 2-Lapis',
     shortTitle: 'Supervisor & Keamanan',
-    roleBadge: 'Supervisor & Kepala Toko',
+    roleBadge: 'Supervisor (3) & Manajer (5)',
+    roleCategories: ['Supervisor & Manajer'],
     readTime: '5 menit',
     icon: 'shield',
     accent: 'from-amber-500 to-orange-600',
-    routeHint: '/backoffice/settings/device-allowlist',
+    routeHint: '/backoffice/reports/shifts',
     description:
-      'Prosedur otorisasi PIN 6-Digit Supervisor, pendaftaran perangkat baru (PIN & Kode 6-Karakter), pencabutan izin (Revoke), Takeover, dan EOD Monitor.',
+      'Prosedur otorisasi PIN 6-Digit Supervisor, penguncian terminal 2-lapis (Device Allowlist & Single Session), kode aktivasi 6-karakter, Revoke, Takeover, EOD Monitor, dan Fraud Alerts.',
     keywords: [
-      'supervisor', 'pin', 'allowlist', 'device', 'pairing code', 'kode aktivasi',
+      'supervisor', 'manajer toko', 'pin', 'allowlist', 'device', 'pairing code', 'kode aktivasi',
       'revoke', 'cabut izin', 'takeover', 'force logout', 'force close', 'eod',
-      'shift monitor', 'void', 'fraud', 'komisi pic', '403', '409',
+      'shift monitor', 'void', 'fraud', 'komisi pic', '403', '409', 'whatsapp support',
     ],
     sections: [
       {
         id: 'pola-2-lapis',
         heading: '1. Arsitektur Keamanan Terminal 2-Lapis',
-        summary: 'Melindungi layar POS dari akses luar kantor tanpa menghambat rotasi shift kasir di dalam toko.',
+        summary: 'Melindungi POS dari akses luar kantor tanpa menghambat rotasi shift kasir di dalam toko.',
         bullets: [
-          'Lapis 1 — Device Allowlist: Perangkat baru wajib diaktivasi ke Outlet oleh Supervisor/Admin sebelum boleh dipakai login Kasir (role_id = 2).',
-          'Lapis 2 — Single Active Session: 1 akun Kasir hanya boleh aktif di 1 terminal pada satu waktu; kasir bebas berpindah antar-terminal resmi setelah Logout.',
-          'Admin (role_id = 1) dan Developer (role_id = 99) dikecualikan dari blokir perangkat agar tetap dapat memantau Backoffice dari mana saja.',
+          'Lapis 1 — Device Allowlist: Perangkat baru wajib diaktivasi ke Outlet oleh Supervisor/Admin sebelum boleh dipakai login Kasir (role_id = 2) pada mode STRICT.',
+          'Lapis 2 — Single Active Session: 1 akun Kasir hanya boleh aktif di 1 terminal pada satu waktu; setelah Logout normal kasir bebas pindah terminal resmi lain.',
+          'Administrator (1) dan Developer (99) dikecualikan dari blokir perangkat agar selalu dapat memantau Backoffice lintas perangkat.',
         ],
       },
       {
         id: 'aktivasi-perangkat-baru',
         heading: '2. Cara Mendaftarkan Perangkat Kasir Baru',
-        summary: 'Dua jalur aktivasi cepat: 15 detik langsung di lokasi (PIN) atau jarak jauh untuk pameran (Kode 6-Karakter).',
+        summary: 'Dua jalur aktivasi cepat: langsung di toko via PIN 6-Digit atau jarak jauh via Kode Aktivasi 6-Karakter.',
         steps: [
-          'Di Lokasi Toko (PIN Supervisor): Buka layar /login pada PC/tablet baru → saat modal aktivasi muncul, pilih tab PIN Supervisor → pilih Outlet, isi Nama Terminal, dan ketik PIN 6-Digit Supervisor.',
-          'Jarak Jauh / Booth Pameran (Kode Aktivasi): Buka Backoffice → Pengaturan → Device Allowlist & Aktivasi → pilih Outlet & durasi berlaku (default 15 menit) → klik Buat Kode → kirim kode 6-karakter (mis. A7K-92P) ke staf di lokasi.',
-          'Staf memilih tab Kode Aktivasi 6-Karakter pada modal login, memasukkan kode tersebut, dan perangkat langsung terikat permanen ke outlet.',
+          'Di Lokasi Toko (PIN Supervisor): Buka /login di PC/tablet baru → saat modal merah 403 muncul, pilih tab PIN Supervisor → pilih Outlet, isi Nama Terminal, dan ketik PIN 6-Digit Supervisor.',
+          'Jarak Jauh / Booth Pameran (Kode 6-Karakter): Buat kode sekali pakai (default berlaku 15 menit, mis. A7K-92P) di Pengaturan → Device Allowlist & Aktivasi, lalu kirim kode ke staf pameran.',
+          'Staf memilih tab Kode Aktivasi 6-Karakter di modal login, memasukkan kode tersebut, dan perangkat langsung terikat permanen ke outlet.',
         ],
+        warning: 'Jangan pernah mengirimkan PIN 6-Digit Supervisor melalui chat WhatsApp. Untuk aktivasi jarak jauh, selalu gunakan Kode Aktivasi 6-Karakter sekali pakai.',
       },
       {
         id: 'takeover-dan-revoke',
-        heading: '3. Takeover Sesi, Force Logout & Cabut Izin (Revoke)',
+        heading: '3. Takeover Sesi (409), Force Logout & Cabut Izin (Revoke)',
         summary: 'Penanganan cepat saat PC kasir mati mendadak atau perangkat pameran hilang/ditarik.',
         steps: [
-          'Ambil Alih Sesi (Takeover): Saat kasir pindah PC karena PC lama hang/mati, masukkan PIN 6-Digit Supervisor di modal kuning konflik sesi (409).',
-          'Force Logout Jarak Jauh: Buka Administrator → Sesi Online & Terminal (/backoffice/users?tab=sessions) → klik Force Logout pada sesi yang ingin dihentikan.',
-          'Cabut Izin Perangkat Hilang (Revoke): Buka Device Allowlist (/backoffice/settings/device-allowlist) → klik Cabut Izin → sesi aktif langsung terputus dan perangkat diblokir permanen hingga diaktifkan ulang.',
+          'Ambil Alih Sesi (Takeover): Saat kasir pindah PC karena PC lama mati/hang, masukkan PIN 6-Digit Supervisor pada modal konflik kuning (409) untuk memutus sesi PC lama.',
+          'Force Logout Jarak Jauh: Admin dapat memutus sesi aktif kapan saja melalui Administrator → Sesi Online & Terminal (/backoffice/users?tab=sessions).',
+          'Cabut Izin Perangkat Hilang (Revoke): Admin klik Cabut Izin pada Device Allowlist → sesi perangkat langsung terputus seketika dan login kasir ditolak permanen hingga diaktifkan ulang.',
         ],
-        warning: 'Jangan pernah membagikan PIN 6-Digit Supervisor kepada kasir. Setiap otorisasi PIN (Void, Safe Drop, Takeover, Copy Struk, Fallback Gateway) dicatat dengan nama Supervisor di Audit Trail.',
       },
       {
         id: 'monitor-eod-fraud-komisi',
-        heading: '4. Monitor Shift EOD, Fraud Alerts & Komisi PIC',
-        summary: 'Pengawasan penutupan kasir seluruh outlet, anomali transaksi, dan settlement komisi event.',
+        heading: '4. Monitor Shift EOD, Fraud Alerts & Peran Manajer Toko',
+        summary: 'Pengawasan tutup shift lintas outlet, deteksi anomali transaksi, dan perbedaan cakupan Role 3 vs Role 5.',
         bullets: [
-          'Monitor Shift & EOD (/backoffice/reports/shifts): Lihat seluruh shift OPEN/CLOSED, cek selisih laci, dan lakukan Force Close Shift bila diperlukan.',
-          'Deteksi Fraud & Anomali (/backoffice/reports?tab=fraud): Review transaksi void tinggi, diskon manual ekstrem, atau pola selisih kas.',
-          'Komisi PIC Event (/backoffice/reports?tab=commissions): Periksa rincian faktur per PIC/sesi dan tandai pembayaran komisi (Settle).',
+          'Monitor Shift & EOD (/backoffice/reports/shifts): Pantau seluruh shift OPEN/CLOSED, cek selisih uang fisik/non-tunai, dan jalankan Force Close Shift jika kasir lupa closing.',
+          'Deteksi Fraud & Anomali (/backoffice/reports?tab=fraud): Review lonjakan void, diskon manual ekstrem, atau selisih kas berulang.',
+          'Komisi PIC Event (/backoffice/reports?tab=commissions): Periksa rincian faktur per PIC/sesi untuk rekonsiliasi pencairan.',
+          'Cakupan Manajer Toko (role_id = 5): Memiliki akses operasional penuh non-Admin (termasuk SCM Hub, Pembelian, Wisata Quran CMS, dan seluruh Laporan Profit/Analitik), sementara Supervisor (role_id = 3) berfokus pada kontrol harian toko & shift.',
         ],
       },
     ],
@@ -195,29 +220,31 @@ export const HELP_GUIDES: HelpGuideModule[] = [
   {
     slug: 'master-promo-wisata',
     order: '03',
-    title: 'Master Data, Promo 3-Level & Wisata Quran',
+    title: 'Master Data, Promo ROI 7-Tab & Wisata Quran CMS',
     shortTitle: 'Master, Promo & Wisata',
-    roleBadge: 'Admin Toko & Marketing',
-    readTime: '6 menit',
+    roleBadge: 'Admin, Manajer (5) & SPV Acara (7)',
+    roleCategories: ['Event & Wisata', 'Supervisor & Manajer', 'Admin & IT'],
+    readTime: '7 menit',
     icon: 'store',
     accent: 'from-indigo-500 to-violet-600',
-    routeHint: '/backoffice/produk',
+    routeHint: '/backoffice/promos',
     description:
-      'Pengelolaan katalog produk, cetak label Tag Price, pelanggan/member/karyawan, skema promo bertingkat 3-level, kontrol rilis outlet, serta Kalender & CMS Wisata Quran.',
+      'Katalog produk & Tag Price, Suite Promo 7-Tab (termasuk Voucher, Simulator & Analitik ROI Promo), Kontrol Rilis Outlet, serta Kalender, Breakdown Kendaraan, CMS Brand & Cek Status Wisata Quran.',
     keywords: [
       'produk', 'barcode', 'ean-8', 'tag price', 'label', 'bundling', 'paket',
       'member', 'membership', 'loyalty', 'karyawan', 'bank', 'promo', 'diskon',
-      'event', 'pic', 'release control', 'wisata quran', 'kalender', 'cms', 'reservasi',
+      'voucher', 'simulator', 'roi promo', 'analytics', 'event', 'pic',
+      'release control', 'wisata quran', 'kalender', 'cms', 'kendaraan', 'reservasi', 'status reservasi',
     ],
     sections: [
       {
         id: 'master-produk-label',
         heading: '1. Data Barang, Paket Bundling & Cetak Tag Price',
-        summary: 'Kelola SKU produk, harga, HPP, barcode otomatis, hingga cetak label rak Xprinter.',
+        summary: 'Kelola SKU produk, harga, HPP, barcode EAN-8 otomatis, hingga cetak label Xprinter.',
         steps: [
-          'Buka Master Data → Data Barang (/backoffice/produk) untuk menambah produk, unggah foto, dan generate barcode EAN-8 otomatis.',
-          'Gunakan Produk Set & Paket Bundling (/backoffice/transaksi/paket) untuk menyusun paket kombo yang otomatis muncul di tab Paket kasir.',
-          'Buka Cetak Label Harga (/backoffice/print-tag-price) untuk memilih produk, jumlah salinan, lalu cetak langsung ke printer label Xprinter (33x15mm 2-kolom).',
+          'Buka Master Data → Data Barang (/backoffice/produk) untuk tambah/edit produk, unggah foto, tentukan supplier utama, dan generate barcode EAN-8.',
+          'Susun paket kombo di Produk Set & Paket Bundling (/backoffice/transaksi/paket) agar otomatis tampil di katalog kasir.',
+          'Cetak label harga & barcode massal di Cetak Label Harga (/backoffice/print-tag-price) ke printer label Xprinter (33×15mm 2-kolom TSPL/ZPL).',
         ],
       },
       {
@@ -226,31 +253,34 @@ export const HELP_GUIDES: HelpGuideModule[] = [
         summary: 'Pondasi CRM loyalti pelanggan, data karyawan HRD, serta daftar rekening & metode pembayaran POS.',
         bullets: [
           'Pelanggan & Member (/backoffice/master/pelanggan): Tambah manual atau Import Massal, kelola saldo poin dan cashback.',
-          'Master Membership (/backoffice/master/membership): Atur tier loyalitas dan benefit poin belanja.',
-          'Karyawan & Wiraniaga (/backoffice/master/karyawan): Penandaan karyawan (is_employee) untuk hak diskon karyawan dan Deduksi Gaji.',
-          'Master Bank (/backoffice/master/bank) & Metode Pembayaran (/backoffice/master/payment): Simpan string QRIS lokal (auto-parse NMID/MCC) dan saklar aktif/nonaktif metode bayar di POS.',
+          'Master Membership (/backoffice/master/membership): Atur tier keanggotaan dan persentase perolehan poin.',
+          'Karyawan & Wiraniaga (/backoffice/master/karyawan): Penandaan karyawan (is_employee) untuk hak diskon karyawan & Deduksi Gaji.',
+          'Master Bank (/backoffice/master/bank) & Metode Pembayaran (/backoffice/master/payment): Simpan string QRIS lokal (auto-parse NMID/MCC) dan saklar metode aktif di POS.',
         ],
       },
       {
-        id: 'promo-3-level',
-        heading: '3. Skema Promo 3-Level & Kontrol Rilis Outlet',
-        summary: 'Menyusun promo modular dari aturan diskon hingga penjadwalan event harian multi-sesi.',
+        id: 'promo-roi-7-tab',
+        heading: '3. Suite Promo, Voucher, Simulator & Analitik ROI (7 Tab)',
+        summary: 'Kelola promosi end-to-end dari perancangan aturan diskon hingga simulasi dan pengukuran ROI (migrasi 000070).',
         steps: [
-          'Level 1 — Aturan Diskon (/backoffice/promos): Buat rumus potongan Item (Tahap 1) atau Invoice (Tahap 2) seperti %, nominal, BOGO, atau syarat qty minimum.',
-          'Level 2 — Program Promo: Atur rentang tanggal, hari aktif berulang (mis. Jumat/Weekend), jam Flash Sale, atau kode voucher.',
-          'Level 3 — Master Event & PIC (?tab=events & ?tab=pics): Daftarkan event/pameran, atur slot jam sesi, kaitkan promo event, dan pilih PIC.',
-          'Kontrol Rilis & Payment Outlet (/backoffice/release-control): Tentukan cabang/outlet mana saja yang menerima rilis promo dan saluran pembayaran tertentu.',
+          'Tab 1–2 (Aturan Diskon & Program Promo): Susun potongan Item (Tahap 1) & Invoice (Tahap 2), BOGO, hari aktif berulang (Sen–Min), serta jam Flash Sale.',
+          'Tab 3–4 (Master Event & Master PIC): Buat event/bazaar harian (Sesi 1/2/3 atau All Day), klasifikasi event, dan tetapkan PIC penerima komisi.',
+          'Tab 5 (Voucher): Terbitkan kode voucher dengan batas kuota, masa berlaku, dan syarat minimal transaksi.',
+          'Tab 6 (Simulator Promo): Uji kombinasi produk, member, voucher, dan event sebelum promo dipublikasikan ke kasir.',
+          'Tab 7 (Analitik & ROI Promo): Pantau perbandingan nilai potongan promo terhadap omzet bersih dan margin laba untuk mengevaluasi promo paling menguntungkan.',
         ],
+        tip: 'Admin dapat mengatur cabang/outlet penerima promo dan saluran bayar melalui Kontrol Rilis & Payment Outlet (/backoffice/release-control).',
       },
       {
         id: 'wisata-quran-cms',
-        heading: '4. Kalender Event, Approval Reservasi & CMS Wisata Quran',
-        summary: 'Kelola jadwal kunjungan Wisata Quran, persetujuan booking, dan konten landing page publik /wisata-quran.',
+        heading: '4. Kalender Wisata Quran, CMS Brand & Status Reservasi Publik',
+        summary: 'Kelola kunjungan rombongan Wisata Quran lengkap dengan breakdown kendaraan, CMS seksi dinamis, dan pelacakan status publik.',
         bullets: [
-          'Kalender Event (/backoffice/event-calendar): Pantau seluruh jadwal kunjungan rombongan, VIP booking, dan bazaar dalam satu kalender.',
-          'Jadwal, Sesi & Paket (?tab=slots): Atur sesi kunjungan harian, kapasitas rombongan, dan paket layanan.',
-          'Approval Reservasi (?tab=approvals): Review, setujui, atau jadwalkan ulang (reschedule) reservasi masuk.',
-          'CMS Landing Page (?tab=cms): Perbarui banner promo, teks, dan informasi pada halaman publik /wisata-quran secara langsung.',
+          'Kalender Event (/backoffice/event-calendar): Tampilkan seluruh jadwal kunjungan, kategori pengunjung, dan rincian armada/kendaraan rombongan (bus, minibus, mobil).',
+          'Jadwal, Sesi & Paket (?tab=slots): Atur kapasitas peserta per sesi jam dan daftar paket kunjungan.',
+          'Approval Reservasi (?tab=approvals): Setujui, jadwalkan ulang (reschedule), atau tolak booking yang masuk dari publik.',
+          'CMS Landing Page (?tab=cms): Integrasi identitas brand, saklar visibilitas blok, dan pengurutan seksi (section order) halaman publik /wisata-quran.',
+          'Halaman Status Reservasi Publik (/wisata-quran/:reservSlug): Tautan pelacakan mandiri bagi koordinator rombongan untuk mengecek status persetujuan kunjungannya.',
         ],
       },
     ],
@@ -258,51 +288,64 @@ export const HELP_GUIDES: HelpGuideModule[] = [
   {
     slug: 'gudang-scm-laporan',
     order: '04',
-    title: 'Gudang, SCM Hub & Laporan Analitik',
-    shortTitle: 'Gudang, SCM & Laporan',
-    roleBadge: 'Gudang, Purchasing & Finance',
-    readTime: '5 menit',
+    title: 'Gudang, SCM Hub, Settlement & Laporan Keuangan',
+    shortTitle: 'Gudang, SCM & Finance',
+    roleBadge: 'Staf Gudang (4) & Akuntan (6)',
+    roleCategories: ['Gudang & Finance', 'Supervisor & Manajer'],
+    readTime: '6 menit',
     icon: 'package',
     accent: 'from-sky-500 to-blue-600',
     routeHint: '/backoffice/scm',
     description:
-      'Kontrol gudang multi-lokasi, alur Supply Chain (Request → PO → GRN → Transfer), stok opname, serta laporan penjualan, laba kotor, deduksi HRD, dan supplier.',
+      'Kontrol gudang, SCM Hub 6-tab (Request, PO, GRN scan ASN, Transfer, Stok/Penjualan Supplier, & Closing Settlement terkunci), stok opname, serta laporan Profit, Deduksi HRD & Supplier.',
     keywords: [
-      'gudang', 'warehouse', 'rak', 'scm', 'po', 'purchase order', 'grn',
-      'transfer', 'mutasi', 'pembelian', 'retur', 'stok opname', 'laporan',
-      'profit', 'laba rugi', 'drilldown', 'deduksi hrd', 'supplier', 'excel',
+      'gudang', 'warehouse', 'rak', 'scm', 'po', 'purchase order', 'grn', 'asn',
+      'transfer', 'mutasi', 'settlement', 'closing supplier', 'konsinyasi', 'pembelian',
+      'retur', 'stok opname', 'laporan', 'profit', 'laba rugi', 'drilldown', 'deduksi hrd', 'supplier', 'excel',
     ],
     sections: [
       {
         id: 'gudang-dan-scm',
-        heading: '1. Manajemen Gudang & Supply Chain Hub (SCM)',
-        summary: 'Alur terstruktur pengadaan barang dari permintaan outlet hingga penerimaan dan transfer stok.',
+        heading: '1. Supply Chain Hub (Request, PO, GRN & Transfer)',
+        summary: 'Alur pengadaan barang terstruktur yang terhubung langsung dengan Portal Supplier B2B.',
         steps: [
-          'Daftarkan gudang pusat/outlet dan rak penyimpanan di Struktur Organisasi → Gudang & Rak (/backoffice/warehouses).',
-          'Buka Transaksi & Persediaan → Supply Chain Hub (/backoffice/scm) untuk mengajukan Inventory Request dari outlet.',
-          'Buat Purchase Order (PO) ke supplier, lalu catat barang masuk melalui tab Goods Receipt (GRN) agar stok bertambah otomatis.',
-          'Gunakan tab Transfer untuk memindahkan stok antar-gudang/lokasi pameran dengan jejak audit lengkap.',
+          'Ajukan permintaan barang dari outlet ke gudang pusat pada tab Permintaan Stok (Inventory Request) di /backoffice/scm.',
+          'Terbitkan Purchase Order (PO) ke pemasok — PO otomatis tampil di Portal Supplier B2B untuk dikonfirmasi mitra.',
+          'Catat kedatangan barang di tab Penerimaan Barang (GRN) berdasarkan PO atau scan QR Surat Jalan ASN dari supplier agar stok bertambah otomatis.',
+          'Gunakan tab Transfer Antar Gudang untuk mutasi pengiriman dan penerimaan stok antar-cabang/lokasi pameran.',
         ],
       },
       {
+        id: 'closing-settlement-supplier',
+        heading: '2. Closing & Pembayaran Supplier / Settlement (Anti Bayar Ganda)',
+        summary: 'Rekonsiliasi penjualan konsinyasi/supplier dengan penguncian permanen per baris transaksi (migrasi 000062).',
+        steps: [
+          'Buka tab Closing & Settlement Supplier di /backoffice/scm (atau pantau tren pada tab Stok & Penjualan Supplier).',
+          'Pilih pemasok, rentang tanggal closing, dan basis perhitungan tagihan (HPP / Pokok atau persentase Net Retail).',
+          'Klik Buat Closing Settlement — sistem mengunci permanen setiap baris t_penjualan_detail.supplier_settlement_id sehingga transaksi tidak mungkin dihitung ulang di periode berikutnya.',
+          'Pantau alur persetujuan: CLOSED (menunggu review mitra di Portal B2B) → SUPPLIER_CONFIRMED (disetujui mitra) → klik Tandai Lunas (PAID) setelah transfer bank, lalu cetak Bukti Settlement resmi.',
+        ],
+        warning: 'Dokumen closing yang keliru tidak diedit parsial; gunakan aksi VOID pada dokumen closing agar kunci baris transaksi dilepas dengan jejak audit lengkap sebelum membuat closing ulang.',
+      },
+      {
         id: 'persediaan-opname',
-        heading: '2. Pembelian Langsung, Retur Penjualan & Stok Opname',
-        summary: 'Menjaga akurasi stok fisik terhadap saldo sistem di seluruh cabang.',
+        heading: '3. Pembelian Langsung, Retur Penjualan & Stok Opname',
+        summary: 'Menjaga akurasi saldo stok sistem terhadap fisik barang di seluruh outlet.',
         bullets: [
           'Pembelian Stok Masuk (/backoffice/transaksi/pembelian): Pencatatan pembelian langsung di luar alur PO.',
-          'Retur Penjualan (/backoffice/transaksi/retur): Pengembalian barang dari pelanggan dengan pencatatan penyesuaian stok.',
-          'Stok Opname (/backoffice/transaksi/stok-opname): Input hasil hitung fisik berkala untuk menyelaraskan stok sistem.',
+          'Retur Penjualan (/backoffice/transaksi/retur): Pengembalian barang dari pelanggan dan penyesuaian stok.',
+          'Stok Opname (/backoffice/transaksi/stok-opname): Input hitung fisik berkala untuk menyelaraskan kartu stok.',
         ],
       },
       {
         id: 'laporan-drilldown',
-        heading: '3. Laporan Penjualan, Laba Rugi, Deduksi HRD & Supplier',
+        heading: '4. Laporan Penjualan, Laba Rugi, Deduksi HRD & Supplier',
         summary: 'Analisis keuangan real-time dengan drilldown 2-level hingga rincian item per faktur.',
         bullets: [
-          'Laporan Penjualan & Profit (/backoffice/reports): Analisis omzet, HPP, margin laba kotor, rincian per metode bayar, dan klik baris untuk membuka laci Drilldown Faktur → Item.',
-          'Rekap Deduksi HRD (/backoffice/reports?view=hutang): Ekspor daftar potongan gaji karyawan per periode payroll untuk diserahkan ke HRD/Finance.',
-          'Laporan Penjualan Supplier (/backoffice/reports/supplier-sales): Rekap penjualan per pemasok untuk rekonsiliasi konsinyasi/beli putus.',
-          'Posisi & Riwayat Mutasi Stok (/backoffice/reports/stok & /backoffice/reports/history-stok): Telusuri setiap pergerakan stok keluar/masuk.',
+          'Laporan Penjualan & Profit (/backoffice/reports): Analisis omzet, HPP, margin laba kotor, rincian metode bayar, dan klik baris untuk membuka laci Drilldown Faktur → Item (+ ekspor Excel/PDF).',
+          'Rekap Deduksi HRD (/backoffice/reports?view=hutang): Ekspor potongan gaji karyawan per periode payroll untuk Finance/HRD.',
+          'Laporan Penjualan Supplier (/backoffice/reports/supplier-sales): Rekap penjualan per pemasok lengkap dengan omzet kotor, diskon, omzet bersih, dan HPP.',
+          'Posisi & Riwayat Mutasi Stok (/backoffice/reports/stok & /history-stok): Audit pergerakan setiap unit barang.',
         ],
       },
     ],
@@ -310,83 +353,97 @@ export const HELP_GUIDES: HelpGuideModule[] = [
   {
     slug: 'admin-gateway-rbac',
     order: '05',
-    title: 'Admin, Payment Gateway, HRIS & RBAC',
+    title: 'Admin, Payment Gateway, Desainer Dokumen & RBAC',
     shortTitle: 'Admin, Gateway & RBAC',
     roleBadge: 'Admin (1) & Developer (99)',
-    readTime: '6 menit',
+    roleCategories: ['Admin & IT'],
+    readTime: '7 menit',
     icon: 'gateway',
     accent: 'from-fuchsia-500 to-purple-600',
-    routeHint: '/backoffice/settings/payment-gateway',
+    routeHint: '/backoffice/role-access',
     description:
-      'Pengaturan Payment Gateway Dual-Mode (Midtrans/Xendit/Simulator), kebijakan Device Allowlist & Idle Timeout, Open API + HRIS Auto-Sync, serta isolasi hak akses RBAC.',
+      'Profil organisasi enterprise, Desainer Dokumen Print, Payment Gateway Dual-Mode, Device Allowlist, Integrasi HRIS, dan Matriks 9 Role Optimal (migrasi 000053) + 18 menu ADMIN_ONLY.',
     keywords: [
+      'document designer', 'desainer dokumen', 'template cetak', 'kop surat',
       'payment gateway', 'midtrans', 'xendit', 'simulator', 'webhook', 'dual-mode',
-      'hris', 'api key', 'integrasi', 'rbac', 'role', 'menu', 'user', 'scope',
-      'nullmeansall', 'idle timeout', 'tenant', 'audit trail', 'system log',
+      'hris', 'api key', 'integrasi', 'rbac', 'role', '000053', 'admin_only', 'menu',
+      'user', 'scope', 'nullmeansall', 'idle timeout', 'tenant', 'audit trail', 'system log',
     ],
     sections: [
       {
+        id: 'org-dan-document-designer',
+        heading: '1. Organisasi Enterprise & Desainer Dokumen Cetak',
+        summary: 'Kelola profil badan usaha multi-tenant (000063) dan rancang template cetak ERP langsung dari Backoffice (000064).',
+        steps: [
+          'Lengkapi hierarki Tenant → Entitas → Cabang → Outlet → Gudang (/backoffice/company/tenant s/d /warehouses) beserta alamat enterprise, NPWP, dan logo resmi.',
+          'Buka Pengaturan → Desainer Dokumen (Print) (/backoffice/document-designer) untuk menyesuaikan tata letak kop, warna aksen, catatan kaki, dan blok tanda tangan.',
+          'Simpan template untuk PO, GRN, Surat Jalan ASN, Bukti Settlement Supplier, dan dokumen Backoffice lainnya — seluruh cetakan di Backoffice & Portal Supplier otomatis mengikuti template aktif.',
+        ],
+      },
+      {
         id: 'payment-gateway-dual-mode',
-        heading: '1. Konfigurasi Payment Gateway Dual-Mode',
-        summary: 'Kendalikan per metode pembayaran apakah diproses secara Lokal atau via Payment Gateway (Midtrans / Xendit / Simulator).',
+        heading: '2. Konfigurasi Payment Gateway Dual-Mode',
+        summary: 'Atur saklar LOKAL vs GATEWAY per metode pembayaran secara terpisah untuk tiap tenant atau outlet.',
         steps: [
-          'Buka Pengaturan → Payment Gateway (Dual-Mode) (/backoffice/settings/payment-gateway) atau tab Payment Gateway di Kebijakan Kasir.',
-          'Pilih cakupan Default Tenant atau khusus Outlet tertentu, lalu centang Aktifkan Integrasi Payment Gateway.',
-          'Pilih provider (Sandbox Simulator, Midtrans, atau Xendit), masukkan kredensial API (terenkripsi AES-256-GCM di DB), lalu klik Tes Koneksi Provider.',
+          'Buka Pengaturan → Payment Gateway (Dual-Mode) (/backoffice/settings/payment-gateway).',
+          'Pilih cakupan Default Tenant atau khusus Outlet, pilih provider (Sandbox Simulator, Midtrans, atau Xendit), masukkan API Key (dienkripsi AES-256-GCM), lalu klik Tes Koneksi.',
           'Salin Webhook Callback URL (/api/v1/webhooks/payment/midtrans atau /xendit) ke dashboard vendor agar status PAID otomatis masuk ke kasir.',
-          'Atur saklar LOKAL vs GATEWAY per metode (QRIS, Kartu Kredit, Kartu Debit, E-Wallet) lalu klik Simpan Konfigurasi.',
-        ],
-        tip: 'Pantau seluruh tagihan gateway dan nomor faktur POS yang tertaut melalui tab Log Transaksi Gateway.',
-      },
-      {
-        id: 'kebijakan-keamanan-sistem',
-        heading: '2. Device Allowlist & Pengaturan Idle Timeout Dinamis',
-        summary: 'Transisi aman menuju penguncian terminal penuh dan pengaturan durasi sesi.',
-        steps: [
-          'Pada Device Allowlist (/backoffice/settings/device-allowlist), mulai dari mode AUDIT_ONLY, klik Auto-Import dari Sesi Aktif agar PC kasir eksisting terdaftar otomatis, lalu aktifkan mode STRICT.',
-          'Pada Kebijakan Kasir (/backoffice/settings/kasir), atur batas diskon manual kasir, kewajiban buka shift, serta durasi Idle Timeout (menit) yang berlaku di seluruh portal.',
+          'Atur saklar LOKAL vs GATEWAY per kanal (QRIS, Kartu Kredit, Kartu Debit, E-Wallet) dan pantau seluruh tagihan pada tab Log Transaksi Gateway.',
         ],
       },
       {
-        id: 'integrasi-hris-dan-rbac',
-        heading: '3. Integrasi HRIS, Multi-Tenant & Matriks RBAC',
-        summary: 'Isolasi data per tenant, sinkronisasi karyawan HRIS otomatis, dan pengaturan hak akses granular.',
+        id: 'kebijakan-keamanan-dan-integrasi',
+        heading: '3. Device Allowlist, Idle Timeout, Komunikasi WA & HRIS',
+        summary: 'Kendali keamanan menyeluruh dan otomasi integrasi eksternal.',
         bullets: [
-          'Open Integration Hub & HRIS (/backoffice/settings/integrations): Kelola X-API-Key per tenant, jadwal HRIS Auto-Sync karyawan aktif/resign, dan log integrasi.',
-          'Manajemen Pengguna (/backoffice/users): Kelola akun staf/outsource (valid_until), PIN 6-digit, serta Scope organisasi (NullMeansAll).',
-          'Hak Akses & Role Matrix (/backoffice/role-access): Tentukan Portal Access Mode (CASHIER_ONLY / BACKOFFICE_ONLY / BOTH), 9 izin transaksi, dan izin CRUD per menu.',
-          'Audit Trail (/backoffice/settings/audit) & Developer Tools (role_id = 99): Pantau seluruh perubahan data penting, System Error Log, SQL Console, dan Backup DB.',
+          'Device Allowlist (/backoffice/settings/device-allowlist): Mulai dari AUDIT_ONLY → Auto-Import Sesi Aktif → aktifkan STRICT.',
+          'Kebijakan Kasir (/backoffice/settings/kasir): Batas diskon manual kasir, wajib buka shift, dan durasi Idle Auto-Logout dinamis.',
+          'Komunikasi (/backoffice/settings/communication): Pengaturan Email/WhatsApp/Telegram termasuk kontak bantuan Supervisor & Helpdesk IT.',
+          'Open Integration Hub & HRIS (/backoffice/settings/integrations): Kelola X-API-Key terisolasi per tenant dan jadwal HRIS Auto-Sync karyawan.',
         ],
+      },
+      {
+        id: 'matriks-9-role-rbac',
+        heading: '4. Matriks 9 Role Optimal & Isolasi Ketat (Migrasi 000053)',
+        summary: 'Penyelarasan seluruh role aktif beserta proteksi 18 menu ADMIN_ONLY dan 5 menu DEV_ONLY.',
+        bullets: [
+          'Role Inti: Developer (99 · lintas-tenant + 5 Dev Tools), Administrator (1 · penuh dalam tenant termasuk 18 menu ADMIN_ONLY), dan Kasir (2 · layar /pos + terisolasi hanya ke Hardware & Ganti Password/PIN).',
+          'Role Operasional Backoffice: Supervisor (3), Staf Gudang (4 · SCM & Stok), Manajer Toko (5 · operasional penuh non-Admin), Akuntan/Finance (6 · seluruh Laporan Keuangan & Settlement), dan SPV Acara/Event (7 · Promo, Event & Wisata Quran CMS).',
+          'Role Eksternal B2B: B2B Supplier Portal (10 · SUPPLIER_ONLY) terisolasi mutlak pada /supplier dengan 0 menu Backoffice.',
+          '18 Menu ADMIN_ONLY (User, Role Matrix, Menu, Audit Trail, Sesi Online, Organisasi, Gudang, Release Control, Global, Kebijakan Kasir, Terminal, Komunikasi, Integrasi HRIS, Payment Gateway, Device Allowlist) otomatis terkunci di /backoffice/role-access bagi role non-Admin.',
+        ],
+        tip: 'Setelah mengubah matriks hak akses role di /backoffice/role-access, minta user dengan role tersebut melakukan Logout lalu Login ulang agar daftar sidebar mereka langsung diperbarui.',
       },
     ],
   },
   {
     slug: 'hardware-cfd-troubleshooting',
     order: '06',
-    title: 'Hardware, Print Bridge, CFD & Troubleshooting',
+    title: 'Hardware, Print Bridge, CFD, Versi PWA & Troubleshooting',
     shortTitle: 'Hardware & Troubleshooting',
     roleBadge: 'Staf Toko & Tim IT',
+    roleCategories: ['Admin & IT', 'Kasir', 'Supervisor & Manajer'],
     readTime: '5 menit',
     icon: 'printer',
     accent: 'from-rose-500 to-pink-600',
     routeHint: '/backoffice/settings/hardware',
     description:
-      'Instalasi Local Print Bridge Windows/macOS, kalibrasi printer thermal 58/80mm & label Xprinter, pairing Customer Display (CFD), shortcut keyboard, dan solusi error.',
+      'Instalasi Local Print Bridge Windows/macOS, kalibrasi printer thermal 58/80mm & Xprinter label, pairing Customer Display (CFD), cara kerja Badge Versi interaktif, shortcut keyboard, & solusi error.',
     keywords: [
       'print bridge', 'printer', 'thermal', '58mm', '80mm', 'xprinter', 'cash drawer',
-      'laci', 'cfd', 'customer display', 'websocket', 'shortcut', 'f1', 'alt+p',
-      'ctrl+k', 'troubleshooting', 'error', 'cache', 'sw', 'windows', 'macos',
+      'laci', 'cfd', 'customer display', 'websocket', 'badge versi', 'update', 'refresh',
+      'shortcut', 'f1', 'alt+p', 'ctrl+k', 'troubleshooting', 'error', 'cache', 'sw', 'windows', 'macos',
     ],
     sections: [
       {
         id: 'print-bridge-setup',
         heading: '1. Instalasi Local Print Bridge (Windows & macOS)',
-        summary: 'Menghubungkan browser Web POS ke printer thermal, printer label Xprinter, dan laci kasir lokal pada port 127.0.0.1:9100.',
+        summary: 'Menghubungkan browser Web POS ke printer thermal, printer label Xprinter, dan laci kasir pada port 127.0.0.1:9100.',
         steps: [
-          'Buka Pengaturan → Printer & Perangkat Lokal (/backoffice/settings/hardware) lalu unduh paket Local Print Bridge sesuai OS (Windows .zip atau macOS .zip).',
-          'Ekstrak dan jalankan layanan Print Bridge; pastikan badge Print Bridge di footer layar Kasir menyala hijau (Online).',
-          'Pilih nama printer struk (58mm/78mm/80mm), printer label barcode (TSPL/ZPL), dan aktifkan Auto-Print serta Auto-Open Cash Drawer.',
-          'Klik tombol Test Print 58mm atau Test Print 80mm untuk memverifikasi cetakan logo toko, lebar kolom, dan auto-cut.',
+          'Buka Pengaturan → Printer & Perangkat Lokal (/backoffice/settings/hardware) lalu unduh paket Local Print Bridge (Windows .zip atau macOS .zip).',
+          'Ekstrak dan jalankan Print Bridge hingga badge Print Bridge di footer layar Kasir menyala hijau (Online).',
+          'Pilih printer struk (58mm/78mm/80mm), printer label Xprinter (TSPL/ZPL), dan aktifkan Auto-Print serta Auto-Open Cash Drawer.',
+          'Klik Test Print 58mm atau Test Print 80mm untuk memverifikasi cetakan logo toko, lebar kolom 1:1, dan auto-cut.',
         ],
       },
       {
@@ -395,18 +452,87 @@ export const HELP_GUIDES: HelpGuideModule[] = [
         summary: 'Menampilkan keranjang belanja, QRIS real-time, iklan promo, dan survei kepuasan di monitor kedua.',
         steps: [
           'Dari layar Kasir tekan F11, atau buka URL /display/<KODE_TERMINAL> (mis. /display/WEB-POS-01) pada monitor kedua / tablet pelanggan.',
-          'Kelola konten iklan (gambar/video YouTube), running text ticker, pesan broadcast, dan interval standby melalui Layar Pelanggan (CFD) di /backoffice/settings/cfd.',
-          'QR E-Receipt dan tautan penilaian pelanggan (/rate/<kode_penjualan>) otomatis aktif setelah transaksi selesai.',
+          'Kelola playlist media (gambar/YouTube), running text ticker, pesan broadcast, dan template standby di Layar Pelanggan (CFD Studio) (/backoffice/settings/cfd).',
+          'QR E-Receipt dan tautan rating pelanggan (/rate/<kode_penjualan>) otomatis muncul setelah transaksi selesai.',
         ],
       },
       {
-        id: 'solusi-gangguan-umum',
-        heading: '3. Tips Pemeliharaan & Pembaruan Versi PWA',
-        summary: 'Langkah cepat ketika aplikasi baru diperbarui atau perangkat mengalami kendala ringan.',
+        id: 'badge-versi-dan-update-pwa',
+        heading: '3. Badge Versi Interaktif (Di Bawah ? F1) & Pembaruan PWA',
+        summary: 'Memastikan browser kasir selalu menjalankan versi terbaru tanpa kehilangan keranjang transaksi.',
+        steps: [
+          'Lihat badge versi kecil tepat di bawah tombol ? F1 di pojok kanan header Kasir POS dan Backoffice.',
+          'Saat badge berwarna abu-abu netral, klik badge untuk membuka modal informasi versi — sistem mengecek langsung ke server dan menampilkan status "Anda menggunakan versi terbaru" beserta versi Web, Server API, dan jam cek WIB.',
+          'Saat ada rilis baru di server dan tab browser belum di-refresh, badge otomatis berubah menjadi warna AMBER MENYALA (pulse) dengan ikon refresh. Klik 1x badge amber tersebut untuk membersihkan cache lama dan memuat ulang ke versi terbaru.',
+        ],
+        tip: 'Pastikan jam komputer kasir selaras dengan waktu Indonesia (WIB / Asia/Jakarta) agar validasi sesi, jadwal Flash Sale, dan masa berlaku kode aktivasi 15 menit akurat.',
+      },
+    ],
+  },
+  {
+    slug: 'supplier-b2b-portal',
+    order: '07',
+    title: 'Panduan Portal Supplier B2B (VMI, ASN & Settlement)',
+    shortTitle: 'Portal Supplier B2B',
+    roleBadge: 'Mitra Supplier (role_id = 10)',
+    roleCategories: ['Supplier B2B', 'Gudang & Finance'],
+    readTime: '5 menit',
+    icon: 'supplier',
+    accent: 'from-cyan-500 to-indigo-600',
+    routeHint: '/supplier',
+    description:
+      'Panduan khusus Mitra Pemasok / Distributor (SUPPLIER_ONLY): login /supplier/login, 4 sub-role B2B, pantau stok VMI & penjualan, konfirmasi PO, buat Surat Jalan QR ASN, audit GRN, & setujui Closing Settlement.',
+    keywords: [
+      'supplier', 'b2b', 'portal supplier', 'vmi', 'po', 'purchase order', 'konfirmasi po',
+      'asn', 'qr asn', 'surat jalan', 'grn', 'settlement', 'closing', 'pembayaran supplier',
+      'konsinyasi', 'owner', 'sales_ops', 'finance', 'warehouse', 'role 10', 'supplier_only',
+    ],
+    sections: [
+      {
+        id: 'login-dan-sub-role',
+        heading: '1. Login Portal Supplier & 4 Sub-Role Mitra B2B',
+        summary: 'Akses mandiri yang terisolasi penuh (SUPPLIER_ONLY) untuk setiap perusahaan pemasok.',
+        steps: [
+          'Buka tautan login khusus mitra di /supplier/login lalu masukkan Username & Password akun B2B yang diberikan Admin toko.',
+          'Akun supplier (role_id = 10) hanya dapat mengakses data produk, stok, penjualan, PO, dan settlement milik pemasoknya sendiri dan tidak dapat masuk ke /pos maupun /backoffice.',
+        ],
         bullets: [
-          'Jika baru ada pembaruan aplikasi dan tampilan terasa belum berubah, tekan Ctrl + Shift + R untuk hard reload Service Worker.',
-          'Pastikan jam komputer kasir selaras dengan waktu WIB (Indonesia) agar validasi waktu sesi, promo Flash Sale, dan kode aktivasi 15 menit akurat.',
-          'Gunakan daftar Troubleshooting Error di bagian bawah halaman Pusat Bantuan untuk mencari solusi berdasarkan kode error.',
+          'OWNER (Owner / Admin B2B): Akses penuh seluruh 5 tab portal.',
+          'SALES_OPS (Sales & VMI Ops): Fokus pantau posisi stok, tren penjualan, dan rencana restock.',
+          'FINANCE (Finance & Billing): Rekap penjualan, HPP/net retail, dan persetujuan Closing & Pembayaran.',
+          'WAREHOUSE (Gudang / Logistik): Konfirmasi PO, pembuatan pengiriman ASN ber-QR, dan audit GRN.',
+        ],
+      },
+      {
+        id: 'vmi-stok-penjualan',
+        heading: '2. Ringkasan VMI, Posisi Stok Real-Time & Laporan Penjualan',
+        summary: 'Transparansi stok dan pergerakan jual harian untuk mencegah kekosongan barang (out-of-stock).',
+        bullets: [
+          'Tab Ringkasan & VMI: Lihat KPI total SKU aktif, stok tersedia, omzet & qty terjual, PO terbuka, dan GRN terposting.',
+          'Tab Posisi Stok: Pantau saldo stok fisik setiap SKU per gudang/outlet secara real-time lengkap dengan tombol cetak laporan.',
+          'Tab Laporan Penjualan: Filter rentang tanggal untuk meninjau unit terjual, omzet bersih, dan total HPP per SKU.',
+        ],
+      },
+      {
+        id: 'po-asn-grn',
+        heading: '3. Konfirmasi PO, Buat Surat Jalan ASN (QR) & Cek GRN',
+        summary: 'Digitalisasi penuh alur pengiriman barang dari gudang pemasok ke gudang toko.',
+        steps: [
+          'Buka tab PO, ASN & GRN → tinjau PO masuk lalu klik Konfirmasi Penuh, Konfirmasi Parsial (bila stok kirim sebagian), atau Tolak PO.',
+          'Sebelum armada berangkat, klik Buat ASN pada PO yang dikonfirmasi, masukkan qty kirim per SKU, lalu cetak Surat Jalan ASN ber-QR.',
+          'Sertakan Surat Jalan QR tersebut pada pengiriman fisik agar tim gudang toko dapat memindainya saat proses penerimaan (GRN).',
+          'Pantau hasil penerimaan pada daftar GRN (Qty Dikirim vs Qty Diterima & catatan selisih) serta cetak dokumen GRN resmi.',
+        ],
+      },
+      {
+        id: 'closing-dan-pembayaran-supplier',
+        heading: '4. Persetujuan Closing & Status Pembayaran (Settlement)',
+        summary: 'Rekonsiliasi transparan atas setiap barang terjual hingga pelunasan transfer.',
+        steps: [
+          'Buka tab Closing & Pembayaran untuk melihat dokumen closing berstatus CLOSED (Menunggu Konfirmasi Anda).',
+          'Klik detail dokumen untuk memeriksa daftar SKU terjual, jumlah unit, basis perhitungan, dan total tagihan.',
+          'Jika rincian sudah sesuai, klik Setujui Settlement agar status berubah menjadi SUPPLIER_CONFIRMED (Menunggu Transfer).',
+          'Setelah Finance toko menyelesaikan transfer, status otomatis menjadi LUNAS (PAID) dan bukti pembayaran resmi dapat dicetak langsung dari portal.',
         ],
       },
     ],
@@ -436,7 +562,7 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootItem[] = [
     symptom: 'Kasir tidak bisa login di komputer/tablet baru dan muncul modal merah.',
     cause: 'Mode Device Allowlist sedang STRICT dan perangkat belum didaftarkan ke Outlet (atau berstatus REVOKED).',
     solution:
-      'Minta Supervisor mengaktifkan perangkat dengan PIN 6-Digit Supervisor atau Kode Aktivasi 6-Karakter di modal login. Jika berstatus REVOKED, aktifkan ulang dari Backoffice → Device Allowlist.',
+      'Minta Supervisor mengaktifkan perangkat dengan PIN 6-Digit Supervisor atau Kode Aktivasi 6-Karakter di modal login. Jika berstatus REVOKED, Admin aktifkan ulang di Backoffice → Device Allowlist.',
     relatedSlug: 'supervisor-keamanan',
   },
   {
@@ -464,32 +590,50 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootItem[] = [
     relatedSlug: 'kasir-pos',
   },
   {
+    code: 'APP_VERSION_OUTDATED',
+    symptom: 'Badge versi di bawah tombol ? F1 berubah warna amber menyala atau fitur baru belum muncul.',
+    cause: 'Rilis versi baru sudah aktif di server sementara browser masih memakai cache/Service Worker lama.',
+    solution:
+      'Klik langsung badge versi berwarna amber di bawah tombol ? F1 (atau klik badge abu-abu untuk cek manual) agar cache lama dibersihkan dan halaman dimuat ulang otomatis.',
+    relatedSlug: 'hardware-cfd-troubleshooting',
+  },
+  {
     code: 'SESSION_IDLE_OR_REVOKED',
     symptom: 'Aplikasi otomatis kembali ke halaman /login dengan notifikasi sesi berakhir.',
     cause: 'Batas Idle Timeout tercapai, tab browser sempat ditutup, atau sesi di-Force Logout oleh Admin.',
     solution:
-      'Login ulang seperti biasa menggunakan PIN 6-digit atau username/password. Jika kasir sedang di PC yang sama, tidak akan terjadi bentrok sesi.',
+      'Login ulang seperti biasa menggunakan PIN 6-digit atau username/password. Jika kasir login di PC yang sama, tidak akan terjadi bentrok sesi.',
     relatedSlug: 'kasir-pos',
   },
   {
-    code: 'SHIFT_REQUIRED',
-    symptom: 'Kasir diminta membuka shift sebelum bisa melakukan checkout.',
-    cause: 'Outlet mengaktifkan kebijakan wajib Buka Kasir (use_sesi_kasir / require_shift_open).',
+    code: 'SETTLEMENT_LOCKED',
+    symptom: 'Transaksi penjualan lama tidak muncul lagi di daftar buat Closing Settlement baru.',
+    cause: 'Baris t_penjualan_detail sudah terkunci pada dokumen closing sebelumnya (supplier_settlement_id) untuk mencegah bayar ganda.',
     solution:
-      'Tekan F10 untuk membuka shift baru dan masukkan modal awal uang tunai di laci.',
-    relatedSlug: 'kasir-pos',
+      'Cek daftar riwayat Closing Settlement di tab Settlement SCM. Jika perlu revisi periode tersebut, lakukan VOID pada dokumen closing lama terlebih dahulu.',
+    relatedSlug: 'gudang-scm-laporan',
+  },
+  {
+    code: 'SUPPLIER_PORTAL_REDIRECT',
+    symptom: 'Akun mitra supplier langsung diarahkan ke /supplier saat mencoba membuka /login atau /backoffice.',
+    cause: 'Akun B2B Supplier menggunakan role_id = 10 (SUPPLIER_ONLY) yang terisolasi khusus untuk Portal Supplier.',
+    solution:
+      'Gunakan halaman login resmi mitra di /supplier/login untuk mengakses 5 tab VMI, Stok, Penjualan, PO/ASN/GRN, dan Settlement.',
+    relatedSlug: 'supplier-b2b-portal',
   },
 ];
 
 export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
-  { id: 'c1', role: 'Kasir', text: 'Bisa login dengan PIN 6-Digit dan paham cara membuka & menutup Shift (F10 + Z-Report).', guideSlug: 'kasir-pos' },
-  { id: 'c2', role: 'Kasir', text: 'Mampu scan barcode termasuk perkalian qty*barcode (F2) dan mencari produk/paket (F3).', guideSlug: 'kasir-pos' },
-  { id: 'c3', role: 'Kasir', text: 'Mampu memilih Member (F6), Mode Event/Sesi, serta melakukan Hold (F8) & Recall (F9).', guideSlug: 'kasir-pos' },
-  { id: 'c4', role: 'Kasir', text: 'Paham alur Bayar Tunai, QRIS/EDC Lokal, Payment Gateway (cek status PAID), Deduksi Karyawan & Split Payment.', guideSlug: 'kasir-pos' },
-  { id: 'c5', role: 'Supervisor', text: 'Mampu mengaktivasi perangkat baru via PIN Supervisor & membuat Kode Aktivasi 6-Karakter di Backoffice.', guideSlug: 'supervisor-keamanan' },
-  { id: 'c6', role: 'Supervisor', text: 'Mampu melakukan Takeover sesi kasir (409), otorisasi Safe Drop, Void, dan Cabut Izin (Revoke) perangkat hilang.', guideSlug: 'supervisor-keamanan' },
-  { id: 'c7', role: 'Admin / IT', text: 'Sudah menginstal Local Print Bridge (:9100), lulus Test Print 58/80mm, dan pairing Customer Display (F11).', guideSlug: 'hardware-cfd-troubleshooting' },
-  { id: 'c8', role: 'Admin / IT', text: 'Sudah mengonfigurasi Device Allowlist (Auto-Import → STRICT) dan Payment Gateway Dual-Mode sesuai SOP outlet.', guideSlug: 'admin-gateway-rbac' },
+  { id: 'c1', role: 'Kasir', text: 'Bisa login PIN 6-Digit, memahami header profil seragam, tombol ? F1, dan Buka/Tutup Shift (F10 + Z-Report).', guideSlug: 'kasir-pos' },
+  { id: 'c2', role: 'Kasir', text: 'Mampu scan barcode perkalian qty*barcode (F2), cari produk/paket (F3), dan input kode voucher promo.', guideSlug: 'kasir-pos' },
+  { id: 'c3', role: 'Kasir', text: 'Mampu memilih Member (F6), Mode Event/Sesi (1/2/3), serta melakukan Hold (F8) & Recall (F9).', guideSlug: 'kasir-pos' },
+  { id: 'c4', role: 'Kasir', text: 'Paham alur Bayar Tunai, QRIS/EDC Lokal, Payment Gateway (PAID), Deduksi Karyawan, Split Payment & Copy Struk.', guideSlug: 'kasir-pos' },
+  { id: 'c5', role: 'Supervisor', text: 'Mampu mengaktivasi perangkat baru via PIN Supervisor & memakai Kode Aktivasi 6-Karakter (tanpa kirim PIN via chat).', guideSlug: 'supervisor-keamanan' },
+  { id: 'c6', role: 'Supervisor', text: 'Mampu melakukan Takeover sesi (409), otorisasi Safe Drop/Void/Fallback Gateway, dan pantau Monitor Shift EOD & Fraud.', guideSlug: 'supervisor-keamanan' },
+  { id: 'c7', role: 'Gudang / Finance', text: 'Menguasai alur SCM Hub (Request → PO → GRN scan QR ASN → Transfer) dan Closing Settlement Supplier anti bayar ganda.', guideSlug: 'gudang-scm-laporan' },
+  { id: 'c8', role: 'Admin / IT', text: 'Sudah menginstal Local Print Bridge (:9100), lulus Test Print 58/80mm, pairing CFD (F11), dan atur Desainer Dokumen.', guideSlug: 'hardware-cfd-troubleshooting' },
+  { id: 'c9', role: 'Admin / IT', text: 'Sudah mengonfigurasi Device Allowlist (STRICT), Payment Gateway Dual-Mode, serta memahami matriks 9 Role (000053).', guideSlug: 'admin-gateway-rbac' },
+  { id: 'c10', role: 'Supplier B2B', text: 'Mitra bisa login /supplier/login, konfirmasi PO, cetak Surat Jalan QR ASN, dan menyetujui Closing Settlement.', guideSlug: 'supplier-b2b-portal' },
 ];
 
 export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
@@ -509,15 +653,15 @@ export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
   {
     id: 'q2',
     role: 'Kasir',
-    question: 'Apa yang harus dilakukan kasir jika komputer lama mati lampu dan saat login di komputer cadangan muncul error 409 CASHIER_ALREADY_ONLINE?',
+    question: 'Apa yang harus dilakukan kasir jika badge versi di bawah tombol ? F1 tiba-tiba berubah menjadi warna AMBER menyala?',
     options: [
-      'Memakai akun kasir milik teman lain',
-      'Menghapus seluruh data browser',
-      'Meminta Supervisor memasukkan PIN 6-Digit di modal konflik untuk Ambil Alih Sesi (Takeover)',
-      'Menunggu sampai besok pagi',
+      'Mengabaikannya sampai minggu depan',
+      'Mengklik badge amber tersebut (setelah transaksi selesai) untuk membersihkan cache lama & memuat versi terbaru',
+      'Menghapus seluruh transaksi shift hari ini',
+      'Menginstal ulang sistem operasi Windows',
     ],
-    correctIndex: 2,
-    explanation: 'Kunci sesi tunggal melindungi akun kasir. Jika PC lama tidak bisa di-logout, Supervisor cukup mengotorisasi Takeover dengan PIN 6-Digit.',
+    correctIndex: 1,
+    explanation: 'Badge versi amber menandakan ada pembaruan rilis di server. Sekali klik langsung menerapkan Service Worker baru dan me-reload ke versi terbaru.',
   },
   {
     id: 'q3',
@@ -535,15 +679,15 @@ export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
   {
     id: 'q4',
     role: 'Supervisor',
-    question: 'Sebuah tablet pameran luar kota hilang saat event berakhir. Apa tindakan paling cepat untuk mencegah penyalahgunaan?',
+    question: 'Staf pameran di luar kota meminta aktivasi tablet kasir baru lewat WhatsApp. Cara mana yang sesuai SOP keamanan?',
     options: [
-      'Cukup mengganti wallpaper tablet lain',
-      'Buka Device Allowlist di Backoffice dan klik Cabut Izin (Revoke) pada perangkat tersebut',
-      'Menghapus seluruh data produk',
-      'Mematikan fitur QRIS',
+      'Mengirimkan PIN 6-Digit Supervisor melalui pesan WhatsApp',
+      'Membuat Kode Aktivasi 6-Karakter sekali pakai (berlaku 15 menit) di Backoffice → Device Allowlist lalu mengirimkannya',
+      'Meminjamkan akun Developer (role_id = 99)',
+      'Mematikan fitur Device Allowlist untuk seluruh cabang',
     ],
     correctIndex: 1,
-    explanation: 'Tombol Cabut Izin (Revoke) langsung memutus sesi aktif perangkat tersebut di t_user_sessions dan memblokir login kasir secara permanen.',
+    explanation: 'PIN 6-Digit Supervisor tidak boleh dibagikan lewat chat. Kode Aktivasi 6-Karakter sekali pakai dirancang khusus untuk pendaftaran perangkat jarak jauh.',
   },
   {
     id: 'q5',
@@ -561,14 +705,40 @@ export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
   {
     id: 'q6',
     role: 'Admin',
-    question: 'Urutan aktivasi Device Allowlist yang paling aman agar kasir toko tidak terkunci massal saat pertama kali diterapkan adalah...',
+    question: 'Di mana Administrator dapat mengubah tata letak kop, warna aksen, dan blok tanda tangan untuk dokumen cetak PO, GRN, ASN & Settlement?',
     options: [
-      'Langsung ubah ke STRICT tanpa mendaftarkan perangkat apa pun',
-      'Biarkan AUDIT_ONLY → klik Auto-Import dari Sesi Aktif → verifikasi daftar → aktifkan STRICT',
-      'Nonaktifkan seluruh akun kasir lalu buat ulang',
-      'Hapus tabel t_user_sessions',
+      'Di halaman Login Kasir',
+      'Di menu Pengaturan → Desainer Dokumen (Print) (/backoffice/document-designer)',
+      'Di modal Pembayaran Kasir (F12)',
+      'Di halaman Publik Wisata Quran',
     ],
     correctIndex: 1,
-    explanation: 'Auto-Import mendaftarkan seluruh PC kasir yang sudah beroperasi dari riwayat sesi sebelum mode STRICT diaktifkan.',
+    explanation: 'Desainer Dokumen (/backoffice/document-designer) memungkinkan Admin/Developer mengatur template cetak standar ERP secara terpusat.',
+  },
+  {
+    id: 'q7',
+    role: 'Finance / B2B',
+    question: 'Mengapa transaksi penjualan yang sudah masuk dokumen Closing Settlement Supplier tidak bisa terhitung ulang di periode berikutnya?',
+    options: [
+      'Karena data penjualannya dihapus dari database',
+      'Karena setiap baris t_penjualan_detail dikunci permanen pada kolom supplier_settlement_id saat closing dibuat',
+      'Karena kasir mematikan komputer setiap malam',
+      'Karena stok otomatis diubah menjadi nol',
+    ],
+    correctIndex: 1,
+    explanation: 'Penguncian permanen supplier_settlement_id mencegah pembayaran ganda ke pemasok dan tetap menjaga audit trail bila dilakukan VOID.',
+  },
+  {
+    id: 'q8',
+    role: 'Finance / B2B',
+    question: 'Dokumen apa yang dicetak Mitra Pemasok dari Portal Supplier B2B (/supplier) sebelum mengirim barang agar gudang toko bisa scan penerimaan (GRN) lebih cepat?',
+    options: [
+      'Struk Thermal Z-Report',
+      'Surat Jalan ASN (Advance Shipping Notice) ber-QR',
+      'Kode Voucher Promo Kasir',
+      'Backup Database SQL',
+    ],
+    correctIndex: 1,
+    explanation: 'Dari PO yang dikonfirmasi, pemasok membuat ASN dan mencetak Surat Jalan ber-QR agar tim gudang toko dapat memindai penerimaan GRN dengan cepat dan akurat.',
   },
 ];

@@ -1,29 +1,35 @@
-# 05. Panduan Admin, Payment Gateway, HRIS & RBAC
+# 05. Panduan Admin, Payment Gateway, Desainer Dokumen & RBAC
 
-Panduan khusus Administrator (`role_id = 1`) dan Developer (`role_id = 99`) untuk konfigurasi keamanan enterprise, pembayaran digital, integrasi eksternal, dan isolasi hak akses.
+Panduan khusus **Administrator (`role_id = 1`)** dan **Developer / Super Admin (`role_id = 99`)** untuk tata kelola multi-tenant, pembayaran digital, desain dokumen cetak, keamanan, dan isolasi RBAC.
 
-## 1. Struktur Organisasi Multi-Tenant
-Kelola hierarki 4-level di menu **Struktur Organisasi**:
-`Tenant / Holding` (`/backoffice/company/tenant`) → `Entitas` (`/backoffice/company/entity`) → `Cabang` (`/backoffice/company/branch`) → `Outlet & Pameran` (`/backoffice/outlets`).
+## 1. Struktur Organisasi Multi-Tenant & Profil Enterprise (`000063`)
+Kelola hierarki 4-level: **Tenant** (`/backoffice/company/tenant`) → **Entitas** (`/company/entity`) → **Cabang** (`/company/branch`) → **Outlet & Pameran** (`/outlets`) + **Gudang & Rak** (`/warehouses`). Lengkapi alamat lengkap, NPWP, kontak, dan logo profil enterprise karena otomatis dipakai pada kop dokumen cetak (PO, GRN, Settlement, Faktur).
 
-## 2. Konfigurasi Payment Gateway Dual-Mode (`/backoffice/settings/payment-gateway`)
-* Pilih cakupan **Default Tenant** atau khusus per **Outlet**.
-* Pilih provider: **Sandbox Simulator (Uji Coba)**, **Midtrans (Core API QRIS + Snap)**, atau **Xendit (QR Codes + Invoices)**.
-* Masukkan kunci API (disimpan terenkripsi **AES-256-GCM** di database) dan salin **Webhook Callback URL** ke dashboard vendor:
-  * Midtrans: `https://<domain>/api/v1/webhooks/payment/midtrans`
-  * Xendit: `https://<domain>/api/v1/webhooks/payment/xendit`
-* Atur saklar **LOKAL vs GATEWAY** secara terpisah untuk masing-masing metode (**QRIS**, **Kartu Kredit**, **Kartu Debit**, **E-Wallet**). Metode **Tunai** dan **Deduksi** selalu lokal.
-* Pantau status pembayaran dan tautan faktur POS pada tab **Log Transaksi Gateway**.
+## 2. Desainer Dokumen Cetak (`/backoffice/document-designer`, `000064`)
+Menu khusus Admin/Developer untuk mengatur tata letak dokumen cetak standar ERP tanpa mengubah kode:
+* Kustomisasi kop perusahaan, logo, warna aksen, kolom tabel, catatan kaki, dan blok tanda tangan (*Prepared / Approved / Received*).
+* Berlaku langsung pada pencetakan **Purchase Order (PO)**, **Goods Receipt Note (GRN)**, **Surat Jalan ASN**, **Bukti Settlement Supplier**, dan dokumen transaksi Backoffice lainnya.
 
-## 3. Kebijakan Device Allowlist & Idle Timeout
-* **Device Allowlist (`/backoffice/settings/device-allowlist`):** Gunakan alur aman: `AUDIT_ONLY` → klik **Auto-Import dari Sesi Aktif** → aktifkan **`STRICT`**.
-* **Kebijakan Kasir & Idle Timeout (`/backoffice/settings/kasir`):** Atur batas diskon manual kasir, kewajiban buka shift (`require_shift_open`), dan durasi **Idle Auto-Logout Dinamis** (menit) yang berlaku di seluruh aplikasi.
+## 3. Payment Gateway Dual-Mode (`/backoffice/settings/payment-gateway`)
+* Konfigurasi per **Default Tenant** atau override per **Outlet**.
+* Provider didukung: **Sandbox Simulator**, **Midtrans (Core API QRIS + Snap)**, dan **Xendit (QR Codes + Invoices)** dengan penyimpanan kredensial terenkripsi **AES-256-GCM**.
+* Saklar **LOKAL vs GATEWAY** independen per kanal (QRIS, Kartu Kredit, Kartu Debit, E-Wallet). Pantau seluruh pembayaran di tab **Log Transaksi Gateway**.
 
-## 4. Integrasi API & Sinkronisasi HRIS (`/backoffice/settings/integrations`)
-* Buat **API Client Key** (`X-API-Key`) terisolasi per `tenant_id` untuk menghubungkan ERP/HRIS/CRM eksternal.
-* Atur **HRIS Auto-Sync** untuk menyinkronkan data karyawan aktif/resign dan divisi ke `t_customer` secara otomatis dan idempoten.
+## 4. Keamanan Terminal, Idle Timeout & Integrasi HRIS
+* **Device Allowlist (`/backoffice/settings/device-allowlist`):** Mulai dari `AUDIT_ONLY` → klik **Auto-Import dari Sesi Aktif** → aktifkan **`STRICT`**.
+* **Kebijakan Kasir & Idle Timeout (`/backoffice/settings/kasir`):** Batas diskon manual kasir, wajib buka shift, dan durasi auto-logout saat idle (menit).
+* **Open Integration Hub & HRIS (`/backoffice/settings/integrations`):** Kelola `X-API-Key` per tenant dan sinkronisasi otomatis karyawan HRIS.
+* **Komunikasi (`/backoffice/settings/communication`):** Atur konfigurasi Email/WhatsApp/Telegram termasuk nomor kontak Supervisor & Helpdesk IT untuk dukungan cepat.
 
-## 5. Manajemen User, Role Access Matrix & Menu
-* **Manajemen Pengguna (`/backoffice/users`):** Tambah akun karyawan/outsource (dengan masa berlaku `valid_until`), atur PIN 6-digit, serta tetapkan *Scope* organisasi (*NullMeansAll* untuk akses penuh di bawah level induknya).
-* **Hak Akses & Role Matrix (`/backoffice/role-access`):** Atur *Portal Access Mode* (`BOTH`, `BACKOFFICE_ONLY`, `CASHIER_ONLY`), landing default, 9 izin khusus transaksi, serta matriks CRUD per menu.
-* **Audit Trail & System Log (`/backoffice/settings/audit` & `/backoffice/settings/system-log`):** Telusuri seluruh aktivitas penting dan log error sistem (menu Developer Tools khusus `role_id = 99`).
+## 5. Matriks 9 Role Optimal (Pasca Migrasi `000053`)
+| Role ID | Nama Role | Portal Mode | Cakupan Utama |
+| :--- | :--- | :--- | :--- |
+| **`99`** | Developer / Super Admin | `BOTH` → Backoffice | Akses penuh lintas-tenant + 5 *Developer Tools* (`System Log`, `SQL Console`, `Updater`, `Backup`, `Restore`). |
+| **`1`** | Administrator | `BOTH` → Backoffice | Akses penuh operasional tenant termasuk 18 menu `ADMIN_ONLY`; tidak melihat *Developer Tools* & `role_id = 99`. |
+| **`2`** | Kasir | `BOTH` → POS | Layar `/pos` + terisolasi hanya ke `Printer & Perangkat Lokal` dan `Ganti Password & PIN`. |
+| **`3`** | Supervisor | `BOTH` → Backoffice | Kasir + Master operasional, Retur/Opname, Promo/Event/Approval, Shift EOD, Fraud, Komisi PIC, Laporan. |
+| **`4`** | Staf Gudang | `BACKOFFICE_ONLY` | Produk/Tag Price/Supplier, **SCM Hub**, Pembelian, Opname, Posisi & Mutasi Stok, Penjualan Supplier (View). |
+| **`5`** | Manajer Toko | `BOTH` → Backoffice | Seluruh operasional non-Admin/non-Dev (termasuk SCM, Wisata CMS, dan seluruh Laporan Analitik). |
+| **`6`** | Akuntan (Finance) | `BACKOFFICE_ONLY` | Master Bank/Payment, seluruh Laporan Keuangan/Profit/Deduksi/Supplier/EOD/Fraud, & settlement Komisi PIC. |
+| **`7`** | SPV Acara / Event | `BACKOFFICE_ONLY` | Member/Membership, seluruh modul Promosi & Event + Wisata Quran CMS/Approval/Slots, CFD Studio, Komisi PIC. |
+| **`10`** | B2B Supplier Portal | `SUPPLIER_ONLY` | Terisolasi penuh di `/supplier` (0 menu Backoffice). Akun dikelola lewat tombol akun B2B di Master Supplier. |

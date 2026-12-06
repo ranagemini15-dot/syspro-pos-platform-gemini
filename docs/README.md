@@ -37,4 +37,4 @@ Seluruh dokumentasi proyek diklasifikasikan ke dalam **3 kategori utama** agar m
   Pemisahan environment `DEV` vs `PROD`, skrip PowerShell lengkap 6-tahap untuk kompilasi binary Go (`linux/amd64`), Print Bridge Windows & macOS (`.zip` berizin `0755`), build frontend `web-pos`, pengemasan `dist/`, serta aktivasi rilis di server Linux Virtualmin (`syspropos.sygmacorp.com`).
 
 ### 05. Panduan Pengguna & Help Center (`docs/05-user-guides/`)
-* **[Panduan Pengguna (Indeks)](05-user-guides/README.md)** — Kumpulan panduan operasional berbasis peran (Kasir POS, Supervisor & Keamanan 2-Lapis, Master/Promo/Wisata Quran, Gudang & SCM Hub, Admin/Payment Gateway/RBAC, serta Instalasi Hardware/CFD & Troubleshooting) yang tersinkronisasi dengan Landing Page `/help`.
+* **[Panduan Pengguna Final — 7 Modul (v2.11.6)](05-user-guides/README.md)** — Kasir POS, Supervisor & Keamanan 2-Lapis, Master/Promo ROI 7-Tab/Wisata Quran CMS, Gudang/SCM/Settlement, Admin/Gateway/Desainer Dokumen/RBAC 9-Role (`000053`), Hardware/CFD/Badge Versi, serta **[Portal Supplier B2B](05-user-guides/07-panduan-portal-supplier-b2b.md)** — tersinkronisasi 1:1 dengan `/help/`.

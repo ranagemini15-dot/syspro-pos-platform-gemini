@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { WhatsAppSupportCard } from '../components/common/WhatsAppSupportCard';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Building2,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
   GraduationCap,
+  Hash,
   HelpCircle,
   Keyboard,
   Lightbulb,
@@ -29,15 +30,19 @@ import {
 import {
   HELP_GUIDES,
   HELP_QUIZ_QUESTIONS,
+  HELP_ROLE_FILTERS,
   KEYBOARD_SHORTCUTS,
   ONBOARDING_CHECKLIST,
   TROUBLESHOOTING_ITEMS,
   type HelpIconKey,
+  type HelpRoleCategory,
 } from '../data/helpCenterData';
+import { useAppVersionStatus } from '../hooks/useAppVersionStatus';
 import { useAuthStore } from '../store/authStore';
 import { useThemeStore } from '../store/themeStore';
+import { WhatsAppSupportCard } from '../components/common/WhatsAppSupportCard';
 
-const ONBOARDING_STORAGE_KEY = 'syspro-help-onboarding-v1';
+const ONBOARDING_STORAGE_KEY = 'syspro-help-onboarding-v2';
 
 const ICON_MAP: Record<HelpIconKey, typeof ShoppingCart> = {
   cart: ShoppingCart,
@@ -46,6 +51,7 @@ const ICON_MAP: Record<HelpIconKey, typeof ShoppingCart> = {
   package: Package,
   gateway: PlugZap,
   printer: Printer,
+  supplier: Building2,
 };
 
 function loadCheckedIds(): string[] {
@@ -61,12 +67,17 @@ function loadCheckedIds(): string[] {
 
 export function HelpCenterPage() {
   const { slug } = useParams<{ slug?: string }>();
+  const { hash } = useLocation();
   const navigate = useNavigate();
   const isLoggedIn = Boolean(useAuthStore((s) => s.accessToken));
   const applyToDom = useThemeStore((s) => s.applyToDom);
+  const { clientVersion } = useAppVersionStatus();
 
   const [query, setQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'ALL' | 'Kasir' | 'Supervisor' | 'Admin / IT'>('ALL');
+  const [guideRoleFilter, setGuideRoleFilter] = useState<HelpRoleCategory>('ALL');
+  const [checklistRoleFilter, setChecklistRoleFilter] = useState<
+    'ALL' | 'Kasir' | 'Supervisor' | 'Gudang / Finance' | 'Admin / IT' | 'Supplier B2B'
+  >('ALL');
   const [checkedIds, setCheckedIds] = useState<string[]>(loadCheckedIds);
   const [openFaq, setOpenFaq] = useState<string | null>(TROUBLESHOOTING_ITEMS[0]?.code ?? null);
   const [activeTab, setActiveTab] = useState<'guides' | 'onboarding' | 'quiz'>('guides');
@@ -78,8 +89,18 @@ export function HelpCenterPage() {
   }, [applyToDom]);
 
   useEffect(() => {
+    if (hash) {
+      const targetId = hash.replace(/^#/, '');
+      const timer = window.setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [slug]);
+  }, [slug, hash]);
 
   useEffect(() => {
     try {
@@ -99,17 +120,22 @@ export function HelpCenterPage() {
     [activeGuide],
   );
   const prevGuide = activeIndex > 0 ? HELP_GUIDES[activeIndex - 1] : null;
-  const nextGuide = activeIndex >= 0 && activeIndex < HELP_GUIDES.length - 1 ? HELP_GUIDES[activeIndex + 1] : null;
+  const nextGuide =
+    activeIndex >= 0 && activeIndex < HELP_GUIDES.length - 1 ? HELP_GUIDES[activeIndex + 1] : null;
 
   const qNorm = query.trim().toLowerCase();
 
   const filteredGuides = useMemo(() => {
-    if (!qNorm) return HELP_GUIDES;
     return HELP_GUIDES.filter((g) => {
+      if (guideRoleFilter !== 'ALL' && !g.roleCategories.includes(guideRoleFilter)) {
+        return false;
+      }
+      if (!qNorm) return true;
       const hay = [
         g.title,
         g.roleBadge,
         g.description,
+        g.routeHint,
         ...g.keywords,
         ...g.sections.flatMap((s) => [s.heading, s.summary, ...(s.steps ?? []), ...(s.bullets ?? [])]),
       ]
@@ -117,6 +143,45 @@ export function HelpCenterPage() {
         .toLowerCase();
       return hay.includes(qNorm);
     });
+  }, [guideRoleFilter, qNorm]);
+
+  const deepSectionHits = useMemo(() => {
+    if (qNorm.length < 2) return [];
+    const hits: Array<{
+      guideSlug: string;
+      guideOrder: string;
+      guideShortTitle: string;
+      sectionId: string;
+      heading: string;
+      summary: string;
+    }> = [];
+    for (const g of HELP_GUIDES) {
+      for (const s of g.sections) {
+        const hay = [
+          g.title,
+          ...g.keywords,
+          s.heading,
+          s.summary,
+          ...(s.steps ?? []),
+          ...(s.bullets ?? []),
+          s.tip ?? '',
+          s.warning ?? '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (hay.includes(qNorm)) {
+          hits.push({
+            guideSlug: g.slug,
+            guideOrder: g.order,
+            guideShortTitle: g.shortTitle,
+            sectionId: s.id,
+            heading: s.heading,
+            summary: s.summary,
+          });
+        }
+      }
+    }
+    return hits.slice(0, 6);
   }, [qNorm]);
 
   const filteredShortcuts = useMemo(() => {
@@ -135,17 +200,19 @@ export function HelpCenterPage() {
 
   const visibleChecklist = useMemo(
     () =>
-      roleFilter === 'ALL'
+      checklistRoleFilter === 'ALL'
         ? ONBOARDING_CHECKLIST
-        : ONBOARDING_CHECKLIST.filter((i) => i.role === roleFilter),
-    [roleFilter],
+        : ONBOARDING_CHECKLIST.filter((i) => i.role === checklistRoleFilter),
+    [checklistRoleFilter],
   );
 
   const toggleChecklist = (id: string) => {
     setCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const progressPct = Math.round((checkedIds.length / Math.max(1, ONBOARDING_CHECKLIST.length)) * 100);
+  const progressPct = Math.round(
+    (checkedIds.length / Math.max(1, ONBOARDING_CHECKLIST.length)) * 100,
+  );
 
   const quizScore = useMemo(() => {
     return HELP_QUIZ_QUESTIONS.reduce(
@@ -166,11 +233,14 @@ export function HelpCenterPage() {
               <BookOpen className="h-4 w-4" />
             </div>
             <div className="leading-tight truncate">
-              <div className="font-extrabold text-sm tracking-tight text-slate-900 dark:text-white truncate">
-                SYSPro POS · Pusat Bantuan
+              <div className="font-extrabold text-sm tracking-tight text-slate-900 dark:text-white flex items-center gap-2 truncate">
+                <span className="truncate">SYSPro POS · Pusat Bantuan</span>
+                <span className="hidden sm:inline-block rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 px-2 py-0.5 text-[10px] font-mono font-bold">
+                  v{clientVersion}
+                </span>
               </div>
               <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                Dokumentasi Pengguna &amp; Akademi Operasional
+                Dokumentasi Pengguna Final &amp; Akademi Operasional
               </div>
             </div>
           </Link>
@@ -184,6 +254,13 @@ export function HelpCenterPage() {
               <Printer className="h-3.5 w-3.5" />
               Cetak Panduan
             </button>
+            <Link
+              to="/supplier/login"
+              className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-cyan-300/80 dark:border-cyan-800 bg-cyan-50/70 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-300 px-3 py-1.5 text-xs font-bold hover:bg-cyan-100 dark:hover:bg-cyan-900/50 transition"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Portal Supplier
+            </Link>
             <Link
               to={isLoggedIn ? '/pos' : '/login'}
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 text-xs font-extrabold shadow-xs"
@@ -213,7 +290,6 @@ export function HelpCenterPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Sidebar Daftar Isi & Navigasi Modul */}
             <aside className="lg:col-span-3 space-y-4 lg:sticky lg:top-20 print:hidden">
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
@@ -234,7 +310,7 @@ export function HelpCenterPage() {
 
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1.5">
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mb-2">
-                  Semua Modul Belajar
+                  Semua Modul ({HELP_GUIDES.length})
                 </div>
                 {HELP_GUIDES.map((g) => {
                   const Icon = ICON_MAP[g.icon];
@@ -259,7 +335,6 @@ export function HelpCenterPage() {
               </div>
             </aside>
 
-            {/* Konten Utama Artikel */}
             <article className="lg:col-span-9 space-y-6">
               <div className={`rounded-3xl bg-gradient-to-br ${activeGuide.accent} text-white p-6 sm:p-8 shadow-sm`}>
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold opacity-90 mb-2">
@@ -303,7 +378,10 @@ export function HelpCenterPage() {
                   {sec.bullets && sec.bullets.length > 0 && (
                     <ul className="space-y-2">
                       {sec.bullets.map((b, idx) => (
-                        <li key={idx} className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                        <li
+                          key={idx}
+                          className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed"
+                        >
                           <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
                           <span>{b}</span>
                         </li>
@@ -331,7 +409,6 @@ export function HelpCenterPage() {
                 </section>
               ))}
 
-              {/* Shortcut Khusus di Halaman Kasir & Hardware */}
               {(activeGuide.slug === 'kasir-pos' || activeGuide.slug === 'hardware-cfd-troubleshooting') && (
                 <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-3">
                   <h2 className="text-base font-extrabold flex items-center gap-2">
@@ -354,7 +431,6 @@ export function HelpCenterPage() {
                 </section>
               )}
 
-              {/* Prev / Next Navigation */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 print:hidden">
                 {prevGuide ? (
                   <Link
@@ -388,44 +464,51 @@ export function HelpCenterPage() {
           </div>
         </main>
       ) : (
-        /* LANDING PAGE HELP CENTER (/help) */
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-10">
-          {/* Hero + Instant Search */}
+        /* LANDING PAGE HELP CENTER (/help/) */
+        <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
           <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-6 sm:p-10 shadow-lg relative overflow-hidden">
-            <div className="max-w-2xl space-y-4 relative z-10">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-[11px] font-bold text-indigo-200">
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                Pusat Belajar Mandiri · SYSPro Point of Sales
+            <div className="max-w-3xl space-y-4 relative z-10">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1 text-[11px] font-bold text-indigo-200">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  Pusat Belajar Mandiri · SYSPro POS v{clientVersion}
+                </span>
+                <span className="rounded-full bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-1 text-[10px] font-bold text-emerald-200">
+                  {HELP_GUIDES.length} Modul · 9 Role RBAC · Portal Supplier B2B
+                </span>
               </div>
+
               <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-                Pelajari Alur Kasir, Supervisor &amp; Backoffice dalam Hitungan Menit
+                Panduan Lengkap Kasir, Backoffice, Wisata Quran &amp; Portal Supplier B2B
               </h1>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                Cari panduan operasional, shortcut keyboard, kode error, atau uji kesiapan staf baru lewat Checklist Onboarding dan Kuis interaktif.
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
+                Temukan langkah operasional, shortcut keyboard, kode error, hingga simulasi kesiapan staf baru lewat Checklist Onboarding dan Kuis interaktif.
               </p>
 
-              <div className="relative pt-1">
+              <div className="relative pt-1 max-w-2xl">
                 <Search className="h-4 w-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 mt-0.5" />
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari: QRIS, Safe Drop, Takeover, 403, Print Bridge, F12, Wisata Quran..."
+                  placeholder="Cari cepat: QRIS, Safe Drop, ROI Promo, ASN QR, Settlement, Desainer Dokumen, 403..."
                   className="w-full rounded-2xl bg-white text-slate-900 pl-11 pr-4 py-3 text-sm font-medium shadow-md outline-none focus:ring-2 focus:ring-indigo-400"
                 />
               </div>
 
               <div className="flex flex-wrap gap-1.5 text-[11px]">
-                {['QRIS', 'Shift', '403', '409', 'Print Bridge', 'Promo', 'Wisata Quran'].map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setQuery(tag)}
-                    className="rounded-full bg-white/10 hover:bg-white/20 px-2.5 py-1 font-semibold text-indigo-100 transition"
-                  >
-                    #{tag}
-                  </button>
-                ))}
+                {['QRIS', 'Shift', 'ROI Promo', 'Settlement', 'ASN', 'Desainer Dokumen', '403', '409', 'Wisata Quran'].map(
+                  (tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setQuery(tag)}
+                      className="rounded-full bg-white/10 hover:bg-white/20 px-2.5 py-1 font-semibold text-indigo-100 transition"
+                    >
+                      #{tag}
+                    </button>
+                  ),
+                )}
                 {query && (
                   <button
                     type="button"
@@ -436,12 +519,37 @@ export function HelpCenterPage() {
                   </button>
                 )}
               </div>
+
+              {deepSectionHits.length > 0 && (
+                <div className="max-w-2xl rounded-2xl bg-slate-950/75 border border-white/15 p-3 space-y-1.5 backdrop-blur">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-300 px-2">
+                    Lompat Langsung ke Sub-Topik ({deepSectionHits.length})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {deepSectionHits.map((hit) => (
+                      <Link
+                        key={`${hit.guideSlug}-${hit.sectionId}`}
+                        to={`/help/${hit.guideSlug}#${hit.sectionId}`}
+                        className="rounded-xl bg-white/5 hover:bg-white/15 px-3 py-2 transition flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-mono text-indigo-300 flex items-center gap-1">
+                            <Hash className="h-2.5 w-2.5" />
+                            Modul {hit.guideOrder} · {hit.guideShortTitle}
+                          </div>
+                          <div className="text-xs font-bold text-white truncate">{hit.heading}</div>
+                        </div>
+                        <ArrowRight className="h-3.5 w-3.5 text-indigo-300 shrink-0 mt-1" />
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 
-          {/* Main Tab Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-            <div className="inline-flex rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1 text-xs font-extrabold">
+            <div className="inline-flex flex-wrap rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1 text-xs font-extrabold">
               <button
                 type="button"
                 onClick={() => setActiveTab('guides')}
@@ -481,21 +589,39 @@ export function HelpCenterPage() {
             </div>
           </div>
 
-          {/* TAB 1: PANDUAN PER PERAN + SHORTCUT + TROUBLESHOOTING */}
           {activeTab === 'guides' && (
             <div className="space-y-10">
-              {/* 6 Learning Track Cards */}
               <section className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                    Jalur Belajar Berdasarkan Peran
-                  </h2>
-                  <span className="text-xs text-slate-500">Klik modul untuk membaca panduan langkah demi langkah</span>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                      Jalur Belajar Berdasarkan Peran
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Pilih peran Anda untuk menyaring panduan yang paling relevan.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[11px] font-bold print:hidden">
+                    {HELP_ROLE_FILTERS.map((rf) => (
+                      <button
+                        key={rf}
+                        type="button"
+                        onClick={() => setGuideRoleFilter(rf)}
+                        className={`rounded-full px-3 py-1 transition ${
+                          guideRoleFilter === rf
+                            ? 'bg-slate-900 dark:bg-indigo-600 text-white'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                        }`}
+                      >
+                        {rf === 'ALL' ? 'Semua Peran' : rf}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {filteredGuides.length === 0 ? (
                   <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
-                    Tidak ada modul yang cocok dengan kata kunci <b>&ldquo;{query}&rdquo;</b>.
+                    Tidak ada modul yang cocok dengan filter atau kata kunci <b>&ldquo;{query}&rdquo;</b>.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -510,11 +636,11 @@ export function HelpCenterPage() {
                           <div className="space-y-3">
                             <div className="flex items-center justify-between gap-2">
                               <div
-                                className={`h-10 w-10 rounded-xl bg-gradient-to-br ${g.accent} text-white flex items-center justify-center shadow-xs`}
+                                className={`h-10 w-10 rounded-xl bg-gradient-to-br ${g.accent} text-white flex items-center justify-center shadow-xs shrink-0`}
                               >
                                 <Icon className="h-5 w-5" />
                               </div>
-                              <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                              <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 truncate max-w-[190px]">
                                 {g.roleBadge}
                               </span>
                             </div>
@@ -545,9 +671,7 @@ export function HelpCenterPage() {
                 )}
               </section>
 
-              {/* Shortcut Keyboard + Troubleshooting Grid */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* Shortcut Keyboard Cheat Sheet */}
                 <section className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-extrabold flex items-center gap-2">
@@ -571,12 +695,11 @@ export function HelpCenterPage() {
                   </div>
                 </section>
 
-                {/* Troubleshooting FAQ Accordion */}
                 <section className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
                   <div className="flex items-center justify-between">
                     <h2 className="text-sm font-extrabold flex items-center gap-2">
                       <Wrench className="h-4 w-4 text-rose-500" />
-                      Solusi Cepat Kendala &amp; Kode Error
+                      Solusi Cepat Kendala &amp; Kode Error ({filteredTroubleshoot.length})
                     </h2>
                     <span className="text-[10px] font-bold text-slate-400">KLIK UNTUK SOLUSI</span>
                   </div>
@@ -632,12 +755,11 @@ export function HelpCenterPage() {
             </div>
           )}
 
-          {/* TAB 2: CHECKLIST ONBOARDING MANDIRI */}
           {activeTab === 'onboarding' && (
             <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-lg font-extrabold">Checklist Onboarding Staf Baru</h2>
+                  <h2 className="text-lg font-extrabold">Checklist Onboarding Staf &amp; Mitra Baru</h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Centang setiap kompetensi yang sudah dikuasai. Progres otomatis tersimpan di browser ini.
                   </p>
@@ -667,20 +789,22 @@ export function HelpCenterPage() {
               </div>
 
               <div className="flex flex-wrap gap-1.5 text-xs font-bold">
-                {(['ALL', 'Kasir', 'Supervisor', 'Admin / IT'] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => setRoleFilter(r)}
-                    className={`rounded-lg px-3 py-1.5 transition ${
-                      roleFilter === r
-                        ? 'bg-slate-900 dark:bg-slate-200 text-white dark:text-slate-900'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    {r === 'ALL' ? 'Semua Peran' : r}
-                  </button>
-                ))}
+                {(['ALL', 'Kasir', 'Supervisor', 'Gudang / Finance', 'Admin / IT', 'Supplier B2B'] as const).map(
+                  (r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setChecklistRoleFilter(r)}
+                      className={`rounded-lg px-3 py-1.5 transition ${
+                        checklistRoleFilter === r
+                          ? 'bg-slate-900 dark:bg-slate-200 text-white dark:text-slate-900'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {r === 'ALL' ? 'Semua Peran' : r}
+                    </button>
+                  ),
+                )}
               </div>
 
               <div className="space-y-2">
@@ -722,7 +846,6 @@ export function HelpCenterPage() {
             </section>
           )}
 
-          {/* TAB 3: KUIS KESIAPAN KASIR & SUPERVISOR */}
           {activeTab === 'quiz' && (
             <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -732,7 +855,7 @@ export function HelpCenterPage() {
                     Kuis Pemahaman Operasional SYSPro POS
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Jawab {HELP_QUIZ_QUESTIONS.length} skenario lapangan untuk menguji pemahaman sebelum bertugas di meja kasir.
+                    Jawab {HELP_QUIZ_QUESTIONS.length} skenario lapangan (Kasir, Supervisor, Admin, Finance &amp; B2B) sebelum bertugas.
                   </p>
                 </div>
                 {quizSubmitted && (
@@ -784,12 +907,14 @@ export function HelpCenterPage() {
                             'border-slate-200 dark:border-slate-700 hover:border-indigo-400 bg-slate-50/50 dark:bg-slate-950/40';
                           if (quizSubmitted) {
                             if (oIdx === q.correctIndex) {
-                              cls = 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-bold';
+                              cls =
+                                'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-bold';
                             } else if (selected) {
                               cls = 'border-rose-500 bg-rose-50 dark:bg-rose-950/50 text-rose-900 dark:text-rose-200';
                             }
                           } else if (selected) {
-                            cls = 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200 font-bold';
+                            cls =
+                              'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-900 dark:text-indigo-200 font-bold';
                           }
                           return (
                             <button
@@ -846,17 +971,18 @@ export function HelpCenterPage() {
         </main>
       )}
 
-      {/* Contextual WhatsApp Support Escalation Card (Supervisor Outlet + Helpdesk IT) */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 mt-8">
+      {/* WhatsApp Support Card di luar ternary agar activeGuide?.title bertipe string | undefined */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 print:hidden">
         <WhatsAppSupportCard topicHint={activeGuide?.title} />
       </div>
 
       {/* Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 mt-12 py-6 text-center text-xs text-slate-500 print:hidden">
+      <footer className="border-t border-slate-200 dark:border-slate-800 mt-10 py-6 text-center text-xs text-slate-500 print:hidden">
         <div className="max-w-6xl mx-auto px-4 flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 font-semibold">
             <HelpCircle className="h-3.5 w-3.5 text-indigo-500" />
-            SYSPro Point of Sales · Pusat Bantuan Pengguna (Tekan <kbd className="font-mono px-1 rounded bg-slate-200 dark:bg-slate-800">F1</kbd> kapan saja)
+            SYSPro Point of Sales v{clientVersion} · Pusat Bantuan Pengguna (Tekan{' '}
+            <kbd className="font-mono px-1 rounded bg-slate-200 dark:bg-slate-800">F1</kbd> kapan saja)
           </span>
           <span>Dokumentasi disinkronkan dengan repositori docs/05-user-guides/</span>
         </div>

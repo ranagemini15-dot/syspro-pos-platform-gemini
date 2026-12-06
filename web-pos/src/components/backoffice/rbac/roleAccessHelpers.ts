@@ -43,13 +43,20 @@ export const ADMIN_ONLY_FORMS = new Set([
     'frmsettingakses',
     'frmmastermenu',
     'frmauditlog',
+    'frmdevicesessions',
     'frmsettingglobal',
     'frmadminsettingkasir',
     'frmmasterterminal',
+    'frmsettingcommunication',
+    'frmintegrationhub',
+    'frmpaymentgateway',
+    'frmdeviceallowlist',
     'frmmastertenant',
     'frmmasterentity',
     'frmmasterbranch',
     'frmmasteroutlet',
+    'frmmasterwarehouse',
+    'frmreleasecontrol',
 ]);
 
 export const CASHIER_ALLOWED_BACKOFFICE_FORMS = new Set([

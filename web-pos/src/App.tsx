@@ -16,6 +16,7 @@ import { PortalQuickSwitcher } from './components/common/PortalQuickSwitcher';
 import { SessionHeartbeatGuard } from './components/common/SessionHeartbeatGuard';
 import { ServiceWorkerUpdateGuard } from './components/common/ServiceWorkerUpdateGuard';
 import { IdleSessionGuard } from './components/common/IdleSessionGuard';
+import { POSDeviceAllowlistGuard } from './components/pos/POSDeviceAllowlistGuard';
 
 // Code-split POS Cashier, Backoffice & Display routes so mobile/WFA initial bundle stays tiny (< 90 kB gzip)
 const POSCashierPage = lazy(() =>
@@ -186,7 +187,9 @@ export function App() {
               element={
                 <RequireAuth>
                   <RequireCashierPortal>
-                    <POSCashierPage />
+                    <POSDeviceAllowlistGuard>
+                      <POSCashierPage />
+                    </POSDeviceAllowlistGuard>
                   </RequireCashierPortal>
                 </RequireAuth>
               }

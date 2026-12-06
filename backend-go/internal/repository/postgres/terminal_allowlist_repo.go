@@ -110,6 +110,7 @@ func (r *TerminalAllowlistRepository) FindDeviceByID(ctx context.Context, device
 	}
 	d, err := scanTerminalDeviceRow(r.pool.QueryRow(ctx, selectTerminalDeviceSQL+`
 WHERE t.device_id = $1
+  AND t.deleted_at IS NULL
 LIMIT 1
 `, clean))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -123,6 +124,8 @@ LIMIT 1
 
 func (r *TerminalAllowlistRepository) ListRegisteredDevices(ctx context.Context) ([]domain.RegisteredTerminalDevice, error) {
 	rows, err := r.pool.Query(ctx, selectTerminalDeviceSQL+`
+WHERE t.deleted_at IS NULL
+  AND COALESCE(UPPER(BTRIM(t.device_status)), 'ACTIVE') <> 'REMOVED'
 ORDER BY
 CASE WHEN t.device_id IS NOT NULL AND BTRIM(t.device_id) <> '' THEN 0 ELSE 1 END ASC,
 COALESCE(t.last_access_at, t.created_at) DESC NULLS LAST,
@@ -467,6 +470,147 @@ WHERE terminal_id = $1
 		return nil, domain.ErrNotFound
 	}
 	return r.getDeviceByTerminalID(ctx, terminalID)
+}
+
+func deleteOrDetachTerminalInTx(ctx context.Context, tx pgx.Tx, terminalID int64, actor string) (*domain.DeleteDeviceResult, error) {
+	var termCode string
+	var devID *string
+	err := tx.QueryRow(ctx, `
+SELECT COALESCE(terminal_code, ''), device_id
+FROM public.t_terminal
+WHERE terminal_id = $1
+  AND deleted_at IS NULL
+LIMIT 1
+`, terminalID).Scan(&termCode, &devID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// Putus sesi aktif perangkat terlebih dahulu bila ada
+	cleanDevID := ""
+	if devID != nil {
+		cleanDevID = strings.TrimSpace(*devID)
+	}
+	if cleanDevID != "" {
+		_, _ = tx.Exec(ctx, `
+UPDATE public.t_user_sessions
+SET status = 'KICKED',
+    logout_at = NOW(),
+    revoked_by = $2,
+    revoke_reason = $3
+WHERE device_id = $1 AND status = 'ACTIVE'
+`, cleanDevID, actor, "Perangkat di-decommission oleh "+actor)
+	}
+
+	// Pure Soft-Decommission (enterprise audit-safe):
+	// 1. Arsipkan terminal_code agar kode lama bebas dipakai ulang tanpa bentrok unique constraint.
+	// 2. Simpan ex-device_id pada revoke_reason sebelum mengosongkan device_id = NULL.
+	// 3. Tandai device_status = 'REMOVED', is_active = false, deleted_at = NOW(), deleted_by = actor.
+	archivedCode := truncateString(fmt.Sprintf("DEL-%d-%s", terminalID, termCode), 30)
+	auditReason := "Decommission oleh " + actor
+	if cleanDevID != "" {
+		auditReason = fmt.Sprintf("Decommission oleh %s (ex-device: %s)", actor, cleanDevID)
+	}
+	auditReason = truncateString(auditReason, 200)
+
+	if _, updErr := tx.Exec(ctx, `
+UPDATE public.t_terminal
+SET terminal_code = $2,
+    device_id = NULL,
+    is_active = false,
+    device_status = 'REMOVED',
+    revoked_by = $3,
+    revoked_at = COALESCE(revoked_at, NOW()),
+    revoke_reason = $4,
+    deleted_at = NOW(),
+    deleted_by = $3,
+    updated_at = NOW()
+WHERE terminal_id = $1
+`, terminalID, archivedCode, truncateString(actor, 60), auditReason); updErr != nil {
+		return nil, fmt.Errorf("decommission terminal %d: %w", terminalID, updErr)
+	}
+
+	return &domain.DeleteDeviceResult{
+		TerminalID:   terminalID,
+		TerminalCode: termCode,
+		Action:       "DECOMMISSIONED",
+	}, nil
+}
+
+func (r *TerminalAllowlistRepository) DeleteDevice(ctx context.Context, terminalID int64, actor string) (*domain.DeleteDeviceResult, error) {
+	cleanActor := strings.TrimSpace(actor)
+	if cleanActor == "" {
+		cleanActor = "admin"
+	}
+	var res *domain.DeleteDeviceResult
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		out, txErr := deleteOrDetachTerminalInTx(ctx, tx, terminalID, cleanActor)
+		if txErr != nil {
+			return txErr
+		}
+		res = out
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+func (r *TerminalAllowlistRepository) PurgeRevokedDevices(ctx context.Context, actor string) (*domain.PurgeRevokedDevicesResult, error) {
+	cleanActor := strings.TrimSpace(actor)
+	if cleanActor == "" {
+		cleanActor = "admin"
+	}
+	res := &domain.PurgeRevokedDevicesResult{}
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+SELECT terminal_id
+FROM public.t_terminal
+WHERE deleted_at IS NULL
+  AND UPPER(BTRIM(COALESCE(device_status, ''))) = 'REVOKED'
+  AND device_id IS NOT NULL
+  AND BTRIM(device_id) <> ''
+ORDER BY terminal_id ASC
+`)
+		if err != nil {
+			return fmt.Errorf("query revoked terminals: %w", err)
+		}
+		ids := make([]int64, 0)
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		for _, id := range ids {
+			out, delErr := deleteOrDetachTerminalInTx(ctx, tx, id, cleanActor)
+			if delErr != nil {
+				return delErr
+			}
+			if out.Action == "DELETED" {
+				res.DeletedCount++
+			} else {
+				res.DetachedCount++
+			}
+			res.TotalCleaned++
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 func (r *TerminalAllowlistRepository) TouchDeviceAccess(ctx context.Context, terminalID int64, ipAddr, machineName string) error {

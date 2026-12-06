@@ -1,4 +1,4 @@
-import { setSessionRevokedNotice } from './deviceIdentity';
+import { getOrCreateDeviceId, setSessionRevokedNotice } from './deviceIdentity';
 import { useAuthStore } from '../store/authStore';
 import type {
   ActiveSessionInfo,
@@ -71,6 +71,12 @@ async function rawFetch<T>(
   if (!mergedHeaders.has('Content-Type') && rest.body) {
     mergedHeaders.set('Content-Type', 'application/json');
   }
+  if (!mergedHeaders.has('X-Device-ID') && typeof window !== 'undefined') {
+    const localDevId = getOrCreateDeviceId();
+    if (localDevId) {
+      mergedHeaders.set('X-Device-ID', localDevId);
+    }
+  }
   if (!skipAuth && auth.accessToken) {
     if (auth.accessToken.length > 6144) {
       auth.logout();
@@ -132,9 +138,19 @@ async function rawFetch<T>(
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const baseMsg = json.message ?? `Permintaan gagal (${res.status})`;
-    const fullMsg = json.detail ? `${baseMsg}: ${json.detail}` : baseMsg;
-    throw new APIError(res.status, json.error ?? 'API_ERROR', fullMsg, json.active_session);
+    const errObj = json && typeof json.error === 'object' && json.error !== null ? json.error : null;
+    const errCode =
+      typeof json?.error === 'string'
+        ? json.error
+        : typeof errObj?.code === 'string'
+          ? errObj.code
+          : 'API_ERROR';
+    const baseMsg =
+      (typeof json?.message === 'string' && json.message) ||
+      (typeof errObj?.message === 'string' && errObj.message) ||
+      `Permintaan gagal (${res.status})`;
+    const fullMsg = json?.detail ? `${baseMsg}: ${json.detail}` : baseMsg;
+    throw new APIError(res.status, errCode, fullMsg, json?.active_session);
   }
 
   return (json.data !== undefined ? json.data : json) as T;

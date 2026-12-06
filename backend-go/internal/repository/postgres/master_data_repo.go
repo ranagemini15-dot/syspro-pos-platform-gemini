@@ -1096,6 +1096,8 @@ func (r *BackofficeRepository) ListTerminals(ctx context.Context) ([]domain.Term
 	rows, err := r.pool.Query(ctx, `
 		SELECT terminal_id, COALESCE(terminal_code, ''), COALESCE(terminal_name, ''), outlet_id, machine_name, ip_address, `+sqlBoolExpr("is_active")+`
 		FROM public.t_terminal
+		WHERE deleted_at IS NULL
+		  AND COALESCE(UPPER(BTRIM(device_status)), 'ACTIVE') <> 'REMOVED'
 		ORDER BY terminal_code ASC
 		LIMIT 100
 	`)

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   CheckCircle2,
@@ -9,8 +9,10 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldAlert,
   ShieldCheck,
+  ShieldOff,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -43,7 +45,7 @@ const MODE_OPTIONS: Array<{
   {
     mode: 'STRICT',
     title: 'STRICT (Kunci Enterprise)',
-    desc: 'Memblokir login Kasir dari perangkat asing (403). Wajib aktivasi PIN Supervisor / Kode 6-Karakter.',
+    desc: 'Memblokir akses POS (Kasir, Supervisor, Manajer & Admin) dari perangkat asing (403). Backoffice tetap bebas; hanya Developer (99) yang dikecualikan.',
     badgeClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
   },
 ];
@@ -51,6 +53,10 @@ const MODE_OPTIONS: Array<{
 export function DeviceAllowlistPanel() {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  // Table filter & search
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'REVOKED'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
 
   // Pairing code form
   const [outletId, setOutletId] = useState<number>(0);
@@ -188,9 +194,82 @@ export function DeviceAllowlistPanel() {
     }
   };
 
+  const handleDelete = async (dev: RegisteredTerminalDevice) => {
+    const ok = window.confirm(
+      `Hapus permanen "${dev.terminal_code} — ${dev.terminal_name}" dari daftar perangkat terdaftar?\n\n` +
+        `• Sesi kasir aktif (jika ada) akan langsung diputus.\n` +
+        `• Device ID dilepas sepenuhnya — jika perangkat ini dipakai lagi di masa depan, cukup aktivasi ulang seperti perangkat baru tanpa perlu mencari di daftar Revoked.`,
+    );
+    if (!ok) return;
+    setBusyAction(`del-${dev.terminal_id}`);
+    setFeedback(null);
+    try {
+      const res = await terminalAllowlistApi.deleteDevice(dev.terminal_id);
+      await refreshAll();
+      setFeedback({
+        type: 'ok',
+        text:
+          res.action === 'DECOMMISSIONED' || res.action === 'DETACHED'
+            ? `Perangkat ${dev.terminal_code} dihapus dari daftar & Device ID dibebaskan (jejak audit & histori transaksi tetap utuh).`
+            : `Perangkat ${dev.terminal_code} berhasil dihapus dari daftar terminal.`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal menghapus perangkat.' });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handlePurgeRevoked = async () => {
+    const revCnt = devices.filter((d) => d.device_status === 'REVOKED' && d.device_id && d.device_id.trim() !== '').length;
+    if (revCnt === 0) return;
+    const ok = window.confirm(
+      `Bersihkan seluruh ${revCnt} perangkat berstatus REVOKED dari daftar?\n\n` +
+        `Device ID seluruh perangkat tersebut akan dibebaskan agar daftar tetap rapi. Jika perangkat dipakai kembali nanti, sistem otomatis memunculkan form aktivasi perangkat baru.`,
+    );
+    if (!ok) return;
+    setBusyAction('purge-revoked');
+    setFeedback(null);
+    try {
+      const res = await terminalAllowlistApi.purgeRevokedDevices();
+      await refreshAll();
+      setFeedback({
+        type: 'ok',
+        text: `Berhasil membersihkan ${res.total_cleaned} perangkat REVOKED dari daftar & membebaskan Device ID (jejak audit tetap utuh).`,
+      });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal membersihkan perangkat REVOKED.' });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const currentMode = policyQ.data?.mode ?? 'AUDIT_ONLY';
   const devices = devicesQ.data?.items ?? [];
   const activeCodes = codesQ.data?.items ?? [];
+
+  const revokedDeviceCount = useMemo(
+    () => devices.filter((d) => d.device_status === 'REVOKED' && d.device_id && d.device_id.trim() !== '').length,
+    [devices],
+  );
+
+  const filteredDevices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return devices.filter((d) => {
+      const isRev = d.device_status === 'REVOKED' || !d.is_active;
+      if (statusFilter === 'ACTIVE' && isRev) return false;
+      if (statusFilter === 'REVOKED' && !isRev) return false;
+      if (!q) return true;
+      return (
+        d.terminal_code.toLowerCase().includes(q) ||
+        d.terminal_name.toLowerCase().includes(q) ||
+        (d.outlet_code ?? '').toLowerCase().includes(q) ||
+        (d.outlet_name ?? '').toLowerCase().includes(q) ||
+        (d.machine_name ?? '').toLowerCase().includes(q) ||
+        (d.device_id ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [devices, statusFilter, searchQuery]);
 
   return (
     <div className="max-w-6xl space-y-5">
@@ -388,11 +467,57 @@ export function DeviceAllowlistPanel() {
 
       {/* Registered Terminals & Devices Table */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
             <Monitor className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-            Daftar Terminal &amp; Perangkat Terdaftar ({devices.length})
+            Daftar Terminal &amp; Perangkat Terdaftar ({filteredDevices.length}/{devices.length})
           </h2>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari kode / nama / device..."
+                className="w-48 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-8 pr-2.5 py-1.5 text-xs"
+              />
+            </div>
+
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 text-[11px] font-bold">
+              {(['ALL', 'ACTIVE', 'REVOKED'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1 rounded-md transition ${
+                    statusFilter === st
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {st === 'ALL' ? 'Semua' : st === 'ACTIVE' ? 'Aktif' : `Revoked (${revokedDeviceCount})`}
+                </button>
+              ))}
+            </div>
+
+            {revokedDeviceCount > 0 && (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handlePurgeRevoked()}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-700 dark:text-rose-300 px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+              >
+                {busyAction === 'purge-revoked' ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3 w-3" />
+                )}
+                Bersihkan Revoked ({revokedDeviceCount})
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -408,14 +533,16 @@ export function DeviceAllowlistPanel() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {devices.length === 0 ? (
+              {filteredDevices.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-slate-400">
-                    Belum ada terminal terdaftar.
+                    {devices.length === 0
+                      ? 'Belum ada terminal terdaftar.'
+                      : 'Tidak ada perangkat yang cocok dengan filter/pencarian.'}
                   </td>
                 </tr>
               ) : (
-                devices.map((d) => {
+                filteredDevices.map((d) => {
                   const hasDevice = Boolean(d.device_id && d.device_id.trim() !== '');
                   const isRevoked = d.device_status === 'REVOKED' || !d.is_active;
                   return (
@@ -476,27 +603,44 @@ export function DeviceAllowlistPanel() {
                         )}
                       </td>
                       <td className="py-2.5 text-right whitespace-nowrap">
-                        {isRevoked ? (
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {isRevoked ? (
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() => void handleReactivate(d)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Aktifkan
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() => void handleRevoke(d)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/50 px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                              title="Blokir sementara tanpa menghapus dari daftar"
+                            >
+                              <ShieldOff className="h-3 w-3" />
+                              Cabut Izin
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={busyAction !== null}
-                            onClick={() => void handleReactivate(d)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold"
+                            onClick={() => void handleDelete(d)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                            title="Hapus perangkat sementara & bebaskan Device ID agar mudah didaftarkan ulang nanti"
                           >
-                            <RotateCcw className="h-3 w-3" />
-                            Aktifkan
+                            {busyAction === `del-${d.terminal_id}` ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3 w-3" />
+                            )}
+                            Hapus
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={busyAction !== null}
-                            onClick={() => void handleRevoke(d)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 px-2.5 py-1.5 text-[11px] font-bold"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            Cabut Izin
-                          </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   );

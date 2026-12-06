@@ -15,6 +15,7 @@ const (
 	TerminalDeviceStatusActive  = "ACTIVE"
 	TerminalDeviceStatusPending = "PENDING"
 	TerminalDeviceStatusRevoked = "REVOKED"
+	TerminalDeviceStatusRemoved = "REMOVED"
 
 	EnrollMethodManual        = "MANUAL"
 	EnrollMethodSupervisorPIN = "SUPERVISOR_PIN"
@@ -158,6 +159,18 @@ type ImportDevicesResult struct {
 	Items         []RegisteredTerminalDevice `json:"items"`
 }
 
+type DeleteDeviceResult struct {
+	TerminalID   int64  `json:"terminal_id"`
+	TerminalCode string `json:"terminal_code"`
+	Action       string `json:"action"` // DELETED | DETACHED
+}
+
+type PurgeRevokedDevicesResult struct {
+	DeletedCount  int `json:"deleted_count"`
+	DetachedCount int `json:"detached_count"`
+	TotalCleaned  int `json:"total_cleaned"`
+}
+
 type TerminalAllowlistRepository interface {
 	GetAllowlistMode(ctx context.Context) (string, error)
 	SetAllowlistMode(ctx context.Context, mode string) error
@@ -167,6 +180,8 @@ type TerminalAllowlistRepository interface {
 	RegisterDevice(ctx context.Context, params RegisterDeviceParams) (*RegisteredTerminalDevice, error)
 	RevokeDevice(ctx context.Context, terminalID int64, actor, reason string) (*RegisteredTerminalDevice, error)
 	ReactivateDevice(ctx context.Context, terminalID int64, actor string) (*RegisteredTerminalDevice, error)
+	DeleteDevice(ctx context.Context, terminalID int64, actor string) (*DeleteDeviceResult, error)
+	PurgeRevokedDevices(ctx context.Context, actor string) (*PurgeRevokedDevicesResult, error)
 	TouchDeviceAccess(ctx context.Context, terminalID int64, ipAddr, machineName string) error
 	CreatePairingCode(ctx context.Context, tenantID, outletID int64, code, prefix, note, actor string, expiresAt time.Time) (*TerminalPairingCode, error)
 	ListPairingCodes(ctx context.Context, includeUsed bool) ([]TerminalPairingCode, error)

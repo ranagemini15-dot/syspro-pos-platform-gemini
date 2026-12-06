@@ -142,6 +142,65 @@ func (h *TerminalAllowlistHandler) ReactivateDevice(c *gin.Context) {
 	respondOK(c, res)
 }
 
+// DeleteDevice handles DELETE /api/v1/backoffice/device-allowlist/devices/:id
+func (h *TerminalAllowlistHandler) DeleteDevice(c *gin.Context) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_ID", "terminal_id tidak valid")
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "admin"
+	if claims != nil && claims.UserName != "" {
+		actor = claims.UserName
+	}
+	res, err := h.svc.DeleteDevice(c.Request.Context(), id, actor)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, res)
+}
+
+// PurgeRevokedDevices handles DELETE /api/v1/backoffice/device-allowlist/devices/revoked
+func (h *TerminalAllowlistHandler) PurgeRevokedDevices(c *gin.Context) {
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "admin"
+	if claims != nil && claims.UserName != "" {
+		actor = claims.UserName
+	}
+	res, err := h.svc.PurgeRevokedDevices(c.Request.Context(), actor)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, res)
+}
+
+// RequireRegisteredPOSDevice enforces Lapis 1 Device Allowlist on POS operational endpoints
+// (open shift, checkout, hold) for non-Admin/non-Developer roles (Cashier, Supervisor, Store Manager).
+func (h *TerminalAllowlistHandler) RequireRegisteredPOSDevice() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if h == nil || h.svc == nil {
+			c.Next()
+			return
+		}
+		claims, ok := middleware.GetAuthClaims(c)
+		if !ok || claims == nil {
+			c.Next()
+			return
+		}
+		deviceID := strings.TrimSpace(c.GetHeader("X-Device-ID"))
+		computerName := strings.TrimSpace(c.GetHeader("X-Computer-Name"))
+		if err := h.svc.ValidatePOSDeviceAccess(c.Request.Context(), claims, deviceID, computerName, c.ClientIP()); err != nil {
+			handleDomainError(c, err)
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 // CreatePairingCode handles POST /api/v1/backoffice/device-allowlist/pairing-codes
 func (h *TerminalAllowlistHandler) CreatePairingCode(c *gin.Context) {
 	var req domain.CreatePairingCodeInput

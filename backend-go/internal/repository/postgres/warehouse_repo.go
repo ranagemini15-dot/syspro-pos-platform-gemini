@@ -391,7 +391,7 @@ func (r *BackofficeRepository) ListWarehouseLocations(ctx context.Context, wareh
 		return nil, fmt.Errorf("%w: warehouse_id tidak valid", domain.ErrInvalidInput)
 	}
 
-	where := []string{"l.warehouse_id = $1"}
+	where := []string{"l.warehouse_id = $1", "l.deleted_at IS NULL"}
 	args := []any{warehouseID}
 	argIdx := 2
 	if tenantFilter := domain.EffectiveTenantFilter(ctx); tenantFilter != nil {
@@ -618,7 +618,9 @@ func (r *BackofficeRepository) SetWarehouseLocationStatus(ctx context.Context, l
 	return nil
 }
 
-// DeleteWarehouseLocation safely deletes a non-default rack/bin that has no stock references.
+// DeleteWarehouseLocation performs an audit-safe soft-decommission on a non-default rack/bin
+// with zero stock on hand, archiving its code so the original code can be reused while preserving
+// historical GRN/transfer/opname references.
 func (r *BackofficeRepository) DeleteWarehouseLocation(ctx context.Context, locationID int64) error {
 	if locationID <= 0 {
 		return fmt.Errorf("%w: location_id tidak valid", domain.ErrInvalidInput)
@@ -627,11 +629,13 @@ func (r *BackofficeRepository) DeleteWarehouseLocation(ctx context.Context, loca
 	return database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var isDefault bool
 		var whTenantID int64
+		var locCode string
 		if err := tx.QueryRow(ctx, `
-			SELECT COALESCE(l.is_default, FALSE), COALESCE(w.tenant_id, 1)
+			SELECT COALESCE(l.is_default, FALSE), COALESCE(w.tenant_id, 1), COALESCE(l.location_code, '')
 			FROM public.t_inv_location l
 			JOIN public.t_inv_warehouse w ON w.warehouse_id = l.warehouse_id
-			WHERE l.location_id = $1`, locationID).Scan(&isDefault, &whTenantID); err != nil {
+			WHERE l.location_id = $1
+			  AND l.deleted_at IS NULL`, locationID).Scan(&isDefault, &whTenantID, &locCode); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return domain.ErrNotFound
 			}
@@ -645,13 +649,21 @@ func (r *BackofficeRepository) DeleteWarehouseLocation(ctx context.Context, loca
 		}
 
 		var refCount int
-		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_inv_stock_on_hand WHERE location_id = $1`, locationID).Scan(&refCount)
+		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_inv_stock_on_hand WHERE location_id = $1 AND COALESCE(qty_on_hand, 0) <> 0`, locationID).Scan(&refCount)
 		if refCount > 0 {
-			return fmt.Errorf("%w: rak masih memiliki catatan stok (%d baris), silakan nonaktifkan saja", domain.ErrInvalidInput, refCount)
+			return fmt.Errorf("%w: rak masih memiliki saldo stok aktif (%d baris), pindahkan stok atau nonaktifkan saja", domain.ErrInvalidInput, refCount)
 		}
 
-		if _, err := tx.Exec(ctx, `DELETE FROM public.t_inv_location WHERE location_id = $1`, locationID); err != nil {
-			return translateWarehousePgErr(err, "rak masih digunakan pada transaksi historis, silakan nonaktifkan saja")
+		archivedCode := truncateString(fmt.Sprintf("DEL-%d-%s", locationID, strings.TrimSpace(locCode)), 30)
+		if _, err := tx.Exec(ctx, `
+			UPDATE public.t_inv_location
+			SET location_code = $2,
+			    is_active = FALSE,
+			    deleted_at = NOW(),
+			    updated_at = NOW()
+			WHERE location_id = $1
+		`, locationID, archivedCode); err != nil {
+			return translateWarehousePgErr(err, "gagal mengarsipkan rak gudang")
 		}
 		return nil
 	})

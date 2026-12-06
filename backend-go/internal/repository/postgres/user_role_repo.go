@@ -273,6 +273,7 @@ func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.Backoffi
 		FROM public.t_user u
 		LEFT JOIN public.t_user_role r ON r.role_id = u.role_id
 		LEFT JOIN scope_agg sa ON sa.uid_key = BTRIM(u.user_id::text)
+		WHERE u.deleted_at IS NULL
 		ORDER BY u.user_name ASC
 	`, sqlInt64Expr("u.user_id"), sqlBoolExpr("u.active"))
 
@@ -692,12 +693,14 @@ func (r *BackofficeRepository) GetUserRoleID(ctx context.Context, userID int64) 
 	return roleID, nil
 }
 
-// DeleteUser ports frmMasterUser.vb bt_Delete_Data (protects 'admin' and deletes t_user_scope + t_user atomically).
+// DeleteUser performs an enterprise audit-safe soft-delete/decommission on public.t_user:
+// protects 'admin', kicks active device sessions, clears scopes & credentials, archives user_name
+// so the old username can be reused, and preserves t_user.user_id for historical shift/sales audits.
 func (r *BackofficeRepository) DeleteUser(ctx context.Context, userID int64) error {
 	uidStr := strconv.FormatInt(userID, 10)
 	return database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var uname string
-		if err := tx.QueryRow(ctx, `SELECT user_name FROM public.t_user WHERE BTRIM(user_id::text) = $1 FOR UPDATE`, uidStr).Scan(&uname); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT user_name FROM public.t_user WHERE BTRIM(user_id::text) = $1 AND deleted_at IS NULL FOR UPDATE`, uidStr).Scan(&uname); err != nil {
 			if err == pgx.ErrNoRows {
 				return domain.ErrNotFound
 			}
@@ -706,11 +709,38 @@ func (r *BackofficeRepository) DeleteUser(ctx context.Context, userID int64) err
 		if strings.EqualFold(strings.TrimSpace(uname), "admin") {
 			return fmt.Errorf("%w: user ADMIN tidak boleh dihapus", domain.ErrForbidden)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM public.t_user_scope WHERE BTRIM(user_id::text) = $1`, uidStr); err != nil {
-			return fmt.Errorf("delete t_user_scope: %w", err)
+		// Putus sesi aktif user terlebih dahulu (best-effort via SAVEPOINT)
+		if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_kick_del_user`); spErr == nil {
+			if _, kErr := tx.Exec(ctx, `
+				UPDATE public.t_user_sessions
+				SET status = 'KICKED',
+				    logout_at = NOW(),
+				    revoke_reason = 'Akun user dinonaktifkan/dihapus oleh Administrator'
+				WHERE user_id = $1 AND status = 'ACTIVE'
+			`, userID); kErr != nil {
+				_, _ = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT sp_kick_del_user`)
+			}
+			_, _ = tx.Exec(ctx, `RELEASE SAVEPOINT sp_kick_del_user`)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM public.t_user WHERE BTRIM(user_id::text) = $1`, uidStr); err != nil {
-			return fmt.Errorf("delete t_user: %w", err)
+		if _, err := tx.Exec(ctx, `DELETE FROM public.t_user_scope WHERE BTRIM(user_id::text) = $1`, uidStr); err != nil {
+			return fmt.Errorf("clear t_user_scope: %w", err)
+		}
+		archivedUsername := truncateString(fmt.Sprintf("del_%d_%s", userID, strings.TrimSpace(uname)), 30)
+		if _, err := tx.Exec(ctx, `
+			UPDATE public.t_user
+			SET user_name = $2::varchar,
+			    user_code = NULL,
+			    active = '0',
+			    password = ''::varchar,
+			    password_hash = NULL,
+			    pin_code = NULL,
+			    is_login = false,
+			    session_token = NULL,
+			    deleted_at = NOW(),
+			    updated_at = NOW()
+			WHERE BTRIM(user_id::text) = $1
+		`, uidStr, archivedUsername); err != nil {
+			return fmt.Errorf("soft-delete t_user: %w", err)
 		}
 		return nil
 	})
@@ -723,6 +753,7 @@ func (r *BackofficeRepository) ListRoles(ctx context.Context) ([]domain.UserRole
 			COALESCE(access_mode, 'BOTH'), COALESCE(default_landing, 'POS'),
 			%s, %s, %s, %s, %s, %s, %s, %s, %s
 		FROM public.t_user_role
+		WHERE deleted_at IS NULL
 		ORDER BY role_id ASC
 	`,
 		sqlBoolExpr("can_cancel_transaction"),
@@ -959,16 +990,29 @@ func (r *BackofficeRepository) DeleteRole(ctx context.Context, roleID int64, cal
 	}
 
 	var assignedUsers int64
-	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_user WHERE role_id = $1`, roleID).Scan(&assignedUsers); err != nil {
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_user WHERE role_id = $1 AND deleted_at IS NULL`, roleID).Scan(&assignedUsers); err != nil {
 		return fmt.Errorf("check role users: %w", err)
 	}
 	if assignedUsers > 0 {
 		return fmt.Errorf("%w: role ini masih digunakan oleh %d user. Pindahkan role user tersebut terlebih dahulu", domain.ErrInvalidInput, assignedUsers)
 	}
 
-	tag, err := r.pool.Exec(ctx, `DELETE FROM public.t_user_role WHERE role_id = $1`, roleID)
+	var oldName string
+	if err := r.pool.QueryRow(ctx, `SELECT COALESCE(role_name, '') FROM public.t_user_role WHERE role_id = $1 AND deleted_at IS NULL`, roleID).Scan(&oldName); err != nil {
+		if err == pgx.ErrNoRows {
+			return domain.ErrNotFound
+		}
+		return fmt.Errorf("lookup t_user_role: %w", err)
+	}
+	archivedRole := truncateString(fmt.Sprintf("DEL-%d-%s", roleID, strings.TrimSpace(oldName)), 45)
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE public.t_user_role
+		SET role_name = $2,
+		    deleted_at = NOW()
+		WHERE role_id = $1 AND deleted_at IS NULL
+	`, roleID, archivedRole)
 	if err != nil {
-		return fmt.Errorf("delete t_user_role: %w", err)
+		return fmt.Errorf("soft-delete t_user_role: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return domain.ErrNotFound

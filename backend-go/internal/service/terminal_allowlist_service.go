@@ -268,6 +268,97 @@ func (s *TerminalAllowlistService) ReactivateDevice(ctx context.Context, termina
 	return s.repo.ReactivateDevice(ctx, terminalID, actor)
 }
 
+func (s *TerminalAllowlistService) DeleteDevice(ctx context.Context, terminalID int64, actor string) (*domain.DeleteDeviceResult, error) {
+	return s.repo.DeleteDevice(ctx, terminalID, actor)
+}
+
+func (s *TerminalAllowlistService) PurgeRevokedDevices(ctx context.Context, actor string) (*domain.PurgeRevokedDevicesResult, error) {
+	return s.repo.PurgeRevokedDevices(ctx, actor)
+}
+
+// ValidatePOSDeviceAccess enforces Lapis 1 Device Allowlist on POS operational endpoints
+// (open shift, checkout, hold) for ALL operational roles including Cashier (2), Supervisor (3),
+// Store Manager (5), and Administrator (1). Only Developer (role_id = 99) is exempt as break-glass,
+// while Backoffice remains accessible from any device for all authorized roles.
+func (s *TerminalAllowlistService) ValidatePOSDeviceAccess(
+	ctx context.Context,
+	claims *domain.AuthClaims,
+	deviceID, computerName, ipAddr string,
+) error {
+	if s == nil || s.repo == nil || claims == nil {
+		return nil
+	}
+	if claims.RoleID != nil && *claims.RoleID == domain.RoleIDDeveloper {
+		return nil
+	}
+
+	mode, err := s.repo.GetAllowlistMode(ctx)
+	if err != nil {
+		if s.logger != nil {
+			s.logger.Warn("failed to load device allowlist mode for POS guard; defaulting to AUDIT_ONLY", "error", err)
+		}
+		mode = domain.DeviceAllowlistModeAuditOnly
+	}
+	if mode == domain.DeviceAllowlistModeOff {
+		return nil
+	}
+
+	cleanDev := strings.TrimSpace(deviceID)
+	var dev *domain.RegisteredTerminalDevice
+	if cleanDev != "" {
+		found, findErr := s.repo.FindDeviceByID(ctx, cleanDev)
+		if findErr == nil {
+			dev = found
+		} else if !errors.Is(findErr, domain.ErrNotFound) {
+			if s.logger != nil {
+				s.logger.Warn("failed to lookup POS terminal device", "device_id", cleanDev, "error", findErr)
+			}
+		}
+	}
+
+	if dev == nil {
+		if mode == domain.DeviceAllowlistModeStrict {
+			return &domain.DeviceNotRegisteredError{
+				DeviceID:      cleanDev,
+				ComputerName:  strings.TrimSpace(computerName),
+				DeviceStatus:  "UNREGISTERED",
+				Reason:        "Perangkat ini belum terdaftar sebagai terminal kasir resmi. Aktifkan terminal dengan PIN Supervisor atau Kode Aktivasi 6-Karakter untuk membuka/transaksi di POS.",
+				CanSelfEnroll: true,
+			}
+		}
+		if s.logger != nil {
+			s.logger.Warn("AUDIT_ONLY: POS operation from unregistered device",
+				"user_id", claims.UserID,
+				"user_name", claims.UserName,
+				"device_id", cleanDev,
+				"computer_name", computerName,
+				"ip", ipAddr,
+			)
+		}
+		return nil
+	}
+
+	if !dev.IsActive || strings.EqualFold(dev.DeviceStatus, domain.TerminalDeviceStatusRevoked) {
+		if mode == domain.DeviceAllowlistModeStrict {
+			reason := "Izin terminal kasir ini telah dicabut oleh Administrator."
+			if dev.RevokeReason != nil && strings.TrimSpace(*dev.RevokeReason) != "" {
+				reason = fmt.Sprintf("Izin terminal kasir ini telah dicabut: %s", strings.TrimSpace(*dev.RevokeReason))
+			}
+			return &domain.DeviceNotRegisteredError{
+				DeviceID:      cleanDev,
+				ComputerName:  strings.TrimSpace(computerName),
+				DeviceStatus:  domain.TerminalDeviceStatusRevoked,
+				Reason:        reason,
+				CanSelfEnroll: false,
+			}
+		}
+		return nil
+	}
+
+	_ = s.repo.TouchDeviceAccess(ctx, dev.TerminalID, ipAddr, computerName)
+	return nil
+}
+
 func (s *TerminalAllowlistService) CreatePairingCode(ctx context.Context, claims *domain.AuthClaims, in domain.CreatePairingCodeInput) (*domain.TerminalPairingCode, error) {
 	expMin := in.ExpiresMinutes
 	if expMin <= 0 || expMin > 1440 {

@@ -73,8 +73,9 @@ func (r *UserRepository) FindByID(ctx context.Context, userID int64) (*domain.Us
 func (r *UserRepository) FindByUsername(ctx context.Context, username string) (*domain.User, error) {
 	query := `SELECT ` + userSelectColumns + `
 		FROM public.t_user
-		WHERE LOWER(user_name) = LOWER($1)
-		   OR LOWER(COALESCE(user_code, '')) = LOWER($1)
+		WHERE deleted_at IS NULL
+		  AND (LOWER(user_name) = LOWER($1)
+		   OR LOWER(COALESCE(user_code, '')) = LOWER($1))
 		LIMIT 1`
 
 	u, err := scanUser(r.pool.QueryRow(ctx, query, strings.TrimSpace(username)))
@@ -91,7 +92,8 @@ func (r *UserRepository) FindByUsername(ctx context.Context, username string) (*
 func (r *UserRepository) FindActiveUsersWithPIN(ctx context.Context) ([]domain.User, error) {
 	query := `SELECT ` + userSelectColumns + `
 		FROM public.t_user
-		WHERE ` + sqlBoolExpr("active") + `
+		WHERE deleted_at IS NULL
+		  AND ` + sqlBoolExpr("active") + `
 		  AND pin_code IS NOT NULL
 		  AND BTRIM(pin_code) <> ''
 		ORDER BY user_id ASC`

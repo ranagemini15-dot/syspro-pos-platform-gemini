@@ -151,6 +151,34 @@ export function SettingsToolsPage() {
     return <IntegrationHubPanel />;
   }
 
+  if (isAdmin && section === 'device-allowlist') {
+    return <DeviceAllowlistPanel />;
+  }
+
+  if (isAdmin && section === 'terminal' && termSubTab === 'allowlist') {
+    return (
+      <div className="space-y-4">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setTermSubTab('allowlist')}
+            className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white"
+          >
+            Device Allowlist &amp; Aktivasi (Lapis 1)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTermSubTab('master')}
+            className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            Master Terminal Legacy
+          </button>
+        </div>
+        <DeviceAllowlistPanel />
+      </div>
+    );
+  }
+
   if (section === 'terminal') {
     const outlets = outletsQ.data?.items ?? [];
     const outletMap = new Map(outlets.map((o) => [o.outlet_id, `${o.outlet_code} — ${o.outlet_name}`]));
@@ -463,33 +491,6 @@ export function SettingsToolsPage() {
   }
 
   // Dedicated POS / Store / Global Configuration Forms (frmSettingCashier, frmSettingToko, frmSettingGlobal)
-  if (isAdmin && section === 'device-allowlist') {
-    return <DeviceAllowlistPanel />;
-  }
-
-  if (isAdmin && section === 'terminal' && termSubTab === 'allowlist') {
-    return (
-      <div className="space-y-4">
-        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => setTermSubTab('allowlist')}
-            className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white"
-          >
-            Device Allowlist &amp; Aktivasi (Lapis 1)
-          </button>
-          <button
-            type="button"
-            onClick={() => setTermSubTab('master')}
-            className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            Master Terminal Legacy
-          </button>
-        </div>
-        <DeviceAllowlistPanel />
-      </div>
-    );
-  }
   if (isAdmin && section === 'payment-gateway') {
     return <PaymentGatewaySettingsPanel />;
   }

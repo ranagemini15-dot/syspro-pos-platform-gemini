@@ -107,6 +107,7 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmsettingcommunication: '/backoffice/settings/communication',
   frmintegrationhub: '/backoffice/settings/integrations',
   frmpaymentgateway: '/backoffice/settings/payment-gateway',
+  frmdeviceallowlist: '/backoffice/settings/device-allowlist',
   frmsettingcfd: '/backoffice/settings/cfd',
   frmmasterterminal: '/backoffice/settings/terminal',
   frmadminsettingkasir: '/backoffice/settings/kasir',
@@ -229,6 +230,7 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
       mk(87, 8, 'Komunikasi (Email/WA/Telegram)', '/backoffice/settings/communication', 'frmSettingCommunication', 6),
       mk(90, 8, 'Integrasi API & HRIS', '/backoffice/settings/integrations', 'frmIntegrationHub', 9),
       mk(102, 8, 'Payment Gateway (Dual-Mode)', '/backoffice/settings/payment-gateway', 'frmPaymentGateway', 10),
+      mk(108, 8, 'Device Allowlist & Aktivasi', '/backoffice/settings/device-allowlist', 'frmDeviceAllowlist', 11),
       mk(106, 7, 'Deteksi Fraud & Anomali', '/backoffice/reports?tab=fraud', 'frmReportFraudAlerts', 13),
 
       mk(9, null, 'Administrator & Sistem', '', '', 7),
@@ -306,6 +308,7 @@ const ICON_BY_FORM: Record<string, LucideIcon> = {
   frmsettingcfd: Monitor,
   frmintegrationhub: Link2,
   frmpaymentgateway: CreditCard,
+  frmdeviceallowlist: ShieldCheck,
   frmmasterterminal: Monitor,
   frmadminsettingkasir: Settings,
   frmchangepassword: KeyRound,
@@ -462,6 +465,7 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmChangePassword', route: '/backoffice/settings/password', label: 'Ganti Password & PIN', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'key_icon' },
   { form: 'frmIntegrationHub', route: '/backoffice/settings/integrations', label: 'Integrasi API & HRIS', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'settings_icon' },
   { form: 'frmPaymentGateway', route: '/backoffice/settings/payment-gateway', label: 'Payment Gateway (Dual-Mode)', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'money_icon' },
+  { form: 'frmDeviceAllowlist', route: '/backoffice/settings/device-allowlist', label: 'Device Allowlist & Aktivasi', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'shield_icon' },
 
   // 9 — Administrator & Sistem
   { form: 'frmMasterUser', route: '/backoffice/users', label: 'Manajemen Pengguna (User)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'user_key_icon' },

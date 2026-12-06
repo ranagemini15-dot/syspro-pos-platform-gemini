@@ -117,11 +117,16 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			protected.GET("/backoffice/device-sessions", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.ListDeviceSessions)
 			protected.POST("/backoffice/device-sessions/:sid/revoke", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.RevokeDeviceSession)
 
+			posDeviceGuard := func(c *gin.Context) { c.Next() }
+			if deps.TerminalAllowlistHandler != nil {
+				posDeviceGuard = deps.TerminalAllowlistHandler.RequireRegisteredPOSDevice()
+			}
+
 			// Stage 1 session routes
 			sessions := protected.Group("/sessions")
 			{
 				sessions.GET("/active", deps.SessionHandler.GetActive)
-				sessions.POST("/open", deps.SessionHandler.Open)
+				sessions.POST("/open", posDeviceGuard, deps.SessionHandler.Open)
 				sessions.POST("/:id/close", deps.SessionHandler.Close)
 			}
 
@@ -133,7 +138,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					posSessions.GET("/current", deps.SessionHandler.GetActive)
 					posSessions.GET("/summary", deps.SessionHandler.Summary)
 					posSessions.POST("/cash-flow", deps.SessionHandler.RecordCashFlow)
-					posSessions.POST("/open", deps.SessionHandler.Open)
+					posSessions.POST("/open", posDeviceGuard, deps.SessionHandler.Open)
 					posSessions.POST("/close", deps.SessionHandler.CloseCurrent)
 					posSessions.POST("/:id/close", deps.SessionHandler.Close)
 				}
@@ -175,8 +180,8 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 				if deps.SalesHandler != nil {
 					txGroup := pos.Group("/transactions")
 					{
-						txGroup.POST("", middleware.Idempotency(idempStore, true), deps.SalesHandler.CreateTransaction)
-						txGroup.POST("/hold", deps.SalesHandler.HoldTransaction)
+						txGroup.POST("", posDeviceGuard, middleware.Idempotency(idempStore, true), deps.SalesHandler.CreateTransaction)
+						txGroup.POST("/hold", posDeviceGuard, deps.SalesHandler.HoldTransaction)
 						txGroup.GET("/hold", deps.SalesHandler.ListHeldTransactions)
 						txGroup.POST("/:id/void", deps.SalesHandler.VoidTransaction)
 						txGroup.GET("/:id/receipt", deps.SalesHandler.GetReceipt)
@@ -337,6 +342,8 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 						bo.GET("/device-allowlist/devices", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.ListDevices)
 						bo.POST("/device-allowlist/devices/:id/revoke", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.RevokeDevice)
 						bo.POST("/device-allowlist/devices/:id/reactivate", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.ReactivateDevice)
+						bo.DELETE("/device-allowlist/devices/revoked", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.PurgeRevokedDevices)
+						bo.DELETE("/device-allowlist/devices/:id", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.DeleteDevice)
 						bo.GET("/device-allowlist/pairing-codes", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.ListPairingCodes)
 						bo.POST("/device-allowlist/pairing-codes", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.CreatePairingCode)
 						bo.POST("/device-allowlist/import-sessions", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.ImportFromSessions)

@@ -19,6 +19,7 @@ func (r *BackofficeRepository) ListPaketBundling(ctx context.Context) ([]domain.
 		       COALESCE(harga_paket, 0)::float8, COALESCE(diskon_paket, 0)::float8,
 		       COALESCE(pajak_paket, 0)::float8, COALESCE(kode_event, ''), COALESCE(remark, '')
 		FROM public.t_paket
+		WHERE deleted_at IS NULL
 		ORDER BY kode_paket ASC
 	`)
 	if err != nil {
@@ -82,7 +83,8 @@ func (r *BackofficeRepository) UpsertPaketBundling(ctx context.Context, in domai
 			if _, err := tx.Exec(ctx, `
 				UPDATE public.t_paket
 				SET nama_paket = $2, satuan_paket = $3, harga_paket = $4, diskon_paket = $5,
-				    kode_event = NULLIF($6, ''), remark = NULLIF($7, ''), update_by = $8, update_date = NOW()
+				    kode_event = NULLIF($6, ''), remark = NULLIF($7, ''), update_by = $8, update_date = NOW(),
+				    deleted_at = NULL, deleted_by = NULL
 				WHERE kode_paket = $1
 			`, code, name, satuan, in.HargaPaket, in.DiskonPaket, strings.TrimSpace(in.KodeEvent), strings.TrimSpace(in.Remark), truncateString(actor, 50)); err != nil {
 				return err
@@ -131,17 +133,22 @@ func (r *BackofficeRepository) UpsertPaketBundling(ctx context.Context, in domai
 	return nil, domain.ErrNotFound
 }
 
+// DeletePaketBundling performs an audit-safe soft-delete on t_paket while preserving
+// t_paket_detail recipe history for past bundling sales invoices.
 func (r *BackofficeRepository) DeletePaketBundling(ctx context.Context, kodePaket string) error {
 	code := strings.TrimSpace(kodePaket)
-	return database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		_, _ = tx.Exec(ctx, `DELETE FROM public.t_paket_detail WHERE kode_paket = $1`, code)
-		tag, err := tx.Exec(ctx, `DELETE FROM public.t_paket WHERE kode_paket = $1`, code)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return domain.ErrNotFound
-		}
-		return nil
-	})
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE public.t_paket
+		SET deleted_at = NOW(),
+		    update_date = NOW()
+		WHERE kode_paket = $1
+		  AND deleted_at IS NULL
+	`, code)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }

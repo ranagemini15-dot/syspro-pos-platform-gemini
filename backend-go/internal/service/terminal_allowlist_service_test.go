@@ -41,6 +41,12 @@ func (s *stubAllowlistRepo) RevokeDevice(_ context.Context, _ int64, _, _ string
 func (s *stubAllowlistRepo) ReactivateDevice(_ context.Context, _ int64, _ string) (*domain.RegisteredTerminalDevice, error) {
 	return nil, nil
 }
+func (s *stubAllowlistRepo) DeleteDevice(_ context.Context, id int64, _ string) (*domain.DeleteDeviceResult, error) {
+	return &domain.DeleteDeviceResult{TerminalID: id, TerminalCode: "KASIR-TMP", Action: "DELETED"}, nil
+}
+func (s *stubAllowlistRepo) PurgeRevokedDevices(_ context.Context, _ string) (*domain.PurgeRevokedDevicesResult, error) {
+	return &domain.PurgeRevokedDevicesResult{DeletedCount: 1, TotalCleaned: 1}, nil
+}
 func (s *stubAllowlistRepo) TouchDeviceAccess(_ context.Context, _ int64, _, _ string) error {
 	s.touched++
 	return nil
@@ -104,5 +110,46 @@ func TestValidateCashierDeviceAccessPolicy(t *testing.T) {
 	repo.mode = domain.DeviceAllowlistModeAuditOnly
 	if _, err := svc.ValidateCashierDeviceAccess(context.Background(), cashier, "dev-stranger", "Unknown-PC", "1.2.3.4"); err != nil {
 		t.Fatalf("expected AUDIT_ONLY to allow login, got %v", err)
+	}
+}
+
+func TestValidatePOSDeviceAccess_SupervisorAndManager(t *testing.T) {
+	spvRole := int64(3)
+	adminRole := int64(domain.RoleIDAdmin)
+	devRole := int64(domain.RoleIDDeveloper)
+	devOK := "dev-pos-ok"
+	repo := &stubAllowlistRepo{
+		mode: domain.DeviceAllowlistModeStrict,
+		devices: map[string]*domain.RegisteredTerminalDevice{
+			devOK: {TerminalID: 10, TerminalCode: "KASIR-SPV", DeviceID: &devOK, IsActive: true, DeviceStatus: domain.TerminalDeviceStatusActive},
+		},
+	}
+	svc := NewTerminalAllowlistService(repo, nil, nil)
+
+	// 1. Supervisor (role_id = 3) ditolak buka POS dari perangkat baru pada mode STRICT
+	err := svc.ValidatePOSDeviceAccess(context.Background(), &domain.AuthClaims{UserID: 12, UserName: "spv01", RoleID: &spvRole}, "dev-laptop-spv", "Laptop-SPV", "10.0.0.5")
+	var devErr *domain.DeviceNotRegisteredError
+	if !errors.As(err, &devErr) || devErr.DeviceStatus != "UNREGISTERED" || !devErr.CanSelfEnroll {
+		t.Fatalf("expected UNREGISTERED DeviceNotRegisteredError for Supervisor on new POS device, got %v", err)
+	}
+
+	// 2. Administrator (role_id = 1) juga wajib terminal terdaftar saat masuk POS pada mode STRICT
+	err = svc.ValidatePOSDeviceAccess(context.Background(), &domain.AuthClaims{UserID: 9, UserName: "yunda", RoleID: &adminRole}, "dev-incognito-admin", "Chrome Incognito", "10.0.0.2")
+	devErr = nil
+	if !errors.As(err, &devErr) || devErr.DeviceStatus != "UNREGISTERED" || !devErr.CanSelfEnroll {
+		t.Fatalf("expected UNREGISTERED DeviceNotRegisteredError for Admin on new POS device, got %v", err)
+	}
+
+	// 3. Supervisor & Admin di perangkat terdaftar -> lolos
+	if err := svc.ValidatePOSDeviceAccess(context.Background(), &domain.AuthClaims{UserID: 12, UserName: "spv01", RoleID: &spvRole}, devOK, "PC-KASIR", "10.0.0.5"); err != nil {
+		t.Fatalf("expected registered device to allow Supervisor POS access, got %v", err)
+	}
+	if err := svc.ValidatePOSDeviceAccess(context.Background(), &domain.AuthClaims{UserID: 9, UserName: "yunda", RoleID: &adminRole}, devOK, "PC-KASIR", "10.0.0.2"); err != nil {
+		t.Fatalf("expected registered device to allow Admin POS access, got %v", err)
+	}
+
+	// 4. Developer (role_id = 99) tetap exempt sebagai break-glass
+	if err := svc.ValidatePOSDeviceAccess(context.Background(), &domain.AuthClaims{UserID: 1, UserName: "dev", RoleID: &devRole}, "dev-laptop-dev", "Laptop-Dev", "10.0.0.1"); err != nil {
+		t.Fatalf("expected Developer (99) to bypass POS device allowlist, got %v", err)
 	}
 }

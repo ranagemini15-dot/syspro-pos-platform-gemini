@@ -75,6 +75,18 @@ export interface ImportDevicesResult {
   items: RegisteredTerminalDevice[];
 }
 
+export interface DeleteDeviceResult {
+  terminal_id: number;
+  terminal_code: string;
+  action: 'DELETED' | 'DETACHED' | string;
+}
+
+export interface PurgeRevokedDevicesResult {
+  deleted_count: number;
+  detached_count: number;
+  total_cleaned: number;
+}
+
 const API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').replace(/\/$/, '');
 
 async function taFetch<T>(path: string, options: RequestInit & { skipAuth?: boolean } = {}): Promise<T> {
@@ -162,6 +174,18 @@ export const terminalAllowlistApi = {
     taFetch<RegisteredTerminalDevice>(
       `/api/v1/backoffice/device-allowlist/devices/${terminalId}/reactivate`,
       { method: 'POST' },
+    ),
+
+  deleteDevice: (terminalId: number) =>
+    taFetch<DeleteDeviceResult>(
+      `/api/v1/backoffice/device-allowlist/devices/${terminalId}`,
+      { method: 'DELETE' },
+    ),
+
+  purgeRevokedDevices: () =>
+    taFetch<PurgeRevokedDevicesResult>(
+      '/api/v1/backoffice/device-allowlist/devices/revoked',
+      { method: 'DELETE' },
     ),
 
   listPairingCodes: (includeUsed = false) =>

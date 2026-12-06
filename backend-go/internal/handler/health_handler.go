@@ -13,7 +13,12 @@ import (
 	"syspro-pos/backend/internal/domain"
 )
 
-const DefaultAppVersion = "2.8.0"
+// DefaultAppVersion, BuildCommit, and BuildTime can be injected at compile time via -ldflags -X.
+var (
+	DefaultAppVersion = "2.9.0"
+	BuildCommit       = ""
+	BuildTime         = ""
+)
 
 type HealthHandler struct {
 	checker    domain.HealthChecker
@@ -24,14 +29,31 @@ type HealthHandler struct {
 	dbName     string
 }
 
+func readVersionFileFallback() string {
+	for _, p := range []string{"../VERSION", "VERSION"} {
+		b, err := os.ReadFile(p)
+		if err == nil {
+			if v := strings.TrimPrefix(strings.TrimSpace(string(b)), "v"); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
 func resolveAppVersion(explicit string) string {
 	if v := strings.TrimSpace(explicit); v != "" {
-		return v
+		return strings.TrimPrefix(v, "v")
 	}
 	if v := strings.TrimSpace(os.Getenv("APP_VERSION")); v != "" {
-		return v
+		return strings.TrimPrefix(v, "v")
 	}
-	return DefaultAppVersion
+	if strings.TrimSpace(BuildCommit) == "" {
+		if v := readVersionFileFallback(); v != "" {
+			return v
+		}
+	}
+	return strings.TrimPrefix(strings.TrimSpace(DefaultAppVersion), "v")
 }
 
 func NewHealthHandler(checker domain.HealthChecker) *HealthHandler {
@@ -103,6 +125,12 @@ func (h *HealthHandler) Check(c *gin.Context) {
 		"database":  dbInfo,
 		"timestamp": time.Now().Format(time.RFC3339),
 	}
+	if strings.TrimSpace(BuildCommit) != "" {
+		resp["build_commit"] = strings.TrimSpace(BuildCommit)
+	}
+	if strings.TrimSpace(BuildTime) != "" {
+		resp["build_time"] = strings.TrimSpace(BuildTime)
+	}
 	if h.isDevRuntime() {
 		resp["app_env"] = h.appEnv
 		if host := strings.TrimSpace(c.Request.Host); host != "" {
@@ -119,11 +147,18 @@ func (h *HealthHandler) DeveloperRuntimeInfo(c *gin.Context) {
 	if env == "" {
 		env = "development"
 	}
-	respondOK(c, gin.H{
+	data := gin.H{
 		"app_env": env,
 		"server":  strings.TrimSpace(c.Request.Host),
 		"db_host": h.formattedDBHost(),
 		"db_name": h.dbName,
 		"version": resolveAppVersion(h.appVersion),
-	})
+	}
+	if strings.TrimSpace(BuildCommit) != "" {
+		data["build_commit"] = strings.TrimSpace(BuildCommit)
+	}
+	if strings.TrimSpace(BuildTime) != "" {
+		data["build_time"] = strings.TrimSpace(BuildTime)
+	}
+	respondOK(c, data)
 }

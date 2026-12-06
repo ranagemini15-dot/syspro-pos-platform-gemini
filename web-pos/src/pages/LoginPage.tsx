@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { APIError, posApi, type ActiveDeviceSession } from '../lib/api';
+import { formatAppVersion, WEB_APP_VERSION } from '../lib/appVersion';
 import {
   consumeSessionRevokedNotice,
   detectBrowserOSLabel,
@@ -543,10 +544,15 @@ export function LoginPage() {
                 className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 py-1.5 text-xs font-mono text-slate-700 focus:bg-white focus:border-indigo-400 outline-none"
               />
             </div>
-            <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
-              <Laptop className="h-3 w-3 shrink-0" />
-              <span className="truncate">
-                Perangkat terdeteksi: <strong className="text-slate-600 font-mono">{computerLabel}</strong>
+            <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Laptop className="h-3 w-3 shrink-0" />
+                <span className="truncate">
+                  Perangkat terdeteksi: <strong className="text-slate-600 font-mono">{computerLabel}</strong>
+                </span>
+              </div>
+              <span className="font-mono font-semibold text-slate-400 shrink-0">
+                {formatAppVersion(WEB_APP_VERSION)}
               </span>
             </div>
           </div>

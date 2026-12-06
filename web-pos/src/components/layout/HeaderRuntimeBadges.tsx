@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Database, Server, Tag } from 'lucide-react';
-import { formatAppVersion, WEB_APP_VERSION } from '../../lib/appVersion';
+import { formatAppVersion, WEB_APP_VERSION, WEB_BUILD_TIME } from '../../lib/appVersion';
 import { useAuthStore } from '../../store/authStore';
 
 interface RuntimeBadgeInfo {
@@ -98,9 +98,10 @@ export function HeaderRuntimeBadges() {
 
   const showDbBadge = Boolean((import.meta.env.DEV || isDeveloper) && info);
   const displayVersion = formatAppVersion(info?.backendVersion || WEB_APP_VERSION);
+  const buildSuffix = WEB_BUILD_TIME ? ` (${WEB_BUILD_TIME} WIB)` : '';
   const versionTooltip = info?.backendVersion
-    ? `Versi Aplikasi — Web: ${formatAppVersion(WEB_APP_VERSION)} | API: ${formatAppVersion(info.backendVersion)}`
-    : `Versi Aplikasi Web: ${formatAppVersion(WEB_APP_VERSION)}`;
+    ? `Versi Aplikasi — Web: ${formatAppVersion(WEB_APP_VERSION)}${buildSuffix} | API: ${formatAppVersion(info.backendVersion)}`
+    : `Versi Aplikasi Web: ${formatAppVersion(WEB_APP_VERSION)}${buildSuffix}`;
 
   return (
     <>

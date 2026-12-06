@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { WEB_APP_VERSION } from './lib/appVersion';
 import { useAuthStore } from './store/authStore';
 import './index.css';
 
@@ -27,7 +28,7 @@ function reportClientError(message: string, stack?: string, moduleName = 'Web PO
       error_message: message.slice(0, 1000),
       stack_trace: (stack || '').slice(0, 4000),
       machine_name: navigator.userAgent.slice(0, 95),
-      app_version: 'web-pos-2.0',
+      app_version: `web-pos-${WEB_APP_VERSION}`,
     }),
   }).catch(() => undefined);
 }

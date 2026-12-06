@@ -3,6 +3,13 @@ import { APIError } from '../api';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
+function resolveLoginRedirectPath(): string {
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/supplier')) {
+        return '/supplier/login';
+    }
+    return '/login';
+}
+
 export async function boFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
     const token = useAuthStore.getState().accessToken;
     const headers = new Headers(options.headers);
@@ -13,8 +20,9 @@ export async function boFetch<T>(path: string, options: RequestInit = {}): Promi
         // Auto-clear legacy oversized JWT (> 6 KB) that triggers Vite/Node HTTP 431
         if (token.length > 6144) {
             useAuthStore.getState().logout();
-            if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-                window.location.href = '/login';
+            const target = resolveLoginRedirectPath();
+            if (typeof window !== 'undefined' && window.location.pathname !== target) {
+                window.location.href = target;
             }
             throw new APIError(431, 'TOKEN_TOO_LARGE', 'Sesi lama terlalu besar. Silakan login ulang.');
         }
@@ -23,8 +31,9 @@ export async function boFetch<T>(path: string, options: RequestInit = {}): Promi
     const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
     if (res.status === 431) {
         useAuthStore.getState().logout();
-        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-            window.location.href = '/login';
+        const target = resolveLoginRedirectPath();
+        if (typeof window !== 'undefined' && window.location.pathname !== target) {
+            window.location.href = target;
         }
         throw new APIError(431, 'HEADER_TOO_LARGE', 'Header sesi terlalu besar (431). Silakan login ulang.');
     }

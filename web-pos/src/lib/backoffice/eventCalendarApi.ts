@@ -3,6 +3,14 @@ import { boFetch } from './client';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
 
+export function resolvePublicMediaUrl(url?: string | null): string {
+  const clean = (url ?? '').trim();
+  if (!clean) return '';
+  if (/^(https?:|data:|blob:)/i.test(clean)) return clean;
+  if (clean.startsWith('/') && API_BASE) return `${API_BASE}${clean}`;
+  return clean;
+}
+
 export type EventCategory = 'WISATA_QURAN' | 'KUNJUNGAN' | 'BAZAAR' | 'LAINNYA';
 export type EventApprovalStatus = 'PENDING_CONFIRMATION' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
@@ -133,6 +141,7 @@ export interface LPCMSConfig {
   hero_subtitle: string;
   hero_image_url?: string;
   hero_video_url?: string;
+  favicon_url?: string;
   hero_cta_label: string;
   stats: LPCMSStatItem[];
   show_promo_section: boolean;
@@ -304,6 +313,11 @@ export interface PublicBookingStatusResult {
   reschedule_requested_slot?: string;
   reschedule_request_status?: string;
   checked_in_at?: string | null;
+  hold_expires_at?: string | null;
+  status_url?: string;
+  wa_status?: 'SENT_GATEWAY' | 'MANUAL_LINK' | 'SKIPPED' | 'FAILED' | string;
+  wa_detail?: string;
+  wa_url?: string;
 }
 
 export interface EventApprovalDecisionResult {
@@ -372,10 +386,15 @@ export const publicWisataQuranApi = {
     referral_sources: string[];
     data_confirmed: boolean;
     notes?: string;
+    public_base_url?: string;
   }) =>
     publicFetch<PublicBookingStatusResult>('/api/v1/public/wisata-quran/bookings', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        public_base_url:
+          payload.public_base_url || (typeof window !== 'undefined' ? window.location.origin : undefined),
+      }),
     }),
 
   getBookingStatus: (bookingCode: string) =>
@@ -582,19 +601,12 @@ export const eventCalendarApi = {
       body: JSON.stringify(payload),
     }),
 
-  uploadLPCMSMedia: async (file: File): Promise<{ media_url: string }> => {
-    const token = localStorage.getItem('syspro_access_token') || sessionStorage.getItem('syspro_access_token') || '';
+  uploadLPCMSMedia: (file: File): Promise<{ media_url: string }> => {
     const fd = new FormData();
     fd.append('file', file);
-    const res = await fetch(`${API_BASE}/api/v1/backoffice/event-calendar/cms/upload-media`, {
+    return boFetch<{ media_url: string }>('/api/v1/backoffice/event-calendar/cms/upload-media', {
       method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: fd,
     });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new APIError(res.status, String(json.error ?? 'UPLOAD_ERROR'), String(json.message ?? `HTTP ${res.status}`));
-    }
-    return (json.data ?? json) as { media_url: string };
   },
 };

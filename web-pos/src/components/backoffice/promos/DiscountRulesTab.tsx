@@ -1,15 +1,17 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Clock, Layers, Plus } from 'lucide-react';
+import { Clock, Globe2, Layers, Monitor, Plus } from 'lucide-react';
 import {
     backofficeApi,
     type DiscountRuleItem,
     type Tier2ApplyMode,
     type Tier2TriggerType,
 } from '../../../lib/backofficeApi';
+import { notifyCFDSignageUpdated } from '../../../lib/cfdMedia';
 import { APIError } from '../../../lib/api';
 import { DataGridTable } from '../../common/DataGridTable';
 import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import { dateOnly, formatRuleValue, timeHHMM } from './promoHelpers';
+import { OmnichannelPublishBox } from './OmnichannelPublishBox';
 
 interface DiscountRulesTabProps {
     discountRules: DiscountRuleItem[];
@@ -44,6 +46,11 @@ const INITIAL_RULE_FORM = {
     discount_end_time: '',
     excluded_targets_csv: '',
     is_active: true,
+    is_public_published: false,
+    show_on_cfd: false,
+    public_badge: '',
+    public_summary: '',
+    public_banner_url: '',
 };
 
 function parseMaxQuantityInput(raw: string): number | null {
@@ -239,8 +246,14 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
                 discount_end_time: ruleForm.discount_end_time || undefined,
                 excluded_targets: excludedTargets,
                 is_active: ruleForm.is_active,
+                is_public_published: ruleForm.is_public_published,
+                show_on_cfd: ruleForm.show_on_cfd,
+                public_badge: ruleForm.public_badge.trim(),
+                public_summary: ruleForm.public_summary.trim(),
+                public_banner_url: ruleForm.public_banner_url.trim(),
             });
 
+            notifyCFDSignageUpdated();
             onFeedback(
                 null,
                 ruleForm.discount_id > 0
@@ -296,6 +309,11 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
             discount_end_time: timeHHMM(r.discount_end_time),
             excluded_targets_csv: (r.excluded_targets ?? []).join(', '),
             is_active: r.is_active !== false,
+            is_public_published: Boolean(r.is_public_published),
+            show_on_cfd: Boolean(r.show_on_cfd),
+            public_badge: r.public_badge ?? '',
+            public_summary: r.public_summary ?? '',
+            public_banner_url: r.public_banner_url ?? '',
         });
     };
 
@@ -304,6 +322,7 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
         const nextActive = !(r.is_active !== false);
         try {
             await backofficeApi.togglePromo(r.discount_id, nextActive);
+            notifyCFDSignageUpdated();
             onFeedback(null, `Aturan diskon "${r.discount_name}" ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
             onSaved();
         } catch (err) {
@@ -328,6 +347,16 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
                             {r.is_stackable !== false && (
                                 <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">
                                     Stackable
+                                </span>
+                            )}
+                            {r.is_public_published && (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
+                                    <Globe2 className="w-2.5 h-2.5" /> LP
+                                </span>
+                            )}
+                            {r.show_on_cfd && (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                                    <Monitor className="w-2.5 h-2.5" /> CFD
                                 </span>
                             )}
                         </div>
@@ -921,6 +950,20 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
                         Aktif
                     </label>
                 </div>
+
+                <OmnichannelPublishBox
+                    entityLabel="Aturan Diskon"
+                    isPublicPublished={ruleForm.is_public_published}
+                    showOnCFD={ruleForm.show_on_cfd}
+                    publicBadge={ruleForm.public_badge}
+                    publicSummary={ruleForm.public_summary}
+                    publicBannerUrl={ruleForm.public_banner_url}
+                    badgePlaceholder="Mis. DISKON 25% / HEMAT Rp 50.000"
+                    isEmployeeRestricted={ruleForm.is_employee_only || ruleForm.customer_group === 'employee'}
+                    isItemActive={ruleForm.is_active}
+                    onChange={(patch) => setRuleForm((prev) => ({ ...prev, ...patch }))}
+                    onFeedback={onFeedback}
+                />
 
                 <button
                     type="submit"

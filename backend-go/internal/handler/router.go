@@ -88,6 +88,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			v1.POST("/public/wisata-quran/bookings", deps.BackofficeHandler.SubmitPublicWisataQuranBooking)
 			v1.GET("/public/wisata-quran/bookings/:code", deps.BackofficeHandler.GetPublicBookingStatus)
 			v1.POST("/public/wisata-quran/bookings/:code/reschedule-request", deps.BackofficeHandler.RequestPublicWisataQuranReschedule)
+
+			// Public Contextual WhatsApp Support Contacts (Supervisor Outlet + Helpdesk IT)
+			v1.GET("/public/support-contacts", deps.BackofficeHandler.GetPublicSupportContacts)
 		}
 
 		// Open Integration Gateway (Multi-Tenant X-API-Key, docs/02-api-integrations/open-integration-hub-hris.md)
@@ -246,6 +249,18 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/scm/supplier-stock-sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListSupplierStockSalesReport)
 					bo.GET("/scm/supplier-stock-sales/export-items", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ExportSupplierStockSalesItems)
 					bo.GET("/scm/supplier-stock-sales/:kode_suplier/details", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.GetSupplierStockSalesDetails)
+					// Paperless B2B ASN / e-Surat Jalan Scan-to-Receive & GRN Discrepancy Photo
+					bo.GET("/scm/asns", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListBackofficeASNs)
+					bo.GET("/scm/asns/lookup", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.LookupBackofficeASN)
+					bo.POST("/scm/grn/discrepancy-photo", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UploadGRNDiscrepancyPhoto)
+					// Supplier Sales Closing & Anti-Double Reporting Settlement
+					bo.GET("/scm/settlements/preview", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.PreviewSupplierSettlement)
+					bo.GET("/scm/settlements", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListBackofficeSupplierSettlements)
+					bo.GET("/scm/settlements/:id", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.GetBackofficeSupplierSettlement)
+					bo.POST("/scm/settlements", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.CreateSupplierSettlement)
+					bo.POST("/scm/settlements/:id/pay", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.MarkSupplierSettlementPaid)
+					bo.POST("/scm/settlements/:id/void", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.VoidSupplierSettlement)
+					bo.POST("/scm/settlements/payment-proof", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UploadSettlementPaymentProof)
 
 					// Central Release Control (t_org_scope_target) & Outlet Payment/QRIS Channel Control (t_payment_channel_config)
 					bo.GET("/release-scope/catalog", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListReleaseCatalog)
@@ -328,6 +343,10 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.POST("/categories", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertCategory)
 					bo.GET("/suppliers", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListSuppliers)
 					bo.POST("/suppliers", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertSupplier)
+					bo.GET("/suppliers/:kode/accounts", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListSupplierPortalAccounts)
+					bo.POST("/suppliers/:kode/accounts", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertSupplierPortalAccount)
+					bo.PATCH("/suppliers/accounts/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetSupplierPortalAccountStatus)
+					bo.POST("/suppliers/accounts/:id/reset-password", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ResetSupplierPortalPassword)
 					bo.GET("/banks", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListBanks)
 					bo.GET("/bank-codes", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListBankCodes)
 					bo.POST("/banks", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBank)
@@ -434,6 +453,25 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 						bo.POST("/integrations/hris-config/test", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.TestHRISConnection)
 						bo.POST("/integrations/hris-config/sync-now", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.RunHRISSyncNow)
 					}
+				}
+
+				// Dedicated Hard-Isolated B2B Supplier Portal endpoints (/api/v1/supplier/*, role_id = 10)
+				sup := protected.Group("/supplier", middleware.RequireSupplierPortal())
+				{
+					sup.GET("/overview", deps.BackofficeHandler.GetSupplierPortalOverview)
+					sup.GET("/stock", deps.BackofficeHandler.ListSupplierPortalStock)
+					sup.GET("/sales", deps.BackofficeHandler.ListSupplierPortalSales)
+					sup.GET("/orders", deps.BackofficeHandler.ListSupplierPortalOrders)
+					sup.GET("/orders/po/:id", deps.BackofficeHandler.GetSupplierPortalPODetail)
+					sup.POST("/orders/po/:id/acknowledge", deps.BackofficeHandler.AcknowledgeSupplierPortalPO)
+					sup.GET("/orders/grn/:id", deps.BackofficeHandler.GetSupplierPortalGRNDetail)
+					sup.GET("/asns", deps.BackofficeHandler.ListSupplierPortalASNs)
+					sup.GET("/asns/:id", deps.BackofficeHandler.GetSupplierPortalASN)
+					sup.POST("/asns", deps.BackofficeHandler.CreateSupplierPortalASN)
+					sup.POST("/asns/:id/cancel", deps.BackofficeHandler.CancelSupplierPortalASN)
+					sup.GET("/settlements", deps.BackofficeHandler.ListSupplierPortalSettlements)
+					sup.GET("/settlements/:id", deps.BackofficeHandler.GetSupplierPortalSettlement)
+					sup.POST("/settlements/:id/confirm", deps.BackofficeHandler.ConfirmSupplierPortalSettlement)
 				}
 			}
 		}

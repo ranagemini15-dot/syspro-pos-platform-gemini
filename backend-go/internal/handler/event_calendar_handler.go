@@ -35,6 +35,17 @@ func (h *BackofficeHandler) SubmitPublicWisataQuranBooking(c *gin.Context) {
 		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
 		return
 	}
+	if strings.TrimSpace(req.PublicBaseURL) == "" {
+		if origin := strings.TrimSpace(c.GetHeader("Origin")); strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
+			req.PublicBaseURL = origin
+		} else if host := strings.TrimSpace(c.Request.Host); host != "" && !strings.HasPrefix(host, "127.0.0.1") && !strings.HasPrefix(host, "localhost") {
+			scheme := "https"
+			if proto := strings.TrimSpace(c.GetHeader("X-Forwarded-Proto")); proto == "http" || proto == "https" {
+				scheme = proto
+			}
+			req.PublicBaseURL = scheme + "://" + host
+		}
+	}
 	res, err := h.repo.SubmitPublicWisataQuranBooking(c.Request.Context(), req)
 	if err != nil {
 		respondShiftGuardOrError(c, err)

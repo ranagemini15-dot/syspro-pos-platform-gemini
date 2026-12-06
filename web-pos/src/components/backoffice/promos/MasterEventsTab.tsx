@@ -1,9 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Check, Clock, Plus } from 'lucide-react';
+import { Check, Clock, Globe2, Monitor, Plus } from 'lucide-react';
 import { backofficeApi, type EventItem, type PromotionProgramRow } from '../../../lib/backofficeApi';
+import { notifyCFDSignageUpdated } from '../../../lib/cfdMedia';
 import { APIError } from '../../../lib/api';
 import { DataGridTable } from '../../common/DataGridTable';
 import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
+import { OmnichannelPublishBox } from './OmnichannelPublishBox';
 import {
     EVENT_TIME_PRESETS,
     dateOnly,
@@ -38,6 +40,11 @@ const createInitialEventForm = () => ({
     is_current_event: true,
     event_sls_comm_prctg: '0',
     promotion_ids: [] as number[],
+    is_public_published: false,
+    show_on_cfd: false,
+    public_badge: '',
+    public_summary: '',
+    public_banner_url: '',
 });
 
 export function MasterEventsTab({
@@ -85,6 +92,11 @@ export function MasterEventsTab({
             is_current_event: ev.is_current_event,
             event_sls_comm_prctg: String(ev.event_sls_comm_prctg ?? 0),
             promotion_ids: ev.promotion_ids ?? [],
+            is_public_published: Boolean(ev.is_public_published),
+            show_on_cfd: Boolean(ev.show_on_cfd),
+            public_badge: ev.public_badge ?? '',
+            public_summary: ev.public_summary ?? '',
+            public_banner_url: ev.public_banner_url ?? '',
         });
     };
 
@@ -105,6 +117,7 @@ export function MasterEventsTab({
                 is_active: !currentlyActive,
                 cancel_reason: cancelReason,
             });
+            notifyCFDSignageUpdated();
             onFeedback(
                 null,
                 !currentlyActive
@@ -151,7 +164,13 @@ export function MasterEventsTab({
                 is_current_event: eventForm.is_current_event,
                 event_sls_comm_prctg: Number(eventForm.event_sls_comm_prctg) || 0,
                 promotion_ids: eventForm.promotion_ids,
+                is_public_published: eventForm.is_public_published,
+                show_on_cfd: eventForm.show_on_cfd,
+                public_badge: eventForm.public_badge.trim(),
+                public_summary: eventForm.public_summary.trim(),
+                public_banner_url: eventForm.public_banner_url.trim(),
             });
+            notifyCFDSignageUpdated();
             setEventForm(createInitialEventForm());
             onFeedback(
                 null,
@@ -180,6 +199,16 @@ export function MasterEventsTab({
                                 {ev.is_live_now && (
                                     <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-extrabold">
                                         LIVE
+                                    </span>
+                                )}
+                                {ev.is_public_published && (
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
+                                        <Globe2 className="w-2.5 h-2.5" /> LP
+                                    </span>
+                                )}
+                                {ev.show_on_cfd && (
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                                        <Monitor className="w-2.5 h-2.5" /> CFD
                                     </span>
                                 )}
                             </div>
@@ -576,6 +605,20 @@ export function MasterEventsTab({
                         Tampilkan di Quick Bar Kasir
                     </label>
                 </div>
+
+                <OmnichannelPublishBox
+                    entityLabel="Event"
+                    isPublicPublished={eventForm.is_public_published}
+                    showOnCFD={eventForm.show_on_cfd}
+                    publicBadge={eventForm.public_badge}
+                    publicSummary={eventForm.public_summary}
+                    publicBannerUrl={eventForm.public_banner_url}
+                    badgePlaceholder="Mis. EVENT PAMERAN / BAZAAR SPESIAL"
+                    summaryPlaceholder="Kosongkan untuk memakai deskripsi event. Tampil di LP Publik & layar Customer Display."
+                    isItemActive={eventForm.is_active}
+                    onChange={(patch) => setEventForm((prev) => ({ ...prev, ...patch }))}
+                    onFeedback={onFeedback}
+                />
 
                 <button
                     type="submit"

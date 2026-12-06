@@ -42,6 +42,7 @@ type LPCMSConfig struct {
 	HeroSubtitle            string                 `json:"hero_subtitle"`
 	HeroImageURL            string                 `json:"hero_image_url,omitempty"`
 	HeroVideoURL            string                 `json:"hero_video_url,omitempty"`
+	FaviconURL              string                 `json:"favicon_url,omitempty"`
 	HeroCTALabel            string                 `json:"hero_cta_label"`
 	Stats                   []LPCMSStatItem        `json:"stats"`
 	ShowPromoSection        bool                   `json:"show_promo_section"`
@@ -83,6 +84,7 @@ type LPCMSConfigUpsertInput struct {
 	HeroSubtitle            string                 `json:"hero_subtitle"`
 	HeroImageURL            string                 `json:"hero_image_url"`
 	HeroVideoURL            string                 `json:"hero_video_url"`
+	FaviconURL              string                 `json:"favicon_url"`
 	HeroCTALabel            string                 `json:"hero_cta_label"`
 	Stats                   []LPCMSStatItem        `json:"stats"`
 	ShowPromoSection        *bool                  `json:"show_promo_section"`

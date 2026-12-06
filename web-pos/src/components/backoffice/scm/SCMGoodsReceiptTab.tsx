@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, PackageCheck, Plus, Printer, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Camera, Eye, PackageCheck, Plus, Printer, Trash2, Upload, X } from 'lucide-react';
 import {
   backofficeApi,
   GRN_SOURCE_META,
+  resolvePublicMediaUrl,
+  type ASNShipment,
   type GoodsReceipt,
   type GRNReceiptSource,
   type OrgEntityOption,
@@ -14,6 +16,7 @@ import type { ImportedInventoryRow, InventoryImportParseResult } from '../../../
 import type { PrintableDocument } from '../../common/PrintDocumentViewer';
 import { useBrandingStore } from '../../../store/brandingStore';
 import { buildGRNPrintableDoc } from './scmPrintDocs';
+import { SCMScanASNBar } from './SCMScanASNBar';
 
 const InventoryImportModal = lazy(() =>
   import('../../common/InventoryImportModal').then((m) => ({ default: m.InventoryImportModal })),
@@ -32,6 +35,7 @@ interface SCMGoodsReceiptTabProps {
 
 interface GRNDraftLine {
   po_item_id?: number | null;
+  asn_item_id?: number | null;
   request_item_id?: number | null;
   kode_produk: string;
   nama_produk?: string;
@@ -39,10 +43,16 @@ interface GRNDraftLine {
   kode_isbn?: string;
   satuan?: string;
   location_id?: number | null;
+  qty_expected?: number;
   qty_received: number;
+  qty_damaged?: number;
   unit_cost: number;
   batch_no: string;
   expiry_date: string;
+  discrepancy_reason?: string;
+  discrepancy_note?: string;
+  discrepancy_photo_url?: string;
+  showDiscrepancy?: boolean;
 }
 
 export function SCMGoodsReceiptTab({
@@ -69,6 +79,7 @@ export function SCMGoodsReceiptTab({
 
   const [receiptSource, setReceiptSource] = useState<GRNReceiptSource>('INVENTORY_REQUEST');
   const [poId, setPoId] = useState<number | null>(null);
+  const [activeASN, setActiveASN] = useState<ASNShipment | null>(null);
   const [requestId, setRequestId] = useState<number | null>(null);
   const [sourceEntityId, setSourceEntityId] = useState<number | null>(null);
   const [eventId, setEventId] = useState<number | null>(null);
@@ -77,6 +88,8 @@ export function SCMGoodsReceiptTab({
   const [supplierDocNo, setSupplierDocNo] = useState('');
   const [landedCostAdd, setLandedCostAdd] = useState(0);
   const [updateHPP, setUpdateHPP] = useState(true);
+  const [autoPrintPDF, setAutoPrintPDF] = useState(true);
+  const [uploadingIdx, setUploadingIdx] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<GRNDraftLine[]>([
     { kode_produk: '', qty_received: 1, unit_cost: 0, batch_no: '', expiry_date: '' },
@@ -134,7 +147,9 @@ export function SCMGoodsReceiptTab({
           po_item_id: it.po_item_id,
           kode_produk: it.kode_produk,
           nama_produk: it.nama_produk,
+          qty_expected: Math.max(0, it.qty_ordered - it.qty_received),
           qty_received: Math.max(0, it.qty_ordered - it.qty_received),
+          qty_damaged: 0,
           unit_cost: it.unit_cost,
           batch_no: '',
           expiry_date: '',
@@ -144,10 +159,65 @@ export function SCMGoodsReceiptTab({
           ? remaining
           : [{ kode_produk: '', qty_received: 1, unit_cost: 0, batch_no: '', expiry_date: '' }],
       );
+      setActiveASN(null);
       setCreating(true);
       setErrMsg(null);
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : 'Gagal memuat item PO');
+    }
+  };
+
+  const loadFromASN = (asn: ASNShipment) => {
+    setActiveASN(asn);
+    setReceiptSource(asn.po_id ? 'FROM_PO' : 'DIRECT_SUPPLIER');
+    setPoId(asn.po_id ?? null);
+    setRequestId(null);
+    setWarehouseId(asn.warehouse_id || warehouses[0]?.warehouse_id || 0);
+    setKodeSuplier(asn.kode_suplier);
+    setSupplierDocNo(asn.supplier_sj_no || asn.asn_no);
+    const asnLines: GRNDraftLine[] = (asn.items ?? [])
+      .map((it) => {
+        const rem = Math.max(0, it.qty_shipped - it.qty_received);
+        return {
+          po_item_id: it.po_item_id ?? null,
+          asn_item_id: it.asn_item_id,
+          kode_produk: it.kode_produk,
+          nama_produk: it.nama_produk,
+          kode_barcode: it.kode_barcode,
+          satuan: it.uom,
+          qty_expected: rem,
+          qty_received: rem,
+          qty_damaged: 0,
+          unit_cost: it.unit_cost,
+          batch_no: it.batch_no || '',
+          expiry_date: it.expiry_date || '',
+        };
+      })
+      .filter((l) => (l.qty_expected ?? 0) > 0);
+    setLines(
+      asnLines.length > 0
+        ? asnLines
+        : [{ kode_produk: '', qty_received: 1, unit_cost: 0, batch_no: '', expiry_date: '' }],
+    );
+    setCreating(true);
+    setErrMsg(null);
+    setInfoMsg(
+      `QR e-Surat Jalan ${asn.asn_no} (${asn.supplier_name || asn.kode_suplier}) berhasil dimuat (${asnLines.length} SKU). Verifikasi fisik lalu klik Posting GRN.`,
+    );
+  };
+
+  const handleUploadDiscrepancyPhoto = async (idx: number, file: File) => {
+    setUploadingIdx(idx);
+    setErrMsg(null);
+    try {
+      const res = await backofficeApi.uploadGRNDiscrepancyPhoto(file);
+      setLines((prev) =>
+        prev.map((row, i) => (i === idx ? { ...row, discrepancy_photo_url: res.photo_url } : row)),
+      );
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Gagal mengunggah foto bukti selisih');
+    } finally {
+      setUploadingIdx(null);
     }
   };
 
@@ -240,16 +310,23 @@ export function SCMGoodsReceiptTab({
     onSuccess: (created) => {
       setCreating(false);
       setPoId(null);
+      setActiveASN(null);
       setRequestId(null);
       setSupplierDocNo('');
       setLandedCostAdd(0);
       setNotes('');
       setErrMsg(null);
-      setInfoMsg(`Dokumen GRN ${created.grn_no} berhasil diposting & menambah stok gudang/POS.`);
+      setInfoMsg(
+        `Dokumen GRN ${created.grn_no} berhasil diposting & menambah stok gudang/POS${created.has_discrepancy ? ' (dengan Berita Acara Selisih tercatat ke Portal Supplier)' : ''}.`,
+      );
       setSelectedGrnId(created.grn_id);
       setLines([{ kode_produk: '', qty_received: 1, unit_cost: 0, batch_no: '', expiry_date: '' }]);
+      if (autoPrintPDF) {
+        setPrintDocs([buildGRNPrintableDoc(created, { org, branding, warehouses })]);
+      }
       void qc.invalidateQueries({ queryKey: ['bo-scm-grns'] });
       void qc.invalidateQueries({ queryKey: ['bo-scm-pos'] });
+      void qc.invalidateQueries({ queryKey: ['bo-scm-asns-shipped'] });
       void qc.invalidateQueries({ queryKey: ['bo-scm-irs'] });
       void qc.invalidateQueries({ queryKey: ['bo-scm-supplier-stock-sales'] });
     },
@@ -266,7 +343,7 @@ export function SCMGoodsReceiptTab({
 
   const handleSubmit = () => {
     const wh = warehouseId || warehouses[0]?.warehouse_id || 0;
-    const valid = lines.filter((l) => l.kode_produk.trim() && l.qty_received > 0);
+    const valid = lines.filter((l) => l.kode_produk.trim() && (l.qty_received > 0 || (l.qty_damaged ?? 0) > 0));
     if (!wh || valid.length === 0) {
       setErrMsg('Gudang penerima dan minimal 1 item penerimaan wajib diisi.');
       return;
@@ -274,6 +351,7 @@ export function SCMGoodsReceiptTab({
     createMut.mutate({
       receipt_source: receiptSource,
       po_id: receiptSource === 'FROM_PO' ? poId : null,
+      asn_id: activeASN?.asn_id ?? null,
       request_id: receiptSource === 'INVENTORY_REQUEST' || receiptSource === 'EVENT_SUPPORT' ? requestId : null,
       source_entity_id:
         receiptSource === 'INTERNAL_PUSH' || receiptSource === 'EVENT_SUPPORT' || receiptSource === 'INVENTORY_REQUEST'
@@ -288,6 +366,7 @@ export function SCMGoodsReceiptTab({
       notes,
       items: valid.map((l) => ({
         po_item_id: l.po_item_id ?? null,
+        asn_item_id: l.asn_item_id ?? null,
         request_item_id: l.request_item_id ?? null,
         location_id: l.location_id ?? null,
         kode_produk: l.kode_produk,
@@ -295,10 +374,15 @@ export function SCMGoodsReceiptTab({
         kode_barcode: l.kode_barcode,
         kode_isbn: l.kode_isbn,
         satuan: l.satuan,
+        qty_expected: l.qty_expected ?? 0,
         qty_received: l.qty_received,
+        qty_damaged: l.qty_damaged ?? 0,
         unit_cost: l.unit_cost,
         batch_no: l.batch_no || undefined,
         expiry_date: l.expiry_date || undefined,
+        discrepancy_reason: l.discrepancy_reason || undefined,
+        discrepancy_note: l.discrepancy_note || undefined,
+        discrepancy_photo_url: l.discrepancy_photo_url || undefined,
       })),
     });
   };
@@ -365,6 +449,13 @@ export function SCMGoodsReceiptTab({
               <Upload className="h-3 w-3" /> Import Item dari Excel/XML
             </button>
           </div>
+
+          {/* Paperless Scan QR e-Surat Jalan (ASN Supplier) */}
+          <SCMScanASNBar
+            activeASN={activeASN}
+            onASNLoaded={loadFromASN}
+            onClearASN={() => setActiveASN(null)}
+          />
 
           {/* 5 Source Selector Pills */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
@@ -577,116 +668,254 @@ export function SCMGoodsReceiptTab({
 
             {lines.map((ln, idx) => {
               const isImportedNew = ln.kode_produk && !products.some((p) => p.kode_produk === ln.kode_produk);
+              const qtyExp = ln.qty_expected ?? 0;
+              const qtyDmg = ln.qty_damaged ?? 0;
+              const hasLineDiff =
+                (qtyExp > 0 && ln.qty_received !== qtyExp) ||
+                qtyDmg > 0 ||
+                Boolean(ln.discrepancy_reason) ||
+                Boolean(ln.showDiscrepancy);
               return (
-                <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                  {isImportedNew ? (
-                    <div className="col-span-4 rounded-lg border border-amber-300 bg-amber-50/50 dark:bg-amber-950/30 px-2 py-1.5 text-xs">
-                      <span className="font-mono font-bold">{ln.kode_produk}</span> — {ln.nama_produk || 'SKU Baru'}
-                    </div>
-                  ) : (
+                <div
+                  key={idx}
+                  className={`rounded-xl p-2 space-y-2 border transition ${
+                    hasLineDiff
+                      ? 'border-amber-300 dark:border-amber-700 bg-amber-50/50 dark:bg-amber-950/20'
+                      : 'border-transparent'
+                  }`}
+                >
+                  <div className="grid grid-cols-12 gap-2 items-center">
+                    {isImportedNew ? (
+                      <div className="col-span-4 rounded-lg border border-amber-300 bg-amber-50/50 dark:bg-amber-950/30 px-2 py-1.5 text-xs">
+                        <span className="font-mono font-bold">{ln.kode_produk}</span> — {ln.nama_produk || 'SKU Baru'}
+                      </div>
+                    ) : (
+                      <select
+                        value={ln.kode_produk}
+                        onChange={(e) => {
+                          const code = e.target.value;
+                          const p = products.find((x) => x.kode_produk === code);
+                          const next = [...lines];
+                          next[idx] = { ...ln, kode_produk: code, unit_cost: p?.hpp ?? ln.unit_cost };
+                          setLines(next);
+                        }}
+                        className="col-span-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                      >
+                        <option value="">-- Produk --</option>
+                        {products.map((p) => (
+                          <option key={p.kode_produk} value={p.kode_produk}>
+                            {p.kode_produk} — {p.nama_produk}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <select
-                      value={ln.kode_produk}
+                      value={ln.location_id ?? ''}
                       onChange={(e) => {
-                        const code = e.target.value;
-                        const p = products.find((x) => x.kode_produk === code);
                         const next = [...lines];
-                        next[idx] = { ...ln, kode_produk: code, unit_cost: p?.hpp ?? ln.unit_cost };
+                        next[idx] = { ...ln, location_id: e.target.value ? Number(e.target.value) : null };
                         setLines(next);
                       }}
-                      className="col-span-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                      className="col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
                     >
-                      <option value="">-- Produk --</option>
-                      {products.map((p) => (
-                        <option key={p.kode_produk} value={p.kode_produk}>
-                          {p.kode_produk} — {p.nama_produk}
+                      <option value="">Rak Default</option>
+                      {locations.map((loc) => (
+                        <option key={loc.location_id} value={loc.location_id}>
+                          {loc.location_code}
                         </option>
                       ))}
                     </select>
+                    <div className="col-span-1">
+                      <input
+                        type="number"
+                        min={0}
+                        value={ln.qty_received}
+                        onChange={(e) => {
+                          const next = [...lines];
+                          next[idx] = { ...ln, qty_received: Number(e.target.value) || 0 };
+                          setLines(next);
+                        }}
+                        title={qtyExp > 0 ? `Qty Kirim ASN/PO: ${qtyExp}` : 'Qty Diterima Baik'}
+                        placeholder="Qty"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-right font-bold"
+                      />
+                      {qtyExp > 0 && (
+                        <div className="text-[9px] text-right text-slate-400 font-mono">Kirim: {qtyExp}</div>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      min={0}
+                      value={ln.unit_cost}
+                      onChange={(e) => {
+                        const next = [...lines];
+                        next[idx] = { ...ln, unit_cost: Number(e.target.value) || 0 };
+                        setLines(next);
+                      }}
+                      placeholder="HPP"
+                      className="col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-right"
+                    />
+                    <input
+                      type="text"
+                      value={ln.batch_no}
+                      onChange={(e) => {
+                        const next = [...lines];
+                        next[idx] = { ...ln, batch_no: e.target.value };
+                        setLines(next);
+                      }}
+                      placeholder="Batch"
+                      className="col-span-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
+                    />
+                    <input
+                      type="date"
+                      value={ln.expiry_date}
+                      onChange={(e) => {
+                        const next = [...lines];
+                        next[idx] = { ...ln, expiry_date: e.target.value };
+                        setLines(next);
+                      }}
+                      className="col-span-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1 py-1.5 text-[11px]"
+                    />
+                    <div className="col-span-1 flex items-center justify-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [...lines];
+                          next[idx] = { ...ln, showDiscrepancy: !ln.showDiscrepancy };
+                          setLines(next);
+                        }}
+                        title="Catat Selisih / Barang Rusak + Foto Bukti"
+                        className={`rounded-lg p-1.5 ${
+                          hasLineDiff
+                            ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300'
+                            : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                        disabled={lines.length === 1}
+                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-30"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {hasLineDiff && (
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-2 pt-1.5 border-t border-amber-200/80 dark:border-amber-800/60 text-[11px]">
+                      <div className="md:col-span-2">
+                        <label className="block text-[10px] font-bold text-amber-800 dark:text-amber-300 mb-0.5">
+                          Qty Rusak / Reject
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={ln.qty_damaged ?? 0}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...ln, qty_damaged: Math.max(0, Number(e.target.value) || 0) };
+                            setLines(next);
+                          }}
+                          className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 px-2 py-1 text-right font-bold"
+                        />
+                      </div>
+                      <div className="md:col-span-3">
+                        <label className="block text-[10px] font-bold text-amber-800 dark:text-amber-300 mb-0.5">
+                          Alasan Selisih (Discrepancy)
+                        </label>
+                        <select
+                          value={ln.discrepancy_reason ?? ''}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...ln, discrepancy_reason: e.target.value };
+                            setLines(next);
+                          }}
+                          className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 px-2 py-1"
+                        >
+                          <option value="">-- Otomatis Deteksi --</option>
+                          <option value="SHORTAGE">SHORTAGE (Kurang Kirim)</option>
+                          <option value="OVERAGE">OVERAGE (Lebih Kirim)</option>
+                          <option value="DAMAGED">DAMAGED (Rusak / Cacat)</option>
+                          <option value="WRONG_ITEM">WRONG_ITEM (Salah SKU)</option>
+                          <option value="EXPIRED">EXPIRED (Kedaluwarsa)</option>
+                        </select>
+                      </div>
+                      <div className="md:col-span-4">
+                        <label className="block text-[10px] font-bold text-amber-800 dark:text-amber-300 mb-0.5">
+                          Catatan Berita Acara Selisih
+                        </label>
+                        <input
+                          type="text"
+                          value={ln.discrepancy_note ?? ''}
+                          onChange={(e) => {
+                            const next = [...lines];
+                            next[idx] = { ...ln, discrepancy_note: e.target.value };
+                            setLines(next);
+                          }}
+                          placeholder="Mis. 2 dus basah/penyok saat bongkar"
+                          className="w-full rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-950 px-2 py-1"
+                        />
+                      </div>
+                      <div className="md:col-span-3 flex flex-col justify-end">
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1 cursor-pointer rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-2.5 py-1.5 font-bold">
+                            <Camera className="h-3.5 w-3.5" />
+                            {uploadingIdx === idx ? 'Mengunggah...' : ln.discrepancy_photo_url ? 'Ganti Foto' : 'Foto Bukti'}
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              className="hidden"
+                              disabled={uploadingIdx === idx}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) void handleUploadDiscrepancyPhoto(idx, f);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          {ln.discrepancy_photo_url && (
+                            <a
+                              href={resolvePublicMediaUrl(ln.discrepancy_photo_url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] font-bold text-indigo-600 hover:underline"
+                            >
+                              Lihat Foto
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   )}
-                  <select
-                    value={ln.location_id ?? ''}
-                    onChange={(e) => {
-                      const next = [...lines];
-                      next[idx] = { ...ln, location_id: e.target.value ? Number(e.target.value) : null };
-                      setLines(next);
-                    }}
-                    className="col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
-                  >
-                    <option value="">Rak Default</option>
-                    {locations.map((loc) => (
-                      <option key={loc.location_id} value={loc.location_id}>
-                        {loc.location_code}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min={1}
-                    value={ln.qty_received}
-                    onChange={(e) => {
-                      const next = [...lines];
-                      next[idx] = { ...ln, qty_received: Number(e.target.value) || 0 };
-                      setLines(next);
-                    }}
-                    placeholder="Qty"
-                    className="col-span-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-right"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    value={ln.unit_cost}
-                    onChange={(e) => {
-                      const next = [...lines];
-                      next[idx] = { ...ln, unit_cost: Number(e.target.value) || 0 };
-                      setLines(next);
-                    }}
-                    placeholder="HPP"
-                    className="col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs text-right"
-                  />
-                  <input
-                    type="text"
-                    value={ln.batch_no}
-                    onChange={(e) => {
-                      const next = [...lines];
-                      next[idx] = { ...ln, batch_no: e.target.value };
-                      setLines(next);
-                    }}
-                    placeholder="Batch"
-                    className="col-span-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
-                  />
-                  <input
-                    type="date"
-                    value={ln.expiry_date}
-                    onChange={(e) => {
-                      const next = [...lines];
-                      next[idx] = { ...ln, expiry_date: e.target.value };
-                      setLines(next);
-                    }}
-                    className="col-span-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1 py-1.5 text-[11px]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                    disabled={lines.length === 1}
-                    className="col-span-1 flex justify-center rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-30"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
                 </div>
               );
             })}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
-              <input
-                type="checkbox"
-                checked={updateHPP}
-                onChange={(e) => setUpdateHPP(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-emerald-600"
-              />
-              Perbarui HPP Master Produk sesuai landed cost
-            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={updateHPP}
+                  onChange={(e) => setUpdateHPP(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                />
+                Perbarui HPP Master Produk sesuai landed cost
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoPrintPDF}
+                  onChange={(e) => setAutoPrintPDF(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                />
+                Buka PDF GRN otomatis setelah posting
+              </label>
+            </div>
             <button
               type="button"
               disabled={createMut.isPending}
@@ -734,9 +963,16 @@ export function SCMGoodsReceiptTab({
                       <div className="text-[10px] text-slate-400">{g.grn_date}</div>
                     </td>
                     <td className="px-3 py-2.5">
-                      <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${sm.badgeClass}`}>
-                        {sm.shortLabel}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${sm.badgeClass}`}>
+                          {sm.shortLabel}
+                        </span>
+                        {g.has_discrepancy && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                            <AlertTriangle className="h-2.5 w-2.5" /> Selisih
+                          </span>
+                        )}
+                      </div>
                       {g.event_name && <div className="text-[10px] text-amber-600 mt-0.5">{g.event_name}</div>}
                     </td>
                     <td className="px-3 py-2.5">
@@ -744,7 +980,12 @@ export function SCMGoodsReceiptTab({
                         {g.source_entity_name || g.supplier_name || 'Internal / Langsung'}
                       </div>
                       <div className="text-[10px] font-mono text-slate-400">
-                        {[g.po_no && `PO:${g.po_no}`, g.request_no && `IR:${g.request_no}`, g.supplier_doc_no && `SJ:${g.supplier_doc_no}`]
+                        {[
+                          g.po_no && `PO:${g.po_no}`,
+                          g.asn_no && `ASN:${g.asn_no}`,
+                          g.request_no && `IR:${g.request_no}`,
+                          g.supplier_doc_no && `SJ:${g.supplier_doc_no}`,
+                        ]
                           .filter(Boolean)
                           .join(' · ') || '—'}
                       </div>
@@ -809,8 +1050,9 @@ export function SCMGoodsReceiptTab({
                   <th className="py-1.5 text-left">Produk</th>
                   <th className="py-1.5 text-left">Rak</th>
                   <th className="py-1.5 text-left">Batch / Exp</th>
-                  <th className="py-1.5 text-right">Qty</th>
+                  <th className="py-1.5 text-right">Qty Terima</th>
                   <th className="py-1.5 text-right">Landed Cost</th>
+                  <th className="py-1.5 text-left">Selisih & Foto Bukti</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -819,8 +1061,35 @@ export function SCMGoodsReceiptTab({
                     <td className="py-1.5 font-medium">{it.kode_produk} — {it.nama_produk}</td>
                     <td className="py-1.5 font-mono">{it.location_code || 'MAIN'}</td>
                     <td className="py-1.5 font-mono text-[11px]">{[it.batch_no, it.expiry_date].filter(Boolean).join(' · ') || '—'}</td>
-                    <td className="py-1.5 text-right font-mono font-bold text-emerald-600">+{it.qty_received}</td>
+                    <td className="py-1.5 text-right font-mono font-bold text-emerald-600">
+                      +{it.qty_received}
+                      {(it.qty_damaged ?? 0) > 0 && (
+                        <span className="ml-1 text-rose-600">({it.qty_damaged} rusak)</span>
+                      )}
+                    </td>
                     <td className="py-1.5 text-right tabular-nums">{formatCurrency(it.landed_unit_cost)}</td>
+                    <td className="py-1.5 text-[11px]">
+                      {it.discrepancy_reason ? (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">
+                            {it.discrepancy_reason}
+                          </span>
+                          {it.discrepancy_note && <span className="text-slate-600 dark:text-slate-300">{it.discrepancy_note}</span>}
+                          {it.discrepancy_photo_url && (
+                            <a
+                              href={resolvePublicMediaUrl(it.discrepancy_photo_url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-bold text-indigo-600 hover:underline"
+                            >
+                              <Camera className="h-3 w-3" /> Foto Bukti
+                            </a>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

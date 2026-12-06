@@ -19,6 +19,13 @@ export interface SuplierRow {
     kota_suplier?: string | null;
     email_suplier?: string | null;
     is_active: boolean;
+    business_model?: 'OUTRIGHT' | 'CONSIGNMENT' | 'HYBRID' | string;
+    portal_enabled?: boolean;
+    portal_show_retail_price?: boolean;
+    lead_time_days?: number;
+    payment_terms_days?: number;
+    min_order_qty?: number;
+    portal_account_count?: number;
 }
 
 export interface BankRow {

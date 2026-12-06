@@ -72,7 +72,12 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 			COALESCE(dr.excluded_targets, '[]'::jsonb)::text,
 			COALESCE(dr.tier2_trigger_type, 'none'),
 			COALESCE(dr.tier2_trigger_value, 0)::float8,
-			COALESCE(dr.tier2_apply_mode, 'slab')
+			COALESCE(dr.tier2_apply_mode, 'slab'),
+			COALESCE(dr.is_public_published, false),
+			COALESCE(dr.show_on_cfd, false),
+			dr.public_badge,
+			dr.public_summary,
+			dr.public_banner_url
 		FROM public.t_discount_rules dr
 		ORDER BY COALESCE(dr.priority, 1) ASC, dr.discount_id DESC
 		LIMIT 150
@@ -95,6 +100,7 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 			&dr.DiscountDay, &dr.IsStackable, &dr.Priority, &dr.IsActive,
 			&dr.StartDate, &dr.EndDate, &dr.StartTime, &dr.EndTime, &excludedText,
 			&dr.Tier2TriggerType, &dr.Tier2TriggerValue, &dr.Tier2ApplyMode,
+			&dr.IsPublicPublished, &dr.ShowOnCFD, &dr.PublicBadge, &dr.PublicSummary, &dr.PublicBannerURL,
 		); err != nil {
 			return nil, fmt.Errorf("scan t_discount_rules: %w", err)
 		}
@@ -190,7 +196,12 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			    tier2_trigger_value      = $26,
 			    tier2_apply_mode         = $27,
 			    is_active                = $28,
-			    updated_by               = $29,
+			    is_public_published      = $29,
+			    show_on_cfd              = $30,
+			    public_badge             = NULLIF($31, ''),
+			    public_summary           = NULLIF($32, ''),
+			    public_banner_url        = NULLIF($33, ''),
+			    updated_by               = $34,
 			    updated_at               = NOW()
 			WHERE discount_id = $1
 		`,
@@ -222,6 +233,11 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			tier2TriggerValue,
 			tier2ApplyMode,
 			in.IsActive,
+			in.IsPublicPublished,
+			in.ShowOnCFD,
+			truncateString(strings.TrimSpace(in.PublicBadge), 60),
+			strings.TrimSpace(in.PublicSummary),
+			strings.TrimSpace(in.PublicBannerURL),
 			truncateString(actor, 50),
 		)
 		if err != nil {
@@ -240,7 +256,7 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 				usage_limit, customer_group, discount_day, is_stackable, priority,
 				discount_start_date, discount_end_date, discount_start_time, discount_end_time,
 				excluded_targets, tier2_trigger_type, tier2_trigger_value, tier2_apply_mode,
-				is_active, created_by
+				is_active, is_public_published, show_on_cfd, public_badge, public_summary, public_banner_url, created_by
 			)
 			VALUES (
 				$1, $2, $3, $4,
@@ -249,7 +265,7 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 				$14, $15, $16, $17, $18,
 				NULLIF($19, '')::date, NULLIF($20, '')::date, NULLIF($21, '')::time, NULLIF($22, '')::time,
 				$23::jsonb, $24, $25, $26,
-				$27, $28
+				$27, $28, $29, NULLIF($30, ''), NULLIF($31, ''), NULLIF($32, ''), $33
 			)
 			RETURNING discount_id
 		`,
@@ -280,11 +296,27 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			tier2TriggerValue,
 			tier2ApplyMode,
 			in.IsActive,
+			in.IsPublicPublished,
+			in.ShowOnCFD,
+			truncateString(strings.TrimSpace(in.PublicBadge), 60),
+			strings.TrimSpace(in.PublicSummary),
+			strings.TrimSpace(in.PublicBannerURL),
 			truncateString(actor, 50),
 		).Scan(&id)
 		if err != nil {
 			return nil, fmt.Errorf("insert t_discount_rules: %w", err)
 		}
+	}
+
+	var pubBadge, pubSummary, pubBanner *string
+	if v := truncateString(strings.TrimSpace(in.PublicBadge), 60); v != "" {
+		pubBadge = &v
+	}
+	if v := strings.TrimSpace(in.PublicSummary); v != "" {
+		pubSummary = &v
+	}
+	if v := strings.TrimSpace(in.PublicBannerURL); v != "" {
+		pubBanner = &v
 	}
 
 	return &domain.DiscountRule{
@@ -309,6 +341,11 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 		Tier2TriggerType:       tier2TriggerType,
 		Tier2TriggerValue:      tier2TriggerValue,
 		Tier2ApplyMode:         tier2ApplyMode,
+		IsPublicPublished:      in.IsPublicPublished,
+		ShowOnCFD:              in.ShowOnCFD,
+		PublicBadge:            pubBadge,
+		PublicSummary:          pubSummary,
+		PublicBannerURL:        pubBanner,
 	}, nil
 }
 
@@ -354,7 +391,12 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 				SELECT ARRAY_AGG(DISTINCT ep.promotion_id ORDER BY ep.promotion_id)
 				FROM public.t_event_promotion ep
 				WHERE ep.event_id = t_event.event_id
-			), ARRAY[]::bigint[])
+			), ARRAY[]::bigint[]),
+			COALESCE(t_event.is_public_published, false),
+			COALESCE(t_event.show_on_cfd, false),
+			t_event.public_badge,
+			t_event.public_summary,
+			t_event.public_banner_url
 		FROM public.t_event
 		LEFT JOIN public.t_sales s ON s.sales_id = t_event.event_sls_id
 		LEFT JOIN public.t_customer c ON c.customer_id = s.customer_id
@@ -380,6 +422,7 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 			&ev.EventStatus, &ev.CancelReason,
 			&ev.EventSalesID, &ev.PICName, &ev.PICType,
 			&ev.CommPercentage, &ev.PromotionIDs,
+			&ev.IsPublicPublished, &ev.ShowOnCFD, &ev.PublicBadge, &ev.PublicSummary, &ev.PublicBannerURL,
 		); err != nil {
 			return nil, fmt.Errorf("scan t_event: %w", err)
 		}
@@ -456,7 +499,12 @@ func (r *BackofficeRepository) CreateEvent(ctx context.Context, in domain.EventU
 				    event_closed_at      = CASE WHEN $11 THEN NULL ELSE COALESCE(event_closed_at, NOW()) END,
 				    cancel_reason        = CASE WHEN $11 THEN NULL ELSE NULLIF($14, '') END,
 				    event_sls_comm_prctg = $15,
-				    updated_by           = $16,
+				    is_public_published  = $16,
+				    show_on_cfd          = $17,
+				    public_badge         = NULLIF($18, ''),
+				    public_summary       = NULLIF($19, ''),
+				    public_banner_url    = NULLIF($20, ''),
+				    updated_by           = $21,
 				    updated_at           = NOW()
 				WHERE event_id = $1
 			`,
@@ -464,7 +512,12 @@ func (r *BackofficeRepository) CreateEvent(ctx context.Context, in domain.EventU
 				strings.TrimSpace(in.EventStartDate), strings.TrimSpace(in.EventEndDate),
 				isAllDay, startTime, endTime, picSalesID,
 				isActive, in.IsCurrentEvent, status, strings.TrimSpace(in.CancelReason),
-				in.CommPercentage, truncateString(actor, 50),
+				in.CommPercentage,
+				in.IsPublicPublished, in.ShowOnCFD,
+				truncateString(strings.TrimSpace(in.PublicBadge), 60),
+				strings.TrimSpace(in.PublicSummary),
+				strings.TrimSpace(in.PublicBannerURL),
+				truncateString(actor, 50),
 			)
 			if err != nil {
 				return fmt.Errorf("update t_event: %w", err)
@@ -480,7 +533,8 @@ func (r *BackofficeRepository) CreateEvent(ctx context.Context, in domain.EventU
 					is_all_day, event_start_time, event_end_time,
 					event_sls_id, is_active, is_current_event,
 					event_status, event_closed_at, cancel_reason,
-					event_sls_comm_prctg, created_by, created_at
+					event_sls_comm_prctg, is_public_published, show_on_cfd,
+					public_badge, public_summary, public_banner_url, created_by, created_at
 				)
 				VALUES (
 					$1, $2, NULLIF($3, ''),
@@ -488,7 +542,8 @@ func (r *BackofficeRepository) CreateEvent(ctx context.Context, in domain.EventU
 					$6, NULLIF($7, '')::time, NULLIF($8, '')::time,
 					$9, $10, $11,
 					$12, CASE WHEN $10 THEN NULL ELSE NOW() END, CASE WHEN $10 THEN NULL ELSE NULLIF($13, '') END,
-					$14, $15, NOW()
+					$14, $15, $16,
+					NULLIF($17, ''), NULLIF($18, ''), NULLIF($19, ''), $20, NOW()
 				)
 				RETURNING event_id
 			`,
@@ -497,7 +552,12 @@ func (r *BackofficeRepository) CreateEvent(ctx context.Context, in domain.EventU
 				isAllDay, startTime, endTime,
 				picSalesID, isActive, in.IsCurrentEvent,
 				status, strings.TrimSpace(in.CancelReason),
-				in.CommPercentage, truncateString(actor, 50),
+				in.CommPercentage,
+				in.IsPublicPublished, in.ShowOnCFD,
+				truncateString(strings.TrimSpace(in.PublicBadge), 60),
+				strings.TrimSpace(in.PublicSummary),
+				strings.TrimSpace(in.PublicBannerURL),
+				truncateString(actor, 50),
 			).Scan(&savedID); err != nil {
 				return fmt.Errorf("insert t_event: %w", err)
 			}

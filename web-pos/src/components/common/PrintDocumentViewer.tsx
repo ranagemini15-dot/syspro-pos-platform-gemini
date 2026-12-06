@@ -1,20 +1,37 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
+import { QRCodeSVG } from 'qrcode.react';
 import { Building2, FileDown, Printer, X } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
+import { isSupplierRole, resolveSessionRoleId } from '../../lib/roleAccess';
 import { useAuthStore } from '../../store/authStore';
 import { useBrandingStore } from '../../store/brandingStore';
 import {
   formatPrintTimestampWIB,
+  loadPrintStudioPrefs,
   resolveDocumentLetterhead,
+  resolveSuggestedPaper,
+  sanitizePrintFileName,
+  savePrintStudioPrefs,
+  type DocumentCalloutBlock,
   type DocumentLetterhead,
+  type DocumentQRCodeBlock,
   type DocumentSignatureBlock,
   type PaperFormat,
   type PrintableDocument,
+  type PrintDensity,
 } from '../../lib/documentPrintStandard';
 
-export type { DocumentLetterhead, DocumentSignatureBlock, PaperFormat, PrintableDocument };
+export type {
+  DocumentCalloutBlock,
+  DocumentLetterhead,
+  DocumentQRCodeBlock,
+  DocumentSignatureBlock,
+  PaperFormat,
+  PrintableDocument,
+  PrintDensity,
+};
 
 interface PrintDocumentViewerProps {
   open: boolean;
@@ -31,6 +48,7 @@ const PAPER_SPECS: Record<
     widthClass: string;
     minHeightClass: string;
     rowsPerPage: number;
+    compactRowsPerPage: number;
     cssPage: string;
     compactTable: boolean;
   }
@@ -41,6 +59,7 @@ const PAPER_SPECS: Record<
     widthClass: 'w-[210mm] max-w-full',
     minHeightClass: 'min-h-[275mm]',
     rowsPerPage: 18,
+    compactRowsPerPage: 26,
     cssPage: 'A4 portrait',
     compactTable: false,
   },
@@ -50,6 +69,7 @@ const PAPER_SPECS: Record<
     widthClass: 'w-[297mm] max-w-full',
     minHeightClass: 'min-h-[192mm]',
     rowsPerPage: 12,
+    compactRowsPerPage: 18,
     cssPage: 'A4 landscape',
     compactTable: false,
   },
@@ -59,6 +79,7 @@ const PAPER_SPECS: Record<
     widthClass: 'w-[210mm] max-w-full',
     minHeightClass: 'min-h-[136mm]',
     rowsPerPage: 8,
+    compactRowsPerPage: 12,
     cssPage: 'A5 landscape',
     compactTable: true,
   },
@@ -68,16 +89,27 @@ const PAPER_SPECS: Record<
     widthClass: 'w-[148mm] max-w-full',
     minHeightClass: 'min-h-[192mm]',
     rowsPerPage: 11,
+    compactRowsPerPage: 16,
     cssPage: 'A5 portrait',
     compactTable: true,
   },
 };
 
+const CALLOUT_TONE_CLASS: Record<NonNullable<DocumentCalloutBlock['tone']>, string> = {
+  info: 'border-indigo-300 bg-indigo-50 text-indigo-950',
+  success: 'border-emerald-300 bg-emerald-50 text-emerald-950',
+  warning: 'border-amber-300 bg-amber-50 text-amber-950',
+  danger: 'border-rose-300 bg-rose-50 text-rose-950',
+};
+
 /**
  * SYSPro Enterprise Standard Document Print Engine:
+ * - Unified preview & print/PDF studio across Backoffice, SCM, Reports & B2B Supplier Portal
  * - Supports A4 Portrait, A4 Landscape, A5 Landscape, and A5 Portrait (Half A4)
- * - Official Organization Letterhead (Kop Surat) cascading from Outlet -> Branch -> Entity (PT) -> Tenant (Holding)
- * - Structured signature blocks, status badges, automatic WIB audit footer, & multi-document pagination
+ * - Official Organization Letterhead (Kop Surat) cascading Outlet -> Branch -> Entity -> Holding
+ * - Native vector QR Code block (e-Surat Jalan ASN, PO, GRN, Settlement verification)
+ * - Highlighted Callout banners, Density control, Keyboard shortcuts (Esc / Ctrl+P),
+ *   automatic clean PDF filename, structured signatures, & WIB audit footer
  */
 export function PrintDocumentViewer({
   open,
@@ -85,36 +117,79 @@ export function PrintDocumentViewer({
   defaultPaper = 'A4_PORTRAIT',
   onClose,
 }: PrintDocumentViewerProps) {
-  const [paper, setPaper] = useState<PaperFormat>(defaultPaper);
-  const [showLetterhead, setShowLetterhead] = useState(true);
-  const [showSignatures, setShowSignatures] = useState(true);
-  const [previewZoom, setPreviewZoom] = useState<number>(defaultPaper === 'A4_LANDSCAPE' ? 85 : 100);
+  const initialPrefs = useMemo(loadPrintStudioPrefs, []);
+  const suggestedPaper = useMemo(
+    () => resolveSuggestedPaper(documents, defaultPaper),
+    [documents, defaultPaper],
+  );
+
+  const [paper, setPaper] = useState<PaperFormat>(suggestedPaper);
+  const [showLetterhead, setShowLetterhead] = useState(initialPrefs.showLetterhead);
+  const [showSignatures, setShowSignatures] = useState(initialPrefs.showSignatures);
+  const [density, setDensity] = useState<PrintDensity>(initialPrefs.density);
+  const [previewZoom, setPreviewZoom] = useState<number>(suggestedPaper === 'A4_LANDSCAPE' ? 85 : 100);
 
   const branding = useBrandingStore((s) => s.branding);
   const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+  const scopes = useAuthStore((s) => s.scopes);
   const activeOutlet = useAuthStore((s) => s.activeOutlet);
+
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  const isSupplier = isSupplierRole(roleId);
+
+  // Sync paper format whenever a new document set opens
+  useEffect(() => {
+    if (!open) return;
+    setPaper(suggestedPaper);
+    setPreviewZoom(suggestedPaper === 'A4_LANDSCAPE' ? 85 : 100);
+  }, [open, suggestedPaper]);
+
+  // Persist user's print studio toggles
+  useEffect(() => {
+    savePrintStudioPrefs({ showLetterhead, showSignatures, density });
+  }, [showLetterhead, showSignatures, density]);
 
   const { data: org } = useQuery({
     queryKey: ['bo-org-hierarchy'],
     queryFn: backofficeApi.orgHierarchy,
-    enabled: open,
+    enabled: open && !isSupplier,
     staleTime: 60_000,
   });
 
   const fallbackLetterhead = useMemo(
     () =>
-      resolveDocumentLetterhead(org, branding, {
+      resolveDocumentLetterhead(isSupplier ? undefined : org, branding, {
         outletId: activeOutlet?.outlet_id ?? undefined,
         outletCode: activeOutlet?.outlet_code ?? undefined,
       }),
-    [org, branding, activeOutlet],
+    [isSupplier, org, branding, activeOutlet],
   );
 
   const printedAtWIB = useMemo(() => formatPrintTimestampWIB(), [open]);
-  const printedBy = user?.user_name || 'Operator Backoffice';
+  const printedBy = user?.user_name || (isSupplier ? 'Mitra Supplier' : 'Operator Backoffice');
+
+  const triggerPrintWithFileName = useCallback(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const prevTitle = document.title;
+    const first = documents[0];
+    const cleanName = sanitizePrintFileName(
+      first?.pdfFileName ||
+        (first?.docNumber ? `${first.docNumber}_${first.title}` : first?.title),
+    );
+    document.title = cleanName;
+    const restore = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restore);
+    };
+    window.addEventListener('afterprint', restore);
+    window.print();
+    window.setTimeout(restore, 1500);
+  }, [documents]);
 
   const paginatedPages = useMemo(() => {
-    const budget = PAPER_SPECS[paper].rowsPerPage;
+    const spec = PAPER_SPECS[paper];
+    const budget = density === 'compact' ? spec.compactRowsPerPage : spec.rowsPerPage;
     const pages: {
       doc: PrintableDocument;
       letterhead: DocumentLetterhead;
@@ -141,24 +216,36 @@ export function PrintDocumentViewer({
       }
     }
     return pages;
-  }, [documents, paper, fallbackLetterhead]);
+  }, [documents, paper, density, fallbackLetterhead]);
 
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     document.body.classList.add('syspro-doc-viewer-open');
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        triggerPrintWithFileName();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.classList.remove('syspro-doc-viewer-open');
+      window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, onClose, triggerPrintWithFileName]);
 
   if (!open) return null;
 
   const spec = PAPER_SPECS[paper];
+  const isCompactText = spec.compactTable || density === 'compact';
 
   const viewerNode = (
     <div
       id="syspro-print-portal"
-      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex flex-col print:static print:inset-auto print:bg-white print:block"
+      className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-xs flex flex-col print:static print:inset-auto print:bg-white print:block"
     >
       <style>{`@media print { @page { size: ${spec.cssPage}; margin: 8mm; } }`}</style>
 
@@ -173,12 +260,13 @@ export function PrintDocumentViewer({
               SYSPro Document Print Studio
             </div>
             <div className="text-[11px] text-slate-400">
-              {documents.length} dokumen · {paginatedPages.length} halaman · {spec.label} ({spec.shortDesc})
+              {documents.length} dokumen · {paginatedPages.length} halaman · {spec.label} ({spec.shortDesc}) ·{' '}
+              <span className="text-slate-300">Ctrl+P Cetak · Esc Tutup</span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer select-none bg-slate-800/80 border border-slate-700 rounded-lg px-2.5 py-1.5">
             <input
               type="checkbox"
@@ -198,6 +286,16 @@ export function PrintDocumentViewer({
             />
             Kolom TTD
           </label>
+
+          <select
+            value={density}
+            onChange={(e) => setDensity(e.target.value as PrintDensity)}
+            title="Kepadatan baris tabel per halaman"
+            className="rounded-lg bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-200"
+          >
+            <option value="normal">Baris: Normal</option>
+            <option value="compact">Baris: Padat</option>
+          </select>
 
           <select
             value={paper}
@@ -228,7 +326,7 @@ export function PrintDocumentViewer({
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={triggerPrintWithFileName}
             className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3.5 py-1.5 text-xs font-bold shadow-sm"
           >
             <Printer className="h-3.5 w-3.5" />
@@ -237,7 +335,7 @@ export function PrintDocumentViewer({
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={triggerPrintWithFileName}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-bold shadow-sm"
           >
             <FileDown className="h-3.5 w-3.5" />
@@ -248,6 +346,7 @@ export function PrintDocumentViewer({
             type="button"
             onClick={onClose}
             className="rounded-lg bg-slate-800 hover:bg-slate-700 p-1.5 text-slate-300"
+            title="Tutup (Esc)"
           >
             <X className="h-4 w-4" />
           </button>
@@ -265,6 +364,7 @@ export function PrintDocumentViewer({
         >
           {paginatedPages.map((pg, i) => {
             const lh = pg.letterhead;
+            const isFirstPageOfDoc = pg.pageNo === 1;
             const isLastPageOfDoc = pg.pageNo === pg.totalPages;
             const isVeryLastPage = i === paginatedPages.length - 1;
             const primaryOrgTitle = lh.entityLegalName || lh.entityName || lh.tenantName || 'SYSPro Enterprise';
@@ -331,29 +431,47 @@ export function PrintDocumentViewer({
                           </div>
                         </div>
 
-                        {/* Right Document Control Box */}
-                        <div className="shrink-0 text-right rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 min-w-[180px]">
-                          <div className="text-[9px] font-bold uppercase tracking-widest text-slate-500">
-                            Dokumen Resmi Sistem
+                        {/* Right Document Control + Optional Vector QR Code */}
+                        <div className="shrink-0 flex items-stretch gap-2.5">
+                          <div className="text-right rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 min-w-[168px] flex flex-col justify-center">
+                            <div className="text-[9px] font-bold uppercase tracking-widest text-slate-500">
+                              Dokumen Resmi Sistem
+                            </div>
+                            {pg.doc.docNumber && (
+                              <div className="font-mono text-xs font-black text-slate-950 mt-0.5">
+                                {pg.doc.docNumber}
+                              </div>
+                            )}
+                            <div className="text-[10px] text-slate-600 mt-0.5">
+                              Tgl: <span className="font-semibold text-slate-800">{pg.doc.docDate || '—'}</span>
+                            </div>
+                            <div className="flex items-center justify-end gap-1.5 mt-1">
+                              {pg.doc.statusBadge && (
+                                <span className="rounded border border-slate-400 bg-white px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-slate-800">
+                                  {pg.doc.statusBadge}
+                                </span>
+                              )}
+                              <span className="text-[9px] font-semibold text-slate-500">
+                                Hal {pg.pageNo}/{pg.totalPages}
+                              </span>
+                            </div>
                           </div>
-                          {pg.doc.docNumber && (
-                            <div className="font-mono text-xs font-black text-slate-950 mt-0.5">
-                              {pg.doc.docNumber}
+
+                          {isFirstPageOfDoc && pg.doc.qrCode?.value && (
+                            <div className="rounded-lg border border-slate-300 bg-white p-1.5 flex flex-col items-center justify-center shrink-0">
+                              <QRCodeSVG value={pg.doc.qrCode.value} size={64} level="M" includeMargin={false} />
+                              {pg.doc.qrCode.label && (
+                                <div className="font-mono text-[8px] font-extrabold text-slate-900 mt-1 tracking-tight">
+                                  {pg.doc.qrCode.label}
+                                </div>
+                              )}
+                              {pg.doc.qrCode.caption && (
+                                <div className="text-[7px] text-slate-500 leading-none mt-0.5">
+                                  {pg.doc.qrCode.caption}
+                                </div>
+                              )}
                             </div>
                           )}
-                          <div className="text-[10px] text-slate-600 mt-0.5">
-                            Tgl: <span className="font-semibold text-slate-800">{pg.doc.docDate || '—'}</span>
-                          </div>
-                          <div className="flex items-center justify-end gap-1.5 mt-1">
-                            {pg.doc.statusBadge && (
-                              <span className="rounded border border-slate-400 bg-white px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-slate-800">
-                                {pg.doc.statusBadge}
-                              </span>
-                            )}
-                            <span className="text-[9px] font-semibold text-slate-500">
-                              Hal {pg.pageNo}/{pg.totalPages}
-                            </span>
-                          </div>
                         </div>
                       </div>
                     </header>
@@ -381,7 +499,7 @@ export function PrintDocumentViewer({
                     <div
                       className={`grid ${
                         paper === 'A4_LANDSCAPE' ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3'
-                      } gap-x-4 gap-y-1.5 mb-3.5 text-[11px] bg-slate-50 px-3 py-2.5 rounded-lg border border-slate-200`}
+                      } gap-x-4 gap-y-1.5 mb-3 text-[11px] bg-slate-50 px-3 py-2.5 rounded-lg border border-slate-200`}
                     >
                       {pg.doc.meta.map((m) => (
                         <div key={m.label} className="leading-snug">
@@ -392,10 +510,24 @@ export function PrintDocumentViewer({
                     </div>
                   )}
 
+                  {/* 3B. OPTIONAL HIGHLIGHT CALLOUT (DISCREPANCY / ANTI-DOUBLE / STATUS) */}
+                  {isFirstPageOfDoc && pg.doc.callout && (
+                    <div
+                      className={`mb-3 rounded-lg border px-3 py-2 text-[10.5px] leading-snug ${
+                        CALLOUT_TONE_CLASS[pg.doc.callout.tone ?? 'info']
+                      }`}
+                    >
+                      <div className="font-extrabold uppercase tracking-wide text-[10px]">
+                        {pg.doc.callout.title}
+                      </div>
+                      <div className="mt-0.5">{pg.doc.callout.message}</div>
+                    </div>
+                  )}
+
                   {/* 4. STANDARDIZED ENTERPRISE DATA TABLE */}
                   <table
                     className={`w-full border-collapse border border-slate-300 ${
-                      spec.compactTable ? 'text-[10px]' : 'text-[11px]'
+                      isCompactText ? 'text-[10px]' : 'text-[11px]'
                     }`}
                   >
                     <thead>
@@ -404,7 +536,9 @@ export function PrintDocumentViewer({
                           <th
                             key={c.key}
                             style={c.width ? { width: c.width } : undefined}
-                            className={`border border-slate-700 px-2 py-1.5 font-bold tracking-wide ${
+                            className={`border border-slate-700 px-2 ${
+                              density === 'compact' ? 'py-1' : 'py-1.5'
+                            } font-bold tracking-wide ${
                               c.align === 'right'
                                 ? 'text-right'
                                 : c.align === 'center'
@@ -418,24 +552,37 @@ export function PrintDocumentViewer({
                       </tr>
                     </thead>
                     <tbody>
-                      {pg.rows.map((r, rIdx) => (
-                        <tr key={rIdx} className="even:bg-slate-50/80">
-                          {pg.doc.columns.map((c) => (
-                            <td
-                              key={c.key}
-                              className={`border border-slate-300 px-2 py-1.5 ${
-                                c.align === 'right'
-                                  ? 'text-right tabular-nums'
-                                  : c.align === 'center'
-                                    ? 'text-center'
-                                    : 'text-left'
-                              }`}
-                            >
-                              {r[c.key] ?? ''}
-                            </td>
-                          ))}
+                      {pg.rows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={pg.doc.columns.length}
+                            className="border border-slate-300 px-3 py-6 text-center text-slate-400"
+                          >
+                            Tidak ada baris data untuk ditampilkan.
+                          </td>
                         </tr>
-                      ))}
+                      ) : (
+                        pg.rows.map((r, rIdx) => (
+                          <tr key={rIdx} className="even:bg-slate-50/80">
+                            {pg.doc.columns.map((c) => (
+                              <td
+                                key={c.key}
+                                className={`border border-slate-300 px-2 ${
+                                  density === 'compact' ? 'py-1' : 'py-1.5'
+                                } ${
+                                  c.align === 'right'
+                                    ? 'text-right tabular-nums'
+                                    : c.align === 'center'
+                                      ? 'text-center'
+                                      : 'text-left'
+                                }`}
+                              >
+                                {r[c.key] ?? ''}
+                              </td>
+                            ))}
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
 

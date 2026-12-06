@@ -16,12 +16,14 @@ import {
 import { APIError } from '../../lib/api';
 import {
   publicWisataQuranApi,
+  resolvePublicMediaUrl,
   type EventPackageItem,
   type EventSlotTemplate,
   type LPCMSConfig,
   type PublicBookingStatusResult,
   type PublicPromoHighlight,
 } from '../../lib/backoffice/eventCalendarApi';
+import { mediaFitClassName, parseMediaFitMode } from '../../lib/mediaFit';
 import { formatCurrency } from '../../lib/format';
 
 export function downloadBookingICS(booking: PublicBookingStatusResult, locationAddress?: string) {
@@ -83,18 +85,30 @@ export function PublicPromoShowcase({
             className="rounded-2xl border border-orange-200/80 bg-white shadow-sm overflow-hidden flex flex-col justify-between hover:shadow-md transition"
           >
             <div>
-              {pr.public_banner_url ? (
-                <div className="relative h-40 w-full bg-slate-100">
-                  <img
-                    src={pr.public_banner_url}
-                    alt={pr.promotion_name}
-                    className="h-full w-full object-cover"
-                  />
-                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-orange-600 text-white text-[10px] font-black shadow">
-                    {pr.public_badge || pr.benefit_type.toUpperCase()}
-                  </span>
-                </div>
-              ) : (
+              {pr.public_banner_url ? (() => {
+                const bannerFit = parseMediaFitMode(pr.public_banner_url, 'cover');
+                const bannerSrc = resolvePublicMediaUrl(pr.public_banner_url);
+                return (
+                  <div className="relative h-44 w-full bg-slate-900 overflow-hidden">
+                    {bannerFit === 'contain' && (
+                      <img
+                        src={bannerSrc}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 h-full w-full object-cover opacity-30 blur-xl scale-110 pointer-events-none"
+                      />
+                    )}
+                    <img
+                      src={bannerSrc}
+                      alt={pr.promotion_name}
+                      className={`relative z-10 h-full w-full ${mediaFitClassName(bannerFit)}`}
+                    />
+                    <span className="absolute top-3 left-3 z-20 px-2.5 py-1 rounded-full bg-orange-600 text-white text-[10px] font-black shadow">
+                      {pr.public_badge || pr.benefit_type.toUpperCase()}
+                    </span>
+                  </div>
+                );
+              })() : (
                 <div className="px-4 pt-4 flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-white text-[10px] font-black">
                     <Sparkles className="w-3 h-3" /> {pr.public_badge || pr.benefit_type.toUpperCase()}
@@ -262,12 +276,30 @@ export function PublicGalleryTestimonialsSection({ cms }: { cms: LPCMSConfig }) 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {cms.gallery
               .filter((g) => g.image_url)
-              .map((g, idx) => (
-                <div key={idx} className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm">
-                  <img src={g.image_url} alt={g.caption || 'Galeri Wisata Quran'} className="h-52 w-full object-cover" />
-                  {g.caption && <div className="p-3 text-xs font-semibold text-slate-700">{g.caption}</div>}
-                </div>
-              ))}
+              .map((g, idx) => {
+                const galFit = parseMediaFitMode(g.image_url, 'cover');
+                const galSrc = resolvePublicMediaUrl(g.image_url);
+                return (
+                  <div key={idx} className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm">
+                    <div className="relative h-52 w-full bg-slate-900 overflow-hidden">
+                      {galFit === 'contain' && (
+                        <img
+                          src={galSrc}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 h-full w-full object-cover opacity-30 blur-xl scale-110 pointer-events-none"
+                        />
+                      )}
+                      <img
+                        src={galSrc}
+                        alt={g.caption || 'Galeri Wisata Quran'}
+                        className={`relative z-10 h-full w-full ${mediaFitClassName(galFit)}`}
+                      />
+                    </div>
+                    {g.caption && <div className="p-3 text-xs font-semibold text-slate-700">{g.caption}</div>}
+                  </div>
+                );
+              })}
           </div>
         </div>
       )}

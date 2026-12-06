@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Award, Clock, Gift, Globe2, Layers, Upload } from 'lucide-react';
+import { Award, Clock, Gift, Globe2, Layers, Monitor } from 'lucide-react';
 import {
     backofficeApi,
     type DiscountRuleItem,
@@ -7,8 +7,9 @@ import {
     type PromotionProgramRow,
     type PromotionTypeOption,
 } from '../../../lib/backofficeApi';
-import { eventCalendarApi } from '../../../lib/backoffice/eventCalendarApi';
+import { notifyCFDSignageUpdated } from '../../../lib/cfdMedia';
 import { APIError } from '../../../lib/api';
+import { OmnichannelPublishBox } from './OmnichannelPublishBox';
 import {
     ALL_DAYS,
     ALL_DAY_CODES,
@@ -56,6 +57,7 @@ const createInitialProgramForm = () => ({
     event_code: '',
     location_code: '',
     is_public_published: false,
+    show_on_cfd: false,
     public_badge: '',
     public_summary: '',
     public_banner_url: '',
@@ -72,22 +74,6 @@ export function PromotionProgramsTab({
     onFeedback,
 }: PromotionProgramsTabProps) {
     const [programForm, setProgramForm] = useState(createInitialProgramForm);
-    const [uploadingBanner, setUploadingBanner] = useState(false);
-
-    const handleUploadBanner = async (file: File | null) => {
-        if (!file) return;
-        setUploadingBanner(true);
-        onFeedback(null, null);
-        try {
-            const res = await eventCalendarApi.uploadLPCMSMedia(file);
-            setProgramForm((prev) => ({ ...prev, public_banner_url: res.media_url }));
-            onFeedback(null, 'Banner promo berhasil diunggah.');
-        } catch (err) {
-            onFeedback(err instanceof APIError ? err.message : 'Gagal mengunggah banner promo.', null);
-        } finally {
-            setUploadingBanner(false);
-        }
-    };
 
     const selectedLinkedRule = useMemo(() => {
         const id = Number(programForm.discount_id);
@@ -161,12 +147,14 @@ export function PromotionProgramsTab({
                 location_codes: locationCodes,
                 event_codes: eventCodes,
                 is_public_published: programForm.is_public_published,
+                show_on_cfd: programForm.show_on_cfd,
                 public_badge: programForm.public_badge.trim(),
                 public_summary: programForm.public_summary.trim(),
                 public_banner_url: programForm.public_banner_url.trim(),
                 public_cta_label: programForm.public_cta_label.trim(),
             });
 
+            notifyCFDSignageUpdated();
             onFeedback(null, `Program Promo "${programForm.promotion_name}" berhasil disimpan!`);
             setProgramForm(createInitialProgramForm());
             onSaved();
@@ -179,6 +167,7 @@ export function PromotionProgramsTab({
         onFeedback(null, null);
         try {
             await backofficeApi.setPromotionProgramStatus(row.promotion_id, !row.is_active);
+            notifyCFDSignageUpdated();
             onFeedback(null, `Promo "${row.promotion_name}" ${!row.is_active ? 'diaktifkan' : 'dinonaktifkan'}.`);
             onSaved();
         } catch (err) {
@@ -218,6 +207,7 @@ export function PromotionProgramsTab({
             event_code: row.event_codes[0] ?? '',
             location_code: row.location_codes[0] ?? '',
             is_public_published: Boolean(row.is_public_published),
+            show_on_cfd: Boolean(row.show_on_cfd),
             public_badge: row.public_badge ?? '',
             public_summary: row.public_summary ?? '',
             public_banner_url: row.public_banner_url ?? '',
@@ -625,75 +615,27 @@ export function PromotionProgramsTab({
                         />
                         Cetak di Struk
                     </label>
-                    <label className="inline-flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-400">
-                        <input
-                            type="checkbox"
-                            checked={programForm.is_public_published}
-                            onChange={(e) =>
-                                setProgramForm({ ...programForm, is_public_published: e.target.checked })
-                            }
-                        />
-                        <Globe2 className="w-3.5 h-3.5" /> Tampilkan di LP Publik (/wisata-quran)
-                    </label>
                 </div>
 
-                {programForm.is_public_published && (
-                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/25 p-3 space-y-2.5">
-                        <div className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                            <Globe2 className="w-3.5 h-3.5" /> Pengaturan Tampilan Kartu Promo di Landing Page Publik
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <div>
-                                <label className="font-semibold text-slate-600 dark:text-slate-300">Badge Label</label>
-                                <input
-                                    value={programForm.public_badge}
-                                    onChange={(e) => setProgramForm({ ...programForm, public_badge: e.target.value })}
-                                    placeholder="Mis. BOGO SPESIAL / DISKON 20%"
-                                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
-                                />
-                            </div>
-                            <div>
-                                <label className="font-semibold text-slate-600 dark:text-slate-300">Teks Label CTA</label>
-                                <input
-                                    value={programForm.public_cta_label}
-                                    onChange={(e) => setProgramForm({ ...programForm, public_cta_label: e.target.value })}
-                                    placeholder="Berlaku Saat Berkunjung"
-                                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <label className="font-semibold text-slate-600 dark:text-slate-300">
-                                Ringkasan Pemasaran di LP (opsional)
-                            </label>
-                            <textarea
-                                rows={2}
-                                value={programForm.public_summary}
-                                onChange={(e) => setProgramForm({ ...programForm, public_summary: e.target.value })}
-                                placeholder="Kosongkan untuk memakai deskripsi program. Promo khusus karyawan otomatis tidak tampil di publik."
-                                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
-                            />
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <input
-                                value={programForm.public_banner_url}
-                                onChange={(e) => setProgramForm({ ...programForm, public_banner_url: e.target.value })}
-                                placeholder="URL gambar banner promo (/uploads/landing-page/...)"
-                                className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
-                            />
-                            <label className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 font-semibold cursor-pointer shrink-0">
-                                <Upload className="w-3.5 h-3.5" />
-                                {uploadingBanner ? 'Upload...' : 'Upload'}
-                                <input
-                                    type="file"
-                                    accept="image/*"
-                                    className="hidden"
-                                    onChange={(e) => handleUploadBanner(e.target.files?.[0] ?? null)}
-                                />
-                            </label>
-                        </div>
-                    </div>
-                )}
+                <OmnichannelPublishBox
+                    entityLabel="Program Promo"
+                    isPublicPublished={programForm.is_public_published}
+                    showOnCFD={programForm.show_on_cfd}
+                    publicBadge={programForm.public_badge}
+                    publicSummary={programForm.public_summary}
+                    publicBannerUrl={programForm.public_banner_url}
+                    showCtaField
+                    publicCtaLabel={programForm.public_cta_label}
+                    badgePlaceholder="Mis. BOGO SPESIAL / DISKON 20%"
+                    summaryPlaceholder="Kosongkan untuk memakai deskripsi program. Promo khusus karyawan otomatis tidak tampil di publik maupun CFD."
+                    isEmployeeRestricted={Boolean(
+                        selectedLinkedRule &&
+                        (selectedLinkedRule.is_employee_only || selectedLinkedRule.customer_group === 'employee'),
+                    )}
+                    isItemActive={programForm.is_active}
+                    onChange={(patch) => setProgramForm((prev) => ({ ...prev, ...patch }))}
+                    onFeedback={onFeedback}
+                />
 
                 <button
                     type="submit"
@@ -756,6 +698,11 @@ export function PromotionProgramsTab({
                                             {row.is_public_published && (
                                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300">
                                                     <Globe2 className="w-3 h-3" /> LP Publik{row.public_badge ? `: ${row.public_badge}` : ''}
+                                                </span>
+                                            )}
+                                            {row.show_on_cfd && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300">
+                                                    <Monitor className="w-3 h-3" /> CFD
                                                 </span>
                                             )}
                                         </div>

@@ -38,6 +38,11 @@ type DiscountRule struct {
 	Tier2ApplyMode         string     `json:"tier2_apply_mode,omitempty"`
 	LinkedProductIDs       []string   `json:"linked_product_ids,omitempty"`
 	BogoProductID          *string    `json:"bogo_product_id,omitempty"`
+	IsPublicPublished      bool       `json:"is_public_published"`
+	ShowOnCFD              bool       `json:"show_on_cfd"`
+	PublicBadge            *string    `json:"public_badge,omitempty"`
+	PublicSummary          *string    `json:"public_summary,omitempty"`
+	PublicBannerURL        *string    `json:"public_banner_url,omitempty"`
 }
 
 // PromotionBenefit maps to public.t_promotion joined with t_promotion_type, t_promotion_benefits,

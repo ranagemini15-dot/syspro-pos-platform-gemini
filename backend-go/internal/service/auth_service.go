@@ -563,19 +563,25 @@ func (s *AuthService) buildUserProfileAndClaims(ctx context.Context, user *domai
 		}
 	}
 
+	supplierCode := ""
+	if user.SupplierCode != nil {
+		supplierCode = strings.TrimSpace(*user.SupplierCode)
+	}
 	claims := domain.AuthClaims{
-		UserID:         user.UserID,
-		UserName:       user.UserName,
-		RoleID:         user.RoleID,
-		RoleName:       roleName,
-		TenantID:       user.TenantID,
-		BranchID:       user.BranchID,
-		OutletID:       user.EffectiveOutletID(),
-		PameranID:      user.PameranID,
-		UserScopeLevel: user.UserScopeLevel,
-		IsSuperAdmin:   isSuperAdmin,
-		Permissions:    role.PermissionsMap(),
-		MenuPerms:      menuPerms,
+		UserID:          user.UserID,
+		UserName:        user.UserName,
+		RoleID:          user.RoleID,
+		RoleName:        roleName,
+		TenantID:        user.TenantID,
+		BranchID:        user.BranchID,
+		OutletID:        user.EffectiveOutletID(),
+		PameranID:       user.PameranID,
+		UserScopeLevel:  user.UserScopeLevel,
+		SupplierCode:    supplierCode,
+		SupplierSubRole: strings.TrimSpace(user.SupplierSubRole),
+		IsSuperAdmin:    isSuperAdmin,
+		Permissions:     role.PermissionsMap(),
+		MenuPerms:       menuPerms,
 	}
 
 	profile := &UserProfileResult{

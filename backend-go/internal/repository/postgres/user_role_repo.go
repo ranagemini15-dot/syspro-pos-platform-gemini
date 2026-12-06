@@ -980,10 +980,10 @@ func (r *BackofficeRepository) UpsertRole(ctx context.Context, in domain.RoleUps
 	return nil, domain.ErrNotFound
 }
 
-// DeleteRole safely deletes a custom role (protecting system roles 1, 2, 99 and roles still assigned to users).
+// DeleteRole safely deletes a custom role (protecting system roles 1, 2, 10, 99 and roles still assigned to users).
 func (r *BackofficeRepository) DeleteRole(ctx context.Context, roleID int64, callerIsDev bool) error {
-	if roleID == domain.RoleIDAdmin || roleID == domain.RoleIDCashier || roleID == domain.RoleIDDeveloper {
-		return fmt.Errorf("%w: role sistem bawaan (Administrator / Kasir / Super Admin) tidak boleh dihapus", domain.ErrInvalidInput)
+	if roleID == domain.RoleIDAdmin || roleID == domain.RoleIDCashier || roleID == domain.RoleIDSupplier || roleID == domain.RoleIDDeveloper {
+		return fmt.Errorf("%w: role sistem bawaan (Administrator / Kasir / B2B Supplier / Super Admin) tidak boleh dihapus", domain.ErrInvalidInput)
 	}
 	if roleID == domain.RoleIDDeveloper && !callerIsDev {
 		return domain.ErrForbidden

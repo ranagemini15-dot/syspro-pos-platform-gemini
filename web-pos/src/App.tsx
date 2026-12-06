@@ -7,6 +7,7 @@ import {
   canRoleAccessBackoffice,
   canRoleAccessCashier,
   isAdminOrDeveloperRole,
+  isSupplierRole,
   resolveSessionRoleId,
 } from './lib/roleAccess';
 import { LoginPage } from './pages/LoginPage';
@@ -61,6 +62,15 @@ const EventCalendarPage = lazy(() =>
 );
 const WisataQuranLandingPage = lazy(() =>
   import('./pages/WisataQuranLandingPage').then((m) => ({ default: m.WisataQuranLandingPage })),
+);
+const PublicReservationStatusPage = lazy(() =>
+  import('./pages/PublicReservationStatusPage').then((m) => ({ default: m.PublicReservationStatusPage })),
+);
+const SupplierPortalPage = lazy(() =>
+  import('./pages/SupplierPortalPage').then((m) => ({ default: m.SupplierPortalPage })),
+);
+const SupplierLoginPage = lazy(() =>
+  import('./pages/SupplierLoginPage').then((m) => ({ default: m.SupplierLoginPage })),
 );
 const HelpCenterPage = lazy(() =>
   import('./pages/HelpCenterPage').then((m) => ({ default: m.HelpCenterPage })),
@@ -129,6 +139,9 @@ function RequireCashierPortal({ children }: { children: ReactNode }) {
   const scopes = useAuthStore((s) => s.scopes);
   const menus = useAuthStore((s) => s.menus);
   const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  if (isSupplierRole(roleId)) {
+    return <Navigate to="/supplier" replace />;
+  }
   if (!canRoleAccessCashier(roleId, role, menus?.length ?? 0)) {
     return <Navigate to="/backoffice" replace />;
   }
@@ -141,8 +154,26 @@ function RequireBackofficePortal({ children }: { children: ReactNode }) {
   const scopes = useAuthStore((s) => s.scopes);
   const menus = useAuthStore((s) => s.menus);
   const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  if (isSupplierRole(roleId)) {
+    return <Navigate to="/supplier" replace />;
+  }
   if (!canRoleAccessBackoffice(roleId, role, menus?.length ?? 0)) {
     return <Navigate to="/pos" replace />;
+  }
+  return <>{children}</>;
+}
+
+function RequireSupplierPortal({ children }: { children: ReactNode }) {
+  const token = useAuthStore((s) => s.accessToken);
+  const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+  const scopes = useAuthStore((s) => s.scopes);
+  if (!token) {
+    return <Navigate to="/supplier/login" replace />;
+  }
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  if (!isSupplierRole(roleId)) {
+    return <Navigate to="/backoffice" replace />;
   }
   return <>{children}</>;
 }
@@ -289,10 +320,20 @@ export function App() {
               <Route path="settings/:section" element={<SettingsToolsPage />} />
               <Route path="*" element={<Navigate to="/backoffice" replace />} />
             </Route>
+            <Route path="/supplier/login" element={<SupplierLoginPage />} />
+            <Route
+              path="/supplier"
+              element={
+                <RequireSupplierPortal>
+                  <SupplierPortalPage />
+                </RequireSupplierPortal>
+              }
+            />
             <Route path="/display/:terminalId" element={<CustomerDisplayPage />} />
             <Route path="/rate/:kodePenjualan" element={<CustomerFeedbackPage />} />
             <Route path="/rate" element={<CustomerFeedbackPage />} />
             <Route path="/wisata-quran" element={<WisataQuranLandingPage />} />
+            <Route path="/wisata-quran/:reservSlug" element={<PublicReservationStatusPage />} />
             <Route path="/help" element={<HelpCenterPage />} />
             <Route path="/help/:slug" element={<HelpCenterPage />} />
             <Route path="*" element={<Navigate to="/pos" replace />} />

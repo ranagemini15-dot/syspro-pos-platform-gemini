@@ -14,6 +14,7 @@ import { FormTemplateMaster } from '../../components/templates/FormTemplateMaste
 import { CustomerMasterSection } from '../../components/backoffice/CustomerMasterSection';
 import { EmployeeMasterSection } from '../../components/backoffice/EmployeeMasterSection';
 import { MembershipMasterSection } from '../../components/backoffice/MembershipMasterSection';
+import { SupplierB2BAccountModal } from '../../components/backoffice/SupplierB2BAccountModal';
 import { EntityScopeBadge, EntityScopeSelector } from '../../components/common/EntityScopeSelector';
 
 type MasterEntityKind = 'pelanggan' | 'kategori' | 'supplier' | 'bank' | 'payment' | 'karyawan' | 'membership';
@@ -65,7 +66,14 @@ export function MasterEntitiesPage() {
     kota_suplier: '',
     email_suplier: '',
     is_active: true,
+    business_model: 'OUTRIGHT',
+    portal_enabled: false,
+    portal_show_retail_price: false,
+    lead_time_days: 7,
+    payment_terms_days: 30,
+    min_order_qty: 1,
   });
+  const [b2bAccountSupplier, setB2bAccountSupplier] = useState<SuplierRow | null>(null);
 
   const [bankForm, setBankForm] = useState({
     bank_id: 0,
@@ -257,12 +265,43 @@ export function MasterEntitiesPage() {
       },
       { key: 'kota_suplier', header: 'Kota', accessor: (s) => s.kota_suplier ?? '-' },
       { key: 'telepon_suplier', header: 'Telepon', accessor: (s) => s.telepon_suplier ?? '-' },
-      { key: 'kontak_suplier', header: 'Kontak PIC', accessor: (s) => s.kontak_suplier ?? '-' },
+      {
+        key: 'business_model',
+        header: 'Model & Portal B2B',
+        accessor: (s) => `${s.business_model || 'OUTRIGHT'} ${s.portal_enabled ? 'Aktif' : 'Nonaktif'}`,
+        render: (s) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+              {s.business_model === 'CONSIGNMENT'
+                ? 'Konsinyasi'
+                : s.business_model === 'HYBRID'
+                  ? 'Hybrid'
+                  : 'Beli Putus'}
+            </span>
+            {s.portal_enabled && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                Portal ({s.portal_account_count ?? 0} akun)
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setB2bAccountSupplier(s);
+              }}
+              className="rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-600 hover:text-white text-indigo-700 dark:text-indigo-300 px-2 py-0.5 text-[10px] font-bold transition"
+            >
+              Akun B2B
+            </button>
+          </div>
+        ),
+      },
     ];
     return (
+      <>
       <FormTemplateMaster
         title="Data Supplier"
-        subtitle="Master pemasok (public.t_suplier)."
+        subtitle="Master pemasok & pengaturan akses Portal B2B Supplier (public.t_suplier)."
         rows={suppliersQ.data?.items ?? []}
         columns={cols}
         getRowId={(s) => s.kode_suplier}
@@ -280,6 +319,12 @@ export function MasterEntitiesPage() {
             kota_suplier: '',
             email_suplier: '',
             is_active: true,
+            business_model: 'OUTRIGHT',
+            portal_enabled: false,
+            portal_show_retail_price: false,
+            lead_time_days: 7,
+            payment_terms_days: 30,
+            min_order_qty: 1,
           });
           setMode('form');
         }}
@@ -294,6 +339,12 @@ export function MasterEntitiesPage() {
             kota_suplier: s.kota_suplier ?? '',
             email_suplier: s.email_suplier ?? '',
             is_active: s.is_active,
+            business_model: s.business_model || 'OUTRIGHT',
+            portal_enabled: Boolean(s.portal_enabled),
+            portal_show_retail_price: Boolean(s.portal_show_retail_price),
+            lead_time_days: s.lead_time_days ?? 7,
+            payment_terms_days: s.payment_terms_days ?? 30,
+            min_order_qty: s.min_order_qty ?? 1,
           });
           setMode('form');
         }}
@@ -380,9 +431,84 @@ export function MasterEntitiesPage() {
               onChange={(entity_id) => setSupForm((prev) => ({ ...prev, entity_id }))}
               className="md:col-span-2"
             />
+            <div className="md:col-span-2 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-3.5 space-y-3">
+              <div className="font-bold text-indigo-900 dark:text-indigo-200">
+                Pengaturan Kerjasama &amp; B2B Supplier Portal
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="font-semibold">Model Kerjasama</label>
+                  <select
+                    value={supForm.business_model || 'OUTRIGHT'}
+                    onChange={(e) => setSupForm({ ...supForm, business_model: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                  >
+                    <option value="OUTRIGHT">Beli Putus (Outright)</option>
+                    <option value="CONSIGNMENT">Konsinyasi</option>
+                    <option value="HYBRID">Hybrid</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold">Lead Time Kirim (Hari)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={supForm.lead_time_days ?? 7}
+                    onChange={(e) => setSupForm({ ...supForm, lead_time_days: Math.max(1, Number(e.target.value) || 7) })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Termin Bayar / TOP (Hari)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={supForm.payment_terms_days ?? 30}
+                    onChange={(e) => setSupForm({ ...supForm, payment_terms_days: Math.max(0, Number(e.target.value) || 0) })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Min. Order Qty (MOQ)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={supForm.min_order_qty ?? 1}
+                    onChange={(e) => setSupForm({ ...supForm, min_order_qty: Math.max(1, Number(e.target.value) || 1) })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-4 pt-1">
+                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(supForm.portal_enabled)}
+                    onChange={(e) => setSupForm({ ...supForm, portal_enabled: e.target.checked })}
+                  />
+                  Aktifkan Akses Portal B2B Supplier (/supplier)
+                </label>
+                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(supForm.portal_show_retail_price)}
+                    onChange={(e) => setSupForm({ ...supForm, portal_show_retail_price: e.target.checked })}
+                  />
+                  Tampilkan Harga Jual Retail &amp; Omzet Toko (umumnya untuk Konsinyasi)
+                </label>
+              </div>
+            </div>
           </div>
         )}
       />
+      {b2bAccountSupplier && (
+        <SupplierB2BAccountModal
+          supplier={b2bAccountSupplier}
+          onClose={() => setB2bAccountSupplier(null)}
+          onChanged={() => void suppliersQ.refetch()}
+        />
+      )}
+      </>
     );
   }
 

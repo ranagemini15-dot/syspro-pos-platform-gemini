@@ -162,49 +162,64 @@ type DiscountRuleUpsertInput struct {
 	Tier2TriggerValue      float64  `json:"tier2_trigger_value"`
 	Tier2ApplyMode         string   `json:"tier2_apply_mode"`
 	IsActive               bool     `json:"is_active"`
+	IsPublicPublished      bool     `json:"is_public_published"`
+	ShowOnCFD              bool     `json:"show_on_cfd"`
+	PublicBadge            string   `json:"public_badge"`
+	PublicSummary          string   `json:"public_summary"`
+	PublicBannerURL        string   `json:"public_banner_url"`
 }
 
 type EventItem struct {
-	EventID        int64      `json:"event_id"`
-	KodeEvent      string     `json:"kode_event"`
-	NamaEvent      string     `json:"nama_event"`
-	EventDesc      *string    `json:"event_desc"`
-	EventStartDate *time.Time `json:"event_start_date"`
-	EventEndDate   *time.Time `json:"event_end_date"`
-	IsAllDay       bool       `json:"is_all_day"`
-	EventStartTime *string    `json:"event_start_time,omitempty"`
-	EventEndTime   *string    `json:"event_end_time,omitempty"`
-	EventClosedAt  *time.Time `json:"event_closed_at"`
-	IsActive       bool       `json:"is_active"`
-	IsCurrentEvent bool       `json:"is_current_event"`
-	IsOngoing      bool       `json:"is_ongoing"`
-	IsLiveNow      bool       `json:"is_live_now"`
-	EventStatus    string     `json:"event_status"`
-	CancelReason   *string    `json:"cancel_reason,omitempty"`
-	EventSalesID   *int64     `json:"event_sls_id,omitempty"`
-	PICName        *string    `json:"pic_name,omitempty"`
-	PICType        *string    `json:"pic_type,omitempty"`
-	CommPercentage float64    `json:"event_sls_comm_prctg"`
-	PromotionIDs   []int64    `json:"promotion_ids"`
+	EventID           int64      `json:"event_id"`
+	KodeEvent         string     `json:"kode_event"`
+	NamaEvent         string     `json:"nama_event"`
+	EventDesc         *string    `json:"event_desc"`
+	EventStartDate    *time.Time `json:"event_start_date"`
+	EventEndDate      *time.Time `json:"event_end_date"`
+	IsAllDay          bool       `json:"is_all_day"`
+	EventStartTime    *string    `json:"event_start_time,omitempty"`
+	EventEndTime      *string    `json:"event_end_time,omitempty"`
+	EventClosedAt     *time.Time `json:"event_closed_at"`
+	IsActive          bool       `json:"is_active"`
+	IsCurrentEvent    bool       `json:"is_current_event"`
+	IsOngoing         bool       `json:"is_ongoing"`
+	IsLiveNow         bool       `json:"is_live_now"`
+	EventStatus       string     `json:"event_status"`
+	CancelReason      *string    `json:"cancel_reason,omitempty"`
+	EventSalesID      *int64     `json:"event_sls_id,omitempty"`
+	PICName           *string    `json:"pic_name,omitempty"`
+	PICType           *string    `json:"pic_type,omitempty"`
+	CommPercentage    float64    `json:"event_sls_comm_prctg"`
+	PromotionIDs      []int64    `json:"promotion_ids"`
+	IsPublicPublished bool       `json:"is_public_published"`
+	ShowOnCFD         bool       `json:"show_on_cfd"`
+	PublicBadge       *string    `json:"public_badge,omitempty"`
+	PublicSummary     *string    `json:"public_summary,omitempty"`
+	PublicBannerURL   *string    `json:"public_banner_url,omitempty"`
 }
 
 type EventUpsertInput struct {
-	EventID        int64   `json:"event_id"`
-	KodeEvent      string  `json:"kode_event" binding:"required"`
-	NamaEvent      string  `json:"nama_event" binding:"required"`
-	EventDesc      string  `json:"event_desc"`
-	EventStartDate string  `json:"event_start_date" binding:"required"`
-	EventEndDate   string  `json:"event_end_date" binding:"required"`
-	IsAllDay       *bool   `json:"is_all_day"`
-	EventStartTime string  `json:"event_start_time"`
-	EventEndTime   string  `json:"event_end_time"`
-	EventSalesID   *int64  `json:"event_sls_id"`
-	IsActive       *bool   `json:"is_active"`
-	IsCurrentEvent bool    `json:"is_current_event"`
-	EventStatus    string  `json:"event_status"`
-	CancelReason   string  `json:"cancel_reason"`
-	CommPercentage float64 `json:"event_sls_comm_prctg"`
-	PromotionIDs   []int64 `json:"promotion_ids"`
+	EventID           int64   `json:"event_id"`
+	KodeEvent         string  `json:"kode_event" binding:"required"`
+	NamaEvent         string  `json:"nama_event" binding:"required"`
+	EventDesc         string  `json:"event_desc"`
+	EventStartDate    string  `json:"event_start_date" binding:"required"`
+	EventEndDate      string  `json:"event_end_date" binding:"required"`
+	IsAllDay          *bool   `json:"is_all_day"`
+	EventStartTime    string  `json:"event_start_time"`
+	EventEndTime      string  `json:"event_end_time"`
+	EventSalesID      *int64  `json:"event_sls_id"`
+	IsActive          *bool   `json:"is_active"`
+	IsCurrentEvent    bool    `json:"is_current_event"`
+	EventStatus       string  `json:"event_status"`
+	CancelReason      string  `json:"cancel_reason"`
+	CommPercentage    float64 `json:"event_sls_comm_prctg"`
+	PromotionIDs      []int64 `json:"promotion_ids"`
+	IsPublicPublished bool    `json:"is_public_published"`
+	ShowOnCFD         bool    `json:"show_on_cfd"`
+	PublicBadge       string  `json:"public_badge"`
+	PublicSummary     string  `json:"public_summary"`
+	PublicBannerURL   string  `json:"public_banner_url"`
 }
 
 type EventStatusInput struct {
@@ -538,16 +553,23 @@ type KategoriRow struct {
 }
 
 type SuplierRow struct {
-	KodeSuplier    string  `json:"kode_suplier"`
-	EntityID       *int64  `json:"entity_id,omitempty"`
-	EntityName     string  `json:"entity_name,omitempty"`
-	NamaSuplier    string  `json:"nama_suplier"`
-	AlamatSuplier  *string `json:"alamat_suplier,omitempty"`
-	TeleponSuplier *string `json:"telepon_suplier,omitempty"`
-	KontakSuplier  *string `json:"kontak_suplier,omitempty"`
-	KotaSuplier    *string `json:"kota_suplier,omitempty"`
-	EmailSuplier   *string `json:"email_suplier,omitempty"`
-	IsActive       bool    `json:"is_active"`
+	KodeSuplier          string  `json:"kode_suplier"`
+	EntityID             *int64  `json:"entity_id,omitempty"`
+	EntityName           string  `json:"entity_name,omitempty"`
+	NamaSuplier          string  `json:"nama_suplier"`
+	AlamatSuplier        *string `json:"alamat_suplier,omitempty"`
+	TeleponSuplier       *string `json:"telepon_suplier,omitempty"`
+	KontakSuplier        *string `json:"kontak_suplier,omitempty"`
+	KotaSuplier          *string `json:"kota_suplier,omitempty"`
+	EmailSuplier         *string `json:"email_suplier,omitempty"`
+	IsActive             bool    `json:"is_active"`
+	BusinessModel        string  `json:"business_model"`           // OUTRIGHT | CONSIGNMENT | HYBRID
+	PortalEnabled        bool    `json:"portal_enabled"`           // B2B Portal enabled
+	PortalShowRetailPrice bool   `json:"portal_show_retail_price"` // Show retail price & discount on portal
+	LeadTimeDays         int     `json:"lead_time_days"`
+	PaymentTermsDays     int     `json:"payment_terms_days"`
+	MinOrderQty          int     `json:"min_order_qty"`
+	PortalAccountCount   int     `json:"portal_account_count"`
 }
 
 type BankRow struct {
@@ -737,6 +759,7 @@ type PromotionProgramRow struct {
 	LocationCodes       []string `json:"location_codes"`
 	EventCodes          []string `json:"event_codes"`
 	IsPublicPublished   bool     `json:"is_public_published"`
+	ShowOnCFD           bool     `json:"show_on_cfd"`
 	PublicBadge         *string  `json:"public_badge,omitempty"`
 	PublicSummary       *string  `json:"public_summary,omitempty"`
 	PublicBannerURL     *string  `json:"public_banner_url,omitempty"`
@@ -769,6 +792,7 @@ type PromotionProgramUpsertInput struct {
 	LocationCodes       []string `json:"location_codes"`   // empty = GLOBAL
 	EventCodes          []string `json:"event_codes"`      // empty = standalone (not bound to event)
 	IsPublicPublished   bool     `json:"is_public_published"`
+	ShowOnCFD           bool     `json:"show_on_cfd"`
 	PublicBadge         string   `json:"public_badge"`
 	PublicSummary       string   `json:"public_summary"`
 	PublicBannerURL     string   `json:"public_banner_url"`

@@ -22,6 +22,7 @@ import { useAuthStore } from '../../store/authStore';
 import {
   canRoleAccessBackoffice,
   canRoleAccessCashier,
+  isSupplierRole,
   resolveSessionRoleId,
 } from '../../lib/roleAccess';
 import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
@@ -43,6 +44,7 @@ export function CommandPalette() {
   const menusCount = menus?.length ?? 0;
   const canAccessBackoffice = canRoleAccessBackoffice(roleId, role, menusCount);
   const canAccessCashier = canRoleAccessCashier(roleId, role, menusCount);
+  const isSupplier = isSupplierRole(roleId);
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -94,7 +96,7 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!accessToken) return;
+      if (!accessToken || isSupplier) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOpen((v) => !v);
@@ -120,7 +122,7 @@ export function CommandPalette() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [accessToken, open, filtered, selectedIdx, navigate]);
+  }, [accessToken, isSupplier, open, filtered, selectedIdx, navigate]);
 
   if (!open) return null;
 

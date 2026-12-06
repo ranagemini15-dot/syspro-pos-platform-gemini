@@ -52,6 +52,7 @@ const (
 const (
 	RoleIDAdmin      int64 = 1  // Administrator (operasional, tidak memicu mode Super Developer)
 	RoleIDCashier    int64 = 2  // Kasir (hanya layar transaksi POS, sesi kasir, perangkat lokal)
+	RoleIDSupplier   int64 = 10 // B2B Supplier Portal (hanya akses stok, penjualan, & dokumen produk supplier sendiri)
 	RoleIDDeveloper  int64 = 99 // Developer / Super Admin (akses penuh termasuk maintenance & role 99)
 	SuperAdminRoleID int64 = RoleIDDeveloper
 )
@@ -103,6 +104,8 @@ type User struct {
 	PinCode           *string    `json:"-"`
 	IsLogin           bool       `json:"is_login"`
 	LastLoginTerminal *string    `json:"last_login_terminal"`
+	SupplierCode      *string    `json:"supplier_code,omitempty"`
+	SupplierSubRole   string     `json:"supplier_sub_role,omitempty"`
 }
 
 // IsExpired reports whether a non-SYSTEM account has passed its valid_until timestamp.
@@ -134,6 +137,11 @@ func (u *User) IsCashier() bool {
 	return u != nil && u.RoleID != nil && *u.RoleID == RoleIDCashier
 }
 
+// IsSupplier reports whether the user holds numeric B2B Supplier Portal role (role_id = 10).
+func (u *User) IsSupplier() bool {
+	return u != nil && u.RoleID != nil && *u.RoleID == RoleIDSupplier
+}
+
 // EffectiveOutletID returns the user's primary outlet_id, falling back to default_outlet_id.
 func (u *User) EffectiveOutletID() *int64 {
 	if u == nil {
@@ -150,13 +158,18 @@ const (
 	RoleAccessBoth           = "BOTH"
 	RoleAccessBackofficeOnly = "BACKOFFICE_ONLY"
 	RoleAccessCashierOnly    = "CASHIER_ONLY"
+	RoleAccessSupplierOnly   = "SUPPLIER_ONLY"
 
 	RoleLandingPOS        = "POS"
 	RoleLandingBackoffice = "BACKOFFICE"
+	RoleLandingSupplier   = "SUPPLIER"
 )
 
 // NormalizeRolePortalMode sanitizes access_mode & default_landing while protecting Admin (1) and Developer (99) from lockout.
 func NormalizeRolePortalMode(roleID int64, accessMode, defaultLanding string) (string, string) {
+	if roleID == RoleIDSupplier {
+		return RoleAccessSupplierOnly, RoleLandingSupplier
+	}
 	mode := RoleAccessBoth
 	switch accessMode {
 	case RoleAccessBoth, RoleAccessBackofficeOnly, RoleAccessCashierOnly:
@@ -354,8 +367,10 @@ type AuthClaims struct {
 	BranchID       *int64                `json:"branch_id,omitempty"`
 	OutletID       *int64                `json:"outlet_id,omitempty"`
 	PameranID      *int64                `json:"pameran_id,omitempty"`
-	UserScopeLevel *string               `json:"user_scope_level,omitempty"`
-	IsSuperAdmin   bool                  `json:"is_super_admin"`
+	UserScopeLevel  *string               `json:"user_scope_level,omitempty"`
+	SupplierCode    string                `json:"supplier_code,omitempty"`
+	SupplierSubRole string                `json:"supplier_sub_role,omitempty"`
+	IsSuperAdmin    bool                  `json:"is_super_admin"`
 	Permissions    map[string]bool       `json:"permissions"`
 	MenuPerms      map[string]uint8      `json:"mp,omitempty"`
 	MenuAccess     map[string]MenuAccess `json:"menu_access,omitempty"`
@@ -382,6 +397,11 @@ func (c *AuthClaims) IsAdministrator() bool {
 // IsAdminOrDeveloper returns true for numeric role_id == 99 or role_id == 1.
 func (c *AuthClaims) IsAdminOrDeveloper() bool {
 	return c.IsDeveloper() || c.IsAdministrator()
+}
+
+// IsSupplier returns true strictly when numeric role_id == 10 (B2B Supplier Portal).
+func (c *AuthClaims) IsSupplier() bool {
+	return c != nil && c.RoleID != nil && *c.RoleID == RoleIDSupplier
 }
 
 // HasPermission reports whether the authenticated user has the specified RBAC permission.

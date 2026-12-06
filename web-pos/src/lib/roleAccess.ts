@@ -4,6 +4,7 @@
  */
 export const ROLE_ID_ADMIN = 1;
 export const ROLE_ID_CASHIER = 2;
+export const ROLE_ID_SUPPLIER = 10;
 export const ROLE_ID_DEVELOPER = 99;
 
 export function getNumericRoleId(roleId: number | null | undefined): number {
@@ -45,6 +46,10 @@ export function isAdminOrDeveloperRole(roleId: number | null | undefined): boole
   return id === ROLE_ID_DEVELOPER || id === ROLE_ID_ADMIN;
 }
 
+export function isSupplierRole(roleId: number | null | undefined): boolean {
+  return getNumericRoleId(roleId) === ROLE_ID_SUPPLIER;
+}
+
 import type { RoleAccessMode, RoleDefaultLanding, UserRole } from '../types/pos';
 
 export function isCashierOnlyRole(roleId: number | null | undefined): boolean {
@@ -64,6 +69,9 @@ export function resolveRoleAccessMode(
   const id = getNumericRoleId(roleId);
   const raw = role?.access_mode;
 
+  if (id === ROLE_ID_SUPPLIER) {
+    return 'SUPPLIER_ONLY';
+  }
   if (id === ROLE_ID_ADMIN || id === ROLE_ID_DEVELOPER) {
     return raw === 'BACKOFFICE_ONLY' ? 'BACKOFFICE_ONLY' : 'BOTH';
   }
@@ -99,8 +107,9 @@ export function resolvePostLoginRoute(
   roleId: number | null | undefined,
   role?: Pick<UserRole, 'access_mode' | 'default_landing'> | null,
   menusCount = 0,
-): '/pos' | '/backoffice' {
+): '/pos' | '/backoffice' | '/supplier' {
   const mode = resolveRoleAccessMode(roleId, role, menusCount);
+  if (mode === 'SUPPLIER_ONLY') return '/supplier';
   if (mode === 'BACKOFFICE_ONLY') return '/backoffice';
   if (mode === 'CASHIER_ONLY') return '/pos';
   const landing: RoleDefaultLanding = role?.default_landing === 'BACKOFFICE' ? 'BACKOFFICE' : 'POS';

@@ -214,6 +214,18 @@ type CFDTemplateScheduleRow struct {
 	IsActive     bool   `json:"is_active"`
 }
 
+type CFDPromoShowcaseItem struct {
+	SourceType     string `json:"source_type"` // PROMO | DISCOUNT | EVENT
+	SourceID       int64  `json:"source_id"`
+	Title          string `json:"title"`
+	Badge          string `json:"badge"`
+	Summary        string `json:"summary"`
+	BenefitSummary string `json:"benefit_summary"`
+	BannerURL      string `json:"banner_url"`
+	PeriodText     string `json:"period_text"`
+	CTALabel       string `json:"cta_label"`
+}
+
 type CFDSignagePayload struct {
 	Ads                []CFDAdRow               `json:"ads"`
 	Tickers            []CFDTickerRow           `json:"tickers"`
@@ -223,6 +235,7 @@ type CFDSignagePayload struct {
 	LogoURL            string                   `json:"logo_url"`
 	IdleIntervalSec    int                      `json:"idle_interval_sec"`
 	ActivePromos       []string                 `json:"active_promos"`
+	PromoShowcases     []CFDPromoShowcaseItem   `json:"promo_showcases"`
 	ShowThankYouQR     bool                     `json:"show_thankyou_qr"`
 	FeedbackBaseURL    string                   `json:"feedback_base_url"`
 	UpsellProducts     []CFDUpsellItem          `json:"upsell_products"`
@@ -344,17 +357,29 @@ type TerminalHardwareSetting struct {
 	UpdatedBy string `json:"updated_by"`
 }
 
-// CommunicationSettings maps public.t_email_config + t_app_config (Email SMTP, WhatsApp Gateway, Telegram Bot).
+// CommunicationSettings maps public.t_email_config + t_app_config (Email SMTP, WhatsApp Gateway, Telegram Bot, Support WA).
 type CommunicationSettings struct {
-	SMTPHost        string `json:"smtp_host"`
-	SMTPPort        int    `json:"smtp_port"`
-	SMTPUser        string `json:"smtp_user"`
-	SMTPPass        string `json:"smtp_pass"`
-	SenderName      string `json:"sender_name"`
-	IsSSL           bool   `json:"is_ssl"`
-	WaAPIURL        string `json:"wa_api_url"`
-	WaAPIToken      string `json:"wa_api_token"`
-	WaDefaultNumber string `json:"wa_default_number"`
-	TelegramToken   string `json:"telegram_bot_token"`
-	TelegramChatID  string `json:"telegram_chat_id"`
+	SMTPHost            string `json:"smtp_host"`
+	SMTPPort            int    `json:"smtp_port"`
+	SMTPUser            string `json:"smtp_user"`
+	SMTPPass            string `json:"smtp_pass"`
+	SenderName          string `json:"sender_name"`
+	IsSSL               bool   `json:"is_ssl"`
+	WaAPIURL            string `json:"wa_api_url"`
+	WaAPIToken          string `json:"wa_api_token"`
+	WaDefaultNumber     string `json:"wa_default_number"`
+	TelegramToken       string `json:"telegram_bot_token"`
+	TelegramChatID      string `json:"telegram_chat_id"`
+	SupportWAEnabled    bool   `json:"support_whatsapp_enabled"`
+	SupportWASupervisor string `json:"support_whatsapp_supervisor_default"`
+	SupportWAHelpdesk   string `json:"support_whatsapp_helpdesk_number"`
+}
+
+// PublicSupportContacts is a lightweight pre-login payload for contextual WhatsApp escalation buttons.
+type PublicSupportContacts struct {
+	Enabled          bool   `json:"enabled"`
+	SupervisorNumber string `json:"supervisor_number"`
+	SupervisorSource string `json:"supervisor_source"` // OUTLET | DEFAULT | FALLBACK | NONE
+	HelpdeskNumber   string `json:"helpdesk_number"`
+	OutletName       string `json:"outlet_name,omitempty"`
 }

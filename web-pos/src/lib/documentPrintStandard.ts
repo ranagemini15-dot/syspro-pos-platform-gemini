@@ -11,6 +11,7 @@ import type {
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
 export type PaperFormat = 'A4_PORTRAIT' | 'A4_LANDSCAPE' | 'A5_LANDSCAPE' | 'A5_ROTATED';
+export type PrintDensity = 'normal' | 'compact';
 
 export interface DocumentLetterhead {
   tenantName?: string;
@@ -33,6 +34,18 @@ export interface DocumentSignatureBlock {
   subtitle?: string;
 }
 
+export interface DocumentQRCodeBlock {
+  value: string;
+  label?: string;
+  caption?: string;
+}
+
+export interface DocumentCalloutBlock {
+  tone?: 'info' | 'warning' | 'danger' | 'success';
+  title: string;
+  message: string;
+}
+
 export interface PrintableDocument {
   id: string;
   title: string;
@@ -40,7 +53,11 @@ export interface PrintableDocument {
   docNumber?: string;
   docDate?: string;
   statusBadge?: string;
+  preferredPaper?: PaperFormat;
+  pdfFileName?: string;
   letterhead?: DocumentLetterhead;
+  qrCode?: DocumentQRCodeBlock;
+  callout?: DocumentCalloutBlock;
   meta?: { label: string; value: string }[];
   columns: { key: string; label: string; align?: 'left' | 'right' | 'center'; width?: string }[];
   rows: Record<string, string | number>[];
@@ -57,6 +74,58 @@ export interface LetterheadLookupTarget {
   warehouseId?: number | null;
   warehouse?: WarehouseItem | null;
   warehouses?: WarehouseItem[];
+}
+
+export interface PrintStudioPrefs {
+  showLetterhead: boolean;
+  showSignatures: boolean;
+  density: PrintDensity;
+}
+
+const PRINT_PREFS_KEY = 'syspro-print-studio-prefs-v1';
+
+export function loadPrintStudioPrefs(): PrintStudioPrefs {
+  try {
+    const raw = localStorage.getItem(PRINT_PREFS_KEY);
+    if (!raw) return { showLetterhead: true, showSignatures: true, density: 'normal' };
+    const parsed = JSON.parse(raw) as Partial<PrintStudioPrefs>;
+    return {
+      showLetterhead: parsed.showLetterhead !== false,
+      showSignatures: parsed.showSignatures !== false,
+      density: parsed.density === 'compact' ? 'compact' : 'normal',
+    };
+  } catch {
+    return { showLetterhead: true, showSignatures: true, density: 'normal' };
+  }
+}
+
+export function savePrintStudioPrefs(prefs: PrintStudioPrefs): void {
+  try {
+    localStorage.setItem(PRINT_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function resolveSuggestedPaper(
+  documents: PrintableDocument[],
+  fallback: PaperFormat = 'A4_PORTRAIT',
+): PaperFormat {
+  const first = documents[0];
+  if (first?.preferredPaper) return first.preferredPaper;
+  if (first && first.columns.length >= 8 && fallback === 'A4_PORTRAIT') {
+    return 'A4_LANDSCAPE';
+  }
+  return fallback;
+}
+
+export function sanitizePrintFileName(raw?: string): string {
+  const clean = (raw || 'SYSPro_Dokumen')
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, '_')
+    .replace(/\s+/g, '_')
+    .slice(0, 96);
+  return clean || 'SYSPro_Dokumen';
 }
 
 function normalizeLogoUrl(raw?: string | null): string {
@@ -186,4 +255,93 @@ export function formatPrintTimestampWIB(date = new Date()): string {
   } catch {
     return date.toISOString().slice(0, 16).replace('T', ' ') + ' WIB';
   }
+}
+
+export interface TablePrintColumn<T> {
+  key: string;
+  label: string;
+  align?: 'left' | 'right' | 'center';
+  width?: string;
+  isMoney?: boolean;
+  isNumber?: boolean;
+  accessor?: (row: T, index: number) => string | number | null | undefined;
+}
+
+export interface BuildTablePrintableDocOptions<T> {
+  id: string;
+  title: string;
+  subtitle?: string;
+  docNumber?: string;
+  docDate?: string;
+  statusBadge?: string;
+  pdfFileName?: string;
+  preferredPaper?: PaperFormat;
+  letterhead?: DocumentLetterhead;
+  qrCode?: DocumentQRCodeBlock;
+  callout?: DocumentCalloutBlock;
+  meta?: { label: string; value: string }[];
+  columns: TablePrintColumn<T>[];
+  rows: T[];
+  includeRowNumbers?: boolean;
+  totals?: { label: string; value: string; bold?: boolean }[];
+  signatures?: DocumentSignatureBlock[];
+  footerNote?: string;
+}
+
+const idrFmt = new Intl.NumberFormat('id-ID');
+
+/**
+ * Universal converter to build a standardized PrintableDocument from any tabular dataset.
+ * Automatically handles row numbering, IDR/numeric formatting, and landscape suggestion for wide tables.
+ */
+export function buildTablePrintableDoc<T extends Record<string, unknown>>(
+  opts: BuildTablePrintableDocOptions<T>,
+): PrintableDocument {
+  const withNo = opts.includeRowNumbers !== false;
+  const cols: PrintableDocument['columns'] = [
+    ...(withNo ? [{ key: '__no', label: 'No', align: 'center' as const, width: '34px' }] : []),
+    ...opts.columns.map((c) => ({
+      key: c.key,
+      label: c.label,
+      align: c.align ?? (c.isMoney || c.isNumber ? ('right' as const) : ('left' as const)),
+      width: c.width,
+    })),
+  ];
+
+  const mappedRows: Record<string, string | number>[] = opts.rows.map((row, idx) => {
+    const out: Record<string, string | number> = withNo ? { __no: idx + 1 } : {};
+    for (const c of opts.columns) {
+      const raw = c.accessor ? c.accessor(row, idx) : (row[c.key] as string | number | null | undefined);
+      if (raw === null || raw === undefined || raw === '') {
+        out[c.key] = '—';
+      } else if (c.isMoney && typeof raw === 'number' && Number.isFinite(raw)) {
+        out[c.key] = `Rp ${idrFmt.format(Math.round(raw))}`;
+      } else if (c.isNumber && typeof raw === 'number' && Number.isFinite(raw)) {
+        out[c.key] = idrFmt.format(raw);
+      } else {
+        out[c.key] = typeof raw === 'number' ? raw : String(raw);
+      }
+    }
+    return out;
+  });
+
+  return {
+    id: opts.id,
+    title: opts.title,
+    subtitle: opts.subtitle,
+    docNumber: opts.docNumber,
+    docDate: opts.docDate || new Date().toISOString().slice(0, 10),
+    statusBadge: opts.statusBadge,
+    pdfFileName: opts.pdfFileName || sanitizePrintFileName(opts.docNumber || opts.title),
+    preferredPaper: opts.preferredPaper ?? (cols.length >= 7 ? 'A4_LANDSCAPE' : 'A4_PORTRAIT'),
+    letterhead: opts.letterhead,
+    qrCode: opts.qrCode,
+    callout: opts.callout,
+    meta: opts.meta,
+    columns: cols,
+    rows: mappedRows,
+    totals: opts.totals,
+    signatures: opts.signatures,
+    footerNote: opts.footerNote,
+  };
 }

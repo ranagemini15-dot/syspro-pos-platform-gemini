@@ -1,4 +1,4 @@
-import type { UserRole } from '../../types/pos';
+import type { RoleAccessMode, RoleDefaultLanding, UserRole } from '../../types/pos';
 import { boFetch } from './client';
 
 export interface OrgTenantOption {
@@ -234,7 +234,7 @@ export const usersOrgRbacApi = {
     saveRoleMenuAccess: (
         roleId: number,
         items: Array<{ menu_id: number; can_view: boolean; can_add: boolean; can_edit: boolean; can_delete: boolean }>,
-        portal?: { access_mode?: 'BOTH' | 'BACKOFFICE_ONLY' | 'CASHIER_ONLY'; default_landing?: 'POS' | 'BACKOFFICE' },
+        portal?: { access_mode?: RoleAccessMode; default_landing?: RoleDefaultLanding },
     ) =>
         boFetch<{ role_id: number; saved_count: number }>(`/api/v1/backoffice/roles/${roleId}/menus`, {
             method: 'PUT',
@@ -351,8 +351,8 @@ export const usersOrgRbacApi = {
         role_id?: number;
         role_name: string;
         description?: string;
-        access_mode?: 'BOTH' | 'BACKOFFICE_ONLY' | 'CASHIER_ONLY';
-        default_landing?: 'POS' | 'BACKOFFICE';
+        access_mode?: RoleAccessMode;
+        default_landing?: RoleDefaultLanding;
         can_cancel_transaction: boolean;
         can_edit_transaction: boolean;
         can_give_discount: boolean;

@@ -329,7 +329,8 @@ export function HelpQuickLauncher() {
     pathname.startsWith('/help') ||
     pathname.startsWith('/display') ||
     pathname.startsWith('/rate') ||
-    pathname.startsWith('/wisata-quran');
+    pathname.startsWith('/wisata-quran') ||
+    pathname.startsWith('/supplier');
 
   const isPos = pathname.startsWith('/pos');
   const isLoginOnlyFloating = pathname.startsWith('/login');

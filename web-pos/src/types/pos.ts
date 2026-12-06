@@ -12,10 +12,12 @@ export interface UserProfile {
   default_outlet_id: number | null;
   is_login: boolean;
   last_login_terminal: string | null;
+  supplier_code?: string | null;
+  supplier_sub_role?: string;
 }
 
-export type RoleAccessMode = 'BOTH' | 'BACKOFFICE_ONLY' | 'CASHIER_ONLY';
-export type RoleDefaultLanding = 'POS' | 'BACKOFFICE';
+export type RoleAccessMode = 'BOTH' | 'BACKOFFICE_ONLY' | 'CASHIER_ONLY' | 'SUPPLIER_ONLY';
+export type RoleDefaultLanding = 'POS' | 'BACKOFFICE' | 'SUPPLIER';
 
 export interface UserRole {
   role_id: number;

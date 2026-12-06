@@ -41,6 +41,11 @@ export interface DiscountRuleItem {
     tier2_trigger_type?: Tier2TriggerType | string;
     tier2_trigger_value?: number;
     tier2_apply_mode?: Tier2ApplyMode | string;
+    is_public_published?: boolean;
+    show_on_cfd?: boolean;
+    public_badge?: string | null;
+    public_summary?: string | null;
+    public_banner_url?: string | null;
 }
 
 export interface EventItem {
@@ -65,6 +70,11 @@ export interface EventItem {
     pic_type?: string | null;
     event_sls_comm_prctg: number;
     promotion_ids?: number[];
+    is_public_published?: boolean;
+    show_on_cfd?: boolean;
+    public_badge?: string | null;
+    public_summary?: string | null;
+    public_banner_url?: string | null;
 }
 
 export interface PromotionTypeOption {
@@ -101,6 +111,7 @@ export interface PromotionProgramRow {
     location_codes: string[];
     event_codes: string[];
     is_public_published?: boolean;
+    show_on_cfd?: boolean;
     public_badge?: string | null;
     public_summary?: string | null;
     public_banner_url?: string | null;
@@ -138,6 +149,11 @@ export const promoEventApi = {
         tier2_trigger_value?: number;
         tier2_apply_mode?: Tier2ApplyMode;
         is_active: boolean;
+        is_public_published?: boolean;
+        show_on_cfd?: boolean;
+        public_badge?: string;
+        public_summary?: string;
+        public_banner_url?: string;
     }) =>
         boFetch<DiscountRuleItem>('/api/v1/backoffice/promos', {
             method: 'POST',
@@ -179,6 +195,7 @@ export const promoEventApi = {
         location_codes: string[];
         event_codes: string[];
         is_public_published?: boolean;
+        show_on_cfd?: boolean;
         public_badge?: string;
         public_summary?: string;
         public_banner_url?: string;
@@ -215,6 +232,11 @@ export const promoEventApi = {
         cancel_reason?: string;
         event_sls_comm_prctg?: number;
         promotion_ids?: number[];
+        is_public_published?: boolean;
+        show_on_cfd?: boolean;
+        public_badge?: string;
+        public_summary?: string;
+        public_banner_url?: string;
     }) =>
         boFetch<EventItem>('/api/v1/backoffice/events', {
             method: 'POST',

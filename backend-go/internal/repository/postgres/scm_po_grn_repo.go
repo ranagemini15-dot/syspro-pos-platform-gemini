@@ -283,7 +283,12 @@ func (r *BackofficeRepository) ListPurchaseOrders(ctx context.Context, status st
 			COALESCE(po.kode_suplier,''), COALESCE(po.supplier_name, s.nama_suplier, ''),
 			po.currency_code, po.payment_term_day,
 			po.subtotal::float8, po.discount_amount::float8, po.tax_amount::float8, po.grand_total::float8,
-			po.status, po.notes, po.approved_by, po.approved_at, po.created_by, po.created_at,
+			po.status,
+			COALESCE(po.supplier_ack_status, 'PENDING'),
+			po.supplier_ack_at, po.supplier_ack_by,
+			CASE WHEN po.supplier_eta_date IS NOT NULL THEN TO_CHAR(po.supplier_eta_date, 'YYYY-MM-DD') ELSE NULL END,
+			po.supplier_ack_note,
+			po.notes, po.approved_by, po.approved_at, po.created_by, po.created_at,
 			COALESCE(agg.item_cnt, 0), COALESCE(agg.tot_ord, 0)::float8, COALESCE(agg.tot_rcv, 0)::float8
 		FROM public.t_scm_purchase_order po
 		LEFT JOIN public.t_org_entity e ON e.entity_id = po.entity_id
@@ -314,7 +319,9 @@ func (r *BackofficeRepository) ListPurchaseOrders(ctx context.Context, status st
 			&p.KodeSuplier, &p.SupplierName,
 			&p.CurrencyCode, &p.PaymentTermDay,
 			&p.Subtotal, &p.DiscountAmount, &p.TaxAmount, &p.GrandTotal,
-			&p.Status, &p.Notes, &p.ApprovedBy, &p.ApprovedAt, &p.CreatedBy, &p.CreatedAt,
+			&p.Status,
+			&p.SupplierAckStatus, &p.SupplierAckAt, &p.SupplierAckBy, &p.SupplierETADate, &p.SupplierAckNote,
+			&p.Notes, &p.ApprovedBy, &p.ApprovedAt, &p.CreatedBy, &p.CreatedAt,
 			&p.ItemCount, &p.TotalOrdered, &p.TotalReceived,
 		); err != nil {
 			return nil, err
@@ -571,6 +578,8 @@ func (r *BackofficeRepository) ListGoodsReceipts(ctx context.Context, entityID, 
 			g.branch_id, g.outlet_id, g.warehouse_id, COALESCE(w.warehouse_code,''), COALESCE(w.warehouse_name,''),
 			COALESCE(g.receipt_source, 'DIRECT_SUPPLIER'),
 			g.po_id, po.po_no,
+			g.asn_id, g.asn_no,
+			COALESCE(g.has_discrepancy, FALSE), g.discrepancy_summary,
 			g.request_id, ir.request_no,
 			g.source_entity_id, se.entity_name,
 			g.event_id, ev.nama_event,
@@ -602,6 +611,8 @@ func (r *BackofficeRepository) ListGoodsReceipts(ctx context.Context, entityID, 
 			&g.BranchID, &g.OutletID, &g.WarehouseID, &g.WarehouseCode, &g.WarehouseName,
 			&g.ReceiptSource,
 			&g.POID, &g.PONo,
+			&g.ASNID, &g.ASNNo,
+			&g.HasDiscrepancy, &g.DiscrepancySummary,
 			&g.RequestID, &g.RequestNo,
 			&g.SourceEntityID, &g.SourceEntityName,
 			&g.EventID, &g.EventName,
@@ -636,10 +647,12 @@ func (r *BackofficeRepository) GetGoodsReceipt(ctx context.Context, grnID int64)
 
 	rows, err := r.pool.Query(ctx, `
 		SELECT
-			i.grn_item_id, i.grn_id, i.po_item_id, i.request_item_id, i.location_id, l.location_code,
+			i.grn_item_id, i.grn_id, i.po_item_id, i.asn_item_id, i.request_item_id, i.location_id, l.location_code,
 			i.kode_produk, COALESCE(p.nama_produk, i.kode_produk),
-			i.qty_received::float8, i.unit_cost::float8, i.landed_unit_cost::float8,
+			COALESCE(i.qty_expected, 0)::float8, i.qty_received::float8, COALESCE(i.qty_damaged, 0)::float8,
+			i.unit_cost::float8, i.landed_unit_cost::float8,
 			i.batch_no, CASE WHEN i.expiry_date IS NOT NULL THEN TO_CHAR(i.expiry_date, 'YYYY-MM-DD') ELSE NULL END,
+			i.discrepancy_reason, i.discrepancy_note, i.discrepancy_photo_url,
 			i.notes
 		FROM public.t_scm_goods_receipt_item i
 		LEFT JOIN public.t_inv_location l ON l.location_id = i.location_id
@@ -655,10 +668,13 @@ func (r *BackofficeRepository) GetGoodsReceipt(ctx context.Context, grnID int64)
 	for rows.Next() {
 		var it domain.GoodsReceiptItem
 		if err := rows.Scan(
-			&it.GRNItemID, &it.GRNID, &it.POItemID, &it.RequestItemID, &it.LocationID, &it.LocationCode,
+			&it.GRNItemID, &it.GRNID, &it.POItemID, &it.ASNItemID, &it.RequestItemID, &it.LocationID, &it.LocationCode,
 			&it.KodeProduk, &it.NamaProduk,
-			&it.QtyReceived, &it.UnitCost, &it.LandedUnitCost,
-			&it.BatchNo, &it.ExpiryDate, &it.Notes,
+			&it.QtyExpected, &it.QtyReceived, &it.QtyDamaged,
+			&it.UnitCost, &it.LandedUnitCost,
+			&it.BatchNo, &it.ExpiryDate,
+			&it.DiscrepancyReason, &it.DiscrepancyNote, &it.DiscrepancyPhotoURL,
+			&it.Notes,
 		); err != nil {
 			return nil, err
 		}
@@ -711,15 +727,50 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 		kodeSup := strings.TrimSpace(in.KodeSuplier)
 		sourceEntityID := in.SourceEntityID
 		eventID := in.EventID
+		poID := in.POID
+		supplierDocNo := strings.TrimSpace(in.SupplierDocNo)
+		var asnNo string
+
+		// Inherit PO, warehouse, supplier & SJ number from ASN when receiving via Scan QR e-Surat Jalan
+		if in.ASNID != nil && *in.ASNID > 0 {
+			var asnWh int64
+			var asnPO *int64
+			var asnSup, asnSJ, asnStatus string
+			if err := tx.QueryRow(ctx, `
+				SELECT warehouse_id, po_id, COALESCE(kode_suplier,''), asn_no, COALESCE(supplier_sj_no,''), status
+				FROM public.t_scm_asn_shipment
+				WHERE asn_id = $1 FOR UPDATE`, *in.ASNID).Scan(&asnWh, &asnPO, &asnSup, &asnNo, &asnSJ, &asnStatus); err != nil {
+				return fmt.Errorf("%w: ASN / e-Surat Jalan tidak ditemukan", domain.ErrNotFound)
+			}
+			if asnStatus == "CANCELLED" || asnStatus == "RECEIVED" {
+				return fmt.Errorf("%w: ASN %s berstatus %s tidak dapat diterima lagi", domain.ErrInvalidInput, asnNo, asnStatus)
+			}
+			if warehouseID <= 0 {
+				warehouseID = asnWh
+			}
+			if poID == nil && asnPO != nil {
+				poID = asnPO
+			}
+			if kodeSup == "" {
+				kodeSup = asnSup
+			}
+			if supplierDocNo == "" {
+				if asnSJ != "" {
+					supplierDocNo = asnSJ
+				} else {
+					supplierDocNo = asnNo
+				}
+			}
+		}
 
 		// Inherit warehouse & supplier from PO when PO is referenced
-		if in.POID != nil && *in.POID > 0 {
+		if poID != nil && *poID > 0 {
 			var poWh int64
 			var poSup, poStatus string
 			if err := tx.QueryRow(ctx, `
 				SELECT warehouse_id, COALESCE(kode_suplier,''), status
 				FROM public.t_scm_purchase_order
-				WHERE po_id = $1 FOR UPDATE`, *in.POID).Scan(&poWh, &poSup, &poStatus); err != nil {
+				WHERE po_id = $1 FOR UPDATE`, *poID).Scan(&poWh, &poSup, &poStatus); err != nil {
 				return fmt.Errorf("%w: PO tidak ditemukan", domain.ErrNotFound)
 			}
 			if poStatus == "CANCELLED" || poStatus == "CLOSED" {
@@ -773,12 +824,35 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 		}
 
 		var totalQty, totalCost float64
+		hasDiscrepancy := false
+		discParts := make([]string, 0)
 		for _, it := range in.Items {
-			if strings.TrimSpace(it.KodeProduk) == "" || it.QtyReceived <= 0 {
+			if strings.TrimSpace(it.KodeProduk) == "" || (it.QtyReceived <= 0 && it.QtyDamaged <= 0) {
 				return fmt.Errorf("%w: kode produk dan qty terima (>0) wajib diisi", domain.ErrInvalidInput)
 			}
 			totalQty += it.QtyReceived
 			totalCost += it.QtyReceived * it.UnitCost
+			if (it.QtyExpected > 0 && math.Abs(it.QtyReceived-it.QtyExpected) > 0.001) || it.QtyDamaged > 0 || strings.TrimSpace(it.DiscrepancyReason) != "" {
+				hasDiscrepancy = true
+				reason := strings.ToUpper(strings.TrimSpace(it.DiscrepancyReason))
+				if reason == "" {
+					if it.QtyDamaged > 0 {
+						reason = "DAMAGED"
+					} else if it.QtyReceived < it.QtyExpected {
+						reason = "SHORTAGE"
+					} else if it.QtyReceived > it.QtyExpected {
+						reason = "OVERAGE"
+					}
+				}
+				discParts = append(discParts, fmt.Sprintf("%s [%s: kirim %.0f, terima %.0f, rusak %.0f]", strings.TrimSpace(it.KodeProduk), reason, it.QtyExpected, it.QtyReceived, it.QtyDamaged))
+			}
+		}
+		discSummary := strings.TrimSpace(in.DiscrepancySummary)
+		if discSummary == "" && len(discParts) > 0 {
+			discSummary = strings.Join(discParts, "; ")
+		}
+		if discSummary != "" {
+			hasDiscrepancy = true
 		}
 		landedPerUnit := 0.0
 		if totalQty > 0 && in.LandedCostAdd > 0 {
@@ -788,15 +862,17 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.t_scm_goods_receipt (
 				tenant_id, entity_id, branch_id, outlet_id, warehouse_id,
-				receipt_source, po_id, request_id, source_entity_id, event_id,
+				receipt_source, po_id, asn_id, asn_no, has_discrepancy, discrepancy_summary,
+				request_id, source_entity_id, event_id,
 				grn_no, grn_date, supplier_doc_no, kode_suplier,
 				total_qty, total_cost, landed_cost_add, status, notes, received_by
 			)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::date,NULLIF($13,''),NULLIF($14,''),$15,$16,$17,'POSTED',NULLIF($18,''),$19)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''),$10,NULLIF($11,''),$12,$13,$14,$15,$16::date,NULLIF($17,''),NULLIF($18,''),$19,$20,$21,'POSTED',NULLIF($22,''),$23)
 			RETURNING grn_id`,
 			wc.TenantID, wc.EntityID, wc.BranchID, wc.OutletID, wc.WarehouseID,
-			source, in.POID, in.RequestID, sourceEntityID, eventID,
-			grnNo, grnDate, strings.TrimSpace(in.SupplierDocNo), kodeSup,
+			source, poID, in.ASNID, asnNo, hasDiscrepancy, discSummary,
+			in.RequestID, sourceEntityID, eventID,
+			grnNo, grnDate, supplierDocNo, kodeSup,
 			totalQty, totalCost, in.LandedCostAdd, strings.TrimSpace(in.Notes), actor,
 		).Scan(&newGRNID); err != nil {
 			return err
@@ -851,16 +927,43 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 				expArg = s
 			}
 
+			discReason := strings.ToUpper(strings.TrimSpace(it.DiscrepancyReason))
+			if discReason == "" && it.QtyExpected > 0 && math.Abs(it.QtyReceived-it.QtyExpected) > 0.001 {
+				if it.QtyDamaged > 0 {
+					discReason = "DAMAGED"
+				} else if it.QtyReceived < it.QtyExpected {
+					discReason = "SHORTAGE"
+				} else {
+					discReason = "OVERAGE"
+				}
+			}
+
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO public.t_scm_goods_receipt_item (
-					tenant_id, grn_id, po_item_id, request_item_id, location_id, kode_produk,
-					qty_received, unit_cost, landed_unit_cost, batch_no, expiry_date, notes
+					tenant_id, grn_id, po_item_id, asn_item_id, request_item_id, location_id, kode_produk,
+					qty_expected, qty_received, qty_damaged, unit_cost, landed_unit_cost,
+					batch_no, expiry_date, discrepancy_reason, discrepancy_note, discrepancy_photo_url, notes
 				)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NULLIF($10,''),$11::date,NULLIF($12,''))`,
-				wc.TenantID, newGRNID, it.POItemID, it.RequestItemID, locID, code,
-				it.QtyReceived, it.UnitCost, landedUnit, strings.TrimSpace(it.BatchNo), expArg, strings.TrimSpace(it.Notes),
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13,''),$14::date,NULLIF($15,''),NULLIF($16,''),NULLIF($17,''),NULLIF($18,''))`,
+				wc.TenantID, newGRNID, it.POItemID, it.ASNItemID, it.RequestItemID, locID, code,
+				it.QtyExpected, it.QtyReceived, it.QtyDamaged, it.UnitCost, landedUnit,
+				strings.TrimSpace(it.BatchNo), expArg,
+				discReason, strings.TrimSpace(it.DiscrepancyNote), strings.TrimSpace(it.DiscrepancyPhotoURL), strings.TrimSpace(it.Notes),
 			); err != nil {
 				return fmt.Errorf("insert grn item (%s): %w", code, err)
+			}
+
+			// Update ASN item qty_received if linked
+			if it.ASNItemID != nil && *it.ASNItemID > 0 {
+				_, _ = tx.Exec(ctx, `
+					UPDATE public.t_scm_asn_shipment_item
+					SET qty_received = qty_received + $2
+					WHERE asn_item_id = $1`, *it.ASNItemID, it.QtyReceived)
+			} else if in.ASNID != nil && *in.ASNID > 0 {
+				_, _ = tx.Exec(ctx, `
+					UPDATE public.t_scm_asn_shipment_item
+					SET qty_received = qty_received + $3
+					WHERE asn_id = $1 AND kode_produk = $2`, *in.ASNID, code, it.QtyReceived)
 			}
 
 			// Update PO item qty_received if linked
@@ -869,11 +972,11 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 					UPDATE public.t_scm_purchase_order_item
 					SET qty_received = qty_received + $2
 					WHERE po_item_id = $1`, *it.POItemID, it.QtyReceived)
-			} else if in.POID != nil && *in.POID > 0 {
+			} else if poID != nil && *poID > 0 {
 				_, _ = tx.Exec(ctx, `
 					UPDATE public.t_scm_purchase_order_item
 					SET qty_received = qty_received + $3
-					WHERE po_id = $1 AND kode_produk = $2`, *in.POID, code, it.QtyReceived)
+					WHERE po_id = $1 AND kode_produk = $2`, *poID, code, it.QtyReceived)
 			}
 
 			// Update Inventory Request item qty_fulfilled if linked
@@ -894,22 +997,40 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 				_, _ = tx.Exec(ctx, `UPDATE public.t_produk SET hpp = $2, updated_at = NOW() WHERE kode_produk = $1`, code, landedUnit)
 			}
 
-			// Mutate WMS + POS stock atomically
-			if err := applyWarehouseStockDelta(
-				ctx, tx, wc, locID, code, it.BatchNo, expPtr,
-				it.QtyReceived, landedUnit, grnNo,
-				fmt.Sprintf("GRN [%s] %s", source, grnNo),
-			); err != nil {
-				return err
+			// Mutate WMS + POS stock atomically (only good received qty > 0)
+			if it.QtyReceived > 0 {
+				if err := applyWarehouseStockDelta(
+					ctx, tx, wc, locID, code, it.BatchNo, expPtr,
+					it.QtyReceived, landedUnit, grnNo,
+					fmt.Sprintf("GRN [%s] %s", source, grnNo),
+				); err != nil {
+					return err
+				}
 			}
 		}
 
+		// Recompute ASN fulfillment status if linked
+		if in.ASNID != nil && *in.ASNID > 0 {
+			var asnRemain int
+			_ = tx.QueryRow(ctx, `
+				SELECT COUNT(*) FROM public.t_scm_asn_shipment_item
+				WHERE asn_id = $1 AND qty_received < qty_shipped`, *in.ASNID).Scan(&asnRemain)
+			nextASNStatus := "RECEIVED"
+			if asnRemain > 0 && !hasDiscrepancy {
+				nextASNStatus = "PARTIAL_RECEIVED"
+			}
+			_, _ = tx.Exec(ctx, `
+				UPDATE public.t_scm_asn_shipment
+				SET status = $2, grn_id = $3, updated_at = NOW()
+				WHERE asn_id = $1`, *in.ASNID, nextASNStatus, newGRNID)
+		}
+
 		// Recompute PO fulfillment status if linked
-		if in.POID != nil && *in.POID > 0 {
+		if poID != nil && *poID > 0 {
 			var remain int
 			_ = tx.QueryRow(ctx, `
 				SELECT COUNT(*) FROM public.t_scm_purchase_order_item
-				WHERE po_id = $1 AND qty_received < qty_ordered`, *in.POID).Scan(&remain)
+				WHERE po_id = $1 AND qty_received < qty_ordered`, *poID).Scan(&remain)
 			nextPOStatus := "RECEIVED"
 			if remain > 0 {
 				nextPOStatus = "PARTIAL_RECEIVED"
@@ -917,7 +1038,7 @@ func (r *BackofficeRepository) CreateGoodsReceipt(ctx context.Context, in domain
 			_, _ = tx.Exec(ctx, `
 				UPDATE public.t_scm_purchase_order
 				SET status = $2, updated_by = $3, updated_at = NOW()
-				WHERE po_id = $1`, *in.POID, nextPOStatus, actor)
+				WHERE po_id = $1`, *poID, nextPOStatus, actor)
 		}
 
 		// Recompute Inventory Request fulfillment status if linked

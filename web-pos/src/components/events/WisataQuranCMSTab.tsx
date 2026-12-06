@@ -8,6 +8,7 @@ import {
   ListOrdered,
   MapPin,
   Plus,
+  RotateCcw,
   Save,
   Sparkles,
   Star,
@@ -18,9 +19,12 @@ import { Link } from 'react-router-dom';
 import { APIError } from '../../lib/api';
 import {
   eventCalendarApi,
+  resolvePublicMediaUrl,
   type LPCMSConfig,
   type PromoCalendarItem,
 } from '../../lib/backoffice/eventCalendarApi';
+import { applyMediaFitMode, parseMediaFitMode, type MediaFitMode } from '../../lib/mediaFit';
+import { MediaFitSelector } from '../common/MediaFitSelector';
 
 interface WisataQuranCMSTabProps {
   promos: PromoCalendarItem[];
@@ -40,6 +44,7 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [heroPreferredFit, setHeroPreferredFit] = useState<MediaFitMode>('cover');
 
   useEffect(() => {
     let active = true;
@@ -60,18 +65,22 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
     };
   }, [onFeedback]);
 
-  const handleUploadImage = async (file: File | null, target: 'hero' | { galleryIdx: number }) => {
+  const handleUploadImage = async (file: File | null, target: 'hero' | 'favicon' | { galleryIdx: number }) => {
     if (!file || !cms) return;
-    const key = target === 'hero' ? 'hero' : `gal-${target.galleryIdx}`;
+    const key = target === 'hero' ? 'hero' : target === 'favicon' ? 'favicon' : `gal-${target.galleryIdx}`;
     setUploadingKey(key);
     onFeedback(null, null);
     try {
       const res = await eventCalendarApi.uploadLPCMSMedia(file);
       if (target === 'hero') {
-        setCms({ ...cms, hero_image_url: res.media_url });
+        const curFit = cms.hero_image_url ? parseMediaFitMode(cms.hero_image_url, heroPreferredFit) : heroPreferredFit;
+        setCms({ ...cms, hero_image_url: applyMediaFitMode(res.media_url, curFit) });
+      } else if (target === 'favicon') {
+        setCms({ ...cms, favicon_url: res.media_url });
       } else {
         const next = [...cms.gallery];
-        next[target.galleryIdx] = { ...next[target.galleryIdx], image_url: res.media_url };
+        const curFit = parseMediaFitMode(next[target.galleryIdx]?.image_url, 'cover');
+        next[target.galleryIdx] = { ...next[target.galleryIdx], image_url: applyMediaFitMode(res.media_url, curFit) };
         setCms({ ...cms, gallery: next });
       }
       onFeedback(null, 'Gambar berhasil diunggah. Klik "Simpan & Publikasikan CMS" untuk menerapkan.');
@@ -211,7 +220,21 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="md:col-span-2">
-            <label className="font-semibold text-slate-600 dark:text-slate-300">Gambar Banner / Background Hero</label>
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-semibold text-slate-600 dark:text-slate-300">Gambar Banner / Background Hero</label>
+              <button
+                type="button"
+                disabled={!cms.hero_image_url}
+                onClick={() => {
+                  setHeroPreferredFit('cover');
+                  setCms({ ...cms, hero_image_url: '' });
+                }}
+                title="Hapus banner hero dan kembalikan ke gradien default"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed px-2 py-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300 transition"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset Default
+              </button>
+            </div>
             <div className="mt-1 flex items-center gap-2">
               <input
                 value={cms.hero_image_url || ''}
@@ -226,17 +249,27 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => handleUploadImage(e.target.files?.[0] ?? null, 'hero')}
+                  onChange={(e) => {
+                    void handleUploadImage(e.target.files?.[0] ?? null, 'hero');
+                    e.target.value = '';
+                  }}
                 />
               </label>
             </div>
-            {cms.hero_image_url && (
-              <img
-                src={cms.hero_image_url}
-                alt="Preview Hero"
-                className="mt-2 h-28 w-full object-cover rounded-xl border border-slate-200 dark:border-slate-700"
+            <div className="mt-2">
+              <MediaFitSelector
+                preset="hero"
+                fitMode={cms.hero_image_url ? parseMediaFitMode(cms.hero_image_url, heroPreferredFit) : heroPreferredFit}
+                onChangeFit={(nextFit) => {
+                  setHeroPreferredFit(nextFit);
+                  if (cms.hero_image_url?.trim()) {
+                    setCms({ ...cms, hero_image_url: applyMediaFitMode(cms.hero_image_url, nextFit) });
+                  }
+                }}
+                previewUrl={cms.hero_image_url ? resolvePublicMediaUrl(cms.hero_image_url) : undefined}
+                previewHeightClass="h-32"
               />
-            )}
+            </div>
           </div>
           <div className="space-y-3">
             <div>
@@ -255,6 +288,58 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
                 placeholder="https://youtube.com/watch?v=..."
                 className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
               />
+            </div>
+
+            {/* Custom Favicon / Tab Browser Icon */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-bold text-slate-700 dark:text-slate-200">Favicon / Ikon Tab Browser</label>
+                <button
+                  type="button"
+                  disabled={!cms.favicon_url}
+                  onClick={() => setCms({ ...cms, favicon_url: '' })}
+                  title="Kembalikan favicon ke ikon default aplikasi"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed px-2 py-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300 transition"
+                >
+                  <RotateCcw className="w-3 h-3" /> Reset Default
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  value={cms.favicon_url || ''}
+                  onChange={(e) => setCms({ ...cms, favicon_url: e.target.value })}
+                  placeholder="/uploads/landing-page/... (kosong = default)"
+                  className="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-[11px]"
+                />
+                <label className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 font-bold cursor-pointer shrink-0">
+                  <Upload className="w-3 h-3" />
+                  {uploadingKey === 'favicon' ? '...' : 'Upload'}
+                  <input
+                    type="file"
+                    accept=".ico,.svg,.png,.webp,.jpg,.jpeg,image/x-icon,image/svg+xml,image/png,image/webp,image/jpeg"
+                    className="hidden"
+                    onChange={(e) => {
+                      void handleUploadImage(e.target.files?.[0] ?? null, 'favicon');
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <div className="inline-flex items-center gap-2 rounded-t-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 shadow-xs">
+                  <img
+                    src={cms.favicon_url ? resolvePublicMediaUrl(cms.favicon_url) : '/pwa-icon.svg'}
+                    alt="Preview Favicon"
+                    className="h-4 w-4 rounded-xs object-contain shrink-0"
+                  />
+                  <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-200 max-w-[130px] truncate">
+                    Wisata Qur&apos;an
+                  </span>
+                </div>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
+                  Ideal: <b>64×64</b> atau <b>512×512 px</b> (1:1 • PNG / SVG / ICO)
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -490,9 +575,25 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => handleUploadImage(e.target.files?.[0] ?? null, { galleryIdx: idx })}
+                        onChange={(e) => {
+                          void handleUploadImage(e.target.files?.[0] ?? null, { galleryIdx: idx });
+                          e.target.value = '';
+                        }}
                       />
                     </label>
+                    <button
+                      type="button"
+                      disabled={!g.image_url}
+                      onClick={() => {
+                        const next = [...cms.gallery];
+                        next[idx] = { ...next[idx], image_url: '' };
+                        setCms({ ...cms, gallery: next });
+                      }}
+                      title="Reset URL gambar galeri ini ke kosong/default"
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed px-2 py-1.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300 shrink-0"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Reset
+                    </button>
                     <button
                       type="button"
                       onClick={() => setCms({ ...cms, gallery: cms.gallery.filter((_, i) => i !== idx) })}
@@ -501,6 +602,20 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
+                  <MediaFitSelector
+                    preset="gallery"
+                    compact
+                    hideGuide={idx > 0}
+                    fitMode={parseMediaFitMode(g.image_url, 'cover')}
+                    onChangeFit={(nextFit) => {
+                      if (!g.image_url.trim()) return;
+                      const next = [...cms.gallery];
+                      next[idx] = { ...next[idx], image_url: applyMediaFitMode(g.image_url, nextFit) };
+                      setCms({ ...cms, gallery: next });
+                    }}
+                    previewUrl={g.image_url ? resolvePublicMediaUrl(g.image_url) : undefined}
+                    previewHeightClass="h-24"
+                  />
                   <input
                     value={g.caption}
                     onChange={(e) => {

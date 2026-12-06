@@ -284,6 +284,7 @@ func (r *BackofficeRepository) ListPromotionPrograms(ctx context.Context) ([]dom
 				  AND COALESCE(NULLIF(BTRIM(ep.event_code), ''), e.kode_event) IS NOT NULL
 			), ARRAY[]::varchar[]),
 			COALESCE(p.is_public_published, false),
+			COALESCE(p.show_on_cfd, false),
 			p.public_badge,
 			p.public_summary,
 			p.public_banner_url,
@@ -318,7 +319,7 @@ func (r *BackofficeRepository) ListPromotionPrograms(ctx context.Context) ([]dom
 			&row.BogoProductID, &row.BogoProductName,
 			&row.MinPurchaseAmount, &row.MaxDiscountAmount, &row.Remarks,
 			&row.ProductIDs, &row.CustomerTargets, &row.LocationCodes, &row.EventCodes,
-			&row.IsPublicPublished, &row.PublicBadge, &row.PublicSummary, &row.PublicBannerURL, &row.PublicCTALabel,
+			&row.IsPublicPublished, &row.ShowOnCFD, &row.PublicBadge, &row.PublicSummary, &row.PublicBannerURL, &row.PublicCTALabel,
 		); err != nil {
 			return nil, types, err
 		}
@@ -395,17 +396,18 @@ func (r *BackofficeRepository) UpsertPromotionProgram(ctx context.Context, in do
 				    is_active = $10,
 				    print_di_nota = $11,
 				    is_public_published = $12,
-				    public_badge = NULLIF($13, ''),
-				    public_summary = NULLIF($14, ''),
-				    public_banner_url = NULLIF($15, ''),
-				    public_cta_label = NULLIF($16, ''),
-				    updated_by = $17,
+				    show_on_cfd = $13,
+				    public_badge = NULLIF($14, ''),
+				    public_summary = NULLIF($15, ''),
+				    public_banner_url = NULLIF($16, ''),
+				    public_cta_label = NULLIF($17, ''),
+				    updated_by = $18,
 				    updated_at = NOW()
 				WHERE promotion_id = $1
 			`, in.PromotionID, truncateString(name, 150), strings.TrimSpace(in.Description), promoTypeID,
 				startDate, endDate, string(activeDaysJSON), startTime, endTime,
 				in.IsActive, in.PrintDiNota,
-				in.IsPublicPublished, truncateString(strings.TrimSpace(in.PublicBadge), 60),
+				in.IsPublicPublished, in.ShowOnCFD, truncateString(strings.TrimSpace(in.PublicBadge), 60),
 				strings.TrimSpace(in.PublicSummary), strings.TrimSpace(in.PublicBannerURL),
 				truncateString(strings.TrimSpace(in.PublicCTALabel), 80),
 				truncateString(actor, 50))
@@ -421,21 +423,21 @@ func (r *BackofficeRepository) UpsertPromotionProgram(ctx context.Context, in do
 					promotion_name, description, promotion_type_id,
 					start_date, end_date, active_days, start_time, end_time,
 					is_active, print_di_nota,
-					is_public_published, public_badge, public_summary, public_banner_url, public_cta_label,
+					is_public_published, show_on_cfd, public_badge, public_summary, public_banner_url, public_cta_label,
 					is_deleted, created_by, created_at, updated_by, updated_at
 				)
 				VALUES (
 					$1, NULLIF($2, ''), $3,
 					$4::date, NULLIF($5, '')::date, $6::jsonb, NULLIF($7, '')::time, NULLIF($8, '')::time,
 					$9, $10,
-					$11, NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''),
-					false, $16, NOW(), $16, NOW()
+					$11, $12, NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''),
+					false, $17, NOW(), $17, NOW()
 				)
 				RETURNING promotion_id
 			`, truncateString(name, 150), strings.TrimSpace(in.Description), promoTypeID,
 				startDate, endDate, string(activeDaysJSON), startTime, endTime,
 				in.IsActive, in.PrintDiNota,
-				in.IsPublicPublished, truncateString(strings.TrimSpace(in.PublicBadge), 60),
+				in.IsPublicPublished, in.ShowOnCFD, truncateString(strings.TrimSpace(in.PublicBadge), 60),
 				strings.TrimSpace(in.PublicSummary), strings.TrimSpace(in.PublicBannerURL),
 				truncateString(strings.TrimSpace(in.PublicCTALabel), 80),
 				truncateString(actor, 50)).Scan(&savedID); err != nil {

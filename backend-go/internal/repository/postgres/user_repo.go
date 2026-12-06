@@ -51,7 +51,9 @@ var userSelectColumns = fmt.Sprintf(`
 	default_outlet_id,
 	pin_code,
 	%s,
-	last_login_terminal
+	last_login_terminal,
+	supplier_code,
+	COALESCE(NULLIF(BTRIM(supplier_sub_role), ''), 'OWNER')
 `, sqlInt64Expr("user_id"), sqlBoolExpr("active"), sqlBoolExpr("is_login"))
 
 func (r *UserRepository) FindByID(ctx context.Context, userID int64) (*domain.User, error) {
@@ -141,6 +143,8 @@ func scanUser(scanner interface{ Scan(dest ...any) error }) (domain.User, error)
 		&u.PinCode,
 		&u.IsLogin,
 		&u.LastLoginTerminal,
+		&u.SupplierCode,
+		&u.SupplierSubRole,
 	)
 	if err != nil {
 		return domain.User{}, err

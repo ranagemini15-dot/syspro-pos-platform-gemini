@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -62,10 +63,32 @@ func RequireBackofficeAccess() gin.HandlerFunc {
 		}
 
 		roleID := claims.RoleIDValue()
-		if roleID <= 0 || roleID == domain.RoleIDCashier {
+		if roleID <= 0 || roleID == domain.RoleIDCashier || roleID == domain.RoleIDSupplier {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 				"error":   "FORBIDDEN",
-				"message": "akses Backoffice ditolak untuk role Kasir (Role Isolation)",
+				"message": "akses Backoffice ditolak untuk role Anda (Role Isolation)",
+			})
+			return
+		}
+		c.Next()
+	}
+}
+
+// RequireSupplierPortal allows strictly B2B Supplier accounts (role_id = 10) bound to a non-empty supplier_code.
+func RequireSupplierPortal() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		claims, ok := GetAuthClaims(c)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error":   "UNAUTHORIZED",
+				"message": "authentication required",
+			})
+			return
+		}
+		if !claims.IsSupplier() || strings.TrimSpace(claims.SupplierCode) == "" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error":   "FORBIDDEN",
+				"message": "akses khusus akun Portal B2B Supplier yang terikat kode supplier",
 			})
 			return
 		}

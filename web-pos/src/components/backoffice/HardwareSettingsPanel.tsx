@@ -12,9 +12,9 @@ import {
   Monitor,
   Printer,
   RefreshCw,
+  RotateCcw,
   Save,
   Sparkles,
-  Trash2,
 } from 'lucide-react';
 import { APIError, posApi, type HardwareSettingConfig } from '../../lib/api';
 import { backofficeApi } from '../../lib/backofficeApi';
@@ -1165,19 +1165,18 @@ export function HardwareSettingsPanel() {
                         <ImagePlus className="h-3.5 w-3.5" />
                         {uploadingLogo ? 'Mengunggah...' : 'Override Logo'}
                       </button>
-                      {(hwDraft.logo_url || localLogoPreview) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setLocalLogoPreview('');
-                            setHwDraft((p) => ({ ...p, logo_url: '' }));
-                          }}
-                          title="Hapus Override (Kembali Warisi Logo Store/PT/Holding)"
-                          className="rounded-lg border border-rose-200 dark:border-rose-800 px-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={!hwDraft.logo_url && !localLogoPreview}
+                        onClick={() => {
+                          setLocalLogoPreview('');
+                          setHwDraft((p) => ({ ...p, logo_url: '' }));
+                        }}
+                        title="Hapus Override (Kembali Warisi Logo Default Store/PT/Holding)"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 transition shrink-0"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> Reset Default
+                      </button>
                     </div>
                     <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
                       <input

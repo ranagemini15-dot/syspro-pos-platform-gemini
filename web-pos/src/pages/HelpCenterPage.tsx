@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { WhatsAppSupportCard } from '../components/common/WhatsAppSupportCard';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -844,6 +845,11 @@ export function HelpCenterPage() {
           )}
         </main>
       )}
+
+      {/* Contextual WhatsApp Support Escalation Card (Supervisor Outlet + Helpdesk IT) */}
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 mt-8">
+        <WhatsAppSupportCard topicHint={activeGuide?.title} />
+      </div>
 
       {/* Footer */}
       <footer className="border-t border-slate-200 dark:border-slate-800 mt-12 py-6 text-center text-xs text-slate-500 print:hidden">

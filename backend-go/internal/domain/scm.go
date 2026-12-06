@@ -24,8 +24,13 @@ type PurchaseOrder struct {
 	DiscountAmount float64             `json:"discount_amount"`
 	TaxAmount      float64             `json:"tax_amount"`
 	GrandTotal     float64             `json:"grand_total"`
-	Status         string              `json:"status"`
-	Notes          *string             `json:"notes,omitempty"`
+	Status            string              `json:"status"`
+	SupplierAckStatus string              `json:"supplier_ack_status"`
+	SupplierAckAt     *time.Time          `json:"supplier_ack_at,omitempty"`
+	SupplierAckBy     *string             `json:"supplier_ack_by,omitempty"`
+	SupplierETADate   *string             `json:"supplier_eta_date,omitempty"`
+	SupplierAckNote   *string             `json:"supplier_ack_note,omitempty"`
+	Notes             *string             `json:"notes,omitempty"`
 	ApprovedBy     *string             `json:"approved_by,omitempty"`
 	ApprovedAt     *time.Time          `json:"approved_at,omitempty"`
 	CreatedBy      *string             `json:"created_by,omitempty"`
@@ -89,8 +94,12 @@ type GoodsReceipt struct {
 	WarehouseCode    string             `json:"warehouse_code,omitempty"`
 	WarehouseName    string             `json:"warehouse_name,omitempty"`
 	ReceiptSource    string             `json:"receipt_source"` // FROM_PO, INVENTORY_REQUEST, INTERNAL_PUSH, EVENT_SUPPORT, DIRECT_SUPPLIER
-	POID             *int64             `json:"po_id,omitempty"`
-	PONo             *string            `json:"po_no,omitempty"`
+	POID               *int64             `json:"po_id,omitempty"`
+	PONo               *string            `json:"po_no,omitempty"`
+	ASNID              *int64             `json:"asn_id,omitempty"`
+	ASNNo              *string            `json:"asn_no,omitempty"`
+	HasDiscrepancy     bool               `json:"has_discrepancy"`
+	DiscrepancySummary *string            `json:"discrepancy_summary,omitempty"`
 	RequestID        *int64             `json:"request_id,omitempty"`
 	RequestNo        *string            `json:"request_no,omitempty"`
 	SourceEntityID   *int64             `json:"source_entity_id,omitempty"`
@@ -116,52 +125,66 @@ type GoodsReceipt struct {
 type GoodsReceiptItem struct {
 	GRNItemID      int64   `json:"grn_item_id"`
 	GRNID          int64   `json:"grn_id"`
-	POItemID       *int64  `json:"po_item_id,omitempty"`
-	RequestItemID  *int64  `json:"request_item_id,omitempty"`
-	LocationID     *int64  `json:"location_id,omitempty"`
-	LocationCode   *string `json:"location_code,omitempty"`
-	KodeProduk     string  `json:"kode_produk"`
-	NamaProduk     string  `json:"nama_produk,omitempty"`
-	QtyReceived    float64 `json:"qty_received"`
-	UnitCost       float64 `json:"unit_cost"`
-	LandedUnitCost float64 `json:"landed_unit_cost"`
-	BatchNo        *string `json:"batch_no,omitempty"`
-	ExpiryDate     *string `json:"expiry_date,omitempty"`
-	Notes          *string `json:"notes,omitempty"`
+	POItemID            *int64  `json:"po_item_id,omitempty"`
+	ASNItemID           *int64  `json:"asn_item_id,omitempty"`
+	RequestItemID       *int64  `json:"request_item_id,omitempty"`
+	LocationID          *int64  `json:"location_id,omitempty"`
+	LocationCode        *string `json:"location_code,omitempty"`
+	KodeProduk          string  `json:"kode_produk"`
+	NamaProduk          string  `json:"nama_produk,omitempty"`
+	QtyExpected         float64 `json:"qty_expected"`
+	QtyReceived         float64 `json:"qty_received"`
+	QtyDamaged          float64 `json:"qty_damaged"`
+	UnitCost            float64 `json:"unit_cost"`
+	LandedUnitCost      float64 `json:"landed_unit_cost"`
+	BatchNo             *string `json:"batch_no,omitempty"`
+	ExpiryDate          *string `json:"expiry_date,omitempty"`
+	DiscrepancyReason   *string `json:"discrepancy_reason,omitempty"`
+	DiscrepancyNote     *string `json:"discrepancy_note,omitempty"`
+	DiscrepancyPhotoURL *string `json:"discrepancy_photo_url,omitempty"`
+	Notes               *string `json:"notes,omitempty"`
 }
 
 // GoodsReceiptCreateInput receives stock from PO, Inventory Request, Internal Group Drop, Event Support, or Direct Supplier.
 type GoodsReceiptCreateInput struct {
-	ReceiptSource  string                    `json:"receipt_source"`
-	POID           *int64                    `json:"po_id,omitempty"`
-	RequestID      *int64                    `json:"request_id,omitempty"`
-	SourceEntityID *int64                    `json:"source_entity_id,omitempty"`
-	EventID        *int                      `json:"event_id,omitempty"`
-	WarehouseID    int64                     `json:"warehouse_id"`
-	KodeSuplier    string                    `json:"kode_suplier"`
-	GRNDate        string                    `json:"grn_date"`
-	SupplierDocNo  string                    `json:"supplier_doc_no"`
-	LandedCostAdd  float64                   `json:"landed_cost_add"`
-	UpdateHPP      bool                      `json:"update_hpp"`
-	Notes          string                    `json:"notes"`
-	Items          []GoodsReceiptItemPayload `json:"items"`
+	ReceiptSource      string                    `json:"receipt_source"`
+	POID               *int64                    `json:"po_id,omitempty"`
+	ASNID              *int64                    `json:"asn_id,omitempty"`
+	RequestID          *int64                    `json:"request_id,omitempty"`
+	SourceEntityID     *int64                    `json:"source_entity_id,omitempty"`
+	EventID            *int                      `json:"event_id,omitempty"`
+	WarehouseID        int64                     `json:"warehouse_id"`
+	KodeSuplier        string                    `json:"kode_suplier"`
+	GRNDate            string                    `json:"grn_date"`
+	SupplierDocNo      string                    `json:"supplier_doc_no"`
+	LandedCostAdd      float64                   `json:"landed_cost_add"`
+	UpdateHPP          bool                      `json:"update_hpp"`
+	DiscrepancySummary string                    `json:"discrepancy_summary"`
+	Notes              string                    `json:"notes"`
+	Items              []GoodsReceiptItemPayload `json:"items"`
 }
 
 type GoodsReceiptItemPayload struct {
-	POItemID      *int64  `json:"po_item_id,omitempty"`
-	RequestItemID *int64  `json:"request_item_id,omitempty"`
-	LocationID    *int64  `json:"location_id,omitempty"`
-	KodeProduk    string  `json:"kode_produk"`
-	NamaProduk    string  `json:"nama_produk,omitempty"`
-	KodeBarcode   string  `json:"kode_barcode,omitempty"`
-	KodeISBN      string  `json:"kode_isbn,omitempty"`
-	Satuan        string  `json:"satuan,omitempty"`
-	HargaJual     float64 `json:"harga_jual,omitempty"`
-	QtyReceived   float64 `json:"qty_received"`
-	UnitCost      float64 `json:"unit_cost"`
-	BatchNo       string  `json:"batch_no"`
-	ExpiryDate    string  `json:"expiry_date"`
-	Notes         string  `json:"notes"`
+	POItemID            *int64  `json:"po_item_id,omitempty"`
+	ASNItemID           *int64  `json:"asn_item_id,omitempty"`
+	RequestItemID       *int64  `json:"request_item_id,omitempty"`
+	LocationID          *int64  `json:"location_id,omitempty"`
+	KodeProduk          string  `json:"kode_produk"`
+	NamaProduk          string  `json:"nama_produk,omitempty"`
+	KodeBarcode         string  `json:"kode_barcode,omitempty"`
+	KodeISBN            string  `json:"kode_isbn,omitempty"`
+	Satuan              string  `json:"satuan,omitempty"`
+	HargaJual           float64 `json:"harga_jual,omitempty"`
+	QtyExpected         float64 `json:"qty_expected,omitempty"`
+	QtyReceived         float64 `json:"qty_received"`
+	QtyDamaged          float64 `json:"qty_damaged,omitempty"`
+	UnitCost            float64 `json:"unit_cost"`
+	BatchNo             string  `json:"batch_no"`
+	ExpiryDate          string  `json:"expiry_date"`
+	DiscrepancyReason   string  `json:"discrepancy_reason,omitempty"`
+	DiscrepancyNote     string  `json:"discrepancy_note,omitempty"`
+	DiscrepancyPhotoURL string  `json:"discrepancy_photo_url,omitempty"`
+	Notes               string  `json:"notes"`
 }
 
 // InventoryRequest represents a store replenishment or event/exhibition support request (public.t_scm_inventory_request).

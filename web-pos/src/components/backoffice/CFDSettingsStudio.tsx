@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  ArrowRight,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -11,6 +13,7 @@ import {
   Power,
   RefreshCw,
   Sparkles,
+  Tag,
 } from 'lucide-react';
 import { APIError } from '../../lib/api';
 import { backofficeApi } from '../../lib/backofficeApi';
@@ -54,6 +57,7 @@ export function CFDSettingsStudio() {
   const ads = cfd?.ads ?? [];
   const tickers = cfd?.tickers ?? [];
   const broadcasts = cfd?.broadcasts ?? [];
+  const promoShowcases = cfd?.promo_showcases ?? [];
 
   const activeIdleCount = ads.filter((a) => a.is_active && a.show_idle).length;
   const activeSideCount = ads.filter((a) => a.is_active && a.show_side).length;
@@ -176,6 +180,77 @@ export function CFDSettingsStudio() {
           </div>
           <Clock className="h-6 w-6 text-slate-400/50" />
         </div>
+      </div>
+
+      {/* Live Omnichannel Feed: Event / Promo / Diskon */}
+      <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-900/70 bg-gradient-to-r from-indigo-50/80 via-white to-emerald-50/70 dark:from-indigo-950/30 dark:via-slate-900 dark:to-emerald-950/20 px-4 py-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="h-7 w-7 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+              <Tag className="h-3.5 w-3.5" />
+            </div>
+            <div>
+              <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>Feed Otomatis Event / Promo / Diskon di Layar CFD</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+                  {promoShowcases.length} Tayang Aktif
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Item aktif yang dicentang <b>Tayangkan di Layar CFD</b> otomatis masuk slideshow standby, panel samping
+                checkout, dan running ticker (item khusus karyawan otomatis disembunyikan).
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/backoffice/promos"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800 hover:bg-indigo-600 hover:text-white text-indigo-700 dark:text-indigo-300 px-3 py-1.5 text-xs font-bold transition shrink-0"
+          >
+            Kelola di Promo &amp; Event
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        {promoShowcases.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {promoShowcases.map((item) => {
+              const src = (item.source_type || '').toUpperCase();
+              const sourceLabel = src === 'EVENT' ? 'EVENT' : src === 'DISCOUNT' ? 'DISKON' : 'PROMO';
+              const sourceColor =
+                src === 'EVENT'
+                  ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                  : src === 'DISCOUNT'
+                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300';
+              return (
+                <div
+                  key={`${item.source_type}-${item.source_id}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/80 px-2.5 py-1.5 text-[11px] shadow-xs"
+                >
+                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${sourceColor}`}>
+                    {sourceLabel}
+                  </span>
+                  <span className="font-bold text-slate-800 dark:text-slate-100">{item.title}</span>
+                  {item.benefit_summary && (
+                    <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                      • {item.benefit_summary}
+                    </span>
+                  )}
+                  {item.banner_url && (
+                    <span className="text-[10px] text-slate-400" title="Menggunakan banner gambar">
+                      (Banner)
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 italic">
+            Belum ada Event, Promo, atau Diskon aktif yang dicentang untuk tayang di CFD. Centang{' '}
+            <b>Tayangkan di Layar CFD</b> pada tab Promo, Diskon, atau Event untuk menampilkannya secara otomatis.
+          </div>
+        )}
       </div>
 
       {feedback && (

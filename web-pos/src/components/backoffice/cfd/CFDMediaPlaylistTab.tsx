@@ -10,6 +10,7 @@ import {
     Image as ImageIcon,
     PlayCircle,
     Plus,
+    RotateCcw,
     Trash2,
     Upload,
     Youtube,
@@ -17,7 +18,9 @@ import {
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type CFDAdRow } from '../../../lib/backofficeApi';
 import { parseCFDMedia } from '../../../lib/cfdMedia';
+import { applyMediaFitMode, mediaFitClassName, parseMediaFitMode, type MediaFitMode } from '../../../lib/mediaFit';
 import { resolveProductImageUrl } from '../../common/ProductImage';
+import { MediaFitSelector } from '../../common/MediaFitSelector';
 
 type MediaSourceMode = 'upload' | 'url';
 
@@ -50,6 +53,7 @@ export function CFDMediaPlaylistTab({ ads, onChanged, onFeedback }: CFDMediaPlay
     const [targetLevel, setTargetLevel] = useState<'GLOBAL' | 'ENTITY' | 'BRANCH' | 'OUTLET'>('GLOBAL');
     const [targetId, setTargetId] = useState('ALL');
     const [mediaUrl, setMediaUrl] = useState('');
+    const [mediaFit, setMediaFit] = useState<MediaFitMode>('contain');
     const [fileName, setFileName] = useState('');
     const [showIdle, setShowIdle] = useState(true);
     const [showSide, setShowSide] = useState(true);
@@ -78,7 +82,7 @@ export function CFDMediaPlaylistTab({ ads, onChanged, onFeedback }: CFDMediaPlay
         onFeedback(null);
         try {
             const res = await backofficeApi.uploadCFDMedia(file);
-            setMediaUrl(res.media_url);
+            setMediaUrl(res.media_type === 'image' ? applyMediaFitMode(res.media_url, mediaFit) : res.media_url);
             setFileName(res.file_name);
             if (!slotName.trim()) {
                 setSlotName(file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '));
@@ -221,7 +225,23 @@ export function CFDMediaPlaylistTab({ ads, onChanged, onFeedback }: CFDMediaPlay
 
                 {sourceMode === 'upload' ? (
                     <div className="space-y-2">
-                        <label className="font-semibold text-slate-600 dark:text-slate-300">File Gambar / Video Promo</label>
+                        <div className="flex items-center justify-between gap-2">
+                            <label className="font-semibold text-slate-600 dark:text-slate-300">File Gambar / Video Promo</label>
+                            <button
+                                type="button"
+                                disabled={!mediaUrl.trim() && mediaFit === 'contain'}
+                                onClick={() => {
+                                    setMediaUrl('');
+                                    setFileName('');
+                                    setMediaFit('contain');
+                                    if (fileInputRef.current) fileInputRef.current.value = '';
+                                }}
+                                title="Kosongkan media yang diunggah dan kembalikan pengaturan tampilan ke default"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed px-2 py-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300 transition"
+                            >
+                                <RotateCcw className="h-3 w-3" /> Reset Default
+                            </button>
+                        </div>
                         <input
                             ref={fileInputRef}
                             type="file"
@@ -241,6 +261,18 @@ export function CFDMediaPlaylistTab({ ads, onChanged, onFeedback }: CFDMediaPlay
                             </div>
                             <div className="text-[10px] text-slate-500">PNG, JPG, WEBP, GIF, MP4, WEBM (maks. 30 MB)</div>
                         </button>
+                        {draftMedia.kind === 'image' && (
+                            <MediaFitSelector
+                                preset="cfd_media"
+                                fitMode={mediaUrl.trim() ? parseMediaFitMode(mediaUrl, mediaFit) : mediaFit}
+                                onChangeFit={(nextFit) => {
+                                    setMediaFit(nextFit);
+                                    if (mediaUrl.trim()) {
+                                        setMediaUrl(applyMediaFitMode(mediaUrl, nextFit));
+                                    }
+                                }}
+                            />
+                        )}
                     </div>
                 ) : (
                     <div className="space-y-2">
@@ -308,7 +340,11 @@ export function CFDMediaPlaylistTab({ ads, onChanged, onFeedback }: CFDMediaPlay
                                     className="h-full w-full border-0"
                                 />
                             ) : (
-                                <img src={resolveProductImageUrl(mediaUrl)} alt="Preview" className="h-full w-full object-contain" />
+                                <img
+                                    src={resolveProductImageUrl(mediaUrl)}
+                                    alt="Preview"
+                                    className={`h-full w-full ${mediaFitClassName(parseMediaFitMode(mediaUrl, mediaFit))}`}
+                                />
                             )}
                         </div>
                     </div>

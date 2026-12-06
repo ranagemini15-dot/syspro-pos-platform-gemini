@@ -28,8 +28,10 @@ type jwtCustomClaims struct {
 	BranchID       *int64                       `json:"branch_id,omitempty"`
 	OutletID       *int64                       `json:"outlet_id,omitempty"`
 	PameranID      *int64                       `json:"pameran_id,omitempty"`
-	UserScopeLevel *string                      `json:"user_scope_level,omitempty"`
-	IsSuperAdmin   bool                         `json:"is_super_admin"`
+	UserScopeLevel  *string                      `json:"user_scope_level,omitempty"`
+	SupplierCode    string                       `json:"supplier_code,omitempty"`
+	SupplierSubRole string                       `json:"supplier_sub_role,omitempty"`
+	IsSuperAdmin    bool                         `json:"is_super_admin"`
 	Permissions    map[string]bool              `json:"permissions,omitempty"`
 	MenuPerms      map[string]uint8             `json:"mp,omitempty"`
 	MenuAccess     map[string]domain.MenuAccess `json:"menu_access,omitempty"`
@@ -85,8 +87,10 @@ func (m *JWTManager) Generate(claims domain.AuthClaims) (string, time.Time, erro
 		BranchID:       claims.BranchID,
 		OutletID:       claims.OutletID,
 		PameranID:      claims.PameranID,
-		UserScopeLevel: claims.UserScopeLevel,
-		IsSuperAdmin:   claims.IsSuperAdmin,
+		UserScopeLevel:  claims.UserScopeLevel,
+		SupplierCode:    strings.TrimSpace(claims.SupplierCode),
+		SupplierSubRole: strings.TrimSpace(claims.SupplierSubRole),
+		IsSuperAdmin:    claims.IsSuperAdmin,
 		Permissions:    perms,
 		MenuPerms:      claims.MenuPerms,
 		MenuAccess:     claims.MenuAccess,
@@ -177,8 +181,10 @@ func (m *JWTManager) Parse(tokenString string) (*domain.AuthClaims, error) {
 		BranchID:       custom.BranchID,
 		OutletID:       custom.OutletID,
 		PameranID:      custom.PameranID,
-		UserScopeLevel: custom.UserScopeLevel,
-		IsSuperAdmin:   custom.IsSuperAdmin,
+		UserScopeLevel:  custom.UserScopeLevel,
+		SupplierCode:    strings.TrimSpace(custom.SupplierCode),
+		SupplierSubRole: strings.TrimSpace(custom.SupplierSubRole),
+		IsSuperAdmin:    custom.IsSuperAdmin,
 		Permissions:    perms,
 		MenuPerms:      custom.MenuPerms,
 		MenuAccess:     custom.MenuAccess,

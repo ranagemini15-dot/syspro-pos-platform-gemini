@@ -88,7 +88,7 @@ func (r *BackofficeRepository) GetLPCMSConfig(ctx context.Context, tenantID int6
 		SELECT
 			cms_id, tenant_id, slug, is_published, COALESCE(theme_accent, 'emerald'),
 			COALESCE(hero_badge, ''), COALESCE(hero_title, ''), COALESCE(hero_subtitle, ''),
-			COALESCE(hero_image_url, ''), COALESCE(hero_video_url, ''), COALESCE(hero_cta_label, ''),
+			COALESCE(hero_image_url, ''), COALESCE(hero_video_url, ''), COALESCE(favicon_url, ''), COALESCE(hero_cta_label, ''),
 			COALESCE(stats_json, '[]'::jsonb),
 			COALESCE(show_promo_section, true), COALESCE(promo_section_title, ''), COALESCE(promo_section_subtitle, ''),
 			COALESCE(show_upcoming_promos, true), COALESCE(show_packages_section, true),
@@ -114,7 +114,7 @@ func (r *BackofficeRepository) GetLPCMSConfig(ctx context.Context, tenantID int6
 	`, slug, tid).Scan(
 		&cfg.CMSID, &cfg.TenantID, &cfg.Slug, &cfg.IsPublished, &cfg.ThemeAccent,
 		&cfg.HeroBadge, &cfg.HeroTitle, &cfg.HeroSubtitle,
-		&cfg.HeroImageURL, &cfg.HeroVideoURL, &cfg.HeroCTALabel,
+		&cfg.HeroImageURL, &cfg.HeroVideoURL, &cfg.FaviconURL, &cfg.HeroCTALabel,
 		&statsRaw,
 		&cfg.ShowPromoSection, &cfg.PromoSectionTitle, &cfg.PromoSectionSubtitle,
 		&cfg.ShowUpcomingPromos, &cfg.ShowPackagesSection,
@@ -320,7 +320,8 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 			    vip_earliest_time = $34,
 			    vip_latest_time = $35,
 			    vip_description = $36,
-			    updated_by = $37,
+			    favicon_url = NULLIF($37, ''),
+			    updated_by = $38,
 			    updated_at = NOW()
 			WHERE cms_id = $1
 		`, existingID, isPublished, accent,
@@ -344,6 +345,7 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 			minLead, maxBus, allowResched, reschedMinDays,
 			string(opDaysJSON), allowVIP, string(vipDaysJSON),
 			vipMinP, vipMaxP, truncateString(vipEarliest, 10), truncateString(vipLatest, 10), vipDesc,
+			strings.TrimSpace(in.FaviconURL),
 			truncateString(actor, 80),
 		); err != nil {
 			return nil, fmt.Errorf("update lp cms config: %w", err)
@@ -360,7 +362,7 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 				min_lead_days, max_bus_parking_per_day, allow_self_reschedule, reschedule_min_days_before,
 				operational_days, allow_vip_booking, vip_allowed_days,
 				vip_min_participants, vip_max_participants, vip_earliest_time, vip_latest_time, vip_description,
-				updated_by, updated_at
+				favicon_url, updated_by, updated_at
 			)
 			VALUES (
 				$1, $2, $3, $4,
@@ -372,7 +374,7 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 				$26, $27, $28, $29,
 				$30::jsonb, $31, $32::jsonb,
 				$33, $34, $35, $36, $37,
-				$38, NOW()
+				NULLIF($38, ''), $39, NOW()
 			)
 		`, tidVal, slug, isPublished, accent,
 			truncateString(strings.TrimSpace(in.HeroBadge), 120),
@@ -395,6 +397,7 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 			minLead, maxBus, allowResched, reschedMinDays,
 			string(opDaysJSON), allowVIP, string(vipDaysJSON),
 			vipMinP, vipMaxP, truncateString(vipEarliest, 10), truncateString(vipLatest, 10), vipDesc,
+			strings.TrimSpace(in.FaviconURL),
 			truncateString(actor, 80),
 		); err != nil {
 			return nil, fmt.Errorf("insert lp cms config: %w", err)
@@ -512,7 +515,106 @@ func (r *BackofficeRepository) ListPublicPromotions(ctx context.Context, include
 		it.BenefitSummary = formatPromoBenefitSummary(it.BenefitType, discType, discPct, discFixed, cashback, drVal, it.BogoProductName, it.DiscountCode)
 		out = append(out, it)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// 2. Opt-in Diskon (t_discount_rules) dengan is_public_published = true (non-karyawan)
+	if drRows, drErr := r.pool.Query(ctx, `
+		SELECT
+			dr.discount_id::bigint,
+			COALESCE(dr.discount_name, ''),
+			COALESCE(dr.discount_type, 'percentage'),
+			COALESCE(dr.discount_value, 0)::float8,
+			COALESCE(dr.discount_code, ''),
+			COALESCE(dr.min_purchase_amount, 0)::float8,
+			COALESCE(NULLIF(BTRIM(dr.public_badge), ''), 'DISKON SPESIAL'),
+			COALESCE(NULLIF(BTRIM(dr.public_summary), ''), ''),
+			COALESCE(dr.public_banner_url, ''),
+			COALESCE(TO_CHAR(dr.discount_start_date, 'YYYY-MM-DD'), ''),
+			COALESCE(TO_CHAR(dr.discount_end_date, 'YYYY-MM-DD'), ''),
+			COALESCE(TO_CHAR(dr.discount_start_time, 'HH24:MI'), ''),
+			COALESCE(TO_CHAR(dr.discount_end_time, 'HH24:MI'), '')
+		FROM public.t_discount_rules dr
+		WHERE `+sqlBoolExpr("dr.is_active")+`
+		  AND COALESCE(dr.is_public_published, false) = true
+		  AND COALESCE(dr.is_employee_only, false) = false
+		  AND LOWER(COALESCE(dr.customer_group, 'all')) <> 'employee'
+		  AND (dr.discount_end_date IS NULL OR dr.discount_end_date >= $1::date)
+		  AND ($2::boolean = true OR dr.discount_start_date IS NULL OR dr.discount_start_date <= $1::date)
+		ORDER BY COALESCE(dr.priority, 1) ASC, dr.discount_id DESC
+		LIMIT 20
+	`, todayWIB, includeUpcoming); drErr == nil {
+		for drRows.Next() {
+			var it domain.PublicPromoHighlight
+			var discType string
+			var drVal float64
+			if drRows.Scan(
+				&it.PromotionID, &it.PromotionName, &discType, &drVal,
+				&it.DiscountCode, &it.MinPurchaseAmount,
+				&it.PublicBadge, &it.PublicSummary, &it.PublicBannerURL,
+				&it.StartDate, &it.EndDate, &it.StartTime, &it.EndTime,
+			) == nil && strings.TrimSpace(it.PromotionName) != "" {
+				it.PromotionID = 1000000 + it.PromotionID // unik di daftar publik agar tidak bentrok dengan promotion_id
+				it.PromotionTypeName = "Diskon Spesial"
+				it.BenefitType = "discount"
+				it.PublicCTALabel = "Berlaku di Kasir"
+				it.ActiveDays = []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+				it.IsEvergreen = it.EndDate == ""
+				it.IsUpcoming = it.StartDate != "" && it.StartDate > todayWIB
+				it.IsActiveToday = (it.StartDate == "" || it.StartDate <= todayWIB) && (it.EndDate == "" || it.EndDate >= todayWIB)
+				it.BenefitSummary = formatPromoBenefitSummary("discount", discType, 0, 0, 0, drVal, "", it.DiscountCode)
+				out = append(out, it)
+			}
+		}
+		drRows.Close()
+	}
+
+	// 3. Opt-in Master Event (t_event) dengan is_public_published = true
+	if evRows, evErr := r.pool.Query(ctx, `
+		SELECT
+			ev.event_id,
+			COALESCE(ev.nama_event, ''),
+			COALESCE(NULLIF(BTRIM(ev.public_badge), ''), 'EVENT & PAMERAN'),
+			COALESCE(NULLIF(BTRIM(ev.public_summary), ''), COALESCE(ev.event_desc, '')),
+			COALESCE(ev.public_banner_url, ''),
+			COALESCE(TO_CHAR(ev.event_start_date, 'YYYY-MM-DD'), ''),
+			COALESCE(TO_CHAR(ev.event_end_date, 'YYYY-MM-DD'), ''),
+			COALESCE(TO_CHAR(ev.event_start_time, 'HH24:MI'), ''),
+			COALESCE(TO_CHAR(ev.event_end_time, 'HH24:MI'), '')
+		FROM public.t_event ev
+		WHERE COALESCE(ev.is_active, true) = true
+		  AND ev.event_closed_at IS NULL
+		  AND COALESCE(ev.is_public_published, false) = true
+		  AND COALESCE(ev.approval_status, 'APPROVED') = 'APPROVED'
+		  AND (ev.event_end_date IS NULL OR ev.event_end_date >= $1::date)
+		  AND ($2::boolean = true OR ev.event_start_date IS NULL OR ev.event_start_date <= $1::date)
+		ORDER BY ev.event_start_date ASC NULLS LAST, ev.event_id DESC
+		LIMIT 20
+	`, todayWIB, includeUpcoming); evErr == nil {
+		for evRows.Next() {
+			var it domain.PublicPromoHighlight
+			if evRows.Scan(
+				&it.PromotionID, &it.PromotionName,
+				&it.PublicBadge, &it.PublicSummary, &it.PublicBannerURL,
+				&it.StartDate, &it.EndDate, &it.StartTime, &it.EndTime,
+			) == nil && strings.TrimSpace(it.PromotionName) != "" {
+				it.PromotionID = 2000000 + it.PromotionID
+				it.PromotionTypeName = "Event & Pameran"
+				it.BenefitType = "event"
+				it.PublicCTALabel = "Kunjungi Event"
+				it.ActiveDays = []string{"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"}
+				it.IsEvergreen = it.EndDate == ""
+				it.IsUpcoming = it.StartDate != "" && it.StartDate > todayWIB
+				it.IsActiveToday = (it.StartDate == "" || it.StartDate <= todayWIB) && (it.EndDate == "" || it.EndDate >= todayWIB)
+				it.BenefitSummary = "Program & Event Spesial"
+				out = append(out, it)
+			}
+		}
+		evRows.Close()
+	}
+
+	return out, nil
 }
 
 // ListPromoCalendarItems loads all non-deleted promotions overlapping [dateFrom..dateTo] for the Backoffice Unified Calendar.

@@ -561,31 +561,55 @@ func (r *BackofficeRepository) UpsertCategory(ctx context.Context, id int64, nam
 	return &domain.KategoriRow{IDKategori: newID, EntityID: cleanEntityID, NamaKategori: n}, nil
 }
 
+func normalizeSupplierBusinessModel(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "CONSIGNMENT":
+		return "CONSIGNMENT"
+	case "HYBRID":
+		return "HYBRID"
+	default:
+		return "OUTRIGHT"
+	}
+}
+
 func (r *BackofficeRepository) ListSuppliers(ctx context.Context) ([]domain.SuplierRow, error) {
 	tf := domain.EffectiveTenantFilter(ctx)
 	var (
 		rows pgx.Rows
 		err  error
 	)
-	if tf != nil {
-		rows, err = r.pool.Query(ctx, `
+	baseSelect := `
 			SELECT s.kode_suplier, s.entity_id, COALESCE(e.entity_name, ''), COALESCE(s.nama_suplier, ''),
-			       s.alamat_suplier, s.telepon_suplier, s.kontak_suplier, s.kota_suplier, s.email_suplier, `+sqlBoolExpr("s.is_active")+`
+			       s.alamat_suplier, s.telepon_suplier, s.kontak_suplier, s.kota_suplier, s.email_suplier, ` + sqlBoolExpr("s.is_active") + `,
+			       COALESCE(NULLIF(BTRIM(s.business_model), ''), 'OUTRIGHT'),
+			       COALESCE(s.portal_enabled, false),
+			       COALESCE(s.portal_show_retail_price, false),
+			       COALESCE(s.lead_time_days, 7),
+			       COALESCE(s.payment_terms_days, 30),
+			       COALESCE(s.min_order_qty, 1),
+			       COALESCE((
+			           SELECT COUNT(*)::int
+			           FROM public.t_user u
+			           WHERE u.deleted_at IS NULL
+			             AND u.role_id = 10
+			             AND UPPER(BTRIM(COALESCE(u.supplier_code, ''))) = UPPER(BTRIM(s.kode_suplier))
+			             AND ($1::bigint IS NULL OR u.tenant_id = $1::bigint)
+			       ), 0)
 			FROM public.t_suplier s
 			LEFT JOIN public.t_org_entity e ON e.entity_id = s.entity_id
+	`
+	if tf != nil {
+		rows, err = r.pool.Query(ctx, baseSelect+`
 			WHERE (s.tenant_id IS NULL OR s.tenant_id = $1)
 			ORDER BY s.nama_suplier ASC
 			LIMIT 500
 		`, *tf)
 	} else {
-		rows, err = r.pool.Query(ctx, `
-			SELECT s.kode_suplier, s.entity_id, COALESCE(e.entity_name, ''), COALESCE(s.nama_suplier, ''),
-			       s.alamat_suplier, s.telepon_suplier, s.kontak_suplier, s.kota_suplier, s.email_suplier, `+sqlBoolExpr("s.is_active")+`
-			FROM public.t_suplier s
-			LEFT JOIN public.t_org_entity e ON e.entity_id = s.entity_id
+		rows, err = r.pool.Query(ctx, baseSelect+`
+			WHERE $1::bigint IS NULL
 			ORDER BY s.nama_suplier ASC
 			LIMIT 500
-		`)
+		`, nil)
 	}
 	if err != nil {
 		return nil, err
@@ -594,7 +618,12 @@ func (r *BackofficeRepository) ListSuppliers(ctx context.Context) ([]domain.Supl
 	out := make([]domain.SuplierRow, 0)
 	for rows.Next() {
 		var s domain.SuplierRow
-		if err := rows.Scan(&s.KodeSuplier, &s.EntityID, &s.EntityName, &s.NamaSuplier, &s.AlamatSuplier, &s.TeleponSuplier, &s.KontakSuplier, &s.KotaSuplier, &s.EmailSuplier, &s.IsActive); err != nil {
+		if err := rows.Scan(
+			&s.KodeSuplier, &s.EntityID, &s.EntityName, &s.NamaSuplier,
+			&s.AlamatSuplier, &s.TeleponSuplier, &s.KontakSuplier, &s.KotaSuplier, &s.EmailSuplier, &s.IsActive,
+			&s.BusinessModel, &s.PortalEnabled, &s.PortalShowRetailPrice,
+			&s.LeadTimeDays, &s.PaymentTermsDays, &s.MinOrderQty, &s.PortalAccountCount,
+		); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -628,25 +657,54 @@ func (r *BackofficeRepository) UpsertSupplier(ctx context.Context, in domain.Sup
 			return nil, domain.ErrForbidden
 		}
 	}
+
+	bizModel := normalizeSupplierBusinessModel(in.BusinessModel)
+	leadTime := in.LeadTimeDays
+	if leadTime <= 0 {
+		leadTime = 7
+	}
+	payTerms := in.PaymentTermsDays
+	if payTerms < 0 {
+		payTerms = 30
+	}
+	minMOQ := in.MinOrderQty
+	if minMOQ <= 0 {
+		minMOQ = 1
+	}
+
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE public.t_suplier
 		SET nama_suplier = $2, entity_id = $3, alamat_suplier = $4, telepon_suplier = $5, kontak_suplier = $6,
-		    kota_suplier = $7, email_suplier = $8, is_active = $9, tenant_id = COALESCE(tenant_id, $10), updated_at = NOW()
+		    kota_suplier = $7, email_suplier = $8, is_active = $9, tenant_id = COALESCE(tenant_id, $10),
+		    business_model = $11, portal_enabled = $12, portal_show_retail_price = $13,
+		    lead_time_days = $14, payment_terms_days = $15, min_order_qty = $16,
+		    updated_at = NOW()
 		WHERE kode_suplier = $1
-	`, code, name, cleanEntityID, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive, tenantID)
+	`, code, name, cleanEntityID, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive, tenantID,
+		bizModel, in.PortalEnabled, in.PortalShowRetailPrice, leadTime, payTerms, minMOQ)
 	if err != nil {
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 {
 		_, err = r.pool.Exec(ctx, `
-			INSERT INTO public.t_suplier (tenant_id, entity_id, kode_suplier, nama_suplier, alamat_suplier, telepon_suplier, kontak_suplier, kota_suplier, email_suplier, is_active, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
-		`, tenantID, cleanEntityID, code, name, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive)
+			INSERT INTO public.t_suplier (
+				tenant_id, entity_id, kode_suplier, nama_suplier, alamat_suplier, telepon_suplier,
+				kontak_suplier, kota_suplier, email_suplier, is_active,
+				business_model, portal_enabled, portal_show_retail_price, lead_time_days, payment_terms_days, min_order_qty,
+				created_at
+			)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
+		`, tenantID, cleanEntityID, code, name, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive,
+			bizModel, in.PortalEnabled, in.PortalShowRetailPrice, leadTime, payTerms, minMOQ)
 		if err != nil {
 			return nil, err
 		}
 	}
 	in.EntityID = cleanEntityID
+	in.BusinessModel = bizModel
+	in.LeadTimeDays = leadTime
+	in.PaymentTermsDays = payTerms
+	in.MinOrderQty = minMOQ
 	return &in, nil
 }
 

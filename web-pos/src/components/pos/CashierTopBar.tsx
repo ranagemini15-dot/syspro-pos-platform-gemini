@@ -5,6 +5,7 @@ import {
     ArrowLeftRight,
     Bluetooth,
     Camera,
+    Headphones,
     LayoutDashboard,
     LayoutGrid,
     LogOut,
@@ -28,6 +29,13 @@ import { PWAInstallBanner } from '../PWAInstallBanner';
 import { TenantBrandLogo } from '../common/TenantBrandLogo';
 import { useBrandingStore } from '../../store/brandingStore';
 import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
+import { detectBrowserOSLabel } from '../../lib/deviceIdentity';
+import {
+    buildGeneralSupportMessage,
+    fetchPublicSupportContacts,
+    openWhatsAppChat,
+    type PublicSupportContacts,
+} from '../../lib/whatsappSupport';
 import type { Outlet } from '../../types/pos';
 
 interface CashierTopBarProps {
@@ -111,7 +119,42 @@ export function CashierTopBar({
 
   const topBarNavigate = useNavigate();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [supportContacts, setSupportContacts] = useState<PublicSupportContacts | null>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    let alive = true;
+    void fetchPublicSupportContacts(activeOutlet?.outlet_id).then((res) => {
+      if (alive) setSupportContacts(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [userMenuOpen, activeOutlet?.outlet_id]);
+
+  const handleOpenPosSupportWA = (target: 'supervisor' | 'helpdesk') => {
+    if (!supportContacts?.enabled) return;
+    const phone =
+      target === 'supervisor'
+        ? supportContacts.supervisor_number || supportContacts.helpdesk_number
+        : supportContacts.helpdesk_number || supportContacts.supervisor_number;
+    if (!phone) return;
+    const outletLabel = activeOutlet
+      ? `${activeOutlet.outlet_code} — ${activeOutlet.outlet_name}`
+      : supportContacts.outlet_name || '';
+    const msg = buildGeneralSupportMessage({
+      targetLabel: target === 'supervisor' ? 'Supervisor Outlet' : 'Helpdesk IT',
+      userName,
+      roleName,
+      outletLabel,
+      terminalId,
+      computerName: detectBrowserOSLabel(),
+      pagePath: '/pos',
+    });
+    setUserMenuOpen(false);
+    openWhatsAppChat(phone, msg);
+  };
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -409,6 +452,36 @@ export function CashierTopBar({
                 <Wallet className="h-3.5 w-3.5 text-emerald-400" />
                 {hasActiveSession ? `Tutup / Info Shift #${activeSessionId ?? ''}` : 'Buka Shift Kasir (F10)'}
               </button>
+
+              {supportContacts?.enabled &&
+                (supportContacts.supervisor_number || supportContacts.helpdesk_number) && (
+                  <>
+                    <div className="my-1 border-t border-slate-800" />
+                    <div className="px-3.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+                      Hubungi Support (WhatsApp)
+                    </div>
+                    {supportContacts.supervisor_number && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPosSupportWA('supervisor')}
+                        className="w-full px-3.5 py-2 text-left hover:bg-emerald-950/60 flex items-center gap-2 text-emerald-300 font-semibold"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
+                        Chat Supervisor Outlet
+                      </button>
+                    )}
+                    {supportContacts.helpdesk_number && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPosSupportWA('helpdesk')}
+                        className="w-full px-3.5 py-2 text-left hover:bg-emerald-950/60 flex items-center gap-2 text-teal-300 font-semibold"
+                      >
+                        <Headphones className="h-3.5 w-3.5 text-teal-400" />
+                        Chat Helpdesk IT
+                      </button>
+                    )}
+                  </>
+                )}
 
               <div className="my-1 border-t border-slate-800" />
               <button

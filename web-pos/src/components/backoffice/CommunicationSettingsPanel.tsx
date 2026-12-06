@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Eye, EyeOff, Mail, MessageSquare, Save, Send } from 'lucide-react';
+import { Eye, EyeOff, Headphones, Mail, MessageSquare, Save, Send, ShieldAlert } from 'lucide-react';
 import { APIError, type CommunicationSettingsConfig } from '../../lib/api';
 import { backofficeApi } from '../../lib/backofficeApi';
+import { clearSupportContactsCache } from '../../lib/whatsappSupport';
 
 const EMPTY_COMM: CommunicationSettingsConfig = {
   smtp_host: '',
@@ -16,6 +17,9 @@ const EMPTY_COMM: CommunicationSettingsConfig = {
   wa_default_number: '',
   telegram_bot_token: '',
   telegram_chat_id: '',
+  support_whatsapp_enabled: true,
+  support_whatsapp_supervisor_default: '',
+  support_whatsapp_helpdesk_number: '',
 };
 
 /**
@@ -49,8 +53,9 @@ export function CommunicationSettingsPanel() {
     try {
       const saved = await backofficeApi.saveCommunicationSettings(form);
       setForm(saved);
+      clearSupportContactsCache();
       void commQ.refetch();
-      setFeedback({ type: 'ok', text: 'Pengaturan Komunikasi (Email SMTP, WhatsApp Gateway, Telegram) berhasil disimpan!' });
+      setFeedback({ type: 'ok', text: 'Pengaturan Komunikasi (Email SMTP, WhatsApp Gateway, Telegram & Support WA) berhasil disimpan!' });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal menyimpan pengaturan komunikasi.' });
     } finally {
@@ -269,6 +274,71 @@ export function CommunicationSettingsPanel() {
                 />
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Card 4: Support & Eskalasi WhatsApp Kontekstual */}
+        <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/80 bg-white dark:bg-slate-900 p-5 space-y-3.5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+            <h2 className="text-sm font-extrabold flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <Headphones className="h-4 w-4" />
+              4. Support &amp; Eskalasi WhatsApp Kontekstual (`support.whatsapp_*`)
+            </h2>
+            <label className="inline-flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.support_whatsapp_enabled !== false}
+                onChange={(e) => setForm((f) => ({ ...f, support_whatsapp_enabled: e.target.checked }))}
+                className="rounded border-slate-300 text-emerald-600"
+              />
+              Aktifkan Tombol Bantuan WhatsApp
+            </label>
+          </div>
+
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+            Menampilkan tombol <strong>Click-to-Chat WhatsApp</strong> ber-template otomatis di Pusat Bantuan (<code>/help</code>),
+            modal error kritis (<code>403 DEVICE_NOT_REGISTERED</code> &amp; <code>409 CASHIER_ALREADY_ONLINE</code>), serta dropdown profil user.
+            Awalan <code>08...</code> otomatis dinormalisasi ke format internasional <code>628...</code>.
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            <div>
+              <label className="font-semibold text-slate-600 dark:text-slate-300">
+                Nomor WA Supervisor Default (`support.whatsapp_supervisor_default`)
+              </label>
+              <input
+                value={form.support_whatsapp_supervisor_default ?? ''}
+                onChange={(e) => setForm((f) => ({ ...f, support_whatsapp_supervisor_default: e.target.value }))}
+                placeholder="6281234567890 (atau 081234567890)"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+              />
+              <p className="text-[10px] text-slate-400 mt-1">
+                Digunakan sebagai cadangan apabila profil Outlet (<code>t_org_outlet.phone</code>) belum mengisi nomor PIC cabang.
+              </p>
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600 dark:text-slate-300">
+                Nomor WA Helpdesk IT (`support.whatsapp_helpdesk_number`)
+              </label>
+              <input
+                value={form.support_whatsapp_helpdesk_number ?? ''}
+                onChange={(e) => setForm((f) => ({ ...f, support_whatsapp_helpdesk_number: e.target.value }))}
+                placeholder="6281298765432 (atau 081298765432)"
+                className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+              />
+              <p className="text-[10px] text-slate-400 mt-1">
+                Tujuan eskalasi kendala Print Bridge, jaringan/server, Payment Gateway, atau gangguan hardware.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+            <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>SOP Keamanan:</strong> Supervisor dilarang mengirim PIN 6-digit pribadinya via WhatsApp. Untuk aktivasi
+              perangkat jarak jauh, buat <strong>Kode Aktivasi 6-Karakter sekali pakai</strong> di <em>Device Allowlist</em>; untuk
+              memutus sesi kasir jarak jauh, gunakan <strong>Force Logout</strong> di <em>Sesi Online &amp; Terminal</em>.
+            </span>
           </div>
         </div>
 

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   KeyRound,
   Loader2,
+  MessageCircle,
   Monitor,
   ShieldAlert,
   ShieldCheck,
@@ -15,6 +16,13 @@ import {
   type DeviceCheckResult,
   type RegisteredTerminalDevice,
 } from '../../lib/terminalAllowlistApi';
+import {
+  buildDeviceActivationRequestMessage,
+  fetchPublicSupportContacts,
+  openWhatsAppChat,
+  type PublicSupportContacts,
+} from '../../lib/whatsappSupport';
+import { useAuthStore } from '../../store/authStore';
 
 interface DeviceEnrollmentModalProps {
   reasonMessage: string;
@@ -29,11 +37,16 @@ export function DeviceEnrollmentModal({
   onClose,
   onEnrolled,
 }: DeviceEnrollmentModalProps) {
+  const authUser = useAuthStore((s) => s.user);
+  const authRole = useAuthStore((s) => s.role);
+  const activeOutlet = useAuthStore((s) => s.activeOutlet);
+
   const [tab, setTab] = useState<'pin' | 'code'>('pin');
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [deviceId, setDeviceId] = useState('');
   const [computerName, setComputerName] = useState('');
   const [checkInfo, setCheckInfo] = useState<DeviceCheckResult | null>(null);
+  const [supportContacts, setSupportContacts] = useState<PublicSupportContacts | null>(null);
 
   // Form PIN Supervisor
   const [outletId, setOutletId] = useState<number>(0);
@@ -80,6 +93,39 @@ export function DeviceEnrollmentModal({
   }, []);
 
   const isRevoked = checkInfo?.device_status === 'REVOKED';
+
+  useEffect(() => {
+    let alive = true;
+    const targetOutlet = outletId > 0 ? outletId : activeOutlet?.outlet_id ?? 0;
+    void fetchPublicSupportContacts(targetOutlet).then((res) => {
+      if (alive) setSupportContacts(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [outletId, activeOutlet?.outlet_id]);
+
+  const supervisorWaNumber =
+    supportContacts?.enabled ? supportContacts.supervisor_number || supportContacts.helpdesk_number : '';
+
+  const handleRequestViaWhatsApp = () => {
+    if (!supervisorWaNumber) return;
+    const selectedOutletObj = checkInfo?.outlets?.find((o) => o.outlet_id === outletId);
+    const outletLabel = selectedOutletObj
+      ? `${selectedOutletObj.outlet_code} — ${selectedOutletObj.outlet_name}`
+      : activeOutlet
+        ? `${activeOutlet.outlet_code} — ${activeOutlet.outlet_name}`
+        : supportContacts?.outlet_name || '';
+    const msg = buildDeviceActivationRequestMessage({
+      userName: authUser?.user_name,
+      roleName: authRole?.role_name,
+      computerName,
+      deviceId,
+      outletLabel,
+      isRevoked,
+    });
+    openWhatsAppChat(supervisorWaNumber, msg);
+  };
 
   const handleSubmitPIN = async (e: FormEvent) => {
     e.preventDefault();
@@ -201,7 +247,17 @@ export function DeviceEnrollmentModal({
               <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-3.5 text-rose-800 dark:text-rose-200 leading-relaxed">
                 Perangkat ini berstatus <b>REVOKED</b>. Hubungi Admin/Supervisor untuk mengaktifkan kembali perangkat di Backoffice (<b>Pengaturan → Master Terminal → Device Allowlist</b>).
               </div>
-              <div className="flex justify-end">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {supervisorWaNumber && (
+                  <button
+                    type="button"
+                    onClick={handleRequestViaWhatsApp}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 font-bold"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    Hubungi Supervisor via WA
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onClose}
@@ -397,6 +453,22 @@ export function DeviceEnrollmentModal({
                     </button>
                   </div>
                 </form>
+              )}
+
+              {supervisorWaNumber && (
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Supervisor tidak di lokasi? Minta Kode Aktivasi 6-Karakter via WhatsApp:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRequestViaWhatsApp}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-[11px] font-extrabold shrink-0"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Minta Kode Aktivasi ke Supervisor (WA)
+                  </button>
+                </div>
               )}
             </>
           )}

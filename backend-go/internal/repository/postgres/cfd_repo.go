@@ -189,20 +189,194 @@ func (r *BackofficeRepository) GetCFDSignage(ctx context.Context, activeOnly boo
 	}
 
 	res.ActivePromos = make([]string, 0)
+	res.PromoShowcases = make([]domain.CFDPromoShowcaseItem, 0)
+	seenPromoTitle := make(map[string]struct{})
+	addActivePromoTitle := func(title string) {
+		clean := strings.TrimSpace(title)
+		if clean == "" {
+			return
+		}
+		key := strings.ToLower(clean)
+		if _, exists := seenPromoTitle[key]; exists {
+			return
+		}
+		seenPromoTitle[key] = struct{}{}
+		res.ActivePromos = append(res.ActivePromos, clean)
+	}
+
+	// 1. Omnichannel Showcase: Program Promo (t_promotion) dengan show_on_cfd = true (non-karyawan, aktif hari ini WIB)
+	if psRows, err := r.pool.Query(ctx, `
+		SELECT
+			p.promotion_id,
+			COALESCE(p.promotion_name, ''),
+			COALESCE(NULLIF(BTRIM(p.public_badge), ''), UPPER(COALESCE(pb.benefit_type, 'PROMO'))),
+			COALESCE(NULLIF(BTRIM(p.public_summary), ''), COALESCE(p.description, '')),
+			COALESCE(BTRIM(p.public_banner_url), ''),
+			COALESCE(NULLIF(BTRIM(p.public_cta_label), ''), 'Berlaku di Kasir Hari Ini'),
+			COALESCE(TO_CHAR(p.start_date, 'DD/MM/YYYY'), ''),
+			COALESCE(TO_CHAR(p.end_date, 'DD/MM/YYYY'), ''),
+			COALESCE(pb.benefit_type, 'discount'),
+			COALESCE(dr.discount_type, ''),
+			COALESCE(pb.discount_percentage, 0)::float8,
+			COALESCE(pb.discount_fixed_amount, 0)::float8,
+			COALESCE(pb.cashback_amount, 0)::float8,
+			COALESCE(dr.discount_value, 0)::float8,
+			COALESCE(bp.nama_produk, ''),
+			COALESCE(dr.discount_code, '')
+		FROM public.t_promotion p
+		LEFT JOIN LATERAL (
+			SELECT * FROM public.t_promotion_benefits b WHERE b.promotion_id = p.promotion_id ORDER BY b.benefit_id ASC LIMIT 1
+		) pb ON true
+		LEFT JOIN public.t_discount_rules dr ON dr.discount_id = pb.discount_id
+		LEFT JOIN public.t_produk bp ON bp.kode_produk = pb.bogo_product_id
+		WHERE COALESCE(p.is_deleted, false) = false
+		  AND COALESCE(p.is_active, false) = true
+		  AND COALESCE(p.show_on_cfd, false) = true
+		  AND COALESCE(dr.is_employee_only, false) = false
+		  AND LOWER(COALESCE(dr.customer_group, 'all')) <> 'employee'
+		  AND (p.start_date IS NULL OR p.start_date <= `+sqlLocalDateWIB+`)
+		  AND (p.end_date IS NULL OR p.end_date >= `+sqlLocalDateWIB+`)
+		ORDER BY p.promotion_id DESC
+		LIMIT 10
+	`); err == nil {
+		for psRows.Next() {
+			var it domain.CFDPromoShowcaseItem
+			var startD, endD, bt, dt, bogoName, dCode string
+			var dPct, dFix, cb, dVal float64
+			if psRows.Scan(
+				&it.SourceID, &it.Title, &it.Badge, &it.Summary, &it.BannerURL, &it.CTALabel,
+				&startD, &endD, &bt, &dt, &dPct, &dFix, &cb, &dVal, &bogoName, &dCode,
+			) == nil && strings.TrimSpace(it.Title) != "" {
+				it.SourceType = "PROMO"
+				it.BenefitSummary = formatPromoBenefitSummary(bt, dt, dPct, dFix, cb, dVal, bogoName, dCode)
+				if startD != "" && endD != "" {
+					it.PeriodText = startD + " – " + endD
+				} else if startD != "" {
+					it.PeriodText = "Mulai " + startD
+				} else {
+					it.PeriodText = "Berlaku Hari Ini"
+				}
+				res.PromoShowcases = append(res.PromoShowcases, it)
+				addActivePromoTitle(it.Title)
+			}
+		}
+		psRows.Close()
+	}
+
+	// 2. Omnichannel Showcase: Aturan Diskon (t_discount_rules) dengan show_on_cfd = true (non-karyawan)
+	if dsRows, err := r.pool.Query(ctx, `
+		SELECT
+			dr.discount_id::bigint,
+			COALESCE(dr.discount_name, ''),
+			COALESCE(NULLIF(BTRIM(dr.public_badge), ''), 'DISKON SPESIAL'),
+			COALESCE(NULLIF(BTRIM(dr.public_summary), ''), ''),
+			COALESCE(BTRIM(dr.public_banner_url), ''),
+			COALESCE(dr.discount_type, 'percentage'),
+			COALESCE(dr.discount_value, 0)::float8,
+			COALESCE(dr.discount_code, ''),
+			COALESCE(TO_CHAR(dr.discount_start_date, 'DD/MM/YYYY'), ''),
+			COALESCE(TO_CHAR(dr.discount_end_date, 'DD/MM/YYYY'), '')
+		FROM public.t_discount_rules dr
+		WHERE `+sqlBoolExpr("dr.is_active")+`
+		  AND COALESCE(dr.show_on_cfd, false) = true
+		  AND COALESCE(dr.is_employee_only, false) = false
+		  AND LOWER(COALESCE(dr.customer_group, 'all')) <> 'employee'
+		  AND (dr.discount_start_date IS NULL OR dr.discount_start_date <= `+sqlLocalDateWIB+`)
+		  AND (dr.discount_end_date IS NULL OR dr.discount_end_date >= `+sqlLocalDateWIB+`)
+		ORDER BY COALESCE(dr.priority, 1) ASC, dr.discount_id DESC
+		LIMIT 10
+	`); err == nil {
+		for dsRows.Next() {
+			var it domain.CFDPromoShowcaseItem
+			var dType, dCode, startD, endD string
+			var dVal float64
+			if dsRows.Scan(
+				&it.SourceID, &it.Title, &it.Badge, &it.Summary, &it.BannerURL,
+				&dType, &dVal, &dCode, &startD, &endD,
+			) == nil && strings.TrimSpace(it.Title) != "" {
+				it.SourceType = "DISCOUNT"
+				it.BenefitSummary = formatPromoBenefitSummary("discount", dType, 0, 0, 0, dVal, "", dCode)
+				if it.Summary == "" {
+					it.Summary = it.BenefitSummary
+				}
+				it.CTALabel = "Diskon Otomatis di Kasir"
+				if startD != "" && endD != "" {
+					it.PeriodText = startD + " – " + endD
+				} else if startD != "" {
+					it.PeriodText = "Mulai " + startD
+				} else {
+					it.PeriodText = "Berlaku Hari Ini"
+				}
+				res.PromoShowcases = append(res.PromoShowcases, it)
+				addActivePromoTitle(it.Title)
+			}
+		}
+		dsRows.Close()
+	}
+
+	// 3. Omnichannel Showcase: Master Event & Pameran (t_event) dengan show_on_cfd = true
+	if evRows, err := r.pool.Query(ctx, `
+		SELECT
+			ev.event_id,
+			COALESCE(ev.nama_event, ''),
+			COALESCE(NULLIF(BTRIM(ev.public_badge), ''), 'EVENT & PAMERAN'),
+			COALESCE(NULLIF(BTRIM(ev.public_summary), ''), COALESCE(ev.event_desc, '')),
+			COALESCE(BTRIM(ev.public_banner_url), ''),
+			COALESCE(TO_CHAR(ev.event_start_date, 'DD/MM/YYYY'), ''),
+			COALESCE(TO_CHAR(ev.event_end_date, 'DD/MM/YYYY'), '')
+		FROM public.t_event ev
+		WHERE COALESCE(ev.is_active, true) = true
+		  AND ev.event_closed_at IS NULL
+		  AND COALESCE(ev.show_on_cfd, false) = true
+		  AND COALESCE(ev.approval_status, 'APPROVED') = 'APPROVED'
+		  AND (ev.event_end_date IS NULL OR ev.event_end_date >= `+sqlLocalDateWIB+`)
+		ORDER BY ev.event_start_date ASC NULLS LAST, ev.event_id DESC
+		LIMIT 10
+	`); err == nil {
+		for evRows.Next() {
+			var it domain.CFDPromoShowcaseItem
+			var startD, endD string
+			if evRows.Scan(
+				&it.SourceID, &it.Title, &it.Badge, &it.Summary, &it.BannerURL, &startD, &endD,
+			) == nil && strings.TrimSpace(it.Title) != "" {
+				it.SourceType = "EVENT"
+				it.BenefitSummary = "Event & Program Spesial"
+				it.CTALabel = "Kunjungi & Ikuti Event"
+				if startD != "" && endD != "" && startD != endD {
+					it.PeriodText = startD + " – " + endD
+				} else if startD != "" {
+					it.PeriodText = startD
+				} else {
+					it.PeriodText = "Sedang Berlangsung"
+				}
+				res.PromoShowcases = append(res.PromoShowcases, it)
+				addActivePromoTitle(it.Title)
+			}
+		}
+		evRows.Close()
+	}
+
+	// Fallback: tambahkan promo aktif umum ke chip ringkas ActivePromos bila masih sedikit
 	if pRows, err := r.pool.Query(ctx, `
-		SELECT COALESCE(promotion_name, '')
-		FROM public.t_promotion
-		WHERE COALESCE(is_active, false) = true
-		  AND COALESCE(is_deleted, false) = false
-		  AND (start_date IS NULL OR start_date <= `+sqlLocalDateWIB+`)
-		  AND (end_date IS NULL OR end_date >= `+sqlLocalDateWIB+`)
-		ORDER BY promotion_id DESC
+		SELECT COALESCE(p.promotion_name, '')
+		FROM public.t_promotion p
+		LEFT JOIN LATERAL (
+			SELECT discount_id FROM public.t_promotion_benefits b WHERE b.promotion_id = p.promotion_id ORDER BY b.benefit_id ASC LIMIT 1
+		) pb ON true
+		LEFT JOIN public.t_discount_rules dr ON dr.discount_id = pb.discount_id
+		WHERE COALESCE(p.is_active, false) = true
+		  AND COALESCE(p.is_deleted, false) = false
+		  AND COALESCE(dr.is_employee_only, false) = false
+		  AND LOWER(COALESCE(dr.customer_group, 'all')) <> 'employee'
+		  AND (p.start_date IS NULL OR p.start_date <= `+sqlLocalDateWIB+`)
+		  AND (p.end_date IS NULL OR p.end_date >= `+sqlLocalDateWIB+`)
+		ORDER BY COALESCE(p.show_on_cfd, false) DESC, p.promotion_id DESC
 		LIMIT 6
 	`); err == nil {
 		for pRows.Next() {
 			var pn string
-			if pRows.Scan(&pn) == nil && strings.TrimSpace(pn) != "" {
-				res.ActivePromos = append(res.ActivePromos, strings.TrimSpace(pn))
+			if pRows.Scan(&pn) == nil {
+				addActivePromoTitle(pn)
 			}
 		}
 		pRows.Close()

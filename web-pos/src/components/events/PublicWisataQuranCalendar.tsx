@@ -8,7 +8,6 @@ import {
   ChevronRight,
   Clock,
   Crown,
-  Hourglass,
   Lock,
   Sparkles,
   Tag,
@@ -162,10 +161,7 @@ export function PublicWisataQuranCalendar({
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Tersedia
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-400" /> Sedang Dikonfirmasi
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Terkunci
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Penuh / Terkunci
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Tutup
@@ -208,7 +204,11 @@ export function PublicWisataQuranCalendar({
                 const dayNum = Number(day.date.slice(8, 10));
                 const isBlackoutDay = Boolean(day.is_blackout_day) || (day.slots.length > 0 && day.slots.every((s) => s.status === 'BLACKOUT'));
                 const isNonOpDay = !isBlackoutDay && day.is_operational_day === false;
-                const allLocked = !isBlackoutDay && !isNonOpDay && day.slots.length > 0 && day.slots.every((s) => s.status === 'LOCKED');
+                const allLocked =
+                  !isBlackoutDay &&
+                  !isNonOpDay &&
+                  day.slots.length > 0 &&
+                  day.slots.every((s) => s.status === 'LOCKED' || s.status === 'PENDING_CONFIRMATION');
                 const hasPromo = (day.promo_badges?.length ?? 0) > 0;
 
                 return (
@@ -266,20 +266,16 @@ export function PublicWisataQuranCalendar({
                               title={`${sl.slot_label}: ${
                                 sl.status === 'BLACKOUT'
                                   ? `Tutup (${sl.blackout_reason || 'Hari Libur'})`
-                                  : sl.status === 'LOCKED'
-                                    ? 'Terkunci'
-                                    : sl.status === 'PENDING_CONFIRMATION'
-                                      ? 'Sedang Dikonfirmasi'
-                                      : 'Tersedia'
+                                  : sl.status === 'LOCKED' || sl.status === 'PENDING_CONFIRMATION'
+                                    ? 'Penuh / Tidak Tersedia'
+                                    : 'Tersedia'
                               }`}
                               className={`h-2 flex-1 min-w-[10px] rounded-full ${
                                 sl.status === 'BLACKOUT'
                                   ? 'bg-slate-300'
-                                  : sl.status === 'LOCKED'
+                                  : sl.status === 'LOCKED' || sl.status === 'PENDING_CONFIRMATION'
                                     ? 'bg-rose-500'
-                                    : sl.status === 'PENDING_CONFIRMATION'
-                                      ? 'bg-amber-400'
-                                      : 'bg-emerald-500'
+                                    : 'bg-emerald-500'
                               }`}
                             />
                           ))}
@@ -358,8 +354,7 @@ export function PublicWisataQuranCalendar({
 
             {(activeDay?.slots ?? []).map((slot) => {
               const isBlackout = slot.status === 'BLACKOUT';
-              const isLocked = slot.status === 'LOCKED';
-              const isPending = slot.status === 'PENDING_CONFIRMATION';
+              const isLocked = slot.status === 'LOCKED' || slot.status === 'PENDING_CONFIRMATION';
               const isPicked = activeDay?.date === selectedDate && selectedSlotCode === slot.slot_code;
 
               return (
@@ -375,9 +370,7 @@ export function PublicWisataQuranCalendar({
                         ? 'bg-rose-50/60 border-rose-200 opacity-75 cursor-not-allowed'
                         : isPicked
                           ? 'bg-emerald-50 border-emerald-600 shadow-sm'
-                          : isPending
-                            ? 'bg-amber-50/70 border-amber-300 hover:border-amber-500'
-                            : 'bg-white border-slate-200 hover:border-emerald-400'
+                          : 'bg-white border-slate-200 hover:border-emerald-400'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -398,11 +391,7 @@ export function PublicWisataQuranCalendar({
                       </span>
                     ) : isLocked ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-[10px] font-extrabold shrink-0">
-                        <Lock className="h-3 w-3" /> Terkunci
-                      </span>
-                    ) : isPending ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[10px] font-extrabold shrink-0">
-                        <Hourglass className="h-3 w-3" /> Sedang Dikonfirmasi
+                        <Lock className="h-3 w-3" /> Penuh / Terkunci
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">
@@ -417,14 +406,9 @@ export function PublicWisataQuranCalendar({
                     </div>
                   )}
 
-                  {isPending && (
-                    <div className="mt-2 text-[11px] text-amber-800 bg-amber-100/70 rounded-lg px-2.5 py-1.5">
-                      Sudah ada {slot.pending_count} pengajuan menunggu konfirmasi PIC/SPV. Anda tetap dapat mengajukan sebagai cadangan, atau pilih sesi lain yang kosong.
-                    </div>
-                  )}
                   {isLocked && (
                     <div className="mt-2 text-[11px] text-rose-700">
-                      Jadwal ini telah dikonfirmasi &amp; dikunci oleh SPV Event. Silakan pilih sesi/tanggal lain.
+                      Jadwal ini sudah terisi / tidak tersedia. Silakan pilih sesi atau tanggal lain.
                     </div>
                   )}
                 </button>
@@ -458,9 +442,10 @@ export function PublicWisataQuranCalendar({
         </div>
 
         <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-600 leading-relaxed">
-          <strong>Alur Pendaftaran:</strong> Pilih tanggal &amp; sesi → Isi data rombongan → Pengajuan ditandai{' '}
-          <span className="font-bold text-amber-700">Sedang Dikonfirmasi</span> → Tim PIC &amp; SPV Event menyetujui &amp; mengunci jadwal → Konfirmasi dikirim via{' '}
-          <span className="font-bold text-emerald-700">WhatsApp</span>.
+          <strong>Alur Pendaftaran:</strong> Pilih tanggal &amp; sesi → Isi data rombongan → Jadwal langsung{' '}
+          <span className="font-bold text-emerald-700">diamankan sementara (48 jam)</span> &amp; tautan pribadi pemantau
+          status dikirim via <span className="font-bold text-emerald-700">WhatsApp</span> → Tim PIC &amp; SPV Event
+          melakukan konfirmasi final.
         </div>
       </div>
     </div>

@@ -1,5 +1,8 @@
 import type { DataGridColumn } from '../hooks/useDataGrid';
 
+import { formatPrintTimestampWIB } from './documentPrintStandard';
+import { useBrandingStore } from '../store/brandingStore';
+
 export interface ExportColumn<T> {
   key: string;
   header: string;
@@ -442,13 +445,10 @@ export function exportToPDF<T>(opts: ExportTableOptions<T>): boolean {
         ? 'landscape'
         : 'portrait';
 
-  const printedAt = new Date().toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const printedAt = formatPrintTimestampWIB();
+  const brand = useBrandingStore.getState().branding;
+  const brandTitle = opts.storeName || brand?.brand_name || brand?.tenant_name || 'Syaamil Group';
+  const logoUrl = (brand?.logo_url || '/syaamil-group-logo.svg').trim();
 
   const moneyTotals = new Map<number, number>();
   const bodyRowsHtml = opts.rows
@@ -497,10 +497,10 @@ export function exportToPDF<T>(opts: ExportTableOptions<T>): boolean {
   <meta charset="UTF-8" />
   <title>${escapeHtml(opts.title)}</title>
   <style>
-    @page { size: A4 ${orientation}; margin: 12mm; }
+    @page { size: A4 ${orientation}; margin: 10mm; }
     * { box-sizing: border-box; }
     body {
-      font-family: 'Segoe UI', Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
       color: #0f172a;
       margin: 0;
       padding: 0;
@@ -513,14 +513,27 @@ export function exportToPDF<T>(opts: ExportTableOptions<T>): boolean {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      border-bottom: 2px solid #4338ca;
-      padding-bottom: 8px;
+      gap: 14px;
+      border-bottom: 3px double #0f172a;
+      padding-bottom: 10px;
       margin-bottom: 12px;
     }
-    .brand { font-size: 10px; font-weight: 700; color: #4338ca; text-transform: uppercase; letter-spacing: 0.06em; }
-    .title { font-size: 16px; font-weight: 800; color: #0f172a; margin: 2px 0; }
-    .subtitle { font-size: 10px; color: #475569; }
-    .meta { text-align: right; font-size: 9px; color: #475569; }
+    .brand-row { display: flex; align-items: flex-start; gap: 10px; }
+    .brand-logo { height: 42px; width: 42px; object-fit: contain; border: 1px solid #e2e8f0; border-radius: 6px; padding: 3px; background: #fff; }
+    .brand { font-size: 13px; font-weight: 900; color: #020617; text-transform: uppercase; letter-spacing: -0.01em; }
+    .title { font-size: 12.5px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.04em; margin: 10px 0 2px; }
+    .subtitle { font-size: 10px; color: #475569; margin-bottom: 10px; }
+    .meta {
+      text-align: right;
+      font-size: 9px;
+      color: #475569;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 6px 10px;
+      min-width: 170px;
+    }
+    .meta-kicker { font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; }
     .summary-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -528,22 +541,22 @@ export function exportToPDF<T>(opts: ExportTableOptions<T>): boolean {
       margin-bottom: 12px;
     }
     .summary-card {
-      border: 1px solid #e2e8f0;
+      border: 1px solid #cbd5e1;
       border-radius: 6px;
       padding: 6px 8px;
       background: #f8fafc;
     }
     .summary-label { font-size: 8px; font-weight: 700; text-transform: uppercase; color: #64748b; }
     .summary-val { font-size: 12px; font-weight: 800; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
-    table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+    table { width: 100%; border-collapse: collapse; font-size: 9.5px; border: 1px solid #cbd5e1; }
     thead { display: table-header-group; }
     tfoot { display: table-row-group; }
     th {
-      background: #4338ca;
+      background: #0f172a;
       color: #ffffff;
       font-weight: 700;
       padding: 6px 7px;
-      border: 1px solid #3730a3;
+      border: 1px solid #334155;
       text-align: left;
       white-space: nowrap;
     }
@@ -556,13 +569,15 @@ export function exportToPDF<T>(opts: ExportTableOptions<T>): boolean {
     }
     tr.zebra td { background: #f8fafc; }
     tr.total-row td {
-      background: #eef2ff;
+      background: #f1f5f9;
       font-weight: 800;
-      color: #1e1b4b;
-      border-top: 2px solid #4338ca;
+      color: #020617;
+      border-top: 2px solid #0f172a;
     }
     .footer {
-      margin-top: 10px;
+      margin-top: 14px;
+      padding-top: 6px;
+      border-top: 1px solid #e2e8f0;
       font-size: 8.5px;
       color: #64748b;
       display: flex;
@@ -572,16 +587,21 @@ export function exportToPDF<T>(opts: ExportTableOptions<T>): boolean {
 </head>
 <body>
   <div class="header">
-    <div>
-      <div class="brand">${escapeHtml(opts.storeName || 'SYSPro POS Platform')}</div>
-      <div class="title">${escapeHtml(opts.title)}</div>
-      ${opts.subtitle ? `<div class="subtitle">${escapeHtml(opts.subtitle)}</div>` : ''}
+    <div class="brand-row">
+      <img src="${escapeHtml(logoUrl)}" class="brand-logo" onerror="this.style.display='none'" />
+      <div>
+        <div class="brand">${escapeHtml(brandTitle)}</div>
+        <div style="font-size:9.5px;color:#3730a3;font-weight:600;margin-top:2px">SYSPro Enterprise Document Print Standard</div>
+      </div>
     </div>
     <div class="meta">
+      <div class="meta-kicker">Dokumen Resmi Sistem</div>
       <div><strong>Dicetak:</strong> ${escapeHtml(printedAt)}</div>
-      <div><strong>Jumlah Baris:</strong> ${opts.rows.length}</div>
+      <div><strong>Baris:</strong> ${opts.rows.length} · A4 ${orientation === 'landscape' ? 'Landscape' : 'Portrait'}</div>
     </div>
   </div>
+  <div class="title">${escapeHtml(opts.title)}</div>
+  ${opts.subtitle ? `<div class="subtitle">${escapeHtml(opts.subtitle)}</div>` : ''}
   ${summariesHtml}
   <table>
     <thead>

@@ -1,11 +1,13 @@
 import {
   GRN_SOURCE_META,
+  type ASNShipment,
   type GoodsReceipt,
   type GRNReceiptSource,
   type InventoryRequest,
   type OrgHierarchyResult,
   type PurchaseOrder,
   type StockTransfer,
+  type SupplierSettlement,
   type SupplierStockSalesProductRow,
   type TenantBranding,
   type WarehouseItem,
@@ -114,6 +116,8 @@ export function buildPurchaseOrderPrintableDoc(po: PurchaseOrder, ctx?: SCMPrint
     docNumber: po.po_no,
     docDate: po.po_date,
     statusBadge: po.status,
+    pdfFileName: `${po.po_no}_PurchaseOrder`,
+    qrCode: { value: po.po_no, label: po.po_no, caption: 'Ref. PO Digital' },
     letterhead: makeLetterhead(ctx, {
       entityId: po.entity_id,
       warehouseId: po.warehouse_id,
@@ -177,13 +181,33 @@ export function buildGRNPrintableDoc(grn: GoodsReceipt, ctx?: SCMPrintContext): 
     ? `${grn.source_entity_name} (Internal Group)`
     : grn.supplier_name || grn.kode_suplier || 'Internal / Langsung';
 
+  const items = grn.items ?? [];
+  const hasAnyExpected = items.some((it) => (it.qty_expected ?? 0) > 0 || (it.qty_damaged ?? 0) > 0);
+  const footerParts = [
+    grn.has_discrepancy
+      ? `BERITA ACARA SELISIH (DISCREPANCY): ${grn.discrepancy_summary || 'Terdapat perbedaan qty kirim vs terima / barang rusak (lihat detail foto bukti di portal B2B).'}`
+      : '',
+    grn.notes ? `Catatan Penerimaan: ${grn.notes}` : '',
+  ].filter(Boolean);
+
   return {
     id: `grn-${grn.grn_id}`,
     title: 'BUKTI PENERIMAAN BARANG (GOODS RECEIPT NOTE)',
-    subtitle: srcMeta.label,
+    subtitle: `${srcMeta.label}${grn.has_discrepancy ? ' • DENGAN CATATAN SELISIH' : ''}`,
     docNumber: grn.grn_no,
     docDate: grn.grn_date,
-    statusBadge: grn.status,
+    statusBadge: grn.has_discrepancy ? `${grn.status} · SELISIH` : grn.status,
+    pdfFileName: `${grn.grn_no}_GRN`,
+    qrCode: { value: grn.grn_no, label: grn.grn_no, caption: 'Bukti GRN Resmi' },
+    callout: grn.has_discrepancy
+      ? {
+          tone: 'danger',
+          title: 'Berita Acara Selisih Penerimaan (Discrepancy)',
+          message:
+            grn.discrepancy_summary ||
+            'Terdapat perbedaan kuantitas kirim vs terima atau barang rusak. Foto bukti gudang tersedia pada Portal B2B Supplier.',
+        }
+      : undefined,
     letterhead: makeLetterhead(ctx, {
       entityId: grn.entity_id,
       warehouseId: grn.warehouse_id,
@@ -192,27 +216,38 @@ export function buildGRNPrintableDoc(grn: GoodsReceipt, ctx?: SCMPrintContext): 
       { label: 'Sumber Penerimaan', value: srcMeta.label },
       { label: 'Referensi Dokumen', value: refLabel },
       { label: 'Pengirim / Supplier', value: senderLabel },
-      { label: 'No. Surat Jalan', value: grn.supplier_doc_no || '—' },
+      {
+        label: 'No. Surat Jalan / ASN',
+        value: [grn.supplier_doc_no, grn.asn_no ? `ASN: ${grn.asn_no}` : ''].filter(Boolean).join(' • ') || '—',
+      },
       { label: 'Gudang Penerima', value: `${grn.warehouse_code || ''} — ${grn.warehouse_name || ''}` },
       { label: 'Diterima Oleh', value: grn.received_by || 'SYSTEM' },
     ],
     columns: [
-      { key: 'no', label: 'No', align: 'center', width: '36px' },
-      { key: 'kode', label: 'Kode SKU', width: '105px' },
+      { key: 'no', label: 'No', align: 'center', width: '34px' },
+      { key: 'kode', label: 'Kode SKU', width: '98px' },
       { key: 'nama', label: 'Nama Barang' },
-      { key: 'rak', label: 'Rak', align: 'center', width: '60px' },
-      { key: 'batch', label: 'Batch / Exp', align: 'center', width: '95px' },
-      { key: 'qty', label: 'Qty', align: 'right', width: '58px' },
-      { key: 'cost', label: 'Landed HPP', align: 'right', width: '92px' },
-      { key: 'subtotal', label: 'Subtotal', align: 'right', width: '102px' },
+      { key: 'rak', label: 'Rak', align: 'center', width: '56px' },
+      { key: 'batch', label: 'Batch / Exp', align: 'center', width: '90px' },
+      ...(hasAnyExpected ? [{ key: 'qty_exp', label: 'Kirim', align: 'right' as const, width: '52px' }] : []),
+      { key: 'qty', label: 'Terima', align: 'right', width: '54px' },
+      ...(hasAnyExpected ? [{ key: 'qty_dmg', label: 'Rusak', align: 'right' as const, width: '50px' }] : []),
+      { key: 'cost', label: 'Landed HPP', align: 'right', width: '88px' },
+      { key: 'subtotal', label: 'Subtotal', align: 'right', width: '98px' },
     ],
-    rows: (grn.items ?? []).map((it, idx) => ({
+    rows: items.map((it, idx) => ({
       no: idx + 1,
       kode: it.kode_produk,
-      nama: it.nama_produk || it.kode_produk,
+      nama:
+        (it.nama_produk || it.kode_produk) +
+        (it.discrepancy_reason
+          ? ` [${it.discrepancy_reason}${it.discrepancy_note ? `: ${it.discrepancy_note}` : ''}]`
+          : ''),
       rak: it.location_code || 'MAIN',
       batch: [it.batch_no, it.expiry_date].filter(Boolean).join(' / ') || '—',
+      ...(hasAnyExpected ? { qty_exp: it.qty_expected ?? 0 } : {}),
       qty: it.qty_received,
+      ...(hasAnyExpected ? { qty_dmg: it.qty_damaged ?? 0 } : {}),
       cost: formatCurrency(it.landed_unit_cost),
       subtotal: formatCurrency(it.qty_received * it.landed_unit_cost),
     })),
@@ -227,7 +262,7 @@ export function buildGRNPrintableDoc(grn: GoodsReceipt, ctx?: SCMPrintContext): 
       { role: 'Diterima & Dicek', subtitle: 'Gudang Penerima', name: grn.received_by || undefined },
       { role: 'Disetujui Oleh', subtitle: 'Kepala Toko / SPV' },
     ],
-    footerNote: grn.notes ? `Catatan Penerimaan: ${grn.notes}` : undefined,
+    footerNote: footerParts.length > 0 ? footerParts.join(' | ') : undefined,
   };
 }
 
@@ -379,4 +414,176 @@ export function buildSupplierSalesHardcopyDocs(
   }
 
   return docs;
+}
+
+export function buildSupplierSettlementPrintableDoc(
+  st: SupplierSettlement,
+  ctx?: SCMPrintContext,
+): PrintableDocument {
+  const showRetail = Boolean(st.show_retail_price);
+  const skus = st.sku_summary ?? [];
+  const statusLabel =
+    st.status === 'PAID'
+      ? 'LUNAS / DIBAYAR'
+      : st.status === 'SUPPLIER_CONFIRMED'
+        ? 'DISETUJUI SUPPLIER'
+        : st.status === 'VOIDED'
+          ? 'DIBATALKAN (VOID)'
+          : 'CLOSED (TERKUNCI)';
+
+  const footParts = [
+    `Kunci Anti-Double Reporting: Seluruh ${st.total_transactions} faktur (${st.total_qty_sold} pcs) dalam berita acara ini telah dikunci permanen pada ${st.settlement_no} dan tidak akan terlaporkan ulang di periode berikutnya.`,
+    st.payment_ref ? `Pembayaran: ${st.payment_method || 'Transfer'} · Ref: ${st.payment_ref}` : '',
+    st.notes ? `Catatan: ${st.notes}` : '',
+  ].filter(Boolean);
+
+  return {
+    id: `stl-${st.settlement_id}`,
+    title: 'BERITA ACARA CLOSING PENJUALAN & PEMBAYARAN SUPPLIER',
+    subtitle: `${st.supplier_name} (${st.kode_suplier}) • Periode ${st.period_start} s/d ${st.period_end}`,
+    docNumber: st.settlement_no,
+    docDate: st.closed_at?.slice(0, 10) || st.period_end,
+    statusBadge: statusLabel,
+    pdfFileName: `${st.settlement_no}_Closing_${st.kode_suplier}`,
+    qrCode: { value: st.settlement_no, label: st.settlement_no, caption: 'Kunci Anti-Double' },
+    callout: {
+      tone: st.status === 'PAID' ? 'success' : st.status === 'VOIDED' ? 'danger' : 'info',
+      title:
+        st.status === 'PAID'
+          ? `LUNAS / SUDAH DIBAYAR (${st.payment_method || 'Transfer'} · Ref: ${st.payment_ref || '-'})`
+          : 'Kunci Anti-Double Reporting Aktif',
+      message: `Seluruh ${st.total_transactions} transaksi (${st.total_qty_sold.toLocaleString('id-ID')} pcs) pada periode ${st.period_start} s/d ${st.period_end} telah dikunci permanen di bawah nomor ${st.settlement_no} sehingga tidak akan terlaporkan ulang di periode berikutnya.`,
+    },
+    letterhead: makeLetterhead(ctx, {}),
+    meta: [
+      { label: 'Kode & Nama Supplier', value: `${st.kode_suplier} — ${st.supplier_name}` },
+      { label: 'Periode Penjualan', value: `${st.period_start} s/d ${st.period_end}` },
+      { label: 'Model Kerjasama', value: st.business_model || 'CONSIGNMENT' },
+      { label: 'Total Transaksi / SKU', value: `${st.total_transactions} faktur • ${st.total_sku} SKU` },
+      { label: 'Di-Closing Oleh', value: st.closed_by || 'Admin' },
+      {
+        label: 'Status Pembayaran',
+        value:
+          st.status === 'PAID'
+            ? `PAID (${st.payment_method || 'Transfer'} • Ref: ${st.payment_ref || '-'})`
+            : statusLabel,
+      },
+    ],
+    columns: [
+      { key: 'no', label: 'No', align: 'center', width: '34px' },
+      { key: 'kode', label: 'Kode SKU', width: '110px' },
+      { key: 'nama', label: 'Nama Produk' },
+      { key: 'qty', label: 'Qty Terjual', align: 'right', width: '78px' },
+      { key: 'hpp', label: 'HPP / Unit', align: 'right', width: '98px' },
+      { key: 'total_hpp', label: 'Total Hak Supplier', align: 'right', width: '115px' },
+      ...(showRetail ? [{ key: 'retail', label: 'Omzet Retail Bersih', align: 'right' as const, width: '115px' }] : []),
+    ],
+    rows: skus.map((r, idx) => ({
+      no: idx + 1,
+      kode: r.kode_produk,
+      nama: r.nama_produk,
+      qty: r.qty_sold,
+      hpp: formatCurrency(r.unit_hpp),
+      total_hpp: formatCurrency(r.total_hpp),
+      ...(showRetail ? { retail: formatCurrency(r.retail_net ?? 0) } : {}),
+    })),
+    totals: [
+      { label: 'Total Kuantitas Terjual (Terkunci)', value: `${st.total_qty_sold.toLocaleString('id-ID')} pcs` },
+      { label: 'Subtotal Hak Supplier (HPP)', value: formatCurrency(st.total_hpp_payable) },
+      ...(st.deduction_amount > 0
+        ? [
+            {
+              label: `Potongan / Retur${st.deduction_note ? ` (${st.deduction_note})` : ''}`,
+              value: `-${formatCurrency(st.deduction_amount)}`,
+            },
+          ]
+        : []),
+      { label: 'TOTAL NET DIBAYARKAN KE SUPPLIER', value: formatCurrency(st.net_payable_amount), bold: true },
+      ...(showRetail
+        ? [{ label: 'Total Omzet Retail Bersih (Referensi)', value: formatCurrency(st.total_retail_net ?? 0) }]
+        : []),
+    ],
+    signatures: [
+      { role: 'Di-Closing Oleh', subtitle: 'Admin / Purchasing', name: st.closed_by || undefined },
+      {
+        role: 'Disetujui Supplier',
+        subtitle: st.supplier_name,
+        name: st.supplier_confirmed_by || undefined,
+      },
+      { role: 'Dibayarkan Oleh', subtitle: 'Finance / Direksi', name: st.paid_by || undefined },
+    ],
+    footerNote: footParts.join(' | '),
+  };
+}
+
+/**
+ * Standardized printable e-Surat Jalan (Advance Shipping Notice / ASN) with embedded scannable QR Code.
+ * Uses the exact same PrintDocumentViewer layout as PO, GRN, Transfer, and Settlement documents.
+ */
+export function buildASNShipmentPrintableDoc(
+  asn: ASNShipment,
+  ctx?: SCMPrintContext,
+): PrintableDocument {
+  const items = asn.items ?? [];
+  return {
+    id: `asn-${asn.asn_id}`,
+    title: 'e-SURAT JALAN DIGITAL (ADVANCE SHIPPING NOTICE)',
+    subtitle: `Pengiriman Supplier: ${asn.supplier_name || asn.kode_suplier} · Ref PO: ${asn.po_no || '—'}`,
+    docNumber: asn.asn_no,
+    docDate: asn.ship_date,
+    statusBadge: asn.status,
+    pdfFileName: `${asn.asn_no}_eSuratJalan`,
+    preferredPaper: 'A4_PORTRAIT',
+    qrCode: {
+      value: asn.qr_token,
+      label: asn.qr_token,
+      caption: 'Scan QR di Gudang',
+    },
+    callout: {
+      tone: 'info',
+      title: 'Instruksi Paperless Receiving (Scan-to-Receive GRN)',
+      message: `Tunjukkan QR Code ${asn.qr_token} kepada petugas gudang penerima untuk pengisian otomatis form GRN tanpa input manual.`,
+    },
+    letterhead: makeLetterhead(ctx, {
+      entityId: asn.entity_id,
+      warehouseId: asn.warehouse_id,
+    }),
+    meta: [
+      { label: 'Supplier Pengirim', value: `${asn.kode_suplier} — ${asn.supplier_name || asn.kode_suplier}` },
+      { label: 'Referensi PO', value: asn.po_no || '—' },
+      { label: 'No. SJ Supplier', value: asn.supplier_sj_no || '—' },
+      { label: 'Gudang Tujuan', value: `${asn.warehouse_code || ''} — ${asn.warehouse_name || ''}` },
+      { label: 'Tgl Kirim / ETA', value: `${asn.ship_date} / ${asn.eta_date || '—'}` },
+      { label: 'Kolli / Total Qty', value: `${asn.total_colli} kolli · ${asn.total_qty} pcs` },
+      { label: 'Ekspedisi / Resi', value: [asn.carrier_name, asn.tracking_no].filter(Boolean).join(' · ') || '—' },
+      { label: 'Supir / Kontak', value: [asn.driver_name, asn.driver_phone].filter(Boolean).join(' · ') || '—' },
+      { label: 'Nomor GRN', value: asn.grn_no || 'Menunggu Scan Gudang' },
+    ],
+    columns: [
+      { key: 'no', label: 'No', align: 'center', width: '34px' },
+      { key: 'kode', label: 'Kode SKU', width: '108px' },
+      { key: 'nama', label: 'Nama Barang' },
+      { key: 'batch', label: 'Batch / Exp', align: 'center', width: '105px' },
+      { key: 'qty_ship', label: 'Qty Kirim', align: 'right', width: '78px' },
+      { key: 'qty_recv', label: 'Diterima', align: 'right', width: '70px' },
+    ],
+    rows: items.map((it, idx) => ({
+      no: idx + 1,
+      kode: it.kode_produk,
+      nama: it.nama_produk + (it.kode_barcode ? ` (BC: ${it.kode_barcode})` : ''),
+      batch: [it.batch_no, it.expiry_date].filter(Boolean).join(' / ') || '—',
+      qty_ship: `${it.qty_shipped} ${it.uom || 'PCS'}`,
+      qty_recv: it.qty_received,
+    })),
+    totals: [
+      { label: 'Jumlah SKU / Koli', value: `${items.length} SKU · ${asn.total_colli} kolli` },
+      { label: 'Total Kuantitas Dikirim', value: `${asn.total_qty.toLocaleString('id-ID')} pcs`, bold: true },
+    ],
+    signatures: [
+      { role: 'Pengirim (Supplier)', subtitle: asn.supplier_name || asn.kode_suplier, name: asn.created_by || undefined },
+      { role: 'Kurir / Driver', subtitle: asn.carrier_name || 'Armada', name: asn.driver_name || undefined },
+      { role: 'Penerima (Gudang)', subtitle: asn.warehouse_name || 'Gudang Tujuan', name: asn.grn_no ? `GRN: ${asn.grn_no}` : undefined },
+    ],
+    footerNote: asn.notes ? `Catatan Pengiriman: ${asn.notes}` : undefined,
+  };
 }

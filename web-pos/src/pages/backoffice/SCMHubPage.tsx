@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowRightLeft, BarChart3, ClipboardList, FilePlus2, PackageCheck } from 'lucide-react';
+import { ArrowRightLeft, BarChart3, ClipboardList, FileCheck2, FilePlus2, PackageCheck } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { SCMInventoryRequestTab } from '../../components/backoffice/scm/SCMInventoryRequestTab';
 import { SCMPurchaseOrderTab } from '../../components/backoffice/scm/SCMPurchaseOrderTab';
 import { SCMGoodsReceiptTab } from '../../components/backoffice/scm/SCMGoodsReceiptTab';
 import { SCMTransferTab } from '../../components/backoffice/scm/SCMTransferTab';
 import { SCMSupplierStockSalesTab } from '../../components/backoffice/scm/SCMSupplierStockSalesTab';
+import { SCMSupplierSettlementTab } from '../../components/backoffice/scm/SCMSupplierSettlementTab';
 
-type SCMTabId = 'ir' | 'po' | 'grn' | 'transfer' | 'supplier-report';
+type SCMTabId = 'ir' | 'po' | 'grn' | 'transfer' | 'supplier-report' | 'supplier-closing';
 
 export function SCMHubPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -43,6 +44,7 @@ export function SCMHubPage() {
     { id: 'grn', label: '3. Penerimaan Barang (GRN)', icon: <PackageCheck className="h-4 w-4" /> },
     { id: 'transfer', label: '4. Transfer Antar Gudang / PT', icon: <ArrowRightLeft className="h-4 w-4" /> },
     { id: 'supplier-report', label: '5. Laporan Penjualan & Stok Supplier', icon: <BarChart3 className="h-4 w-4" /> },
+    { id: 'supplier-closing', label: '6. Closing & Pembayaran Supplier', icon: <FileCheck2 className="h-4 w-4" /> },
   ];
 
   return (
@@ -116,6 +118,8 @@ export function SCMHubPage() {
       {activeTab === 'supplier-report' && (
         <SCMSupplierStockSalesTab entities={entities} warehouses={warehouses} />
       )}
+
+      {activeTab === 'supplier-closing' && <SCMSupplierSettlementTab />}
     </div>
   );
 }

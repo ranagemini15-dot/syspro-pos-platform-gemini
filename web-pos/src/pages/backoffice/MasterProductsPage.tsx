@@ -546,15 +546,14 @@ export function MasterProductsPage() {
                       <ImagePlus className="h-3.5 w-3.5" />
                       {uploadingImage ? 'Mengunggah...' : 'Upload Foto'}
                     </button>
-                    {form.image_url && (
-                      <button
-                        type="button"
-                        onClick={() => setForm({ ...form, image_url: '' })}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" /> Default
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={!form.image_url}
+                      onClick={() => setForm({ ...form, image_url: '' })}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Reset Default
+                    </button>
                   </div>
                 </div>
                 <input

@@ -846,15 +846,14 @@ export function CompanySetupPage() {
                     <Upload className="h-3.5 w-3.5" />
                     {uploadingLogo ? 'Mengunggah...' : 'Upload Logo PT'}
                   </button>
-                  {entityForm.logo_url && (
-                    <button
-                      type="button"
-                      onClick={() => setEntityForm({ ...entityForm, logo_url: '' })}
-                      className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" /> Ikuti Logo Holding
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={!entityForm.logo_url}
+                    onClick={() => setEntityForm({ ...entityForm, logo_url: '' })}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Reset Default (Ikuti Holding)
+                  </button>
                   {!entityForm.entity_id && (
                     <span className="text-[11px] text-amber-600 dark:text-amber-400">Simpan PT terlebih dahulu untuk upload file logo.</span>
                   )}

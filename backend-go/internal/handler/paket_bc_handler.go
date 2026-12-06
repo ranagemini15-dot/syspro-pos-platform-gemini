@@ -633,6 +633,22 @@ func (h *BackofficeHandler) ListSystemPrinters(c *gin.Context) {
 	})
 }
 
+// GetPublicSupportContacts handles GET /api/v1/public/support-contacts?outlet_id=...
+func (h *BackofficeHandler) GetPublicSupportContacts(c *gin.Context) {
+	var outletID int64
+	if raw := strings.TrimSpace(c.Query("outlet_id")); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			outletID = parsed
+		}
+	}
+	res, err := h.repo.GetPublicSupportContacts(c.Request.Context(), outletID)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, res)
+}
+
 // GetCommunicationSettings handles GET /api/v1/backoffice/communication-settings.
 func (h *BackofficeHandler) GetCommunicationSettings(c *gin.Context) {
 	cfg, err := h.repo.GetCommunicationSettings(c.Request.Context())

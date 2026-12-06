@@ -30,8 +30,9 @@ import {
   X,
 } from 'lucide-react';
 import { getDisplayWSUrl } from '../lib/api';
-import type { CFDSignagePayload, CFDTemplateRow } from '../lib/backofficeApi';
+import type { CFDAdRow, CFDPromoShowcaseItem, CFDSignagePayload, CFDTemplateRow } from '../lib/backofficeApi';
 import { CFD_SYNC_CHANNEL, parseCFDMedia } from '../lib/cfdMedia';
+import { mediaFitClassName, parseMediaFitMode } from '../lib/mediaFit';
 import {
   loadCachedSignageSnapshot,
   resolveCachedCFDUrl,
@@ -216,16 +217,40 @@ export function CustomerDisplayPage() {
     };
   }, [loadSignage, handleCloseDisplay, terminalId, isEmbeddedPreview]);
 
-  const idleAds = useMemo(() => {
+  const promoShowcases = signage?.promo_showcases ?? [];
+
+  type CFDSlideItem = CFDAdRow & { promoShowcase?: CFDPromoShowcaseItem };
+
+  const promoVirtualSlides = useMemo<CFDSlideItem[]>(
+    () =>
+      promoShowcases.map((ps, idx) => ({
+        id: -(10000 + idx),
+        slot_name: ps.badge ? `${ps.badge} — ${ps.title}` : ps.title,
+        target_level: 'ALL',
+        target_id: 'PROMO_FEED',
+        file_name: '',
+        media_url: ps.banner_url || '',
+        is_active: true,
+        show_idle: true,
+        show_side: true,
+        sort_order: 9000 + idx,
+        promoShowcase: ps,
+      })),
+    [promoShowcases],
+  );
+
+  const idleAds = useMemo<CFDSlideItem[]>(() => {
     const all = signage?.ads ?? [];
     const filtered = all.filter((a) => a.show_idle);
-    return filtered.length > 0 ? filtered : all;
-  }, [signage?.ads]);
+    const manualSlides: CFDSlideItem[] = filtered.length > 0 ? filtered : all;
+    return [...manualSlides, ...promoVirtualSlides];
+  }, [signage?.ads, promoVirtualSlides]);
 
-  const sideAds = useMemo(() => {
+  const sideAds = useMemo<CFDSlideItem[]>(() => {
     const all = signage?.ads ?? [];
-    return all.filter((a) => a.show_side);
-  }, [signage?.ads]);
+    const manualSide: CFDSlideItem[] = all.filter((a) => a.show_side);
+    return [...manualSide, ...promoVirtualSlides];
+  }, [signage?.ads, promoVirtualSlides]);
 
   const broadcasts = signage?.broadcasts ?? [];
   const tickers = signage?.tickers ?? [];
@@ -488,12 +513,23 @@ export function CustomerDisplayPage() {
   );
   const tplBadge = fmtTemplateText(tpl.greeting_badge || 'Siap Melayani Anda');
   const effectiveTickers = useMemo(() => {
+    const promoTickers = promoShowcases.map((ps, idx) => ({
+      id: -(20000 + idx),
+      message: `${ps.badge ? `[${ps.badge}] ` : ''}${ps.title}${ps.benefit_summary ? ` — ${ps.benefit_summary}` : ''}${ps.period_text ? ` (${ps.period_text})` : ''}`,
+      target_level: 'ALL',
+      target_id: 'PROMO_FEED',
+      is_active: true,
+    }));
     const override = fmtTemplateText(tpl.ticker_override || '').trim();
     if (override) {
-      return [{ id: -1, message: override, target_level: 'ALL', target_id: 'ALL', is_active: true }, ...tickers];
+      return [
+        { id: -1, message: override, target_level: 'ALL', target_id: 'ALL', is_active: true },
+        ...promoTickers,
+        ...tickers,
+      ];
     }
-    return tickers;
-  }, [tpl.ticker_override, tickers, storeName]);
+    return [...promoTickers, ...tickers];
+  }, [tpl.ticker_override, tickers, promoShowcases, storeName]);
 
   if (displayClosed) {
     return (
@@ -745,22 +781,28 @@ export function CustomerDisplayPage() {
                   }}
                   className="w-full h-full border-0 bg-black"
                 />
-              ) : (
-                <>
-                  <img
-                    src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
-                    alt=""
-                    aria-hidden="true"
-                    className="absolute inset-0 w-full h-full object-cover opacity-30 blur-2xl scale-110"
-                  />
-                  <img
-                    key={currentIdleAd.id}
-                    src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
-                    alt={currentIdleAd.slot_name}
-                    className="relative z-10 w-full h-full object-contain p-4"
-                  />
-                </>
-              )}
+              ) : (() => {
+                const idleFit = parseMediaFitMode(currentIdleAd.media_url, 'contain');
+                const idleSrc = resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap);
+                return (
+                  <>
+                    {idleFit === 'contain' && (
+                      <img
+                        src={idleSrc}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full object-cover opacity-30 blur-2xl scale-110"
+                      />
+                    )}
+                    <img
+                      key={currentIdleAd.id}
+                      src={idleSrc}
+                      alt={currentIdleAd.slot_name}
+                      className={`relative z-10 w-full h-full ${mediaFitClassName(idleFit)} ${idleFit === 'contain' ? 'p-4' : ''}`}
+                    />
+                  </>
+                );
+              })()}
 
               {/* Top Floating Greeting Overlay */}
               <div className="absolute top-4 left-4 right-4 z-20 flex flex-wrap items-center justify-between gap-3 pointer-events-none">
@@ -831,7 +873,49 @@ export function CustomerDisplayPage() {
                   tpl.layout_mode === 'split_left' ? 'lg:order-2' : 'lg:order-1'
                 } relative rounded-3xl border border-white/15 bg-slate-950/70 overflow-hidden shadow-2xl flex items-center justify-center`}
               >
-                {currentIdleMedia.kind === 'video' ? (
+                {currentIdleAd.promoShowcase && !currentIdleAd.media_url ? (
+                  <div
+                    key={currentIdleAd.id}
+                    className="w-full h-full flex flex-col justify-between p-8 lg:p-12 bg-gradient-to-br from-indigo-950 via-slate-900 to-emerald-950 text-white relative overflow-hidden"
+                  >
+                    <div
+                      className="absolute -right-24 -top-24 w-96 h-96 rounded-full blur-3xl opacity-25 pointer-events-none"
+                      style={{ backgroundColor: tpl.accent_color }}
+                    />
+                    <div className="relative z-10 flex items-center justify-between gap-3">
+                      <span className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-4 py-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-300">
+                        <Sparkles className="h-4 w-4" />
+                        {currentIdleAd.promoShowcase.badge || currentIdleAd.promoShowcase.source_type}
+                      </span>
+                      {currentIdleAd.promoShowcase.period_text && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3.5 py-1 text-xs font-bold text-slate-200">
+                          <Calendar className="h-3.5 w-3.5 text-indigo-300" />
+                          {currentIdleAd.promoShowcase.period_text}
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative z-10 my-auto py-4 space-y-4">
+                      <h3 className="text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight">
+                        {currentIdleAd.promoShowcase.title}
+                      </h3>
+                      {currentIdleAd.promoShowcase.benefit_summary && (
+                        <div className="inline-flex items-center gap-2 rounded-2xl bg-amber-400/20 border border-amber-300/40 px-5 py-2.5 text-lg lg:text-xl font-extrabold text-amber-200">
+                          <Tag className="h-5 w-5" />
+                          {currentIdleAd.promoShowcase.benefit_summary}
+                        </div>
+                      )}
+                      {currentIdleAd.promoShowcase.summary && (
+                        <p className="text-base lg:text-lg text-slate-200/90 max-w-2xl leading-relaxed">
+                          {currentIdleAd.promoShowcase.summary}
+                        </p>
+                      )}
+                    </div>
+                    <div className="relative z-10 pb-10 flex items-center gap-2 text-xs font-bold text-emerald-300">
+                      <Gift className="h-4 w-4" />
+                      {currentIdleAd.promoShowcase.cta_label || 'Tanyakan Promo Ini ke Kasir'}
+                    </div>
+                  </div>
+                ) : currentIdleMedia.kind === 'video' ? (
                   <video
                     key={`${currentIdleAd.id}-${currentIdleAd.media_url}`}
                     src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
@@ -874,22 +958,28 @@ export function CustomerDisplayPage() {
                     }}
                     className="w-full h-full border-0 bg-black"
                   />
-                ) : (
-                  <>
-                    <img
-                      src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
-                      alt=""
-                      aria-hidden="true"
-                      className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110"
-                    />
-                    <img
-                      key={currentIdleAd.id}
-                      src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
-                      alt={currentIdleAd.slot_name}
-                      className="relative z-10 w-full h-full object-contain p-3 transition-all duration-700"
-                    />
-                  </>
-                )}
+                ) : (() => {
+                  const splitFit = parseMediaFitMode(currentIdleAd.media_url, 'contain');
+                  const splitSrc = resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap);
+                  return (
+                    <>
+                      {splitFit === 'contain' && (
+                        <img
+                          src={splitSrc}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 w-full h-full object-cover opacity-25 blur-2xl scale-110"
+                        />
+                      )}
+                      <img
+                        key={currentIdleAd.id}
+                        src={splitSrc}
+                        alt={currentIdleAd.slot_name}
+                        className={`relative z-10 w-full h-full ${mediaFitClassName(splitFit)} ${splitFit === 'contain' ? 'p-3' : ''} transition-all duration-700`}
+                      />
+                    </>
+                  );
+                })()}
 
                 {idleAds.length > 1 && (
                   <>
@@ -913,13 +1003,22 @@ export function CustomerDisplayPage() {
                 )}
 
                 <div className="absolute bottom-4 inset-x-4 z-20 flex items-center justify-between gap-3 pointer-events-none">
-                  <div className="inline-flex items-center gap-2 rounded-2xl bg-slate-950/80 backdrop-blur-md border border-white/15 px-4 py-2 shadow-lg max-w-[70%]">
+                  <div className="inline-flex items-center gap-2 rounded-2xl bg-slate-950/80 backdrop-blur-md border border-white/15 px-4 py-2 shadow-lg max-w-[75%]">
                     {currentIdleIsStream ? (
                       <PlayCircle className="h-4 w-4 text-rose-400 shrink-0" />
                     ) : (
                       <Sparkles className="h-4 w-4 shrink-0" style={{ color: tpl.accent_color }} />
                     )}
-                    <span className="text-sm font-bold text-white truncate">{currentIdleAd.slot_name}</span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{currentIdleAd.slot_name}</div>
+                      {currentIdleAd.promoShowcase && (
+                        <div className="text-[11px] text-emerald-300 font-semibold truncate">
+                          {[currentIdleAd.promoShowcase.benefit_summary, currentIdleAd.promoShowcase.period_text]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
+                    </div>
                     {currentIdleIsStream && (
                       <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-200 shrink-0">
                         {currentIdleMedia.label}
@@ -1054,15 +1153,18 @@ export function CustomerDisplayPage() {
               </div>
 
               <div className="lg:col-span-5 space-y-4">
-                {currentIdleAd && currentIdleMedia.kind === 'image' && (
-                  <div className="rounded-2xl overflow-hidden border border-white/15 bg-slate-950/70 h-44 flex items-center justify-center shadow-lg">
-                    <img
-                      src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
-                      alt={currentIdleAd.slot_name}
-                      className="w-full h-full object-contain p-2"
-                    />
-                  </div>
-                )}
+                {currentIdleAd && currentIdleMedia.kind === 'image' && (() => {
+                  const spotFit = parseMediaFitMode(currentIdleAd.media_url, 'contain');
+                  return (
+                    <div className="rounded-2xl overflow-hidden border border-white/15 bg-slate-950/70 h-44 flex items-center justify-center shadow-lg">
+                      <img
+                        src={resolveCachedCFDUrl(currentIdleAd.media_url, cachedMediaMap)}
+                        alt={currentIdleAd.slot_name}
+                        className={`w-full h-full ${mediaFitClassName(spotFit)} ${spotFit === 'contain' ? 'p-2' : ''}`}
+                      />
+                    </div>
+                  );
+                })()}
 
                 {tpl.show_clock && (
                   <div className="rounded-3xl bg-slate-950/75 border border-white/15 p-6 text-center space-y-1">
@@ -1224,7 +1326,27 @@ export function CustomerDisplayPage() {
               {currentSideAd && (
                 <div className="flex-1 min-h-[150px] rounded-3xl border border-white/10 bg-slate-900/90 overflow-hidden shadow-xl flex flex-col">
                   <div className="flex-1 relative bg-slate-950 flex items-center justify-center overflow-hidden">
-                    {currentSideMedia.kind === 'video' ? (
+                    {currentSideAd.promoShowcase && !currentSideAd.media_url ? (
+                      <div className="w-full h-full p-4 flex flex-col justify-center gap-2 bg-gradient-to-br from-indigo-950 via-slate-900 to-emerald-950 text-left">
+                        <span className="inline-flex self-start items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-emerald-300">
+                          <Sparkles className="h-3 w-3" />
+                          {currentSideAd.promoShowcase.badge || currentSideAd.promoShowcase.source_type}
+                        </span>
+                        <div className="text-sm font-extrabold text-white leading-snug line-clamp-2">
+                          {currentSideAd.promoShowcase.title}
+                        </div>
+                        {currentSideAd.promoShowcase.benefit_summary && (
+                          <div className="text-xs font-bold text-amber-300">
+                            {currentSideAd.promoShowcase.benefit_summary}
+                          </div>
+                        )}
+                        {currentSideAd.promoShowcase.period_text && (
+                          <div className="text-[10px] text-slate-300/80">
+                            {currentSideAd.promoShowcase.period_text}
+                          </div>
+                        )}
+                      </div>
+                    ) : currentSideMedia.kind === 'video' ? (
                       <video
                         key={currentSideAd.id}
                         src={resolveCachedCFDUrl(currentSideAd.media_url, cachedMediaMap)}
@@ -1246,13 +1368,16 @@ export function CustomerDisplayPage() {
                         referrerPolicy="strict-origin-when-cross-origin"
                         className="w-full h-full border-0 bg-black pointer-events-none"
                       />
-                    ) : (
-                      <img
-                        src={resolveCachedCFDUrl(currentSideAd.media_url, cachedMediaMap)}
-                        alt={currentSideAd.slot_name}
-                        className="w-full h-full object-contain p-2"
-                      />
-                    )}
+                    ) : (() => {
+                      const sideFit = parseMediaFitMode(currentSideAd.media_url, 'contain');
+                      return (
+                        <img
+                          src={resolveCachedCFDUrl(currentSideAd.media_url, cachedMediaMap)}
+                          alt={currentSideAd.slot_name}
+                          className={`w-full h-full ${mediaFitClassName(sideFit)} ${sideFit === 'contain' ? 'p-2' : ''}`}
+                        />
+                      );
+                    })()}
                   </div>
                   <div className="px-4 py-2 bg-indigo-950/60 border-t border-white/10 text-xs font-bold text-indigo-200 truncate text-center">
                     {currentSideAd.slot_name}

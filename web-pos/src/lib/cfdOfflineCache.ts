@@ -1,5 +1,6 @@
 import type { CFDSignagePayload } from './backofficeApi';
 import { parseCFDMedia } from './cfdMedia';
+import { stripMediaFitHash } from './mediaFit';
 import { resolveProductImageUrl } from '../components/common/ProductImage';
 
 const SIGNAGE_STORAGE_KEY = 'syspro_cfd_signage_snapshot_v1';
@@ -29,10 +30,11 @@ export function saveSignageSnapshot(payload: CFDSignagePayload): void {
 
 function isCacheableLocalMedia(rawUrl?: string | null): boolean {
   if (!rawUrl) return false;
-  const parsed = parseCFDMedia(rawUrl);
+  const cleanUrl = stripMediaFitHash(rawUrl);
+  const parsed = parseCFDMedia(cleanUrl);
   if (parsed.kind !== 'image' && parsed.kind !== 'video') return false;
   // Cache same-origin /uploads/* assets and local static media reliably without CORS failure
-  const resolved = resolveProductImageUrl(rawUrl);
+  const resolved = resolveProductImageUrl(cleanUrl);
   return resolved.startsWith('/') || (typeof window !== 'undefined' && resolved.startsWith(window.location.origin));
 }
 
@@ -53,6 +55,9 @@ export async function syncOfflineMediaCache(
   for (const ad of payload.ads ?? []) {
     if (ad.media_url) rawUrls.add(ad.media_url);
   }
+  for (const ps of payload.promo_showcases ?? []) {
+    if (ps.banner_url) rawUrls.add(ps.banner_url);
+  }
   for (const up of payload.upsell_products ?? []) {
     if (up.image_url) rawUrls.add(up.image_url);
   }
@@ -60,7 +65,7 @@ export async function syncOfflineMediaCache(
   const cacheablePairs: Array<{ raw: string; resolved: string }> = [];
   for (const raw of rawUrls) {
     if (isCacheableLocalMedia(raw)) {
-      cacheablePairs.push({ raw, resolved: resolveProductImageUrl(raw) });
+      cacheablePairs.push({ raw, resolved: resolveProductImageUrl(stripMediaFitHash(raw)) });
     }
   }
 
@@ -112,5 +117,7 @@ export async function syncOfflineMediaCache(
 export function resolveCachedCFDUrl(rawUrl: string | undefined | null, blobMap: Record<string, string>): string {
   if (!rawUrl) return '';
   if (blobMap[rawUrl]) return blobMap[rawUrl];
-  return resolveProductImageUrl(rawUrl);
+  const clean = stripMediaFitHash(rawUrl);
+  if (blobMap[clean]) return blobMap[clean];
+  return resolveProductImageUrl(clean);
 }

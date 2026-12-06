@@ -98,9 +98,9 @@ func (h *BackofficeHandler) UploadLPCMSMedia(c *gin.Context) {
 	}
 	ext := strings.ToLower(filepath.Ext(file.Filename))
 	switch ext {
-	case ".png", ".jpg", ".jpeg", ".webp", ".gif":
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".ico":
 	default:
-		respondError(c, http.StatusBadRequest, "INVALID_FILE_TYPE", "Hanya mendukung gambar PNG, JPG, JPEG, WEBP, atau GIF")
+		respondError(c, http.StatusBadRequest, "INVALID_FILE_TYPE", "Hanya mendukung gambar PNG, JPG, JPEG, WEBP, GIF, SVG, atau ICO")
 		return
 	}
 

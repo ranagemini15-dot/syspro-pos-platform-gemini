@@ -236,6 +236,7 @@ type PublicWisataQuranBookingInput struct {
 	ReferralSources    []string `json:"referral_sources"`
 	DataConfirmed      bool     `json:"data_confirmed"`
 	Notes              string   `json:"notes"`
+	PublicBaseURL      string   `json:"public_base_url,omitempty"`
 }
 
 type PublicBookingStatusResult struct {
@@ -274,6 +275,11 @@ type PublicBookingStatusResult struct {
 	RescheduleRequestedSlot string     `json:"reschedule_requested_slot,omitempty"`
 	RescheduleRequestStatus string     `json:"reschedule_request_status,omitempty"`
 	CheckedInAt             *time.Time `json:"checked_in_at,omitempty"`
+	HoldExpiresAt           *time.Time `json:"hold_expires_at,omitempty"`
+	StatusURL               string     `json:"status_url,omitempty"`
+	WhatsAppStatus          string     `json:"wa_status,omitempty"`
+	WhatsAppDetail          string     `json:"wa_detail,omitempty"`
+	WhatsAppURL             string     `json:"wa_url,omitempty"`
 }
 
 type EventApprovalDecisionInput struct {

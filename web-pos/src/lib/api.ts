@@ -60,6 +60,14 @@ export class APIError extends Error {
   }
 }
 
+function redirectToPortalLogin() {
+  if (typeof window === 'undefined') return;
+  const target = window.location.pathname.startsWith('/supplier') ? '/supplier/login' : '/login';
+  if (window.location.pathname !== target) {
+    window.location.href = target;
+  }
+}
+
 async function rawFetch<T>(
   path: string,
   options: RequestInit & { skipAuth?: boolean; isRetry?: boolean } = {},
@@ -80,9 +88,7 @@ async function rawFetch<T>(
   if (!skipAuth && auth.accessToken) {
     if (auth.accessToken.length > 6144) {
       auth.logout();
-      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-        window.location.href = '/login';
-      }
+      redirectToPortalLogin();
       throw new APIError(431, 'TOKEN_TOO_LARGE', 'Sesi lama terlalu besar. Silakan login ulang.');
     }
     mergedHeaders.set('Authorization', `Bearer ${auth.accessToken}`);
@@ -94,9 +100,7 @@ async function rawFetch<T>(
   });
   if (res.status === 431) {
     auth.logout();
-    if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-      window.location.href = '/login';
-    }
+    redirectToPortalLogin();
     throw new APIError(431, 'HEADER_TOO_LARGE', 'Header sesi terlalu besar (431). Silakan login ulang.');
   }
 
@@ -108,9 +112,7 @@ async function rawFetch<T>(
         err401.message ?? 'Sesi Anda telah dihentikan atau dipindahkan ke perangkat lain. Silakan login kembali.';
       setSessionRevokedNotice(revokedMsg);
       auth.logout({ skipRemote: true });
-      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-        window.location.href = '/login';
-      }
+      redirectToPortalLogin();
       throw new APIError(401, 'SESSION_REVOKED', revokedMsg);
     }
 
@@ -129,9 +131,7 @@ async function rawFetch<T>(
           setSessionRevokedNotice(refreshErr.message);
         }
         auth.logout({ skipRemote: true });
-        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-          window.location.href = '/login';
-        }
+        redirectToPortalLogin();
       }
     }
   }
@@ -576,6 +576,9 @@ export interface CommunicationSettingsConfig {
   wa_default_number: string;
   telegram_bot_token: string;
   telegram_chat_id: string;
+  support_whatsapp_enabled?: boolean;
+  support_whatsapp_supervisor_default?: string;
+  support_whatsapp_helpdesk_number?: string;
 }
 
 export interface POSSettingsConfig {

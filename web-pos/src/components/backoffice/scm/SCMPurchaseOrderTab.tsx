@@ -362,6 +362,29 @@ export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchas
                     <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_BADGE[po.status] ?? 'bg-slate-100'}`}>
                       {po.status}
                     </span>
+                    {po.status !== 'DRAFT' && (
+                      <div className="mt-1">
+                        <span
+                          className={`inline-flex rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                            po.supplier_ack_status === 'ACKNOWLEDGED'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                              : po.supplier_ack_status === 'PARTIAL_ACK'
+                                ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
+                                : po.supplier_ack_status === 'REJECTED'
+                                  ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                          }`}
+                        >
+                          {po.supplier_ack_status === 'ACKNOWLEDGED'
+                            ? `Supplier OK${po.supplier_eta_date ? ` · ETA ${po.supplier_eta_date}` : ''}`
+                            : po.supplier_ack_status === 'PARTIAL_ACK'
+                              ? 'Supplier Parsial'
+                              : po.supplier_ack_status === 'REJECTED'
+                                ? 'Ditolak Supplier'
+                                : 'Menunggu Konfirmasi Supplier'}
+                        </span>
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">

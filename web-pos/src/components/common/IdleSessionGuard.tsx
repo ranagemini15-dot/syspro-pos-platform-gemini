@@ -27,7 +27,11 @@ export function IdleSessionGuard() {
   const logout = useAuthStore((s) => s.logout);
 
   const isPublicOrLoginRoute =
-    pathname === '/login' || pathname.startsWith('/display') || pathname.startsWith('/rate');
+    pathname === '/login' ||
+    pathname.startsWith('/supplier') ||
+    pathname.startsWith('/wisata-quran') ||
+    pathname.startsWith('/display') ||
+    pathname.startsWith('/rate');
 
   const { data: posSettings } = useQuery({
     queryKey: ['pos-settings'],

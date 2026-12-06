@@ -1,22 +1,25 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   CalendarCheck2,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Hourglass,
   MessageCircle,
   PlayCircle,
-  Search,
   Sparkles,
 } from 'lucide-react';
-import { APIError } from '../lib/api';
 import {
   publicWisataQuranApi,
+  resolvePublicMediaUrl,
   type LPCMSConfig,
   type PublicBookingStatusResult,
   type PublicCalendarSlotStatus,
 } from '../lib/backoffice/eventCalendarApi';
+import { mediaFitClassName, parseMediaFitMode } from '../lib/mediaFit';
 import { formatCurrency } from '../lib/format';
 import {
   PublicWisataQuranCalendar,
@@ -24,7 +27,6 @@ import {
 } from '../components/events/PublicWisataQuranCalendar';
 import { WisataQuranReservationModal } from '../components/events/WisataQuranReservationModal';
 import {
-  PublicBookingActionsCard,
   PublicFAQLocationSection,
   PublicGalleryTestimonialsSection,
   PublicItinerarySection,
@@ -106,12 +108,7 @@ export function WisataQuranLandingPage() {
     slot?: PublicCalendarSlotStatus;
   } | null>(null);
   const [bookingReceipt, setBookingReceipt] = useState<PublicBookingStatusResult | null>(null);
-
-  // Check status state
-  const [lookupCode, setLookupCode] = useState('');
-  const [lookupLoading, setLookupLoading] = useState(false);
-  const [lookupError, setLookupError] = useState<string | null>(null);
-  const [lookupResult, setLookupResult] = useState<PublicBookingStatusResult | null>(null);
+  const [copiedReceiptLink, setCopiedReceiptLink] = useState(false);
 
   const brandingQ = useQuery({
     queryKey: ['public-branding-wq'],
@@ -150,24 +147,59 @@ export function WisataQuranLandingPage() {
     }
   }, [calQ.data, selectedDate]);
 
-  const handleLookupStatus = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!lookupCode.trim()) return;
-    setLookupLoading(true);
-    setLookupError(null);
-    setLookupResult(null);
-    try {
-      const res = await publicWisataQuranApi.getBookingStatus(lookupCode.trim());
-      setLookupResult(res);
-    } catch (err) {
-      setLookupError(err instanceof APIError ? err.message : 'Kode booking tidak ditemukan.');
-    } finally {
-      setLookupLoading(false);
-    }
-  };
-
   const brandTitle = brandingQ.data?.app_title || brandingQ.data?.tenant_name || 'Syaamil Quran';
   const brandLogo = brandingQ.data?.logo_url || '/syaamil-group-logo.svg';
+
+  // Dynamically apply CMS Favicon & browser tab title on /wisata-quran (restored on unmount)
+  useEffect(() => {
+    const prevTitle = document.title;
+    const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    const appleLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    const prevIconHref = iconLink?.getAttribute('href') ?? '/pwa-icon.svg';
+    const prevIconType = iconLink?.getAttribute('type') ?? 'image/svg+xml';
+    const prevAppleHref = appleLink?.getAttribute('href') ?? '/pwa-icon.svg';
+
+    document.title = `Wisata Qur'an • ${brandTitle}`;
+
+    const customFavicon = cms.favicon_url ? resolvePublicMediaUrl(cms.favicon_url) : '';
+    if (customFavicon) {
+      const lowerPath = customFavicon.split('?')[0].split('#')[0].toLowerCase();
+      const mimeType = lowerPath.endsWith('.svg')
+        ? 'image/svg+xml'
+        : lowerPath.endsWith('.ico')
+          ? 'image/x-icon'
+          : lowerPath.endsWith('.webp')
+            ? 'image/webp'
+            : lowerPath.endsWith('.jpg') || lowerPath.endsWith('.jpeg')
+              ? 'image/jpeg'
+              : 'image/png';
+
+      if (iconLink) {
+        iconLink.setAttribute('href', customFavicon);
+        iconLink.setAttribute('type', mimeType);
+      } else {
+        const el = document.createElement('link');
+        el.rel = 'icon';
+        el.type = mimeType;
+        el.href = customFavicon;
+        document.head.appendChild(el);
+      }
+      if (appleLink) {
+        appleLink.setAttribute('href', customFavicon);
+      }
+    }
+
+    return () => {
+      document.title = prevTitle;
+      if (iconLink) {
+        iconLink.setAttribute('href', prevIconHref);
+        iconLink.setAttribute('type', prevIconType);
+      }
+      if (appleLink) {
+        appleLink.setAttribute('href', prevAppleHref);
+      }
+    };
+  }, [cms.favicon_url, brandTitle]);
   const waDigits = (cms.cs_whatsapp || '').replace(/\D/g, '').replace(/^0/, '62');
   const floatingWaHref = waDigits
     ? `https://wa.me/${waDigits}?text=${encodeURIComponent("Assalamu'alaikum, saya ingin berkonsultasi mengenai kunjungan Wisata Qur'an.")}`
@@ -208,9 +240,6 @@ export function WisataQuranLandingPage() {
             <a href="#kalender-wisata" className="hover:text-emerald-700">
               Kalender
             </a>
-            <a href="#cek-status" className="hover:text-emerald-700">
-              Cek Status &amp; Reschedule
-            </a>
           </nav>
 
           <a
@@ -226,9 +255,9 @@ export function WisataQuranLandingPage() {
       <section className={`relative overflow-hidden bg-gradient-to-br ${heroGradient} text-white`}>
         {cms.hero_image_url && (
           <img
-            src={cms.hero_image_url}
+            src={resolvePublicMediaUrl(cms.hero_image_url)}
             alt="Hero Banner Wisata Quran"
-            className="absolute inset-0 h-full w-full object-cover opacity-20 mix-blend-luminosity"
+            className={`absolute inset-0 h-full w-full ${mediaFitClassName(parseMediaFitMode(cms.hero_image_url, 'cover'))} opacity-20 mix-blend-luminosity`}
           />
         )}
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -250,12 +279,6 @@ export function WisataQuranLandingPage() {
                 className="inline-flex items-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-5 py-3 text-sm font-extrabold shadow-lg transition"
               >
                 <CalendarCheck2 className="h-4 w-4" /> {cms.hero_cta_label || 'Pilih Tanggal & Reservasi'}
-              </a>
-              <a
-                href="#cek-status"
-                className="inline-flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white px-5 py-3 text-sm font-bold transition"
-              >
-                <Search className="h-4 w-4" /> Cek Status / Reschedule
               </a>
               {cms.hero_video_url && (
                 <a
@@ -285,69 +308,137 @@ export function WisataQuranLandingPage() {
       </section>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-12">
-        {/* Booking Receipt Banner after submission */}
-        {bookingReceipt && (
-          <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-5 shadow-md space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <Hourglass className="h-6 w-6 text-amber-600 shrink-0" />
-                <div>
-                  <h2 className="font-extrabold text-base text-amber-950">
-                    Reservasi Kunjungan Diterima — Status: Sedang Dikonfirmasi
-                  </h2>
-                  <p className="text-xs text-amber-800">
-                    Data kunjungan Anda telah masuk ke halaman PIC &amp; SPV Event. Setelah dikonfirmasi dan disetujui,
-                    slot tanggal &amp; sesi akan dikunci dan konfirmasi resmi akan dikirim ke WhatsApp Anda.
-                  </p>
+        {/* Booking Receipt Banner after submission (private to current browser session) */}
+        {bookingReceipt && (() => {
+          const privateStatusPath = `/wisata-quran/reserv-${encodeURIComponent(bookingReceipt.booking_code)}`;
+          const privateStatusFullUrl =
+            bookingReceipt.status_url ||
+            (typeof window !== 'undefined' ? `${window.location.origin}${privateStatusPath}` : privateStatusPath);
+          return (
+            <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50/90 p-5 shadow-md space-y-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <Hourglass className="h-6 w-6 text-emerald-700 shrink-0 mt-0.5" />
+                  <div>
+                    <h2 className="font-extrabold text-base text-emerald-950">
+                      Terima Kasih! Reservasi Anda Sedang Dikonfirmasi
+                    </h2>
+                    <p className="text-xs text-emerald-900/90 mt-0.5 leading-relaxed">
+                      Slot kunjungan Anda telah <strong>diamankan sementara (maks. 48 jam)</strong> agar tidak terjadi
+                      double booking.{' '}
+                      {bookingReceipt.wa_status === 'SENT_GATEWAY'
+                        ? 'Tautan pribadi pemantau status juga telah dikirim otomatis ke WhatsApp Anda.'
+                        : 'Silakan simpan tautan pribadi di bawah ini untuk memantau status konfirmasi reservasi Anda.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-sm font-black px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-950">
+                    {bookingReceipt.booking_code}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => downloadBookingICS(bookingReceipt, cms.location_address)}
+                    className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-xs font-bold"
+                  >
+                    Simpan (.ics)
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-sm font-black px-3 py-1.5 rounded-xl bg-amber-200 text-amber-950">
-                  {bookingReceipt.booking_code}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => downloadBookingICS(bookingReceipt, cms.location_address)}
-                  className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-xs font-bold"
-                >
-                  Simpan (.ics)
-                </button>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-white/85 rounded-xl p-3.5 border border-amber-200">
-              <div>
-                <span className="text-slate-500 block">Lembaga &amp; Asal Daerah</span>
-                <strong className="text-slate-900">
-                  {bookingReceipt.visitor_org_name}
-                  {bookingReceipt.visitor_origin_city ? ` (${bookingReceipt.visitor_origin_city})` : ''}
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500 block">Tanggal &amp; Sesi</span>
-                <strong className="text-slate-900">
-                  {formatIndonesianDate(bookingReceipt.visit_date)} • {bookingReceipt.slot_code}
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500 block">Peserta &amp; Kendaraan</span>
-                <strong className="text-slate-900">
-                  {bookingReceipt.visitor_count} org • {bookingReceipt.vehicle_type} ({bookingReceipt.vehicle_count} unit)
-                </strong>
-              </div>
-              <div>
-                <span className="text-slate-500 block">Paket Terpilih</span>
-                <strong className="text-emerald-800">
-                  {bookingReceipt.package_name || 'Tanpa paket'}
-                  {bookingReceipt.estimated_package_total > 0 && (
-                    <span className="block text-[11px] font-bold">
-                      Est. {formatCurrency(bookingReceipt.estimated_package_total)}
-                    </span>
+
+              {/* Private Status Link Box */}
+              <div className="rounded-xl bg-white border border-emerald-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    Tautan Pribadi Status Konfirmasi Anda
+                  </div>
+                  <div className="font-mono text-xs font-bold text-slate-800 truncate mt-0.5">
+                    {privateStatusFullUrl}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(privateStatusFullUrl);
+                        setCopiedReceiptLink(true);
+                        window.setTimeout(() => setCopiedReceiptLink(false), 2500);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 hover:bg-slate-50 px-2.5 py-1.5 font-bold text-slate-700"
+                  >
+                    {copiedReceiptLink ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {copiedReceiptLink ? 'Tersalin' : 'Salin Link'}
+                  </button>
+                  <Link
+                    to={privateStatusPath}
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 font-bold"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> Buka Status Saya
+                  </Link>
+                  {bookingReceipt.wa_url && bookingReceipt.wa_status !== 'SENT_GATEWAY' && (
+                    <a
+                      href={bookingReceipt.wa_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 font-bold"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" /> Simpan ke WA
+                    </a>
                   )}
-                </strong>
+                </div>
+              </div>
+
+              {bookingReceipt.wa_status === 'SENT_GATEWAY' && (
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Pesan WhatsApp otomatis berisi tautan status telah dikirim ke nomor Anda.
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-white/85 rounded-xl p-3.5 border border-emerald-200">
+                <div>
+                  <span className="text-slate-500 block">Lembaga &amp; Asal Daerah</span>
+                  <strong className="text-slate-900">
+                    {bookingReceipt.visitor_org_name}
+                    {bookingReceipt.visitor_origin_city ? ` (${bookingReceipt.visitor_origin_city})` : ''}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Tanggal &amp; Sesi</span>
+                  <strong className="text-slate-900">
+                    {formatIndonesianDate(bookingReceipt.visit_date)} • {bookingReceipt.slot_code}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Peserta &amp; Kendaraan</span>
+                  <strong className="text-slate-900">
+                    {bookingReceipt.visitor_count} org • {bookingReceipt.vehicle_type} ({bookingReceipt.vehicle_count}{' '}
+                    unit)
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Paket Terpilih</span>
+                  <strong className="text-emerald-800">
+                    {bookingReceipt.package_name || 'Tanpa paket'}
+                    {bookingReceipt.estimated_package_total > 0 && (
+                      <span className="block text-[11px] font-bold">
+                        Est. {formatCurrency(bookingReceipt.estimated_package_total)}
+                      </span>
+                    )}
+                  </strong>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Live Published Promotions Showcase (t_promotion: BOGO, Diskon, Voucher) */}
         <PublicPromoShowcase cms={cms} promos={publicPromos} />
@@ -396,108 +487,6 @@ export function WisataQuranLandingPage() {
         {/* Mushaf Packages Showcase */}
         <PublicPackagesShowcase show={cms.show_packages_section} packages={calQ.data?.packages ?? []} />
 
-        {/* Self-Service Check Booking Status & Reschedule Section */}
-        <section id="cek-status" className="rounded-2xl border border-slate-200 bg-white shadow-sm p-6 space-y-4">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">
-              Cek Status Konfirmasi, Unduh Kalender &amp; Ajukan Reschedule
-            </h2>
-            <p className="text-xs text-slate-500">
-              Masukkan kode booking (contoh: <span className="font-mono font-bold">WQ-20261215-A1B2</span>) untuk melihat
-              status terkini, menyimpan ke Google Calendar, atau mengajukan perubahan jadwal (reschedule) mandiri.
-            </p>
-          </div>
-
-          <form onSubmit={handleLookupStatus} className="flex flex-wrap gap-2">
-            <input
-              value={lookupCode}
-              onChange={(e) => setLookupCode(e.target.value.toUpperCase())}
-              placeholder="Masukkan Kode Booking (mis. WQ-20261215-XXXX)"
-              className="flex-1 min-w-[240px] rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-mono font-bold focus:border-emerald-500 outline-none"
-            />
-            <button
-              type="submit"
-              disabled={lookupLoading || !lookupCode.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white px-5 py-2.5 text-sm font-bold"
-            >
-              <Search className="h-4 w-4" />
-              {lookupLoading ? 'Mencari...' : 'Cek Status'}
-            </button>
-          </form>
-
-          {lookupError && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-xs font-bold text-rose-700">
-              {lookupError}
-            </div>
-          )}
-
-          {lookupResult && (
-            <div
-              className={`rounded-xl border p-4 text-xs space-y-2.5 ${
-                lookupResult.approval_status === 'APPROVED'
-                  ? 'bg-emerald-50 border-emerald-300'
-                  : lookupResult.approval_status === 'PENDING_CONFIRMATION'
-                    ? 'bg-amber-50 border-amber-300'
-                    : 'bg-rose-50 border-rose-300'
-              }`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-extrabold text-sm flex items-center gap-1.5">
-                  {lookupResult.approval_status === 'APPROVED' ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  ) : (
-                    <Hourglass className="h-4 w-4 text-amber-600" />
-                  )}
-                  <span>{lookupResult.status_label}</span>
-                </div>
-                <span className="font-mono font-bold px-2.5 py-0.5 rounded bg-white border border-slate-200">
-                  {lookupResult.booking_code}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                <div>
-                  <span className="text-slate-500 block">Lembaga &amp; Asal</span>
-                  <strong>
-                    {lookupResult.visitor_org_name}
-                    {lookupResult.visitor_origin_city ? ` (${lookupResult.visitor_origin_city})` : ''}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Tanggal &amp; Sesi</span>
-                  <strong>
-                    {formatIndonesianDate(lookupResult.visit_date)} • {lookupResult.slot_label}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">Peserta &amp; Paket</span>
-                  <strong>
-                    {lookupResult.visitor_count} org • {lookupResult.package_name || 'Tanpa paket'}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 block">PIC Pendamping</span>
-                  <strong>{lookupResult.pic_name || 'Menunggu penugasan PIC'}</strong>
-                </div>
-              </div>
-              {lookupResult.approval_notes && (
-                <div className="text-[11px] text-slate-700 pt-1 border-t border-slate-200/70">
-                  <strong>Catatan SPV Event:</strong> {lookupResult.approval_notes}
-                </div>
-              )}
-
-              <PublicBookingActionsCard
-                booking={lookupResult}
-                slots={calQ.data?.slots ?? []}
-                cms={cms}
-                onUpdated={(next) => {
-                  setLookupResult(next);
-                  void calQ.refetch();
-                }}
-              />
-            </div>
-          )}
-        </section>
-
         {/* CMS Itinerary, Gallery & Testimonials, FAQ & Location */}
         <PublicItinerarySection cms={cms} />
         <PublicGalleryTestimonialsSection cms={cms} />
@@ -539,7 +528,7 @@ export function WisataQuranLandingPage() {
           onSuccess={(receipt) => {
             setModalSlot(null);
             setBookingReceipt(receipt);
-            setLookupCode(receipt.booking_code);
+            setCopiedReceiptLink(false);
             void calQ.refetch();
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}

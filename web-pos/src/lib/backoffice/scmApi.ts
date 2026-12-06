@@ -36,6 +36,11 @@ export interface PurchaseOrder {
   tax_amount: number;
   grand_total: number;
   status: string;
+  supplier_ack_status?: 'PENDING' | 'ACKNOWLEDGED' | 'PARTIAL_ACK' | 'REJECTED' | string;
+  supplier_ack_at?: string | null;
+  supplier_ack_by?: string | null;
+  supplier_eta_date?: string | null;
+  supplier_ack_note?: string | null;
   notes?: string | null;
   approved_by?: string | null;
   created_by?: string | null;
@@ -123,20 +128,76 @@ export interface InventoryRequest {
   items?: InventoryRequestItem[];
 }
 
+export interface ASNShipmentItem {
+  asn_item_id: number;
+  asn_id: number;
+  po_item_id?: number | null;
+  kode_produk: string;
+  nama_produk: string;
+  kode_barcode?: string;
+  uom: string;
+  qty_shipped: number;
+  qty_received: number;
+  unit_cost: number;
+  batch_no?: string;
+  expiry_date?: string;
+  notes?: string;
+}
+
+export interface ASNShipment {
+  asn_id: number;
+  tenant_id: number;
+  entity_id: number;
+  entity_name?: string;
+  warehouse_id: number;
+  warehouse_code?: string;
+  warehouse_name?: string;
+  po_id?: number | null;
+  po_no?: string;
+  kode_suplier: string;
+  supplier_name?: string;
+  asn_no: string;
+  qr_token: string;
+  supplier_sj_no?: string;
+  ship_date: string;
+  eta_date?: string;
+  carrier_name?: string;
+  tracking_no?: string;
+  driver_name?: string;
+  driver_phone?: string;
+  total_qty: number;
+  total_received: number;
+  total_colli: number;
+  item_count: number;
+  status: 'SHIPPED' | 'PARTIAL_RECEIVED' | 'RECEIVED' | 'CANCELLED' | string;
+  notes?: string;
+  grn_id?: number | null;
+  grn_no?: string;
+  created_by?: string;
+  created_at: string;
+  items?: ASNShipmentItem[];
+}
+
 export interface GoodsReceiptItem {
   grn_item_id: number;
   grn_id: number;
   po_item_id?: number | null;
+  asn_item_id?: number | null;
   request_item_id?: number | null;
   location_id?: number | null;
   location_code?: string | null;
   kode_produk: string;
   nama_produk?: string;
+  qty_expected?: number;
   qty_received: number;
+  qty_damaged?: number;
   unit_cost: number;
   landed_unit_cost: number;
   batch_no?: string | null;
   expiry_date?: string | null;
+  discrepancy_reason?: string | null;
+  discrepancy_note?: string | null;
+  discrepancy_photo_url?: string | null;
   notes?: string | null;
 }
 
@@ -151,6 +212,10 @@ export interface GoodsReceipt {
   receipt_source: GRNReceiptSource | string;
   po_id?: number | null;
   po_no?: string | null;
+  asn_id?: number | null;
+  asn_no?: string | null;
+  has_discrepancy?: boolean;
+  discrepancy_summary?: string | null;
   request_id?: number | null;
   request_no?: string | null;
   source_entity_id?: number | null;
@@ -363,6 +428,7 @@ export const scmApi = {
   createGoodsReceipt(payload: {
     receipt_source?: GRNReceiptSource | string;
     po_id?: number | null;
+    asn_id?: number | null;
     request_id?: number | null;
     source_entity_id?: number | null;
     event_id?: number | null;
@@ -372,9 +438,11 @@ export const scmApi = {
     supplier_doc_no?: string;
     landed_cost_add?: number;
     update_hpp?: boolean;
+    discrepancy_summary?: string;
     notes?: string;
     items: Array<{
       po_item_id?: number | null;
+      asn_item_id?: number | null;
       request_item_id?: number | null;
       location_id?: number | null;
       kode_produk: string;
@@ -383,16 +451,43 @@ export const scmApi = {
       kode_isbn?: string;
       satuan?: string;
       harga_jual?: number;
+      qty_expected?: number;
       qty_received: number;
+      qty_damaged?: number;
       unit_cost: number;
       batch_no?: string;
       expiry_date?: string;
+      discrepancy_reason?: string;
+      discrepancy_note?: string;
+      discrepancy_photo_url?: string;
       notes?: string;
     }>;
   }) {
     return boFetch<GoodsReceipt>('/api/v1/backoffice/scm/goods-receipts', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+
+  listASNs(params?: { status?: string; kode_suplier?: string; q?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.kode_suplier) qs.set('kode_suplier', params.kode_suplier);
+    if (params?.q) qs.set('q', params.q);
+    const s = qs.toString() ? `?${qs.toString()}` : '';
+    return boFetch<{ items: ASNShipment[]; count: number }>(`/api/v1/backoffice/scm/asns${s}`);
+  },
+
+  lookupASNByCode(code: string) {
+    return boFetch<ASNShipment>(`/api/v1/backoffice/scm/asns/lookup?code=${encodeURIComponent(code)}`);
+  },
+
+  uploadGRNDiscrepancyPhoto(file: File) {
+    const fd = new FormData();
+    fd.append('photo', file);
+    return boFetch<{ photo_url: string }>('/api/v1/backoffice/scm/grn/discrepancy-photo', {
+      method: 'POST',
+      body: fd,
     });
   },
 

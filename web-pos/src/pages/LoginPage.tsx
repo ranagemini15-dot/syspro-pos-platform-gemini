@@ -10,6 +10,7 @@ import {
   Hash,
   KeyRound,
   Laptop,
+  MessageCircle,
   Monitor,
   ShieldAlert,
   ShieldCheck,
@@ -18,6 +19,12 @@ import {
 } from 'lucide-react';
 import { APIError, posApi, type ActiveDeviceSession } from '../lib/api';
 import { formatAppVersion, WEB_APP_VERSION } from '../lib/appVersion';
+import {
+  buildSessionTakeoverRequestMessage,
+  fetchPublicSupportContacts,
+  openWhatsAppChat,
+  type PublicSupportContacts,
+} from '../lib/whatsappSupport';
 import {
   consumeSessionRevokedNotice,
   detectBrowserOSLabel,
@@ -84,6 +91,36 @@ export function LoginPage() {
   const [supervisorUser, setSupervisorUser] = useState('');
   const [takeoverLoading, setTakeoverLoading] = useState(false);
   const [takeoverError, setTakeoverError] = useState<string | null>(null);
+  const [supportContacts, setSupportContacts] = useState<PublicSupportContacts | null>(null);
+
+  useEffect(() => {
+    if (!conflict) return;
+    let alive = true;
+    void fetchPublicSupportContacts().then((res) => {
+      if (alive) setSupportContacts(res);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [conflict]);
+
+  const conflictWaNumber = supportContacts?.enabled
+    ? supportContacts.supervisor_number || supportContacts.helpdesk_number
+    : '';
+
+  const handleRequestTakeoverViaWA = () => {
+    if (!conflict || !conflictWaNumber) return;
+    const msg = buildSessionTakeoverRequestMessage({
+      userName:
+        conflict.activeSession?.user_name ||
+        (conflict.pending.mode === 'standard' ? conflict.pending.userName : 'Kasir'),
+      activeTerminal: conflict.activeSession?.terminal_id,
+      activeComputer: conflict.activeSession?.computer_name,
+      newTerminal: terminalId,
+      newComputer: computerLabel,
+    });
+    openWhatsAppChat(conflictWaNumber, msg);
+  };
 
   const pinInputRef = useRef<HTMLInputElement>(null);
   const userInputRef = useRef<HTMLInputElement>(null);
@@ -691,23 +728,38 @@ export function LoginPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  disabled={takeoverLoading}
-                  onClick={() => setConflict(null)}
-                  className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={takeoverLoading || supervisorPin.length !== 6}
-                  className="rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 px-4 py-2 font-extrabold inline-flex items-center gap-1.5"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  {takeoverLoading ? 'Mengambil Alih...' : 'Otorisasi & Pindah Terminal'}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {conflictWaNumber ? (
+                  <button
+                    type="button"
+                    disabled={takeoverLoading}
+                    onClick={handleRequestTakeoverViaWA}
+                    className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 text-[11px] font-bold inline-flex items-center gap-1.5"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Hubungi Supervisor (WA)
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={takeoverLoading}
+                    onClick={() => setConflict(null)}
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={takeoverLoading || supervisorPin.length !== 6}
+                    className="rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 px-4 py-2 font-extrabold inline-flex items-center gap-1.5"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    {takeoverLoading ? 'Mengambil Alih...' : 'Otorisasi & Pindah Terminal'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

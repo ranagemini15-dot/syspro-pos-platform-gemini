@@ -666,10 +666,33 @@ func (r *BackofficeRepository) SaveHardwareSetting(ctx context.Context, in domai
 
 // --- 5. COMMUNICATION SETTINGS (t_email_config + t_app_config) ---
 
+func normalizeIndoWhatsAppNumber(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	digits := b.String()
+	if digits == "" {
+		return ""
+	}
+	if strings.HasPrefix(digits, "0") {
+		digits = "62" + digits[1:]
+	} else if strings.HasPrefix(digits, "8") {
+		digits = "62" + digits
+	}
+	if len(digits) < 9 || len(digits) > 16 {
+		return ""
+	}
+	return digits
+}
+
 func (r *BackofficeRepository) GetCommunicationSettings(ctx context.Context) (*domain.CommunicationSettings, error) {
 	out := &domain.CommunicationSettings{
-		SMTPPort: 587,
-		IsSSL:    true,
+		SMTPPort:         587,
+		IsSSL:            true,
+		SupportWAEnabled: true,
 	}
 	_ = r.pool.QueryRow(ctx, `
 		SELECT COALESCE(smtp_host, ''), COALESCE(smtp_port, 587), COALESCE(smtp_user, ''),
@@ -682,7 +705,11 @@ func (r *BackofficeRepository) GetCommunicationSettings(ctx context.Context) (*d
 	rows, err := r.pool.Query(ctx, `
 		SELECT config_key, COALESCE(config_value, '')
 		FROM public.t_app_config
-		WHERE config_key IN ('WA_API_URL', 'WA_API_TOKEN', 'WA_DEFAULT_NUMBER', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID')
+		WHERE config_key IN (
+			'WA_API_URL', 'WA_API_TOKEN', 'WA_DEFAULT_NUMBER',
+			'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID',
+			'support.whatsapp_enabled', 'support.whatsapp_supervisor_default', 'support.whatsapp_helpdesk_number'
+		)
 	`)
 	if err == nil {
 		defer rows.Close()
@@ -702,6 +729,12 @@ func (r *BackofficeRepository) GetCommunicationSettings(ctx context.Context) (*d
 				out.TelegramToken = v
 			case "TELEGRAM_CHAT_ID":
 				out.TelegramChatID = v
+			case "support.whatsapp_enabled":
+				out.SupportWAEnabled = !strings.EqualFold(strings.TrimSpace(v), "false") && strings.TrimSpace(v) != "0"
+			case "support.whatsapp_supervisor_default":
+				out.SupportWASupervisor = v
+			case "support.whatsapp_helpdesk_number":
+				out.SupportWAHelpdesk = v
 			}
 		}
 	}
@@ -712,6 +745,19 @@ func (r *BackofficeRepository) SaveCommunicationSettings(ctx context.Context, in
 	if in.SMTPPort <= 0 {
 		in.SMTPPort = 587
 	}
+	normSup := normalizeIndoWhatsAppNumber(in.SupportWASupervisor)
+	if normSup == "" {
+		normSup = strings.TrimSpace(in.SupportWASupervisor)
+	}
+	normHelp := normalizeIndoWhatsAppNumber(in.SupportWAHelpdesk)
+	if normHelp == "" {
+		normHelp = strings.TrimSpace(in.SupportWAHelpdesk)
+	}
+	enabledVal := "true"
+	if !in.SupportWAEnabled {
+		enabledVal = "false"
+	}
+
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM public.t_email_config`); err != nil {
 			return err
@@ -731,6 +777,9 @@ func (r *BackofficeRepository) SaveCommunicationSettings(ctx context.Context, in
 			{"WA_DEFAULT_NUMBER", strings.TrimSpace(in.WaDefaultNumber), "Nomor WhatsApp Pengirim / Default"},
 			{"TELEGRAM_BOT_TOKEN", strings.TrimSpace(in.TelegramToken), "Telegram Bot API Token"},
 			{"TELEGRAM_CHAT_ID", strings.TrimSpace(in.TelegramChatID), "Telegram Group / Admin Chat ID"},
+			{"support.whatsapp_enabled", enabledVal, "Aktifkan tombol bantuan & eskalasi WhatsApp kontekstual"},
+			{"support.whatsapp_supervisor_default", normSup, "Nomor WA Supervisor default (fallback bila outlet belum punya nomor PIC)"},
+			{"support.whatsapp_helpdesk_number", normHelp, "Nomor WA Helpdesk IT global SYSPro POS"},
 		}
 		for _, e := range entries {
 			if err := upsertAppConfigTx(ctx, tx, e.k, e.v, e.d, "COMMUNICATION"); err != nil {
@@ -743,7 +792,87 @@ func (r *BackofficeRepository) SaveCommunicationSettings(ctx context.Context, in
 		return nil, err
 	}
 	r.RecordAuditLog(ctx, actor, "UPDATE", "t_email_config", "communication", nil, map[string]any{
-		"smtp_host": in.SMTPHost, "smtp_port": in.SMTPPort, "smtp_user": in.SMTPUser, "wa_api_url": in.WaAPIURL, "telegram_chat_id": in.TelegramChatID,
-	}, "", "Update pengaturan komunikasi (Email SMTP, WhatsApp, Telegram)")
+		"smtp_host": in.SMTPHost, "smtp_port": in.SMTPPort, "smtp_user": in.SMTPUser,
+		"wa_api_url": in.WaAPIURL, "telegram_chat_id": in.TelegramChatID,
+		"support_whatsapp_enabled": in.SupportWAEnabled,
+		"support_whatsapp_supervisor_default": normSup,
+		"support_whatsapp_helpdesk_number":    normHelp,
+	}, "", "Update pengaturan komunikasi (Email SMTP, WhatsApp, Telegram, Support WA)")
 	return r.GetCommunicationSettings(ctx)
+}
+
+// GetPublicSupportContacts returns normalized WhatsApp contacts for Supervisor (outlet PIC -> default)
+// and IT Helpdesk without exposing any sensitive credentials or tokens.
+func (r *BackofficeRepository) GetPublicSupportContacts(ctx context.Context, outletID int64) (*domain.PublicSupportContacts, error) {
+	out := &domain.PublicSupportContacts{
+		Enabled:          true,
+		SupervisorSource: "NONE",
+	}
+
+	var defaultSup, helpdesk, waFallback string
+	rows, err := r.pool.Query(ctx, `
+		SELECT config_key, COALESCE(config_value, '')
+		FROM public.t_app_config
+		WHERE config_key IN (
+			'support.whatsapp_enabled',
+			'support.whatsapp_supervisor_default',
+			'support.whatsapp_helpdesk_number',
+			'WA_DEFAULT_NUMBER'
+		)
+	`)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var k, v string
+			if err := rows.Scan(&k, &v); err != nil {
+				continue
+			}
+			switch k {
+			case "support.whatsapp_enabled":
+				out.Enabled = !strings.EqualFold(strings.TrimSpace(v), "false") && strings.TrimSpace(v) != "0"
+			case "support.whatsapp_supervisor_default":
+				defaultSup = normalizeIndoWhatsAppNumber(v)
+			case "support.whatsapp_helpdesk_number":
+				helpdesk = normalizeIndoWhatsAppNumber(v)
+			case "WA_DEFAULT_NUMBER":
+				waFallback = normalizeIndoWhatsAppNumber(v)
+			}
+		}
+	}
+
+	if !out.Enabled {
+		return out, nil
+	}
+
+	if outletID > 0 {
+		var oName, oPhone string
+		if qErr := r.pool.QueryRow(ctx, `
+			SELECT COALESCE(outlet_name, ''), COALESCE(phone, '')
+			FROM public.t_org_outlet
+			WHERE outlet_id = $1
+			LIMIT 1
+		`, outletID).Scan(&oName, &oPhone); qErr == nil {
+			out.OutletName = strings.TrimSpace(oName)
+			if normOutlet := normalizeIndoWhatsAppNumber(oPhone); normOutlet != "" {
+				out.SupervisorNumber = normOutlet
+				out.SupervisorSource = "OUTLET"
+			}
+		}
+	}
+
+	if out.SupervisorNumber == "" && defaultSup != "" {
+		out.SupervisorNumber = defaultSup
+		out.SupervisorSource = "DEFAULT"
+	} else if out.SupervisorNumber == "" && waFallback != "" {
+		out.SupervisorNumber = waFallback
+		out.SupervisorSource = "FALLBACK"
+	}
+
+	if helpdesk != "" {
+		out.HelpdeskNumber = helpdesk
+	} else if waFallback != "" {
+		out.HelpdeskNumber = waFallback
+	}
+
+	return out, nil
 }

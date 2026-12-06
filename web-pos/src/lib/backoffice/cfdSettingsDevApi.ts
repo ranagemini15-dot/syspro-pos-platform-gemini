@@ -113,6 +113,18 @@ export interface CFDTemplateScheduleRow {
     is_active: boolean;
 }
 
+export interface CFDPromoShowcaseItem {
+    source_type: 'PROMO' | 'DISCOUNT' | 'EVENT' | string;
+    source_id: number;
+    title: string;
+    badge: string;
+    summary: string;
+    benefit_summary: string;
+    banner_url: string;
+    period_text: string;
+    cta_label: string;
+}
+
 export interface CFDSignagePayload {
     ads: CFDAdRow[];
     tickers: CFDTickerRow[];
@@ -122,6 +134,7 @@ export interface CFDSignagePayload {
     logo_url?: string;
     idle_interval_sec?: number;
     active_promos?: string[];
+    promo_showcases?: CFDPromoShowcaseItem[];
     show_thankyou_qr?: boolean;
     feedback_base_url?: string;
     upsell_products?: CFDUpsellItem[];

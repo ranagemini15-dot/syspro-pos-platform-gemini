@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,12 +65,52 @@ func normalizeWhatsAppDigits(raw string) string {
 	return d
 }
 
+const bookingCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+const publicReservationHoldDuration = 48 * time.Hour
+
 func randomBookingSuffix() string {
-	buf := make([]byte, 2)
+	buf := make([]byte, 6)
 	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("%04d", time.Now().UnixNano()%10000)
+		return fmt.Sprintf("%06d", time.Now().UnixNano()%1000000)
 	}
-	return strings.ToUpper(hex.EncodeToString(buf))
+	var b strings.Builder
+	b.Grow(6)
+	for _, v := range buf {
+		b.WriteByte(bookingCodeAlphabet[int(v)%len(bookingCodeAlphabet)])
+	}
+	return b.String()
+}
+
+func (r *BackofficeRepository) resolvePublicAppBaseURL(ctx context.Context, preferred string) string {
+	cleanPref := strings.TrimRight(strings.TrimSpace(preferred), "/")
+	if strings.HasPrefix(cleanPref, "https://") || strings.HasPrefix(cleanPref, "http://") {
+		return cleanPref
+	}
+	var cfgVal string
+	_ = r.pool.QueryRow(ctx, `
+		SELECT COALESCE(BTRIM(config_value), '')
+		FROM public.t_app_config
+		WHERE config_key IN ('app.public_base_url', 'cfd.feedback_url')
+		  AND COALESCE(BTRIM(config_value), '') <> ''
+		ORDER BY CASE WHEN config_key = 'app.public_base_url' THEN 0 ELSE 1 END
+		LIMIT 1
+	`).Scan(&cfgVal)
+	if cfgVal != "" {
+		if u, err := url.Parse(cfgVal); err == nil && u.Scheme != "" && u.Host != "" {
+			return u.Scheme + "://" + u.Host
+		}
+	}
+	return "https://syspropos.sygmacorp.com"
+}
+
+func buildPublicReservationStatusURL(baseURL, bookingCode string) string {
+	cleanBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if cleanBase == "" {
+		cleanBase = "https://syspropos.sygmacorp.com"
+	}
+	code := strings.TrimSpace(bookingCode)
+	code = strings.TrimPrefix(strings.TrimPrefix(code, "reserv-"), "RESERV-")
+	return fmt.Sprintf("%s/wisata-quran/reserv-%s", cleanBase, url.PathEscape(code))
 }
 
 func (r *BackofficeRepository) resolvePublicTenantID(ctx context.Context, requestedTenantID int64) int64 {
@@ -405,7 +444,7 @@ func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context,
 		  AND event_start_date BETWEEN $2::date AND $3::date
 		  AND (
 		      (approval_status = 'APPROVED' AND COALESCE(is_active, true) = true)
-		      OR approval_status = 'PENDING_CONFIRMATION'
+		      OR (approval_status = 'PENDING_CONFIRMATION' AND (hold_expires_at IS NULL OR hold_expires_at > NOW()))
 		  )
 	`, tid, monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02"))
 	if err != nil {
@@ -525,14 +564,13 @@ func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context,
 					if !matched {
 						continue
 					}
-					if m.status == domain.EventApprovalApproved {
+					if m.status == domain.EventApprovalApproved || m.status == domain.EventApprovalPending {
+						// Privasi & Anti Double-Booking:
+						// Baik jadwal APPROVED maupun PENDING_CONFIRMATION (selama masa soft-lock hold 48 jam)
+						// langsung tampil sebagai LOCKED di kalender publik tanpa membocorkan status menunggu konfirmasi.
 						st.Status = domain.PublicSlotLocked
-						st.LockedLabel = "Terkunci / Terjadwal"
-					} else if m.status == domain.EventApprovalPending {
-						st.PendingCount++
-						if st.Status != domain.PublicSlotLocked {
-							st.Status = domain.PublicSlotPending
-						}
+						st.LockedLabel = "Penuh / Tidak Tersedia"
+						st.PendingCount = 0
 					}
 				}
 			}
@@ -679,6 +717,7 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 	}
 
 	var out domain.PublicBookingStatusResult
+	var savedEventID int64
 	err = database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var slotLabel, startTime, endTime string
 		var minP, maxP int
@@ -777,7 +816,13 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 		}
 		estTotal := roundCurrency(float64(in.VisitorCount) * pkgPrice)
 
-		// Pastikan slot / jam belum dikunci oleh jadwal APPROVED
+		// Advisory lock per tenant+tanggal+slot agar 2 submit serentak tidak pernah lolos double booking
+		lockKey := fmt.Sprintf("wq:%d:%s:%s", tid, visitDate, slotCode)
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, lockKey); err != nil {
+			return fmt.Errorf("acquire reservation slot lock: %w", err)
+		}
+
+		// Pastikan slot / jam belum dikunci oleh jadwal APPROVED maupun soft-lock hold PENDING_CONFIRMATION yang masih aktif
 		var lockedExists bool
 		if isVIP {
 			if err := tx.QueryRow(ctx, `
@@ -788,8 +833,10 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 					  AND event_category = 'WISATA_QURAN'
 					  AND event_start_date = $2::date
 					  AND COALESCE(booking_tier, 'REGULAR') = 'VIP'
-					  AND approval_status = 'APPROVED'
-					  AND COALESCE(is_active, true) = true
+					  AND (
+					      (approval_status = 'APPROVED' AND COALESCE(is_active, true) = true)
+					      OR (approval_status = 'PENDING_CONFIRMATION' AND (hold_expires_at IS NULL OR hold_expires_at > NOW()))
+					  )
 					  AND event_start_time < $4::time
 					  AND event_end_time > $3::time
 				)
@@ -805,8 +852,10 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 					  AND event_category = 'WISATA_QURAN'
 					  AND event_start_date = $2::date
 					  AND UPPER(COALESCE(slot_code, '')) = $3
-					  AND approval_status = 'APPROVED'
-					  AND COALESCE(is_active, true) = true
+					  AND (
+					      (approval_status = 'APPROVED' AND COALESCE(is_active, true) = true)
+					      OR (approval_status = 'PENDING_CONFIRMATION' AND (hold_expires_at IS NULL OR hold_expires_at > NOW()))
+					  )
 				)
 			`, tid, visitDate, slotCode).Scan(&lockedExists); err != nil {
 				return err
@@ -815,7 +864,7 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 		if lockedExists {
 			return &domain.ShiftCloseGuardError{
 				Code:    "EVENT_SLOT_ALREADY_LOCKED",
-				Message: fmt.Sprintf("Maaf, jadwal Wisata Quran tanggal %s (%s) sudah dikunci oleh rombongan lain. Silakan pilih sesi/jam atau tanggal lain.", visitDate, slotLabel),
+				Message: fmt.Sprintf("Maaf, jadwal Wisata Quran tanggal %s (%s) sudah terisi / tidak tersedia. Silakan pilih sesi/jam atau tanggal lain.", visitDate, slotLabel),
 			}
 		}
 
@@ -828,8 +877,9 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 		}
 		bookingCode := fmt.Sprintf("%s-%s-%s", codePrefix, dateCompact, randomBookingSuffix())
 		kodeEvent := bookingCode
+		holdUntil := time.Now().Add(publicReservationHoldDuration)
 
-		if _, err := tx.Exec(ctx, `
+		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.t_event (
 				tenant_id, kode_event, booking_code, nama_event, event_category, booking_tier,
 				event_desc, event_start_date, event_end_date,
@@ -840,7 +890,7 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 				referral_sources, data_confirmed,
 				approval_status, is_public_published, source_channel,
 				is_active, is_current_event, event_status,
-				event_sls_comm_prctg, created_by, created_at
+				event_sls_comm_prctg, hold_expires_at, created_by, created_at
 			)
 			VALUES (
 				$1, $2, $3, $4, 'WISATA_QURAN', $5,
@@ -850,10 +900,11 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 				$17, $18,
 				$19, $20, $21, $22,
 				$23::jsonb, TRUE,
-				'PENDING_CONFIRMATION', TRUE, 'PUBLIC_LP',
+				'PENDING_CONFIRMATION', FALSE, 'PUBLIC_LP',
 				FALSE, FALSE, 'Sedang Dikonfirmasi',
-				0, 'public_lp', NOW()
+				0, $24, 'public_lp', NOW()
 			)
+			RETURNING event_id
 		`,
 			tid, kodeEvent, bookingCode, truncateString(namaEvent, 150), bookingTier,
 			strings.TrimSpace(in.Notes), visitDate,
@@ -862,8 +913,8 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 			truncateString(contactName, 120), truncateString(phone, 30), truncateString(email, 120), in.VisitorCount,
 			truncateString(vehicleType, 80), in.VehicleCount,
 			truncateString(pkgCode, 40), truncateString(pkgName, 180), pkgPrice, estTotal,
-			string(refJSON),
-		); err != nil {
+			string(refJSON), holdUntil,
+		).Scan(&savedEventID); err != nil {
 			return fmt.Errorf("insert public wisata quran booking: %w", err)
 		}
 
@@ -890,18 +941,58 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 			ReferralSources:       cleanReferrals,
 			ApprovalStatus:        domain.EventApprovalPending,
 			StatusLabel:           "Sedang Dikonfirmasi oleh Tim PIC & SPV Event",
+			HoldExpiresAt:         &holdUntil,
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+
+	baseURL := r.resolvePublicAppBaseURL(ctx, in.PublicBaseURL)
+	statusURL := buildPublicReservationStatusURL(baseURL, out.BookingCode)
+	out.StatusURL = statusURL
+
+	// Kirim notifikasi WhatsApp otomatis berisi link pribadi status reservasi
+	waEv := domain.EventCalendarItem{
+		EventID:               savedEventID,
+		BookingCode:           out.BookingCode,
+		BookingTier:           out.BookingTier,
+		NamaEvent:             out.NamaEvent,
+		EventStartDate:        out.VisitDate,
+		SlotCode:              out.SlotCode,
+		EventStartTime:        out.StartTime,
+		EventEndTime:          out.EndTime,
+		VisitorOrgName:        out.VisitorOrgName,
+		VisitorOriginCity:     out.VisitorOriginCity,
+		VisitorContactName:    out.VisitorContactName,
+		VisitorPhone:          phone,
+		VisitorCount:          out.VisitorCount,
+		VehicleType:           out.VehicleType,
+		VehicleCount:          out.VehicleCount,
+		PackageName:           out.PackageName,
+		EstimatedPackageTotal: out.EstimatedPackageTotal,
+	}
+	waStatus, waDetail, waURL, _ := r.dispatchEventWhatsApp(ctx, waEv, "SUBMITTED", statusURL)
+	out.WhatsAppStatus = waStatus
+	out.WhatsAppDetail = waDetail
+	out.WhatsAppURL = waURL
+	if savedEventID > 0 && (waStatus == "SENT_GATEWAY" || waStatus == "MANUAL_LINK" || waStatus == "FAILED") {
+		_, _ = r.pool.Exec(ctx, `
+			UPDATE public.t_event
+			SET wa_notified_at = CASE WHEN $2 = 'SENT_GATEWAY' THEN NOW() ELSE wa_notified_at END,
+			    wa_notification_status = $2
+			WHERE event_id = $1
+		`, savedEventID, waStatus)
+	}
+
 	return &out, nil
 }
 
 // GetPublicBookingStatus lets customers check the live confirmation status of their booking code.
 func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, bookingCode string) (*domain.PublicBookingStatusResult, error) {
 	code := strings.ToUpper(strings.TrimSpace(bookingCode))
+	code = strings.TrimPrefix(code, "RESERV-")
 	if code == "" {
 		return nil, fmt.Errorf("%w: kode booking wajib diisi", domain.ErrInvalidInput)
 	}
@@ -942,7 +1033,8 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 			COALESCE(TO_CHAR(e.reschedule_requested_date, 'YYYY-MM-DD'), ''),
 			COALESCE(e.reschedule_requested_slot, ''),
 			COALESCE(e.reschedule_request_status, ''),
-			e.checked_in_at
+			e.checked_in_at,
+			e.hold_expires_at
 		FROM public.t_event e
 		LEFT JOIN public.t_event_slot_template st
 		  ON st.event_category = e.event_category
@@ -963,7 +1055,7 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 		&out.ApprovedBy, &out.ApprovedAt, &out.ApprovalNotes, &out.CancelReason,
 		&out.RescheduleCount, &out.RescheduledFromDate, &out.RescheduledFromSlot,
 		&out.RescheduleReason, &out.RescheduleRequestedDate, &out.RescheduleRequestedSlot,
-		&out.RescheduleRequestStatus, &out.CheckedInAt,
+		&out.RescheduleRequestStatus, &out.CheckedInAt, &out.HoldExpiresAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -972,6 +1064,7 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 		return nil, fmt.Errorf("get public booking status: %w", err)
 	}
 	_ = json.Unmarshal([]byte(refJSON), &out.ReferralSources)
+	out.StatusURL = buildPublicReservationStatusURL(r.resolvePublicAppBaseURL(ctx, ""), out.BookingCode)
 	switch out.ApprovalStatus {
 	case domain.EventApprovalApproved:
 		out.StatusLabel = "Terkonfirmasi & Jadwal Terkunci"
@@ -980,7 +1073,11 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 	case domain.EventApprovalCancelled:
 		out.StatusLabel = "Dibatalkan"
 	default:
-		out.StatusLabel = "Sedang Dikonfirmasi oleh Tim PIC & SPV Event"
+		if out.HoldExpiresAt != nil && out.HoldExpiresAt.Before(time.Now()) {
+			out.StatusLabel = "Batas Hold Sementara Berakhir — Menunggu Konfirmasi Ulang Tim PIC/SPV"
+		} else {
+			out.StatusLabel = "Sedang Dikonfirmasi oleh Tim PIC & SPV Event"
+		}
 	}
 	return &out, nil
 }
@@ -1458,6 +1555,7 @@ func (r *BackofficeRepository) DecideEventBooking(
 				    is_current_event     = TRUE,
 				    event_status         = 'Aktif',
 				    event_closed_at      = NULL,
+				    hold_expires_at      = NULL,
 				    cancel_reason        = NULL,
 				    event_sls_id         = COALESCE($2, event_sls_id),
 				    event_sls_comm_prctg = CASE WHEN $3 > 0 THEN $3 ELSE event_sls_comm_prctg END,
@@ -1486,6 +1584,7 @@ func (r *BackofficeRepository) DecideEventBooking(
 				    is_current_event= FALSE,
 				    event_status    = $3,
 				    event_closed_at = NOW(),
+				    hold_expires_at = NULL,
 				    cancel_reason   = NULLIF($4, ''),
 				    approval_notes  = NULLIF($4, ''),
 				    approved_by     = $5,
@@ -1531,7 +1630,8 @@ func (r *BackofficeRepository) DecideEventBooking(
 	waMsg := ""
 
 	if shouldSendWA && strings.TrimSpace(updated.VisitorPhone) != "" {
-		waStatus, waDetail, waURL, waMsg = r.dispatchEventWhatsApp(ctx, updated, action)
+		statusURL := buildPublicReservationStatusURL(r.resolvePublicAppBaseURL(ctx, ""), updated.BookingCode)
+		waStatus, waDetail, waURL, waMsg = r.dispatchEventWhatsApp(ctx, updated, action, statusURL)
 		_, _ = r.pool.Exec(ctx, `
 			UPDATE public.t_event
 			SET wa_notified_at = CASE WHEN $2 IN ('SENT_GATEWAY', 'MANUAL_LINK') THEN NOW() ELSE wa_notified_at END,
@@ -1567,10 +1667,14 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 	ctx context.Context,
 	ev domain.EventCalendarItem,
 	action string,
+	statusURL string,
 ) (status, detail, waURL, message string) {
 	digits := normalizeWhatsAppDigits(ev.VisitorPhone)
 	if digits == "" {
 		return "SKIPPED", "Nomor WhatsApp tidak valid.", "", ""
+	}
+	if strings.TrimSpace(statusURL) == "" && strings.TrimSpace(ev.BookingCode) != "" {
+		statusURL = buildPublicReservationStatusURL(r.resolvePublicAppBaseURL(ctx, ""), ev.BookingCode)
 	}
 
 	timeInfo := "All Day"
@@ -1591,6 +1695,30 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 	}
 
 	switch action {
+	case "SUBMITTED":
+		lines := []string{
+			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
+			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
+			"",
+			"Terima kasih sudah melakukan reservasi *Wisata Qur'an*.",
+			"Reservasi Anda saat ini *sedang dikonfirmasi* oleh tim kami dan jadwal Anda telah diamankan sementara (maks. 48 jam) agar tidak terjadi double booking.",
+			"",
+			fmt.Sprintf("• Kode Booking : *%s*%s", ev.BookingCode, func() string {
+				if strings.EqualFold(ev.BookingTier, domain.BookingTierVIP) {
+					return " ⭐ *(RESERVASI VIP)*"
+				}
+				return ""
+			}()),
+			fmt.Sprintf("• Tanggal      : *%s*", ev.EventStartDate),
+			fmt.Sprintf("• Sesi / Jam   : *%s*", timeInfo),
+			fmt.Sprintf("• Peserta      : *%d orang*", ev.VisitorCount),
+		}
+		if statusURL != "" {
+			lines = append(lines, "", "Untuk melihat status konfirmasi Anda, silakan akses tautan pribadi berikut:", statusURL)
+		}
+		lines = append(lines, "", "Mohon simpan tautan ini dan jangan dibagikan kepada pihak lain. Terima kasih.", "— Tim Wisata Qur'an & Event")
+		message = strings.Join(lines, "\n")
+
 	case "APPROVE":
 		lines := []string{
 			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
@@ -1630,6 +1758,9 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 		if ev.ApprovalNotes != "" {
 			lines = append(lines, fmt.Sprintf("• Catatan SPV  : %s", ev.ApprovalNotes))
 		}
+		if statusURL != "" {
+			lines = append(lines, "", "Detail lengkap & unduh kalender kunjungan Anda:", statusURL)
+		}
 		lines = append(lines, "", "Mohon hadir 15 menit sebelum sesi dimulai. Terima kasih dan sampai jumpa!", "— Tim Wisata Quran & Event")
 		message = strings.Join(lines, "\n")
 	default:
@@ -1637,15 +1768,18 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 		if reason == "" {
 			reason = "Slot jadwal belum tersedia / perlu penyesuaian waktu."
 		}
-		message = strings.Join([]string{
+		lines := []string{
 			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
 			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
 			"",
 			fmt.Sprintf("Mohon maaf, pengajuan jadwal *%s* (Kode: *%s*) untuk tanggal *%s* (%s) belum dapat disetujui / dibatalkan.", ev.NamaEvent, ev.BookingCode, ev.EventStartDate, timeInfo),
 			fmt.Sprintf("Catatan: %s", reason),
-			"",
-			"Silakan memilih tanggal atau sesi alternatif melalui halaman Kalender Wisata Quran kami. Terima kasih.",
-		}, "\n")
+		}
+		if statusURL != "" {
+			lines = append(lines, "", "Lihat status reservasi Anda:", statusURL)
+		}
+		lines = append(lines, "", "Silakan memilih tanggal atau sesi alternatif melalui halaman Kalender Wisata Quran kami. Terima kasih.")
+		message = strings.Join(lines, "\n")
 	}
 
 	waURL = fmt.Sprintf("https://wa.me/%s?text=%s", digits, url.QueryEscape(message))

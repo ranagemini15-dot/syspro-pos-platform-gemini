@@ -1,3 +1,4 @@
+import { HeaderHelpButton } from '../common/HelpQuickLauncher';
 import { HeaderRuntimeBadges } from './HeaderRuntimeBadges';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -951,6 +952,8 @@ return (
             <PWAInstallBanner compact />
             <ThemeMenuDropdown />
             <UserMenuDropdown />
+          
+            <HeaderHelpButton />
           </div>
         </header>
 

@@ -17,6 +17,7 @@ import { SessionHeartbeatGuard } from './components/common/SessionHeartbeatGuard
 import { ServiceWorkerUpdateGuard } from './components/common/ServiceWorkerUpdateGuard';
 import { IdleSessionGuard } from './components/common/IdleSessionGuard';
 import { POSDeviceAllowlistGuard } from './components/pos/POSDeviceAllowlistGuard';
+import { HelpQuickLauncher } from './components/common/HelpQuickLauncher';
 
 // Code-split POS Cashier, Backoffice & Display routes so mobile/WFA initial bundle stays tiny (< 90 kB gzip)
 const POSCashierPage = lazy(() =>
@@ -60,6 +61,9 @@ const EventCalendarPage = lazy(() =>
 );
 const WisataQuranLandingPage = lazy(() =>
   import('./pages/WisataQuranLandingPage').then((m) => ({ default: m.WisataQuranLandingPage })),
+);
+const HelpCenterPage = lazy(() =>
+  import('./pages/HelpCenterPage').then((m) => ({ default: m.HelpCenterPage })),
 );
 const UsersRbacPage = lazy(() =>
   import('./pages/backoffice/UsersRbacPage').then((m) => ({ default: m.UsersRbacPage })),
@@ -176,6 +180,7 @@ export function App() {
       <BrowserRouter>
         <CommandPalette />
         <PortalQuickSwitcher />
+        <HelpQuickLauncher />
         <SessionHeartbeatGuard />
         <ServiceWorkerUpdateGuard />
         <IdleSessionGuard />
@@ -288,6 +293,8 @@ export function App() {
             <Route path="/rate/:kodePenjualan" element={<CustomerFeedbackPage />} />
             <Route path="/rate" element={<CustomerFeedbackPage />} />
             <Route path="/wisata-quran" element={<WisataQuranLandingPage />} />
+            <Route path="/help" element={<HelpCenterPage />} />
+            <Route path="/help/:slug" element={<HelpCenterPage />} />
             <Route path="*" element={<Navigate to="/pos" replace />} />
           </Routes>
         </Suspense>

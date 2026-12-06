@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { HeaderHelpButton } from '../common/HelpQuickLauncher';
+import { useNavigate } from 'react-router-dom';
+import { useEffect , useRef, useState} from 'react';
 import {
     ArrowLeftRight,
     Bluetooth,
@@ -17,6 +19,9 @@ import {
     Volume2,
     VolumeX,
     Wallet,
+  ChevronDown,
+  KeyRound,
+  User,
 } from 'lucide-react';
 import { ThemeMenuDropdown } from '../layout/ThemeMenuDropdown';
 import { PWAInstallBanner } from '../PWAInstallBanner';
@@ -104,6 +109,27 @@ export function CashierTopBar({
         if (!loaded) void loadSessionBranding();
     }, [loaded, loadSessionBranding]);
 
+  const topBarNavigate = useNavigate();
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [userMenuOpen]);
     return (
         <header className="h-14 syspro-sidebar bg-slate-900 text-white px-2.5 sm:px-4 flex items-center justify-between gap-2 shrink-0 border-b border-slate-800 pt-safe">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -318,20 +344,89 @@ export function CashierTopBar({
 
                 <ThemeMenuDropdown />
 
-                <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-slate-700">
-                    <div className="text-right leading-tight">
-                        <div className="text-xs font-semibold">{userName}</div>
-                        <div className="text-[10px] text-slate-400">{roleName ?? 'Kasir'}</div>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={onLogout}
-                        title="Keluar"
-                        className="p-2 rounded-lg hover:bg-rose-500/20 text-slate-300 hover:text-rose-300"
-                    >
-                        <LogOut className="h-4 w-4" />
-                    </button>
-                </div>
+                <div ref={userMenuRef} className="hidden lg:block relative pl-2 border-l border-slate-700/80">
+          <button
+            type="button"
+            onClick={() => setUserMenuOpen((v) => !v)}
+            className="flex items-center gap-2.5 rounded-full bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 pl-1.5 pr-3 py-1 transition"
+          >
+            <div className="h-7 w-7 rounded-full bg-indigo-950/90 border border-indigo-800/70 flex items-center justify-center shrink-0">
+              <User className="h-3.5 w-3.5 text-emerald-400" />
+            </div>
+            <div className="text-left leading-tight min-w-0">
+              <div className="text-xs font-bold text-white max-w-[110px] truncate">{userName || 'Kasir'}</div>
+              <div className="text-[10px] text-slate-400 max-w-[130px] truncate">{roleName ?? 'Kasir'}</div>
+            </div>
+            <ChevronDown
+              className={`h-3.5 w-3.5 text-slate-400 shrink-0 transition-transform ${
+                userMenuOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {userMenuOpen && (
+            <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl py-1.5 z-50 text-xs">
+              <div className="px-3.5 py-2 border-b border-slate-800">
+                <div className="font-bold text-white truncate">{userName || 'Kasir'}</div>
+                <div className="text-[10px] text-slate-400 truncate">{roleName ?? 'Kasir'} · {terminalId}</div>
+              </div>
+
+              {showBackofficeShortcut && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      onNavigateBackoffice();
+                    }}
+                    className="w-full px-3.5 py-2 text-left hover:bg-slate-800 flex items-center gap-2 text-slate-200 font-medium"
+                  >
+                    <LayoutDashboard className="h-3.5 w-3.5 text-indigo-400" />
+                    Buka Backoffice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      topBarNavigate('/backoffice/settings/password');
+                    }}
+                    className="w-full px-3.5 py-2 text-left hover:bg-slate-800 flex items-center gap-2 text-slate-200 font-medium"
+                  >
+                    <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+                    Ganti Password &amp; PIN
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setUserMenuOpen(false);
+                  onOpenSessionModal();
+                }}
+                className="w-full px-3.5 py-2 text-left hover:bg-slate-800 flex items-center gap-2 text-slate-200 font-medium"
+              >
+                <Wallet className="h-3.5 w-3.5 text-emerald-400" />
+                {hasActiveSession ? `Tutup / Info Shift #${activeSessionId ?? ''}` : 'Buka Shift Kasir (F10)'}
+              </button>
+
+              <div className="my-1 border-t border-slate-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  setUserMenuOpen(false);
+                  onLogout();
+                }}
+                className="w-full px-3.5 py-2 text-left hover:bg-rose-500/20 flex items-center gap-2 text-rose-400 font-bold"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Keluar (Logout)
+              </button>
+            </div>
+          )}
+        </div>
+
+        <HeaderHelpButton dark isPos />
 
                 <button
                     type="button"

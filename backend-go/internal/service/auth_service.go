@@ -100,12 +100,13 @@ type VerifyPINResult struct {
 }
 
 type AuthService struct {
-	userRepo    domain.UserRepository
-	outletRepo  domain.OutletRepository
-	pameranRepo domain.PameranRepository
-	sessionRepo domain.UserSessionRepository
-	jwtManager  *JWTManager
-	logger      *slog.Logger
+	userRepo     domain.UserRepository
+	outletRepo   domain.OutletRepository
+	pameranRepo  domain.PameranRepository
+	sessionRepo  domain.UserSessionRepository
+	allowlistSvc *TerminalAllowlistService
+	jwtManager   *JWTManager
+	logger       *slog.Logger
 }
 
 func NewAuthService(
@@ -130,6 +131,11 @@ func NewAuthService(
 // SetUserSessionRepository mengaktifkan pencatatan perangkat & penguncian sesi tunggal khusus Kasir (role_id = 2).
 func (s *AuthService) SetUserSessionRepository(repo domain.UserSessionRepository) {
 	s.sessionRepo = repo
+}
+
+// SetTerminalAllowlistService mengaktifkan Lapis 1 Device Allowlist khusus Kasir (role_id = 2).
+func (s *AuthService) SetTerminalAllowlistService(svc *TerminalAllowlistService) {
+	s.allowlistSvc = svc
 }
 
 func (s *AuthService) Login(ctx context.Context, input LoginInput) (*LoginResult, error) {
@@ -203,6 +209,15 @@ func (s *AuthService) LoginWithPIN(ctx context.Context, input LoginPINInput) (*L
 }
 
 func (s *AuthService) finalizeLogin(ctx context.Context, user *domain.User, meta loginDeviceMeta) (*LoginResult, error) {
+	if s.allowlistSvc != nil {
+		boundTerm, err := s.allowlistSvc.ValidateCashierDeviceAccess(ctx, user, meta.DeviceID, meta.ComputerName, meta.IPAddress)
+		if err != nil {
+			return nil, err
+		}
+		if boundTerm != "" && (strings.TrimSpace(meta.Terminal) == "" || strings.EqualFold(strings.TrimSpace(meta.Terminal), "WEB-POS-01")) {
+			meta.Terminal = boundTerm
+		}
+	}
 	profile, claims, err := s.buildUserProfileAndClaims(ctx, user)
 	if err != nil {
 		return nil, err

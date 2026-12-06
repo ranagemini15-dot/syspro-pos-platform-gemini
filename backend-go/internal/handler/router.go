@@ -12,22 +12,23 @@ import (
 )
 
 type RouterDeps struct {
-	AppEnv                string
-	CORSAllowedOrigins    []string
-	Logger                *slog.Logger
-	SystemLogger          *middleware.AsyncSystemLogger
-	JWTManager            *service.JWTManager
-	UserSessionRepo       domain.UserSessionRepository
-	IdempotencyStore      middleware.IdempotencyStore
-	HealthHandler         *HealthHandler
-	AuthHandler           *AuthHandler
-	SessionHandler        *SessionHandler
-	POSHandler            *POSHandler
-	SalesHandler          *SalesHandler
-	BackofficeHandler     *BackofficeHandler
-	IntegrationHandler    *IntegrationHandler
-	PaymentGatewayHandler *PaymentGatewayHandler
-	DisplayWSHandler      *DisplayWSHandler
+	AppEnv                   string
+	CORSAllowedOrigins       []string
+	Logger                   *slog.Logger
+	SystemLogger             *middleware.AsyncSystemLogger
+	JWTManager               *service.JWTManager
+	UserSessionRepo          domain.UserSessionRepository
+	IdempotencyStore         middleware.IdempotencyStore
+	HealthHandler            *HealthHandler
+	AuthHandler              *AuthHandler
+	SessionHandler           *SessionHandler
+	POSHandler               *POSHandler
+	SalesHandler             *SalesHandler
+	BackofficeHandler        *BackofficeHandler
+	IntegrationHandler       *IntegrationHandler
+	PaymentGatewayHandler    *PaymentGatewayHandler
+	TerminalAllowlistHandler *TerminalAllowlistHandler
+	DisplayWSHandler         *DisplayWSHandler
 }
 
 // NewRouter initializes the Gin engine, middleware chain, Stage 1 & Stage 2 /api/v1 routes,
@@ -66,6 +67,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		v1.POST("/auth/login", deps.AuthHandler.Login)
 		v1.POST("/auth/login-pin", deps.AuthHandler.LoginPIN)
 		v1.POST("/auth/refresh", deps.AuthHandler.Refresh)
+		if deps.TerminalAllowlistHandler != nil {
+			v1.GET("/auth/device/status", deps.TerminalAllowlistHandler.CheckDevice)
+			v1.POST("/auth/device/enroll-pin", deps.TerminalAllowlistHandler.EnrollByPIN)
+			v1.POST("/auth/device/enroll-code", deps.TerminalAllowlistHandler.EnrollByCode)
+		}
 		if deps.PaymentGatewayHandler != nil {
 			v1.POST("/webhooks/payment/:provider", deps.PaymentGatewayHandler.HandleWebhook)
 		}
@@ -325,6 +331,16 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.POST("/payment-methods", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertPaymentMethod)
 					bo.PATCH("/payment-methods/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetPaymentMethodStatus)
 					bo.GET("/terminals", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ListTerminals)
+					if deps.TerminalAllowlistHandler != nil {
+						bo.GET("/device-allowlist/policy", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.GetPolicy)
+						bo.PUT("/device-allowlist/policy", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.UpdatePolicy)
+						bo.GET("/device-allowlist/devices", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.ListDevices)
+						bo.POST("/device-allowlist/devices/:id/revoke", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.RevokeDevice)
+						bo.POST("/device-allowlist/devices/:id/reactivate", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.ReactivateDevice)
+						bo.GET("/device-allowlist/pairing-codes", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.ListPairingCodes)
+						bo.POST("/device-allowlist/pairing-codes", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.CreatePairingCode)
+						bo.POST("/device-allowlist/import-sessions", middleware.RequireAdminOrDeveloper(), deps.TerminalAllowlistHandler.ImportFromSessions)
+					}
 					bo.POST("/terminals", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertTerminal)
 					bo.PATCH("/terminals/:id/status", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SetTerminalStatus)
 					bo.GET("/hardware-settings", deps.BackofficeHandler.ListHardwareSettings)

@@ -30,6 +30,21 @@ func respondError(c *gin.Context, status int, code, message string) {
 }
 
 func handleDomainError(c *gin.Context, err error) {
+	var devErr *domain.DeviceNotRegisteredError
+	if errors.As(err, &devErr) {
+		c.JSON(http.StatusForbidden, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":            "DEVICE_NOT_REGISTERED",
+				"message":         devErr.Error(),
+				"device_id":       devErr.DeviceID,
+				"computer_name":   devErr.ComputerName,
+				"device_status":   devErr.DeviceStatus,
+				"can_self_enroll": devErr.CanSelfEnroll,
+			},
+		})
+		return
+	}
 	var conflictErr *domain.SessionConflictError
 	if errors.As(err, &conflictErr) {
 		c.JSON(http.StatusConflict, gin.H{

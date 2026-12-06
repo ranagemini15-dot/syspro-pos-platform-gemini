@@ -1,3 +1,5 @@
+import { DeviceEnrollmentModal } from '../components/auth/DeviceEnrollmentModal';
+import type { RegisteredTerminalDevice } from '../lib/terminalAllowlistApi';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -76,6 +78,7 @@ export function LoginPage() {
 
   // Modal konflik sesi kasir (role_id = 2) -> Otorisasi PIN Supervisor untuk ambil alih
   const [conflict, setConflict] = useState<SessionConflictState | null>(null);
+  const [enrollGate, setEnrollGate] = useState<{ message: string; pending: PendingTakeoverAuth } | null>(null);
   const [supervisorPin, setSupervisorPin] = useState('');
   const [supervisorUser, setSupervisorUser] = useState('');
   const [takeoverLoading, setTakeoverLoading] = useState(false);
@@ -144,6 +147,11 @@ export function LoginPage() {
           setSupervisorPin('');
           setSupervisorUser('');
           setTakeoverError(null);
+        } else if (err instanceof APIError && err.code === 'DEVICE_NOT_REGISTERED') {
+          setEnrollGate({
+            message: err.message,
+            pending: { mode: 'pin', pin: sixDigitPin },
+          });
         } else if (err instanceof APIError) {
           setError(err.code === 'INVALID_PIN' ? 'PIN tidak ditemukan atau user non-aktif.' : err.message);
         } else {
@@ -208,6 +216,11 @@ export function LoginPage() {
         setSupervisorPin('');
         setSupervisorUser('');
         setTakeoverError(null);
+      } else if (err instanceof APIError && err.code === 'DEVICE_NOT_REGISTERED') {
+        setEnrollGate({
+          message: err.message,
+          pending: { mode: 'standard', userName: userName.trim(), password },
+        });
       } else if (err instanceof APIError) {
         setError(err.message);
       } else {
@@ -218,6 +231,46 @@ export function LoginPage() {
     }
   };
 
+  const handleDeviceEnrolled = async (registered: RegisteredTerminalDevice) => {
+    const pending = enrollGate?.pending;
+    setEnrollGate(null);
+    const nextTerminal = registered.terminal_code || terminalId.trim() || 'WEB-POS-01';
+    setTerminalId(nextTerminal);
+    if (!pending) return;
+
+    setLoading(true);
+    setError(null);
+    try {
+      const identity = await resolveDeviceIdentity();
+      const opts = {
+        device_id: identity.device_id,
+        computer_name: identity.computer_name,
+      };
+      const result =
+        pending.mode === 'pin'
+          ? await posApi.loginWithPin(pending.pin, nextTerminal, opts)
+          : await posApi.login(pending.userName, pending.password, nextTerminal, opts);
+      const savedUser = pending.mode === 'standard' ? pending.userName : undefined;
+      completeLoginSuccess(result, nextTerminal, savedUser);
+    } catch (err) {
+      if (err instanceof APIError && err.code === 'CASHIER_ALREADY_ONLINE') {
+        setConflict({
+          message: err.message,
+          activeSession: err.activeSession,
+          pending,
+        });
+        setSupervisorPin('');
+        setSupervisorUser('');
+        setTakeoverError(null);
+      } else if (err instanceof APIError) {
+        setError(err.message);
+      } else {
+        setError('Perangkat berhasil didaftarkan. Silakan login kembali.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
   const handleSupervisorTakeover = async (e: FormEvent) => {
     e.preventDefault();
     if (!conflict) return;
@@ -501,6 +554,14 @@ export function LoginPage() {
       </div>
 
       {/* Modal Konflik Sesi Kasir (Single Device Lock + Supervisor PIN Takeover) */}
+      {enrollGate && (
+        <DeviceEnrollmentModal
+          reasonMessage={enrollGate.message}
+          defaultTerminalCode={terminalId}
+          onClose={() => setEnrollGate(null)}
+          onEnrolled={(dev) => void handleDeviceEnrolled(dev)}
+        />
+      )}
       {conflict && (
         <div
           className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4"

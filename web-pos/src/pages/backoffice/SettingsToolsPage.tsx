@@ -1,3 +1,4 @@
+import { DeviceAllowlistPanel } from '../../components/backoffice/DeviceAllowlistPanel';
 import { PaymentGatewaySettingsPanel } from '../../components/backoffice/PaymentGatewaySettingsPanel';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router-dom';
@@ -63,7 +64,8 @@ export function SettingsToolsPage() {
     section === 'audit' ||
     section === 'communication' ||
     section === 'integrations' ||
-    section === 'payment-gateway';
+    section === 'payment-gateway' ||
+    section === 'device-allowlist';
 
   // Terminal CRUD state (frmMasterTerminal)
   const [termFormOpen, setTermFormOpen] = useState(false);
@@ -79,6 +81,7 @@ export function SettingsToolsPage() {
 
   // POS / Store / Global settings draft (t_app_config)
   const [kasirSubTab, setKasirSubTab] = useState<'policy' | 'gateway'>('policy');
+  const [termSubTab, setTermSubTab] = useState<'allowlist' | 'master'>('allowlist');
   const [cfgDraft, setCfgDraft] = useState<POSSettingsConfig | null>(null);
 
   const auditQ = useQuery({
@@ -258,6 +261,22 @@ export function SettingsToolsPage() {
     ];
     return (
       <div className="space-y-4">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs font-bold mb-4">
+          <button
+            type="button"
+            onClick={() => setTermSubTab('allowlist')}
+            className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            Device Allowlist &amp; Aktivasi (Lapis 1)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTermSubTab('master')}
+            className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white"
+          >
+            Master Terminal Legacy
+          </button>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-extrabold flex items-center gap-2">
@@ -444,6 +463,33 @@ export function SettingsToolsPage() {
   }
 
   // Dedicated POS / Store / Global Configuration Forms (frmSettingCashier, frmSettingToko, frmSettingGlobal)
+  if (isAdmin && section === 'device-allowlist') {
+    return <DeviceAllowlistPanel />;
+  }
+
+  if (isAdmin && section === 'terminal' && termSubTab === 'allowlist') {
+    return (
+      <div className="space-y-4">
+        <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setTermSubTab('allowlist')}
+            className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white"
+          >
+            Device Allowlist &amp; Aktivasi (Lapis 1)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTermSubTab('master')}
+            className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            Master Terminal Legacy
+          </button>
+        </div>
+        <DeviceAllowlistPanel />
+      </div>
+    );
+  }
   if (isAdmin && section === 'payment-gateway') {
     return <PaymentGatewaySettingsPanel />;
   }

@@ -196,3 +196,79 @@ func (h *BackofficeHandler) UploadOutletLogo(c *gin.Context) {
 	}
 	respondOK(c, gin.H{"outlet_id": outletID, "logo_url": savedURL})
 }
+
+// UploadBranchLogo handles POST /api/v1/backoffice/org/branches/:id/logo (multipart field "logo").
+func (h *BackofficeHandler) UploadBranchLogo(c *gin.Context) {
+	branchID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || branchID <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "branch_id tidak valid")
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "system"
+	if claims != nil {
+		actor = claims.UserName
+	}
+
+	publicURL, ok := saveBrandingLogoFile(c, "branch", branchID)
+	if !ok {
+		return
+	}
+	savedURL, err := h.repo.UpdateBranchLogoURL(c.Request.Context(), branchID, publicURL, actor)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"branch_id": branchID, "logo_url": savedURL})
+}
+
+// ListOrgAddresses handles GET /api/v1/backoffice/org/addresses.
+func (h *BackofficeHandler) ListOrgAddresses(c *gin.Context) {
+	ownerLevel := strings.TrimSpace(c.Query("owner_level"))
+	ownerID, _ := strconv.ParseInt(strings.TrimSpace(c.Query("owner_id")), 10, 64)
+	items, err := h.repo.ListOrgAddresses(c.Request.Context(), ownerLevel, ownerID)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"items": items, "count": len(items)})
+}
+
+// UpsertOrgAddress handles POST /api/v1/backoffice/org/addresses.
+func (h *BackofficeHandler) UpsertOrgAddress(c *gin.Context) {
+	var req domain.OrgAddressUpsertInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "system"
+	if claims != nil && strings.TrimSpace(claims.UserName) != "" {
+		actor = claims.UserName
+	}
+	saved, err := h.repo.UpsertOrgAddress(c.Request.Context(), req, actor)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, saved)
+}
+
+// DeleteOrgAddress handles DELETE /api/v1/backoffice/org/addresses/:id.
+func (h *BackofficeHandler) DeleteOrgAddress(c *gin.Context) {
+	addrID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || addrID <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "address_id tidak valid")
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "system"
+	if claims != nil && strings.TrimSpace(claims.UserName) != "" {
+		actor = claims.UserName
+	}
+	if err := h.repo.DeleteOrgAddress(c.Request.Context(), addrID, actor); err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"address_id": addrID, "deleted": true})
+}

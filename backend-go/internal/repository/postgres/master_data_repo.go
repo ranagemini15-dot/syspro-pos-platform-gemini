@@ -25,6 +25,10 @@ func (r *BackofficeRepository) UpsertTenant(ctx context.Context, in domain.Tenan
 	if curr == "" {
 		curr = "IDR"
 	}
+	tz := strings.TrimSpace(in.DefaultTimezone)
+	if tz == "" {
+		tz = "Asia/Jakarta"
+	}
 	brandName := strings.TrimSpace(in.BrandName)
 	appTitle := strings.TrimSpace(in.AppTitle)
 	appSubtitle := strings.TrimSpace(in.AppSubtitle)
@@ -34,48 +38,75 @@ func (r *BackofficeRepository) UpsertTenant(ctx context.Context, in domain.Tenan
 	primaryColor := strings.TrimSpace(in.PrimaryColor)
 
 	var id int64
-	if in.TenantID > 0 {
-		id = in.TenantID
-		_, err := r.pool.Exec(ctx, `
-			UPDATE public.t_org_tenant
-			SET tenant_code = $2, tenant_name = $3, tenant_type = NULLIF($4, ''),
-			    base_currency_code = $5, brand_name = NULLIF($6, ''), legal_name = NULLIF($7, ''),
-			    is_active = $8, logo_url = COALESCE(NULLIF($9, ''), logo_url),
-			    app_title = NULLIF($10, ''), app_subtitle = NULLIF($11, ''),
-			    default_theme_mode = $12, default_theme_preset = $13,
-			    primary_color = NULLIF($14, ''),
-			    updated_by = $15, updated_at = NOW()
-			WHERE tenant_id = $1
-		`, id, code, name, strings.TrimSpace(in.TenantType), curr, brandName, strings.TrimSpace(in.LegalName),
-			in.IsActive, logoURL, appTitle, appSubtitle, themeMode, themePreset, primaryColor, truncateString(actor, 50))
-		if err != nil {
-			return nil, fmt.Errorf("update t_org_tenant: %w", err)
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if in.TenantID > 0 {
+			id = in.TenantID
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.t_org_tenant
+				SET tenant_code = $2, tenant_name = $3, tenant_type = NULLIF($4, ''),
+				    base_currency_code = $5, brand_name = NULLIF($6, ''), legal_name = NULLIF($7, ''),
+				    alamat = NULLIF($8, ''), kota = NULLIF($9, ''), provinsi = NULLIF($10, ''), kode_pos = NULLIF($11, ''),
+				    phone = NULLIF($12, ''), email = NULLIF($13, ''), website = NULLIF($14, ''), npwp = NULLIF($15, ''),
+				    default_timezone = $16,
+				    is_active = $17, logo_url = COALESCE(NULLIF($18, ''), logo_url),
+				    app_title = NULLIF($19, ''), app_subtitle = NULLIF($20, ''),
+				    default_theme_mode = $21, default_theme_preset = $22,
+				    primary_color = NULLIF($23, ''),
+				    updated_by = $24, updated_at = NOW()
+				WHERE tenant_id = $1
+			`, id, code, name, strings.TrimSpace(in.TenantType), curr, brandName, strings.TrimSpace(in.LegalName),
+				strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Kota), strings.TrimSpace(in.Provinsi), strings.TrimSpace(in.KodePos),
+				strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email), strings.TrimSpace(in.Website), strings.TrimSpace(in.NPWP),
+				tz, in.IsActive, logoURL, appTitle, appSubtitle, themeMode, themePreset, primaryColor, truncateString(actor, 50)); err != nil {
+				return fmt.Errorf("update t_org_tenant: %w", err)
+			}
+		} else {
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO public.t_org_tenant (
+					tenant_code, tenant_name, tenant_type, base_currency_code, brand_name, legal_name,
+					alamat, kota, provinsi, kode_pos, phone, email, website, npwp, default_timezone,
+					is_active, logo_url, app_title, app_subtitle, default_theme_mode, default_theme_preset,
+					primary_color, created_by, created_at
+				)
+				VALUES (
+					$1, $2, NULLIF($3, ''), $4, NULLIF($5, ''), NULLIF($6, ''),
+					NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
+					NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), $15,
+					$16, COALESCE(NULLIF($17, ''), '/syaamil-group-logo.svg'), NULLIF($18, ''), NULLIF($19, ''),
+					$20, $21, NULLIF($22, ''), $23, NOW()
+				)
+				RETURNING tenant_id
+			`, code, name, strings.TrimSpace(in.TenantType), curr, brandName, strings.TrimSpace(in.LegalName),
+				strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Kota), strings.TrimSpace(in.Provinsi), strings.TrimSpace(in.KodePos),
+				strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email), strings.TrimSpace(in.Website), strings.TrimSpace(in.NPWP),
+				tz, in.IsActive, logoURL, appTitle, appSubtitle, themeMode, themePreset, primaryColor, truncateString(actor, 50)).Scan(&id); err != nil {
+				return fmt.Errorf("insert t_org_tenant: %w", err)
+			}
 		}
-	} else {
-		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_org_tenant (
-				tenant_code, tenant_name, tenant_type, base_currency_code, brand_name, legal_name,
-				is_active, logo_url, app_title, app_subtitle, default_theme_mode, default_theme_preset,
-				primary_color, created_by, created_at
-			)
-			VALUES (
-				$1, $2, NULLIF($3, ''), $4, NULLIF($5, ''), NULLIF($6, ''),
-				$7, COALESCE(NULLIF($8, ''), '/syaamil-group-logo.svg'), NULLIF($9, ''), NULLIF($10, ''),
-				$11, $12, NULLIF($13, ''), $14, NOW()
-			)
-			RETURNING tenant_id
-		`, code, name, strings.TrimSpace(in.TenantType), curr, brandName, strings.TrimSpace(in.LegalName),
-			in.IsActive, logoURL, appTitle, appSubtitle, themeMode, themePreset, primaryColor, truncateString(actor, 50)).Scan(&id)
-		if err != nil {
-			return nil, fmt.Errorf("insert t_org_tenant: %w", err)
-		}
+		syncPrimaryOrgAddressUpsert(ctx, tx, id, "TENANT", id, "HEAD_OFFICE", "Alamat Kantor Pusat Holding",
+			in.Alamat, in.Kota, in.Provinsi, in.KodePos, in.Phone, in.Email, "", "", actor)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return &domain.OrgTenantOption{
 		TenantID:           id,
 		TenantCode:         code,
 		TenantName:         name,
+		LegalName:          strings.TrimSpace(in.LegalName),
 		BrandName:          brandName,
+		Alamat:             strings.TrimSpace(in.Alamat),
+		Kota:               strings.TrimSpace(in.Kota),
+		Provinsi:           strings.TrimSpace(in.Provinsi),
+		KodePos:            strings.TrimSpace(in.KodePos),
+		Phone:              strings.TrimSpace(in.Phone),
+		Email:              strings.TrimSpace(in.Email),
+		Website:            strings.TrimSpace(in.Website),
+		NPWP:               strings.TrimSpace(in.NPWP),
+		DefaultTimezone:    tz,
 		BaseCurrencyCode:   curr,
+		IsActive:           in.IsActive,
 		LogoURL:            logoURL,
 		AppTitle:           appTitle,
 		AppSubtitle:        appSubtitle,
@@ -105,63 +136,101 @@ func (r *BackofficeRepository) UpsertEntity(ctx context.Context, in domain.Entit
 	}
 
 	var id int64
-	if in.EntityID > 0 {
-		id = in.EntityID
-		if tenantFilter := domain.EffectiveTenantFilter(ctx); tenantFilter != nil {
-			var existingTenant int64
-			if err := r.pool.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1`, id).Scan(&existingTenant); err != nil {
-				return nil, domain.ErrNotFound
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if in.EntityID > 0 {
+			id = in.EntityID
+			if tenantFilter := domain.EffectiveTenantFilter(ctx); tenantFilter != nil {
+				var existingTenant int64
+				if err := tx.QueryRow(ctx, `SELECT tenant_id FROM public.t_org_entity WHERE entity_id = $1`, id).Scan(&existingTenant); err != nil {
+					return domain.ErrNotFound
+				}
+				if existingTenant != *tenantFilter {
+					return domain.ErrForbidden
+				}
 			}
-			if existingTenant != *tenantFilter {
-				return nil, domain.ErrForbidden
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.t_org_entity
+				SET tenant_id = $2, entity_code = $3, entity_name = $4, legal_name = NULLIF($5, ''),
+				    npwp = NULLIF($6, ''), nib = NULLIF($7, ''), is_pkp = $8,
+				    alamat = NULLIF($9, ''), kota = NULLIF($10, ''), provinsi = NULLIF($11, ''), kode_pos = NULLIF($12, ''),
+				    phone = NULLIF($13, ''), email = NULLIF($14, ''), website = NULLIF($15, ''), pic_name = NULLIF($16, ''),
+				    bank_name = NULLIF($17, ''), bank_account_no = NULLIF($18, ''), bank_account_holder = NULLIF($19, ''),
+				    logo_url = NULLIF($20, ''), base_currency_code = $21, is_active = $22,
+				    updated_by = $23, updated_at = NOW()
+				WHERE entity_id = $1
+			`, id, tenantID, code, name, strings.TrimSpace(in.LegalName),
+				strings.TrimSpace(in.NPWP), strings.TrimSpace(in.NIB), in.IsPKP,
+				strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Kota), strings.TrimSpace(in.Provinsi), strings.TrimSpace(in.KodePos),
+				strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email), strings.TrimSpace(in.Website), strings.TrimSpace(in.PICName),
+				strings.TrimSpace(in.BankName), strings.TrimSpace(in.BankAccountNo), strings.TrimSpace(in.BankAccountHolder),
+				strings.TrimSpace(in.LogoURL), curr, in.IsActive, truncateString(actor, 50)); err != nil {
+				return fmt.Errorf("update t_org_entity: %w", err)
+			}
+		} else {
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO public.t_org_entity (
+					tenant_id, entity_code, entity_name, legal_name, npwp, nib, is_pkp,
+					alamat, kota, provinsi, kode_pos, phone, email, website, pic_name,
+					bank_name, bank_account_no, bank_account_holder,
+					logo_url, base_currency_code, is_active, created_by, created_at
+				)
+				VALUES (
+					$1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), $7,
+					NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''),
+					NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''),
+					NULLIF($16, ''), NULLIF($17, ''), NULLIF($18, ''),
+					NULLIF($19, ''), $20, $21, $22, NOW()
+				)
+				RETURNING entity_id
+			`, tenantID, code, name, strings.TrimSpace(in.LegalName),
+				strings.TrimSpace(in.NPWP), strings.TrimSpace(in.NIB), in.IsPKP,
+				strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Kota), strings.TrimSpace(in.Provinsi), strings.TrimSpace(in.KodePos),
+				strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email), strings.TrimSpace(in.Website), strings.TrimSpace(in.PICName),
+				strings.TrimSpace(in.BankName), strings.TrimSpace(in.BankAccountNo), strings.TrimSpace(in.BankAccountHolder),
+				strings.TrimSpace(in.LogoURL), curr, in.IsActive, truncateString(actor, 50)).Scan(&id); err != nil {
+				return fmt.Errorf("insert t_org_entity: %w", err)
 			}
 		}
-		_, err := r.pool.Exec(ctx, `
-			UPDATE public.t_org_entity
-			SET tenant_id = $2, entity_code = $3, entity_name = $4, legal_name = NULLIF($5, ''),
-			    npwp = NULLIF($6, ''), alamat = NULLIF($7, ''), phone = NULLIF($8, ''),
-			    logo_url = NULLIF($9, ''), base_currency_code = $10, is_active = $11,
-			    updated_by = $12, updated_at = NOW()
-			WHERE entity_id = $1
-		`, id, tenantID, code, name, strings.TrimSpace(in.LegalName), strings.TrimSpace(in.NPWP),
-			strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Phone), strings.TrimSpace(in.LogoURL),
-			curr, in.IsActive, truncateString(actor, 50))
-		if err != nil {
-			return nil, fmt.Errorf("update t_org_entity: %w", err)
-		}
-	} else {
-		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_org_entity (
-				tenant_id, entity_code, entity_name, legal_name, npwp,
-				alamat, phone, logo_url, base_currency_code, is_active, created_by, created_at
-			)
-			VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''), $9, $10, $11, NOW())
-			RETURNING entity_id
-		`, tenantID, code, name, strings.TrimSpace(in.LegalName), strings.TrimSpace(in.NPWP),
-			strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Phone), strings.TrimSpace(in.LogoURL),
-			curr, in.IsActive, truncateString(actor, 50)).Scan(&id)
-		if err != nil {
-			return nil, fmt.Errorf("insert t_org_entity: %w", err)
-		}
+		syncPrimaryOrgAddressUpsert(ctx, tx, tenantID, "ENTITY", id, "HEAD_OFFICE", "Alamat Kantor Entitas / PT",
+			in.Alamat, in.Kota, in.Provinsi, in.KodePos, in.Phone, in.Email, in.PICName, "", actor)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return &domain.OrgEntityOption{
-		EntityID:         id,
-		TenantID:         tenantID,
-		EntityCode:       code,
-		EntityName:       name,
-		LegalName:        strings.TrimSpace(in.LegalName),
-		NPWP:             strings.TrimSpace(in.NPWP),
-		Alamat:           strings.TrimSpace(in.Alamat),
-		Phone:            strings.TrimSpace(in.Phone),
-		LogoURL:          strings.TrimSpace(in.LogoURL),
-		BaseCurrencyCode: curr,
-		IsActive:         in.IsActive,
+		EntityID:          id,
+		TenantID:          tenantID,
+		EntityCode:        code,
+		EntityName:        name,
+		LegalName:         strings.TrimSpace(in.LegalName),
+		NPWP:              strings.TrimSpace(in.NPWP),
+		NIB:               strings.TrimSpace(in.NIB),
+		IsPKP:             in.IsPKP,
+		Alamat:            strings.TrimSpace(in.Alamat),
+		Kota:              strings.TrimSpace(in.Kota),
+		Provinsi:          strings.TrimSpace(in.Provinsi),
+		KodePos:           strings.TrimSpace(in.KodePos),
+		Phone:             strings.TrimSpace(in.Phone),
+		Email:             strings.TrimSpace(in.Email),
+		Website:           strings.TrimSpace(in.Website),
+		PICName:           strings.TrimSpace(in.PICName),
+		BankName:          strings.TrimSpace(in.BankName),
+		BankAccountNo:     strings.TrimSpace(in.BankAccountNo),
+		BankAccountHolder: strings.TrimSpace(in.BankAccountHolder),
+		LogoURL:           strings.TrimSpace(in.LogoURL),
+		BaseCurrencyCode:  curr,
+		IsActive:          in.IsActive,
 	}, nil
 }
 
 func (r *BackofficeRepository) UpsertBranch(ctx context.Context, in domain.BranchUpsertInput, actor string) (*domain.OrgBranchOption, error) {
 	code := strings.TrimSpace(in.BranchCode)
 	name := strings.TrimSpace(in.BranchName)
+	tz := strings.TrimSpace(in.Timezone)
+	if tz == "" {
+		tz = "Asia/Jakarta"
+	}
 
 	// Derive tenant_id strictly from parent entity (enforced by Composite FK fk_org_branch_tenant_entity)
 	var tenantID int64
@@ -174,35 +243,62 @@ func (r *BackofficeRepository) UpsertBranch(ctx context.Context, in domain.Branc
 	}
 
 	var id int64
-	if in.BranchID > 0 {
-		id = in.BranchID
-		if tenantFilter != nil {
-			var existingTenant int64
-			if err := r.pool.QueryRow(ctx, `SELECT COALESCE(tenant_id, 0) FROM public.t_org_branch WHERE branch_id = $1`, id).Scan(&existingTenant); err != nil {
-				return nil, domain.ErrNotFound
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if in.BranchID > 0 {
+			id = in.BranchID
+			if tenantFilter != nil {
+				var existingTenant int64
+				if err := tx.QueryRow(ctx, `SELECT COALESCE(tenant_id, 0) FROM public.t_org_branch WHERE branch_id = $1`, id).Scan(&existingTenant); err != nil {
+					return domain.ErrNotFound
+				}
+				if existingTenant > 0 && existingTenant != *tenantFilter {
+					return domain.ErrForbidden
+				}
 			}
-			if existingTenant > 0 && existingTenant != *tenantFilter {
-				return nil, domain.ErrForbidden
+			if _, err := tx.Exec(ctx, `
+				UPDATE public.t_org_branch
+				SET tenant_id = $2, entity_id = $3, branch_code = $4, branch_name = $5, branch_type = NULLIF($6, ''),
+				    cost_center_code = NULLIF($7, ''),
+				    alamat = NULLIF($8, ''), kota = NULLIF($9, ''), provinsi = NULLIF($10, ''), kode_pos = NULLIF($11, ''),
+				    phone = NULLIF($12, ''), email = NULLIF($13, ''), logo_url = NULLIF($14, ''),
+				    manager_name = NULLIF($15, ''), manager_phone = NULLIF($16, ''), timezone = $17,
+				    is_active = $18, updated_by = $19, updated_at = NOW()
+				WHERE branch_id = $1
+			`, id, tenantID, in.EntityID, code, name, strings.TrimSpace(in.BranchType), strings.TrimSpace(in.CostCenterCode),
+				strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Kota), strings.TrimSpace(in.Provinsi), strings.TrimSpace(in.KodePos),
+				strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email), strings.TrimSpace(in.LogoURL),
+				strings.TrimSpace(in.ManagerName), strings.TrimSpace(in.ManagerPhone), tz,
+				in.IsActive, truncateString(actor, 50)); err != nil {
+				return fmt.Errorf("update t_org_branch: %w", err)
+			}
+		} else {
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO public.t_org_branch (
+					tenant_id, entity_id, branch_code, branch_name, branch_type, cost_center_code,
+					alamat, kota, provinsi, kode_pos, phone, email, logo_url, manager_name, manager_phone, timezone,
+					is_active, created_by, created_at
+				)
+				VALUES (
+					$1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''),
+					NULLIF($7, ''), NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
+					NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), $16,
+					$17, $18, NOW()
+				)
+				RETURNING branch_id
+			`, tenantID, in.EntityID, code, name, strings.TrimSpace(in.BranchType), strings.TrimSpace(in.CostCenterCode),
+				strings.TrimSpace(in.Alamat), strings.TrimSpace(in.Kota), strings.TrimSpace(in.Provinsi), strings.TrimSpace(in.KodePos),
+				strings.TrimSpace(in.Phone), strings.TrimSpace(in.Email), strings.TrimSpace(in.LogoURL),
+				strings.TrimSpace(in.ManagerName), strings.TrimSpace(in.ManagerPhone), tz,
+				in.IsActive, truncateString(actor, 50)).Scan(&id); err != nil {
+				return fmt.Errorf("insert t_org_branch: %w", err)
 			}
 		}
-		_, err := r.pool.Exec(ctx, `
-			UPDATE public.t_org_branch
-			SET tenant_id = $2, entity_id = $3, branch_code = $4, branch_name = $5, branch_type = NULLIF($6, ''),
-			    cost_center_code = NULLIF($7, ''), is_active = $8, updated_by = $9, updated_at = NOW()
-			WHERE branch_id = $1
-		`, id, tenantID, in.EntityID, code, name, strings.TrimSpace(in.BranchType), strings.TrimSpace(in.CostCenterCode), in.IsActive, truncateString(actor, 50))
-		if err != nil {
-			return nil, fmt.Errorf("update t_org_branch: %w", err)
-		}
-	} else {
-		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_org_branch (tenant_id, entity_id, branch_code, branch_name, branch_type, cost_center_code, is_active, created_by, created_at)
-			VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), $7, $8, NOW())
-			RETURNING branch_id
-		`, tenantID, in.EntityID, code, name, strings.TrimSpace(in.BranchType), strings.TrimSpace(in.CostCenterCode), in.IsActive, truncateString(actor, 50)).Scan(&id)
-		if err != nil {
-			return nil, fmt.Errorf("insert t_org_branch: %w", err)
-		}
+		syncPrimaryOrgAddressUpsert(ctx, tx, tenantID, "BRANCH", id, "OPERATIONAL", "Alamat Kantor Cabang",
+			in.Alamat, in.Kota, in.Provinsi, in.KodePos, in.Phone, in.Email, in.ManagerName, "", actor)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return &domain.OrgBranchOption{
 		BranchID:       id,
@@ -212,6 +308,16 @@ func (r *BackofficeRepository) UpsertBranch(ctx context.Context, in domain.Branc
 		BranchName:     name,
 		BranchType:     strings.TrimSpace(in.BranchType),
 		CostCenterCode: strings.TrimSpace(in.CostCenterCode),
+		Alamat:         strings.TrimSpace(in.Alamat),
+		Kota:           strings.TrimSpace(in.Kota),
+		Provinsi:       strings.TrimSpace(in.Provinsi),
+		KodePos:        strings.TrimSpace(in.KodePos),
+		Phone:          strings.TrimSpace(in.Phone),
+		Email:          strings.TrimSpace(in.Email),
+		LogoURL:        strings.TrimSpace(in.LogoURL),
+		ManagerName:    strings.TrimSpace(in.ManagerName),
+		ManagerPhone:   strings.TrimSpace(in.ManagerPhone),
+		Timezone:       tz,
 		IsActive:       in.IsActive,
 	}, nil
 }
@@ -587,6 +693,8 @@ func (r *BackofficeRepository) ListSuppliers(ctx context.Context) ([]domain.Supl
 			       COALESCE(s.lead_time_days, 7),
 			       COALESCE(s.payment_terms_days, 30),
 			       COALESCE(s.min_order_qty, 1),
+			       COALESCE(NULLIF(BTRIM(s.settlement_calc_basis), ''), 'HPP'),
+			       COALESCE(s.consignment_margin_pct, 0)::float8,
 			       COALESCE((
 			           SELECT COUNT(*)::int
 			           FROM public.t_user u
@@ -622,7 +730,8 @@ func (r *BackofficeRepository) ListSuppliers(ctx context.Context) ([]domain.Supl
 			&s.KodeSuplier, &s.EntityID, &s.EntityName, &s.NamaSuplier,
 			&s.AlamatSuplier, &s.TeleponSuplier, &s.KontakSuplier, &s.KotaSuplier, &s.EmailSuplier, &s.IsActive,
 			&s.BusinessModel, &s.PortalEnabled, &s.PortalShowRetailPrice,
-			&s.LeadTimeDays, &s.PaymentTermsDays, &s.MinOrderQty, &s.PortalAccountCount,
+			&s.LeadTimeDays, &s.PaymentTermsDays, &s.MinOrderQty,
+			&s.SettlementCalcBasis, &s.ConsignmentMarginPct, &s.PortalAccountCount,
 		); err != nil {
 			return nil, err
 		}
@@ -672,16 +781,28 @@ func (r *BackofficeRepository) UpsertSupplier(ctx context.Context, in domain.Sup
 		minMOQ = 1
 	}
 
+	calcBasis := strings.ToUpper(strings.TrimSpace(in.SettlementCalcBasis))
+	if calcBasis != "OMZET_MARGIN" {
+		calcBasis = "HPP"
+	}
+	marginPct := in.ConsignmentMarginPct
+	if marginPct < 0 {
+		marginPct = 0
+	}
+	if marginPct > 100 {
+		marginPct = 100
+	}
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE public.t_suplier
 		SET nama_suplier = $2, entity_id = $3, alamat_suplier = $4, telepon_suplier = $5, kontak_suplier = $6,
 		    kota_suplier = $7, email_suplier = $8, is_active = $9, tenant_id = COALESCE(tenant_id, $10),
 		    business_model = $11, portal_enabled = $12, portal_show_retail_price = $13,
 		    lead_time_days = $14, payment_terms_days = $15, min_order_qty = $16,
+		    settlement_calc_basis = $17, consignment_margin_pct = $18,
 		    updated_at = NOW()
 		WHERE kode_suplier = $1
 	`, code, name, cleanEntityID, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive, tenantID,
-		bizModel, in.PortalEnabled, in.PortalShowRetailPrice, leadTime, payTerms, minMOQ)
+		bizModel, in.PortalEnabled, in.PortalShowRetailPrice, leadTime, payTerms, minMOQ, calcBasis, marginPct)
 	if err != nil {
 		return nil, err
 	}
@@ -691,15 +812,18 @@ func (r *BackofficeRepository) UpsertSupplier(ctx context.Context, in domain.Sup
 				tenant_id, entity_id, kode_suplier, nama_suplier, alamat_suplier, telepon_suplier,
 				kontak_suplier, kota_suplier, email_suplier, is_active,
 				business_model, portal_enabled, portal_show_retail_price, lead_time_days, payment_terms_days, min_order_qty,
+				settlement_calc_basis, consignment_margin_pct,
 				created_at
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW())
 		`, tenantID, cleanEntityID, code, name, in.AlamatSuplier, in.TeleponSuplier, in.KontakSuplier, in.KotaSuplier, in.EmailSuplier, in.IsActive,
-			bizModel, in.PortalEnabled, in.PortalShowRetailPrice, leadTime, payTerms, minMOQ)
+			bizModel, in.PortalEnabled, in.PortalShowRetailPrice, leadTime, payTerms, minMOQ, calcBasis, marginPct)
 		if err != nil {
 			return nil, err
 		}
 	}
+	in.SettlementCalcBasis = calcBasis
+	in.ConsignmentMarginPct = marginPct
 	in.EntityID = cleanEntityID
 	in.BusinessModel = bizModel
 	in.LeadTimeDays = leadTime

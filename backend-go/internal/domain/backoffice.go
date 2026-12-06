@@ -116,7 +116,14 @@ type OutletUpsertInput struct {
 	OutletType        string  `json:"outlet_type"`
 	Alamat            string  `json:"alamat"`
 	Kota              string  `json:"kota"`
+	Provinsi          string  `json:"provinsi"`
+	KodePos           string  `json:"kode_pos"`
 	Phone             string  `json:"phone"`
+	Email             string  `json:"email"`
+	ManagerName       string  `json:"manager_name"`
+	ManagerPhone      string  `json:"manager_phone"`
+	OperatingHours    string  `json:"operating_hours"`
+	MapsURL           string  `json:"maps_url"`
 	LogoURL           string  `json:"logo_url"`
 	IsActive          bool    `json:"is_active"`
 	IsPKP             bool    `json:"is_pkp"`
@@ -170,56 +177,97 @@ type DiscountRuleUpsertInput struct {
 }
 
 type EventItem struct {
-	EventID           int64      `json:"event_id"`
-	KodeEvent         string     `json:"kode_event"`
-	NamaEvent         string     `json:"nama_event"`
-	EventDesc         *string    `json:"event_desc"`
-	EventStartDate    *time.Time `json:"event_start_date"`
-	EventEndDate      *time.Time `json:"event_end_date"`
-	IsAllDay          bool       `json:"is_all_day"`
-	EventStartTime    *string    `json:"event_start_time,omitempty"`
-	EventEndTime      *string    `json:"event_end_time,omitempty"`
-	EventClosedAt     *time.Time `json:"event_closed_at"`
-	IsActive          bool       `json:"is_active"`
-	IsCurrentEvent    bool       `json:"is_current_event"`
-	IsOngoing         bool       `json:"is_ongoing"`
-	IsLiveNow         bool       `json:"is_live_now"`
-	EventStatus       string     `json:"event_status"`
-	CancelReason      *string    `json:"cancel_reason,omitempty"`
-	EventSalesID      *int64     `json:"event_sls_id,omitempty"`
-	PICName           *string    `json:"pic_name,omitempty"`
-	PICType           *string    `json:"pic_type,omitempty"`
-	CommPercentage    float64    `json:"event_sls_comm_prctg"`
-	PromotionIDs      []int64    `json:"promotion_ids"`
-	IsPublicPublished bool       `json:"is_public_published"`
-	ShowOnCFD         bool       `json:"show_on_cfd"`
-	PublicBadge       *string    `json:"public_badge,omitempty"`
-	PublicSummary     *string    `json:"public_summary,omitempty"`
-	PublicBannerURL   *string    `json:"public_banner_url,omitempty"`
+	EventID               int64      `json:"event_id"`
+	KodeEvent             string     `json:"kode_event"`
+	BookingCode           *string    `json:"booking_code,omitempty"`
+	NamaEvent             string     `json:"nama_event"`
+	EventCategory         string     `json:"event_category"`
+	BookingTier           *string    `json:"booking_tier,omitempty"`
+	SourceChannel         *string    `json:"source_channel,omitempty"`
+	ApprovalStatus        *string    `json:"approval_status,omitempty"`
+	SlotCode              *string    `json:"slot_code,omitempty"`
+	LocationName          *string    `json:"location_name,omitempty"`
+	EventDesc             *string    `json:"event_desc"`
+	EventStartDate        *time.Time `json:"event_start_date"`
+	EventEndDate          *time.Time `json:"event_end_date"`
+	IsAllDay              bool       `json:"is_all_day"`
+	EventStartTime        *string    `json:"event_start_time,omitempty"`
+	EventEndTime          *string    `json:"event_end_time,omitempty"`
+	EventClosedAt         *time.Time `json:"event_closed_at"`
+	IsActive              bool       `json:"is_active"`
+	IsCurrentEvent        bool       `json:"is_current_event"`
+	IsOngoing             bool       `json:"is_ongoing"`
+	IsLiveNow             bool       `json:"is_live_now"`
+	EventStatus           string     `json:"event_status"`
+	CancelReason          *string    `json:"cancel_reason,omitempty"`
+	EventSalesID          *int64     `json:"event_sls_id,omitempty"`
+	PICName               *string    `json:"pic_name,omitempty"`
+	PICType               *string    `json:"pic_type,omitempty"`
+	CommPercentage        float64    `json:"event_sls_comm_prctg"`
+	PromotionIDs          []int64            `json:"promotion_ids"`
+	VisitorCategoryID     *int64             `json:"visitor_category_id,omitempty"`
+	VisitorCategoryName   *string            `json:"visitor_category_name,omitempty"`
+	VisitorOrgName        *string            `json:"visitor_org_name,omitempty"`
+	VisitorOriginCity     *string            `json:"visitor_origin_city,omitempty"`
+	VisitorContactName    *string            `json:"visitor_contact_name,omitempty"`
+	VisitorPhone          *string            `json:"visitor_phone,omitempty"`
+	VisitorEmail          *string            `json:"visitor_email,omitempty"`
+	VisitorCount          int                `json:"visitor_count"`
+	VehicleType           *string            `json:"vehicle_type,omitempty"`
+	VehicleCount          int                `json:"vehicle_count"`
+	VehicleBreakdown      []EventVehicleItem `json:"vehicle_breakdown,omitempty"`
+	PackageCode           *string    `json:"package_code,omitempty"`
+	PackageName           *string    `json:"package_name,omitempty"`
+	EstimatedPackageTotal float64    `json:"estimated_package_total"`
+	ApprovedBy            *string    `json:"approved_by,omitempty"`
+	ApprovalNotes         *string    `json:"approval_notes,omitempty"`
+	CheckedInAt           *time.Time `json:"checked_in_at,omitempty"`
+	IsPublicPublished     bool       `json:"is_public_published"`
+	ShowOnCFD             bool       `json:"show_on_cfd"`
+	PublicBadge           *string    `json:"public_badge,omitempty"`
+	PublicSummary         *string    `json:"public_summary,omitempty"`
+	PublicBannerURL       *string    `json:"public_banner_url,omitempty"`
 }
 
 type EventUpsertInput struct {
-	EventID           int64   `json:"event_id"`
-	KodeEvent         string  `json:"kode_event" binding:"required"`
-	NamaEvent         string  `json:"nama_event" binding:"required"`
-	EventDesc         string  `json:"event_desc"`
-	EventStartDate    string  `json:"event_start_date" binding:"required"`
-	EventEndDate      string  `json:"event_end_date" binding:"required"`
-	IsAllDay          *bool   `json:"is_all_day"`
-	EventStartTime    string  `json:"event_start_time"`
-	EventEndTime      string  `json:"event_end_time"`
-	EventSalesID      *int64  `json:"event_sls_id"`
-	IsActive          *bool   `json:"is_active"`
-	IsCurrentEvent    bool    `json:"is_current_event"`
-	EventStatus       string  `json:"event_status"`
-	CancelReason      string  `json:"cancel_reason"`
-	CommPercentage    float64 `json:"event_sls_comm_prctg"`
-	PromotionIDs      []int64 `json:"promotion_ids"`
-	IsPublicPublished bool    `json:"is_public_published"`
-	ShowOnCFD         bool    `json:"show_on_cfd"`
-	PublicBadge       string  `json:"public_badge"`
-	PublicSummary     string  `json:"public_summary"`
-	PublicBannerURL   string  `json:"public_banner_url"`
+	EventID            int64   `json:"event_id"`
+	KodeEvent          string  `json:"kode_event"`
+	NamaEvent          string  `json:"nama_event" binding:"required"`
+	EventCategory      string             `json:"event_category"`
+	BookingTier        string             `json:"booking_tier"`
+	SlotCode           string             `json:"slot_code"`
+	LocationName       string             `json:"location_name"`
+	EventDesc          string             `json:"event_desc"`
+	EventStartDate     string             `json:"event_start_date" binding:"required"`
+	EventEndDate       string             `json:"event_end_date" binding:"required"`
+	IsAllDay           *bool              `json:"is_all_day"`
+	EventStartTime     string             `json:"event_start_time"`
+	EventEndTime       string             `json:"event_end_time"`
+	EventSalesID       *int64             `json:"event_sls_id"`
+	IsActive           *bool              `json:"is_active"`
+	IsCurrentEvent     bool               `json:"is_current_event"`
+	EventStatus        string             `json:"event_status"`
+	CancelReason       string             `json:"cancel_reason"`
+	CommPercentage     float64            `json:"event_sls_comm_prctg"`
+	PromotionIDs       []int64            `json:"promotion_ids"`
+	VisitorCategoryID  *int64             `json:"visitor_category_id"`
+	VisitorOrgName     string             `json:"visitor_org_name"`
+	VisitorOriginCity  string             `json:"visitor_origin_city"`
+	VisitorContactName string             `json:"visitor_contact_name"`
+	VisitorPhone       string             `json:"visitor_phone"`
+	VisitorEmail       string             `json:"visitor_email"`
+	VisitorCount       int                `json:"visitor_count"`
+	VehicleType        string             `json:"vehicle_type"`
+	VehicleCount       int                `json:"vehicle_count"`
+	VehicleBreakdown   []EventVehicleItem `json:"vehicle_breakdown"`
+	PackageCode        string             `json:"package_code"`
+	PackageName        string             `json:"package_name"`
+	PackagePricePerPax float64            `json:"package_price_per_pax"`
+	IsPublicPublished  bool    `json:"is_public_published"`
+	ShowOnCFD          bool    `json:"show_on_cfd"`
+	PublicBadge        string  `json:"public_badge"`
+	PublicSummary      string  `json:"public_summary"`
+	PublicBannerURL    string  `json:"public_banner_url"`
 }
 
 type EventStatusInput struct {
@@ -234,6 +282,15 @@ type OrgTenantOption struct {
 	TenantType         string `json:"tenant_type,omitempty"`
 	LegalName          string `json:"legal_name,omitempty"`
 	BrandName          string `json:"brand_name,omitempty"`
+	Alamat             string `json:"alamat,omitempty"`
+	Kota               string `json:"kota,omitempty"`
+	Provinsi           string `json:"provinsi,omitempty"`
+	KodePos            string `json:"kode_pos,omitempty"`
+	Phone              string `json:"phone,omitempty"`
+	Email              string `json:"email,omitempty"`
+	Website            string `json:"website,omitempty"`
+	NPWP               string `json:"npwp,omitempty"`
+	DefaultTimezone    string `json:"default_timezone,omitempty"`
 	BaseCurrencyCode   string `json:"base_currency_code,omitempty"`
 	IsActive           bool   `json:"is_active"`
 	LogoURL            string `json:"logo_url,omitempty"`
@@ -249,6 +306,15 @@ type TenantBranding struct {
 	TenantCode         string `json:"tenant_code"`
 	TenantName         string `json:"tenant_name"`
 	BrandName          string `json:"brand_name"`
+	LegalName          string `json:"legal_name,omitempty"`
+	Alamat             string `json:"alamat,omitempty"`
+	Kota               string `json:"kota,omitempty"`
+	Provinsi           string `json:"provinsi,omitempty"`
+	KodePos            string `json:"kode_pos,omitempty"`
+	Phone              string `json:"phone,omitempty"`
+	Email              string `json:"email,omitempty"`
+	Website            string `json:"website,omitempty"`
+	NPWP               string `json:"npwp,omitempty"`
 	AppTitle           string `json:"app_title"`
 	AppSubtitle        string `json:"app_subtitle"`
 	LogoURL            string `json:"logo_url"`
@@ -259,6 +325,16 @@ type TenantBranding struct {
 
 type TenantBrandingUpdateInput struct {
 	BrandName          string `json:"brand_name"`
+	LegalName          string `json:"legal_name"`
+	Alamat             string `json:"alamat"`
+	Kota               string `json:"kota"`
+	Provinsi           string `json:"provinsi"`
+	KodePos            string `json:"kode_pos"`
+	Phone              string `json:"phone"`
+	Email              string `json:"email"`
+	Website            string `json:"website"`
+	NPWP               string `json:"npwp"`
+	DefaultTimezone    string `json:"default_timezone"`
 	AppTitle           string `json:"app_title"`
 	AppSubtitle        string `json:"app_subtitle"`
 	LogoURL            string `json:"logo_url"`
@@ -268,17 +344,28 @@ type TenantBrandingUpdateInput struct {
 }
 
 type OrgEntityOption struct {
-	EntityID         int64  `json:"entity_id"`
-	TenantID         int64  `json:"tenant_id"`
-	EntityCode       string `json:"entity_code"`
-	EntityName       string `json:"entity_name"`
-	LegalName        string `json:"legal_name,omitempty"`
-	NPWP             string `json:"npwp,omitempty"`
-	Alamat           string `json:"alamat,omitempty"`
-	Phone            string `json:"phone,omitempty"`
-	LogoURL          string `json:"logo_url,omitempty"`
-	BaseCurrencyCode string `json:"base_currency_code,omitempty"`
-	IsActive         bool   `json:"is_active"`
+	EntityID          int64  `json:"entity_id"`
+	TenantID          int64  `json:"tenant_id"`
+	EntityCode        string `json:"entity_code"`
+	EntityName        string `json:"entity_name"`
+	LegalName         string `json:"legal_name,omitempty"`
+	NPWP              string `json:"npwp,omitempty"`
+	NIB               string `json:"nib,omitempty"`
+	IsPKP             bool   `json:"is_pkp"`
+	Alamat            string `json:"alamat,omitempty"`
+	Kota              string `json:"kota,omitempty"`
+	Provinsi          string `json:"provinsi,omitempty"`
+	KodePos           string `json:"kode_pos,omitempty"`
+	Phone             string `json:"phone,omitempty"`
+	Email             string `json:"email,omitempty"`
+	Website           string `json:"website,omitempty"`
+	PICName           string `json:"pic_name,omitempty"`
+	BankName          string `json:"bank_name,omitempty"`
+	BankAccountNo     string `json:"bank_account_no,omitempty"`
+	BankAccountHolder string `json:"bank_account_holder,omitempty"`
+	LogoURL           string `json:"logo_url,omitempty"`
+	BaseCurrencyCode  string `json:"base_currency_code,omitempty"`
+	IsActive          bool   `json:"is_active"`
 }
 
 type OrgBranchOption struct {
@@ -289,6 +376,16 @@ type OrgBranchOption struct {
 	BranchName     string `json:"branch_name"`
 	BranchType     string `json:"branch_type,omitempty"`
 	CostCenterCode string `json:"cost_center_code,omitempty"`
+	Alamat         string `json:"alamat,omitempty"`
+	Kota           string `json:"kota,omitempty"`
+	Provinsi       string `json:"provinsi,omitempty"`
+	KodePos        string `json:"kode_pos,omitempty"`
+	Phone          string `json:"phone,omitempty"`
+	Email          string `json:"email,omitempty"`
+	LogoURL        string `json:"logo_url,omitempty"`
+	ManagerName    string `json:"manager_name,omitempty"`
+	ManagerPhone   string `json:"manager_phone,omitempty"`
+	Timezone       string `json:"timezone,omitempty"`
 	IsActive       bool   `json:"is_active"`
 }
 
@@ -304,7 +401,14 @@ type OrgOutletOption struct {
 	OutletType           string  `json:"outlet_type,omitempty"`
 	Alamat               string  `json:"alamat,omitempty"`
 	Kota                 string  `json:"kota,omitempty"`
+	Provinsi             string  `json:"provinsi,omitempty"`
+	KodePos              string  `json:"kode_pos,omitempty"`
 	Phone                string  `json:"phone,omitempty"`
+	Email                string  `json:"email,omitempty"`
+	ManagerName          string  `json:"manager_name,omitempty"`
+	ManagerPhone         string  `json:"manager_phone,omitempty"`
+	OperatingHours       string  `json:"operating_hours,omitempty"`
+	MapsURL              string  `json:"maps_url,omitempty"`
 	LogoURL              string  `json:"logo_url,omitempty"`
 	IsActive             bool    `json:"is_active"`
 	IsPKP                bool    `json:"is_pkp"`
@@ -321,11 +425,61 @@ type OrgOutletOption struct {
 	UseSesiKasir         bool    `json:"use_sesi_kasir"`
 }
 
+type OrgAddressItem struct {
+	AddressID    int64    `json:"address_id"`
+	TenantID     int64    `json:"tenant_id"`
+	OwnerLevel   string   `json:"owner_level"`  // TENANT | ENTITY | BRANCH | OUTLET
+	OwnerID      int64    `json:"owner_id"`
+	AddressType  string   `json:"address_type"` // HEAD_OFFICE | OPERATIONAL | BILLING | SHIPPING | TAX_DOMICILE | EVENT_VENUE
+	Label        string   `json:"label"`
+	AddressLine1 string   `json:"address_line1"`
+	AddressLine2 string   `json:"address_line2,omitempty"`
+	Kelurahan    string   `json:"kelurahan,omitempty"`
+	Kecamatan    string   `json:"kecamatan,omitempty"`
+	City         string   `json:"city,omitempty"`
+	Province     string   `json:"province,omitempty"`
+	PostalCode   string   `json:"postal_code,omitempty"`
+	Country      string   `json:"country,omitempty"`
+	Phone        string   `json:"phone,omitempty"`
+	Email        string   `json:"email,omitempty"`
+	PICName      string   `json:"pic_name,omitempty"`
+	MapsURL      string   `json:"maps_url,omitempty"`
+	Latitude     *float64 `json:"latitude,omitempty"`
+	Longitude    *float64 `json:"longitude,omitempty"`
+	IsPrimary    bool     `json:"is_primary"`
+	IsActive     bool     `json:"is_active"`
+}
+
+type OrgAddressUpsertInput struct {
+	AddressID    int64    `json:"address_id"`
+	OwnerLevel   string   `json:"owner_level" binding:"required"`
+	OwnerID      int64    `json:"owner_id" binding:"required"`
+	AddressType  string   `json:"address_type"`
+	Label        string   `json:"label"`
+	AddressLine1 string   `json:"address_line1" binding:"required"`
+	AddressLine2 string   `json:"address_line2"`
+	Kelurahan    string   `json:"kelurahan"`
+	Kecamatan    string   `json:"kecamatan"`
+	City         string   `json:"city"`
+	Province     string   `json:"province"`
+	PostalCode   string   `json:"postal_code"`
+	Country      string   `json:"country"`
+	Phone        string   `json:"phone"`
+	Email        string   `json:"email"`
+	PICName      string   `json:"pic_name"`
+	MapsURL      string   `json:"maps_url"`
+	Latitude     *float64 `json:"latitude"`
+	Longitude    *float64 `json:"longitude"`
+	IsPrimary    bool     `json:"is_primary"`
+	IsActive     *bool    `json:"is_active"`
+}
+
 type OrgHierarchyResult struct {
-	Tenants  []OrgTenantOption `json:"tenants"`
-	Entities []OrgEntityOption `json:"entities"`
-	Branches []OrgBranchOption `json:"branches"`
-	Outlets  []OrgOutletOption `json:"outlets"`
+	Tenants   []OrgTenantOption `json:"tenants"`
+	Entities  []OrgEntityOption `json:"entities"`
+	Branches  []OrgBranchOption `json:"branches"`
+	Outlets   []OrgOutletOption `json:"outlets"`
+	Addresses []OrgAddressItem  `json:"addresses"`
 }
 
 type UserScopeDetail struct {
@@ -499,6 +653,15 @@ type TenantUpsertInput struct {
 	BaseCurrencyCode   string `json:"base_currency_code"`
 	BrandName          string `json:"brand_name"`
 	LegalName          string `json:"legal_name"`
+	Alamat             string `json:"alamat"`
+	Kota               string `json:"kota"`
+	Provinsi           string `json:"provinsi"`
+	KodePos            string `json:"kode_pos"`
+	Phone              string `json:"phone"`
+	Email              string `json:"email"`
+	Website            string `json:"website"`
+	NPWP               string `json:"npwp"`
+	DefaultTimezone    string `json:"default_timezone"`
 	IsActive           bool   `json:"is_active"`
 	LogoURL            string `json:"logo_url"`
 	AppTitle           string `json:"app_title"`
@@ -509,17 +672,28 @@ type TenantUpsertInput struct {
 }
 
 type EntityUpsertInput struct {
-	EntityID         int64  `json:"entity_id"`
-	TenantID         int64  `json:"tenant_id" binding:"required"`
-	EntityCode       string `json:"entity_code" binding:"required"`
-	EntityName       string `json:"entity_name" binding:"required"`
-	LegalName        string `json:"legal_name"`
-	NPWP             string `json:"npwp"`
-	Alamat           string `json:"alamat"`
-	Phone            string `json:"phone"`
-	LogoURL          string `json:"logo_url"`
-	BaseCurrencyCode string `json:"base_currency_code"`
-	IsActive         bool   `json:"is_active"`
+	EntityID          int64  `json:"entity_id"`
+	TenantID          int64  `json:"tenant_id" binding:"required"`
+	EntityCode        string `json:"entity_code" binding:"required"`
+	EntityName        string `json:"entity_name" binding:"required"`
+	LegalName         string `json:"legal_name"`
+	NPWP              string `json:"npwp"`
+	NIB               string `json:"nib"`
+	IsPKP             bool   `json:"is_pkp"`
+	Alamat            string `json:"alamat"`
+	Kota              string `json:"kota"`
+	Provinsi          string `json:"provinsi"`
+	KodePos           string `json:"kode_pos"`
+	Phone             string `json:"phone"`
+	Email             string `json:"email"`
+	Website           string `json:"website"`
+	PICName           string `json:"pic_name"`
+	BankName          string `json:"bank_name"`
+	BankAccountNo     string `json:"bank_account_no"`
+	BankAccountHolder string `json:"bank_account_holder"`
+	LogoURL           string `json:"logo_url"`
+	BaseCurrencyCode  string `json:"base_currency_code"`
+	IsActive          bool   `json:"is_active"`
 }
 
 type BranchUpsertInput struct {
@@ -529,6 +703,16 @@ type BranchUpsertInput struct {
 	BranchName     string `json:"branch_name" binding:"required"`
 	BranchType     string `json:"branch_type"`
 	CostCenterCode string `json:"cost_center_code"`
+	Alamat         string `json:"alamat"`
+	Kota           string `json:"kota"`
+	Provinsi       string `json:"provinsi"`
+	KodePos        string `json:"kode_pos"`
+	Phone          string `json:"phone"`
+	Email          string `json:"email"`
+	LogoURL        string `json:"logo_url"`
+	ManagerName    string `json:"manager_name"`
+	ManagerPhone   string `json:"manager_phone"`
+	Timezone       string `json:"timezone"`
 	IsActive       bool   `json:"is_active"`
 }
 
@@ -566,10 +750,12 @@ type SuplierRow struct {
 	BusinessModel        string  `json:"business_model"`           // OUTRIGHT | CONSIGNMENT | HYBRID
 	PortalEnabled        bool    `json:"portal_enabled"`           // B2B Portal enabled
 	PortalShowRetailPrice bool   `json:"portal_show_retail_price"` // Show retail price & discount on portal
-	LeadTimeDays         int     `json:"lead_time_days"`
-	PaymentTermsDays     int     `json:"payment_terms_days"`
-	MinOrderQty          int     `json:"min_order_qty"`
-	PortalAccountCount   int     `json:"portal_account_count"`
+	LeadTimeDays          int     `json:"lead_time_days"`
+	PaymentTermsDays      int     `json:"payment_terms_days"`
+	MinOrderQty           int     `json:"min_order_qty"`
+	SettlementCalcBasis   string  `json:"settlement_calc_basis"`  // HPP | OMZET_MARGIN
+	ConsignmentMarginPct  float64 `json:"consignment_margin_pct"` // 0..100 (% margin toko untuk OMZET_MARGIN)
+	PortalAccountCount    int     `json:"portal_account_count"`
 }
 
 type BankRow struct {

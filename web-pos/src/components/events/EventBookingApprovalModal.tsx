@@ -3,6 +3,7 @@ import {
   BellRing,
   Bus,
   CalendarClock,
+  Check,
   CheckCircle2,
   Clock,
   Gift,
@@ -12,7 +13,9 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  Printer,
   ShieldCheck,
+  Tag,
   UserCheck,
   Users,
   X,
@@ -23,15 +26,21 @@ import {
   backofficeApi,
   type EventApprovalDecisionResult,
   type EventCalendarItem,
+  type PromotionProgramRow,
 } from '../../lib/backofficeApi';
 import type { PICRow } from '../../lib/backoffice/picApi';
 import { formatCurrency } from '../../lib/format';
+import { useDocumentPrintStudio } from '../../hooks/useDocumentPrintStudio';
+import { useAuthStore } from '../../store/authStore';
+import { useBrandingStore } from '../../store/brandingStore';
 import { categoryBadgeStyle } from './EventCalendarGrid';
+import { buildEventDocumentPack, buildEventGASecurityMemoDoc } from './eventPrintDocs';
 import { formatIndonesianDate } from './PublicWisataQuranCalendar';
 
 interface EventBookingApprovalModalProps {
   event: EventCalendarItem;
   pics: PICRow[];
+  promoPrograms?: PromotionProgramRow[];
   onOpenReschedule?: () => void;
   onUpdated: () => void;
   onClose: () => void;
@@ -40,19 +49,57 @@ interface EventBookingApprovalModalProps {
 export function EventBookingApprovalModal({
   event,
   pics,
+  promoPrograms = [],
   onOpenReschedule,
   onUpdated,
   onClose,
 }: EventBookingApprovalModalProps) {
+  const user = useAuthStore((s) => s.user);
+  const branding = useBrandingStore((s) => s.branding);
+  const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
+
   const [picSalesId, setPicSalesId] = useState<string>(event.event_sls_id ? String(event.event_sls_id) : '');
   const [commPct, setCommPct] = useState<string>(String(event.event_sls_comm_prctg ?? 0));
   const [locationName, setLocationName] = useState<string>(event.location_name || 'Galeri & Percetakan Syaamil Quran');
   const [notes, setNotes] = useState<string>(event.approval_notes || '');
+  const [selectedPromoIds, setSelectedPromoIds] = useState<number[]>(event.promotion_ids ?? []);
   const [sendWA, setSendWA] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [decisionResult, setDecisionResult] = useState<EventApprovalDecisionResult | null>(null);
   const [checkedInNow, setCheckedInNow] = useState(Boolean(event.checked_in_at));
+
+  const buildPrintablePayload = () => {
+    const pickedPic = pics.find((p) => String(p.sales_id) === picSalesId);
+    return {
+      ...event,
+      location_name: locationName.trim() || event.location_name,
+      pic_name: pickedPic?.nama_pic || event.pic_name,
+      approval_notes: notes.trim() || event.approval_notes,
+      promotion_ids: selectedPromoIds,
+    };
+  };
+
+  const handlePrintGASecurityMemo = () => {
+    const doc = buildEventGASecurityMemoDoc(buildPrintablePayload(), {
+      branding,
+      actorName: user?.user_name || 'SPV Acara',
+    });
+    openPrintStudio(doc, { defaultPaper: 'A4_PORTRAIT' });
+  };
+
+  const handlePrintFullPack = () => {
+    const docs = buildEventDocumentPack(buildPrintablePayload(), {
+      promoPrograms,
+      branding,
+      actorName: user?.user_name || 'SPV Acara',
+    });
+    openPrintStudio(docs, { defaultPaper: 'A4_PORTRAIT' });
+  };
+
+  const togglePromoId = (pid: number) => {
+    setSelectedPromoIds((prev) => (prev.includes(pid) ? prev.filter((id) => id !== pid) : [...prev, pid]));
+  };
 
   const catBadge = categoryBadgeStyle(event.event_category);
   const isPending = event.approval_status === 'PENDING_CONFIRMATION';
@@ -103,6 +150,7 @@ export function EventBookingApprovalModal({
         location_name: locationName.trim(),
         notes: notes.trim(),
         send_whatsapp: sendWA,
+        promotion_ids: action === 'APPROVE' || action === 'ASSIGN_PIC' ? selectedPromoIds : undefined,
       });
       setDecisionResult(res);
       onUpdated();
@@ -114,6 +162,7 @@ export function EventBookingApprovalModal({
   };
 
   return (
+    <>
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-2">
@@ -342,6 +391,37 @@ export function EventBookingApprovalModal({
             </div>
           </div>
 
+          {promoPrograms.length > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Tag className="h-3.5 w-3.5 text-indigo-500" /> Promo Terikat Event ({selectedPromoIds.length} dipilih)
+                </span>
+                <span className="text-[10px] text-slate-400">Otomatis aktif di Kasir POS saat event dipilih</span>
+              </div>
+              <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1.5">
+                {promoPrograms.map((p) => {
+                  const checked = selectedPromoIds.includes(p.promotion_id);
+                  return (
+                    <button
+                      key={p.promotion_id}
+                      type="button"
+                      onClick={() => togglePromoId(p.promotion_id)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 border text-[11px] font-bold transition ${
+                        checked
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-indigo-400'
+                      }`}
+                    >
+                      {checked && <Check className="h-3 w-3 shrink-0" />}
+                      <span>#{p.promotion_id} {p.promotion_name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1">
               Catatan Konfirmasi SPV Event / Alasan (dikirim di pesan WA)
@@ -370,11 +450,27 @@ export function EventBookingApprovalModal({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={handlePrintFullPack}
+              title="Cetak Paket Lengkap: Hal. 1 Dokumen Atasan + Hal. 2 Surat Permohonan GA & Security"
+              className="inline-flex items-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white px-3 py-2 font-bold"
+            >
+              <Printer className="h-3.5 w-3.5" /> Cetak Paket (Atasan + GA)
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintGASecurityMemo}
+              title="Cetak Surat Permohonan Penyiapan Lokasi, Area Parkir & Keamanan ke General Affairs (GA)"
+              className="inline-flex items-center gap-1 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 hover:bg-amber-100 px-3 py-2 font-bold"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" /> Permohonan GA
+            </button>
+            <button
+              type="button"
               disabled={busy}
               onClick={() => void runDecision('ASSIGN_PIC')}
               className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-2 font-bold"
             >
-              Simpan PIC
+              Simpan PIC &amp; Promo
             </button>
             {onOpenReschedule && (
               <button
@@ -448,5 +544,7 @@ export function EventBookingApprovalModal({
         </div>
       </div>
     </div>
+    {PrintStudioPortal}
+    </>
   );
 }

@@ -12,6 +12,42 @@ import (
 	"syspro-pos/backend/internal/domain"
 )
 
+func defaultSyaamilHighlights() []domain.LPCMSHighlightItem {
+	return []domain.LPCMSHighlightItem{
+		{
+			Icon:        "shield",
+			Badge:       "SERTIFIKASI HALAL MUI",
+			Title:       "Bahan Baku Kertas Halal & Suci",
+			Description: "Menggunakan kertas khusus Al-Qur'an (QPP) bersertifikasi Halal MUI sehingga nyaman dibaca dan terjaga kesuciannya.",
+		},
+		{
+			Icon:        "award",
+			Badge:       "TASHIH 3 NEGARA",
+			Title:       "Jaminan Tashih Resmi Internasional",
+			Description: "Lulus pemeriksaan ketat Kementerian Agama RI, KDN Malaysia, dan Pusat Dakwah Islam Brunei Darussalam.",
+		},
+		{
+			Icon:        "building",
+			Badge:       "ADAB MEMULIAKAN MUSHAF",
+			Title:       "Pabrik Percetakan Berstandar Masjid",
+			Description: "Saksikan langsung proses cetak terintegrasi oleh karyawan yang senantiasa menjaga wudhu dan adab memuliakan Al-Qur'an.",
+		},
+		{
+			Icon:        "book",
+			Badge:       "EDUKASI & PELATIHAN",
+			Title:       "Program Pelatihan Kequranan",
+			Description: "Tersedia sesi pengenalan metode menghafal Tikrar, menulis mushaf, hingga wawasan sejarah penulisan Al-Qur'an.",
+		},
+	}
+}
+
+func defaultSyaamilAudiences() []string {
+	return []string{
+		"TK / PAUD", "SD / MI", "SMP / MTs", "SMA / MA",
+		"Pondok Pesantren", "Mahasiswa", "Majelis Taklim", "Instansi & Komunitas",
+	}
+}
+
 func defaultLPCMSConfig(tenantID *int64, slug string) domain.LPCMSConfig {
 	if strings.TrimSpace(slug) == "" {
 		slug = "wisata-quran"
@@ -20,7 +56,12 @@ func defaultLPCMSConfig(tenantID *int64, slug string) domain.LPCMSConfig {
 		TenantID:            tenantID,
 		Slug:                slug,
 		IsPublished:         true,
-		ThemeAccent:         "emerald",
+		ThemeAccent:         "syaamil",
+		BrandName:           "Syaamil Quran",
+		BrandTagline:        "Membumikan Al-Qur'an, Menghidupkan Sirah",
+		MainWebsiteURL:      "https://www.syaamilquran.com/wisata-quran/",
+		MainWebsiteLabel:    "syaamilquran.com",
+		AnnouncementText:    "Destinasi Wisata Religi & Edukasi Percetakan Al-Qur'an Resmi di Kota Bandung • Tersedia Sesi Reguler & VIP",
 		HeroBadge:           "WISATA EDUKASI & PERCETAKAN AL-QUR'AN SYAAMIL",
 		HeroTitle:           "Rasakan Pengalaman Langsung Melihat Proses Pencetakan Mushaf Al-Qur'an",
 		HeroSubtitle:        "Program kunjungan edukatif untuk sekolah, pesantren, majelis taklim, instansi, dan komunitas. Pilih tanggal & sesi secara real-time, dapatkan panduan interaktif, dan nikmati penawaran khusus rombongan.",
@@ -33,22 +74,35 @@ func defaultLPCMSConfig(tenantID *int64, slug string) domain.LPCMSConfig {
 		Stats: []domain.LPCMSStatItem{
 			{Value: "500+", Label: "Lembaga & Sekolah Berkunjung"},
 			{Value: "30–150", Label: "Peserta per Sesi Kunjungan"},
-			{Value: "3 Bus", Label: "Kapasitas Parkir Pariwisata"},
-			{Value: "100%", Label: "Panduan Edukatif & Interaktif"},
+			{Value: "3 Negara", Label: "Jaminan Tashih Resmi"},
+			{Value: "100%", Label: "Bahan Baku Halal MUI"},
 		},
+		Highlights:      defaultSyaamilHighlights(),
+		TargetAudiences: defaultSyaamilAudiences(),
 		Itinerary: []domain.LPCMSItineraryItem{
-			{Step: 1, Title: "Penyambutan & Registrasi Rombongan", Duration: "20 Menit", Description: "Check-in rombongan di lobi galeri, sambutan hangat dari tim PIC Wisata Quran, dan pengarahan keselamatan."},
-			{Step: 2, Title: "Edukasi Sejarah & Proses Mushaf", Duration: "35 Menit", Description: "Mengenal perjalanan penulisan wahyu, standar tashih Kemenag RI, serta inovasi fitur pembelajaran Al-Qur'an."},
-			{Step: 3, Title: "Tur Lini Produksi Percetakan Al-Qur'an", Duration: "45 Menit", Description: "Menyaksikan langsung proses cetak, pelipatan, penjilidan, hingga quality control mushaf dengan standar adab terbaik."},
-			{Step: 4, Title: "Zona Interaktif, Belanja Mushaf & Foto Bersama", Duration: "40 Menit", Description: "Kesempatan memilih paket mushaf, memanfaatkan promo toko/BOGO aktif, dan dokumentasi foto rombongan."},
+			{Step: 1, Title: "Penyambutan & Sejarah Al-Qur'an", Duration: "25 Menit", Description: "Check-in rombongan di lobi galeri, sambutan tim PIC Wisata Qur'an, dan edukasi sejarah penulisan wahyu."},
+			{Step: 2, Title: "Kunjungan Creative Room & Quality Control", Duration: "30 Menit", Description: "Melihat proses perancangan layout, pemeriksaan khat, desain cover, dan standar tashih 3 negara."},
+			{Step: 3, Title: "Tur Pabrik Percetakan Berstandar Masjid", Duration: "45 Menit", Description: "Menyaksikan langsung mesin cetak berteknologi tinggi, pelipatan, penjilidan, hingga finishing dengan adab mulia."},
+			{Step: 4, Title: "Zona Interaktif, Galeri Mushaf & Foto Bersama", Duration: "40 Menit", Description: "Kesempatan memilih paket mushaf, memanfaatkan promo galeri/BOGO aktif, dan dokumentasi rombongan."},
 		},
-		Gallery:      []domain.LPCMSGalleryItem{},
-		Testimonials: []domain.LPCMSTestimonialItem{},
-		FAQs:         []domain.LPCMSFAQItem{},
-		LocationAddress:         "Jl. Babakan Sari I No. 71, Kiaracondong, Kota Bandung, Jawa Barat",
-		MapsURL:                 "https://maps.google.com/?q=Syaamil+Quran+Bandung",
-		CSWhatsApp:              "081122334455",
-		CSOperationalHours:      "Senin – Sabtu, 08:00 – 16:00 WIB",
+		Gallery:            []domain.LPCMSGalleryItem{},
+		Testimonials:       []domain.LPCMSTestimonialItem{},
+		FAQs:               []domain.LPCMSFAQItem{},
+		LocationAddress:    "Jl. Babakansari I No. 71, Kel. Babakansari, Kec. Kiaracondong, Kota Bandung, Jawa Barat 40283",
+		MapsURL:            "https://maps.google.com/?q=Syaamil+Quran+Bandung",
+		CSWhatsApp:         "081122334455",
+		CSPhone:            "(022) 720-8298",
+		CSEmail:            "info@syaamilquran.com",
+		CSOperationalHours: "Senin – Sabtu, 08:00 – 16:00 WIB",
+		SocialLinks: domain.LPCMSSocialLinks{
+			Website:   "https://www.syaamilquran.com",
+			Instagram: "https://www.instagram.com/syaamil_quran",
+			YouTube:   "https://www.youtube.com/@SyaamilQuranOfficial",
+			Facebook:  "https://www.facebook.com/syaamilquran",
+		},
+		FooterDescription:       "Wisata Qur'an Syaamil Quran adalah program wisata religi & edukasi di bawah naungan PT Sygma Examedia Arkanleema untuk menumbuhkan kecintaan umat terhadap Al-Qur'an.",
+		SEOTitle:                "Wisata Qur'an Syaamil Quran — Kalender & Reservasi Kunjungan Resmi",
+		SEODescription:          "Jadwalkan kunjungan edukasi Wisata Qur'an ke pabrik percetakan Al-Qur'an Syaamil Quran Bandung. Cek kalender real-time, pilih sesi reguler atau VIP, dan reservasi online.",
 		MinLeadDays:             1,
 		MaxBusParkingPerDay:     3,
 		AllowSelfReschedule:     true,
@@ -84,18 +138,30 @@ func (r *BackofficeRepository) GetLPCMSConfig(ctx context.Context, tenantID int6
 
 	var cfg domain.LPCMSConfig
 	var statsRaw, itinRaw, galRaw, testiRaw, faqRaw, opDaysRaw, vipDaysRaw []byte
+	var highlightsRaw, audiencesRaw, socialRaw, visRaw, orderRaw []byte
 	err := r.pool.QueryRow(ctx, `
 		SELECT
-			cms_id, tenant_id, slug, is_published, COALESCE(theme_accent, 'emerald'),
+			cms_id, tenant_id, slug, is_published, COALESCE(theme_accent, 'syaamil'),
+			COALESCE(brand_logo_url, ''), COALESCE(secondary_logo_url, ''),
+			COALESCE(brand_name, ''), COALESCE(brand_tagline, ''),
+			COALESCE(main_website_url, ''), COALESCE(main_website_label, ''),
+			COALESCE(announcement_text, ''),
 			COALESCE(hero_badge, ''), COALESCE(hero_title, ''), COALESCE(hero_subtitle, ''),
 			COALESCE(hero_image_url, ''), COALESCE(hero_video_url, ''), COALESCE(favicon_url, ''), COALESCE(hero_cta_label, ''),
 			COALESCE(stats_json, '[]'::jsonb),
+			COALESCE(highlights_json, '[]'::jsonb),
+			COALESCE(target_audiences_json, '[]'::jsonb),
 			COALESCE(show_promo_section, true), COALESCE(promo_section_title, ''), COALESCE(promo_section_subtitle, ''),
 			COALESCE(show_upcoming_promos, true), COALESCE(show_packages_section, true),
 			COALESCE(itinerary_json, '[]'::jsonb), COALESCE(gallery_json, '[]'::jsonb),
 			COALESCE(testimonials_json, '[]'::jsonb), COALESCE(faq_json, '[]'::jsonb),
 			COALESCE(location_address, ''), COALESCE(maps_url, ''), COALESCE(maps_embed_url, ''),
-			COALESCE(cs_whatsapp, ''), COALESCE(cs_operational_hours, ''),
+			COALESCE(cs_whatsapp, ''), COALESCE(cs_phone, ''), COALESCE(cs_email, ''), COALESCE(cs_operational_hours, ''),
+			COALESCE(social_links_json, '{}'::jsonb),
+			COALESCE(footer_description, ''),
+			COALESCE(seo_title, ''), COALESCE(seo_description, ''), COALESCE(seo_og_image_url, ''),
+			COALESCE(section_visibility_json, '{}'::jsonb),
+			COALESCE(section_order_json, '[]'::jsonb),
 			COALESCE(min_lead_days, 1), COALESCE(max_bus_parking_per_day, 3),
 			COALESCE(allow_self_reschedule, true), COALESCE(reschedule_min_days_before, 2),
 			COALESCE(operational_days, '["WED","THU"]'::jsonb),
@@ -113,14 +179,21 @@ func (r *BackofficeRepository) GetLPCMSConfig(ctx context.Context, tenantID int6
 		LIMIT 1
 	`, slug, tid).Scan(
 		&cfg.CMSID, &cfg.TenantID, &cfg.Slug, &cfg.IsPublished, &cfg.ThemeAccent,
+		&cfg.BrandLogoURL, &cfg.SecondaryLogoURL,
+		&cfg.BrandName, &cfg.BrandTagline,
+		&cfg.MainWebsiteURL, &cfg.MainWebsiteLabel,
+		&cfg.AnnouncementText,
 		&cfg.HeroBadge, &cfg.HeroTitle, &cfg.HeroSubtitle,
 		&cfg.HeroImageURL, &cfg.HeroVideoURL, &cfg.FaviconURL, &cfg.HeroCTALabel,
-		&statsRaw,
+		&statsRaw, &highlightsRaw, &audiencesRaw,
 		&cfg.ShowPromoSection, &cfg.PromoSectionTitle, &cfg.PromoSectionSubtitle,
 		&cfg.ShowUpcomingPromos, &cfg.ShowPackagesSection,
 		&itinRaw, &galRaw, &testiRaw, &faqRaw,
 		&cfg.LocationAddress, &cfg.MapsURL, &cfg.MapsEmbedURL,
-		&cfg.CSWhatsApp, &cfg.CSOperationalHours,
+		&cfg.CSWhatsApp, &cfg.CSPhone, &cfg.CSEmail, &cfg.CSOperationalHours,
+		&socialRaw, &cfg.FooterDescription,
+		&cfg.SEOTitle, &cfg.SEODescription, &cfg.SEOOGImageURL,
+		&visRaw, &orderRaw,
 		&cfg.MinLeadDays, &cfg.MaxBusParkingPerDay,
 		&cfg.AllowSelfReschedule, &cfg.RescheduleMinDaysBefore,
 		&opDaysRaw, &cfg.AllowVIPBooking, &vipDaysRaw,
@@ -136,12 +209,23 @@ func (r *BackofficeRepository) GetLPCMSConfig(ctx context.Context, tenantID int6
 		return nil, fmt.Errorf("get lp cms config: %w", err)
 	}
 	_ = json.Unmarshal(statsRaw, &cfg.Stats)
+	_ = json.Unmarshal(highlightsRaw, &cfg.Highlights)
+	_ = json.Unmarshal(audiencesRaw, &cfg.TargetAudiences)
 	_ = json.Unmarshal(itinRaw, &cfg.Itinerary)
 	_ = json.Unmarshal(galRaw, &cfg.Gallery)
 	_ = json.Unmarshal(testiRaw, &cfg.Testimonials)
 	_ = json.Unmarshal(faqRaw, &cfg.FAQs)
+	_ = json.Unmarshal(socialRaw, &cfg.SocialLinks)
+	_ = json.Unmarshal(visRaw, &cfg.SectionVisibility)
+	_ = json.Unmarshal(orderRaw, &cfg.SectionOrder)
 	_ = json.Unmarshal(opDaysRaw, &cfg.OperationalDays)
 	_ = json.Unmarshal(vipDaysRaw, &cfg.VIPAllowedDays)
+	if cfg.SectionVisibility == nil {
+		cfg.SectionVisibility = map[string]bool{}
+	}
+	if cfg.SectionOrder == nil {
+		cfg.SectionOrder = []string{}
+	}
 	if len(cfg.OperationalDays) == 0 {
 		cfg.OperationalDays = []string{"WED", "THU"}
 	}
@@ -150,6 +234,12 @@ func (r *BackofficeRepository) GetLPCMSConfig(ctx context.Context, tenantID int6
 	}
 	if cfg.Stats == nil {
 		cfg.Stats = []domain.LPCMSStatItem{}
+	}
+	if cfg.Highlights == nil {
+		cfg.Highlights = []domain.LPCMSHighlightItem{}
+	}
+	if cfg.TargetAudiences == nil {
+		cfg.TargetAudiences = []string{}
 	}
 	if cfg.Itinerary == nil {
 		cfg.Itinerary = []domain.LPCMSItineraryItem{}
@@ -186,9 +276,9 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 
 	accent := strings.ToLower(strings.TrimSpace(in.ThemeAccent))
 	switch accent {
-	case "emerald", "indigo", "amber", "teal", "blue":
+	case "syaamil", "emerald", "indigo", "amber", "teal", "blue":
 	default:
-		accent = "emerald"
+		accent = "syaamil"
 	}
 
 	isPublished := true
@@ -273,6 +363,26 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 	if in.FAQs == nil {
 		faqJSON = []byte("[]")
 	}
+	highlightsJSON, _ := json.Marshal(in.Highlights)
+	if in.Highlights == nil {
+		highlightsJSON = []byte("[]")
+	}
+	audiencesJSON, _ := json.Marshal(in.TargetAudiences)
+	if in.TargetAudiences == nil {
+		audiencesJSON = []byte("[]")
+	}
+	socialJSON, _ := json.Marshal(in.SocialLinks)
+	if len(socialJSON) == 0 {
+		socialJSON = []byte("{}")
+	}
+	visJSON, _ := json.Marshal(in.SectionVisibility)
+	if in.SectionVisibility == nil || len(visJSON) == 0 {
+		visJSON = []byte("{}")
+	}
+	orderJSON, _ := json.Marshal(in.SectionOrder)
+	if in.SectionOrder == nil || len(orderJSON) == 0 {
+		orderJSON = []byte("[]")
+	}
 
 	// Update existing row for tenant+slug or insert new
 	var existingID int64
@@ -321,7 +431,25 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 			    vip_latest_time = $35,
 			    vip_description = $36,
 			    favicon_url = NULLIF($37, ''),
-			    updated_by = $38,
+			    brand_logo_url = NULLIF($38, ''),
+			    secondary_logo_url = NULLIF($39, ''),
+			    brand_name = NULLIF($40, ''),
+			    brand_tagline = NULLIF($41, ''),
+			    main_website_url = NULLIF($42, ''),
+			    main_website_label = NULLIF($43, ''),
+			    announcement_text = NULLIF($44, ''),
+			    highlights_json = $45::jsonb,
+			    target_audiences_json = $46::jsonb,
+			    cs_phone = NULLIF($47, ''),
+			    cs_email = NULLIF($48, ''),
+			    social_links_json = $49::jsonb,
+			    footer_description = NULLIF($50, ''),
+			    seo_title = NULLIF($51, ''),
+			    seo_description = NULLIF($52, ''),
+			    seo_og_image_url = NULLIF($53, ''),
+			    section_visibility_json = $54::jsonb,
+			    section_order_json = $55::jsonb,
+			    updated_by = $56,
 			    updated_at = NOW()
 			WHERE cms_id = $1
 		`, existingID, isPublished, accent,
@@ -346,6 +474,24 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 			string(opDaysJSON), allowVIP, string(vipDaysJSON),
 			vipMinP, vipMaxP, truncateString(vipEarliest, 10), truncateString(vipLatest, 10), vipDesc,
 			strings.TrimSpace(in.FaviconURL),
+			strings.TrimSpace(in.BrandLogoURL),
+			strings.TrimSpace(in.SecondaryLogoURL),
+			truncateString(strings.TrimSpace(in.BrandName), 120),
+			truncateString(strings.TrimSpace(in.BrandTagline), 200),
+			strings.TrimSpace(in.MainWebsiteURL),
+			truncateString(strings.TrimSpace(in.MainWebsiteLabel), 80),
+			strings.TrimSpace(in.AnnouncementText),
+			string(highlightsJSON),
+			string(audiencesJSON),
+			truncateString(strings.TrimSpace(in.CSPhone), 50),
+			truncateString(strings.TrimSpace(in.CSEmail), 120),
+			string(socialJSON),
+			strings.TrimSpace(in.FooterDescription),
+			truncateString(strings.TrimSpace(in.SEOTitle), 160),
+			strings.TrimSpace(in.SEODescription),
+			strings.TrimSpace(in.SEOOGImageURL),
+			string(visJSON),
+			string(orderJSON),
 			truncateString(actor, 80),
 		); err != nil {
 			return nil, fmt.Errorf("update lp cms config: %w", err)
@@ -362,7 +508,13 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 				min_lead_days, max_bus_parking_per_day, allow_self_reschedule, reschedule_min_days_before,
 				operational_days, allow_vip_booking, vip_allowed_days,
 				vip_min_participants, vip_max_participants, vip_earliest_time, vip_latest_time, vip_description,
-				favicon_url, updated_by, updated_at
+				favicon_url,
+				brand_logo_url, secondary_logo_url, brand_name, brand_tagline,
+				main_website_url, main_website_label, announcement_text,
+				highlights_json, target_audiences_json,
+				cs_phone, cs_email, social_links_json, footer_description,
+				seo_title, seo_description, seo_og_image_url, section_visibility_json, section_order_json,
+				updated_by, updated_at
 			)
 			VALUES (
 				$1, $2, $3, $4,
@@ -374,7 +526,13 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 				$26, $27, $28, $29,
 				$30::jsonb, $31, $32::jsonb,
 				$33, $34, $35, $36, $37,
-				NULLIF($38, ''), $39, NOW()
+				NULLIF($38, ''),
+				NULLIF($39, ''), NULLIF($40, ''), NULLIF($41, ''), NULLIF($42, ''),
+				NULLIF($43, ''), NULLIF($44, ''), NULLIF($45, ''),
+				$46::jsonb, $47::jsonb,
+				NULLIF($48, ''), NULLIF($49, ''), $50::jsonb, NULLIF($51, ''),
+				NULLIF($52, ''), NULLIF($53, ''), NULLIF($54, ''), $55::jsonb, $56::jsonb,
+				$57, NOW()
 			)
 		`, tidVal, slug, isPublished, accent,
 			truncateString(strings.TrimSpace(in.HeroBadge), 120),
@@ -398,6 +556,24 @@ func (r *BackofficeRepository) UpsertLPCMSConfig(ctx context.Context, slug strin
 			string(opDaysJSON), allowVIP, string(vipDaysJSON),
 			vipMinP, vipMaxP, truncateString(vipEarliest, 10), truncateString(vipLatest, 10), vipDesc,
 			strings.TrimSpace(in.FaviconURL),
+			strings.TrimSpace(in.BrandLogoURL),
+			strings.TrimSpace(in.SecondaryLogoURL),
+			truncateString(strings.TrimSpace(in.BrandName), 120),
+			truncateString(strings.TrimSpace(in.BrandTagline), 200),
+			strings.TrimSpace(in.MainWebsiteURL),
+			truncateString(strings.TrimSpace(in.MainWebsiteLabel), 80),
+			strings.TrimSpace(in.AnnouncementText),
+			string(highlightsJSON),
+			string(audiencesJSON),
+			truncateString(strings.TrimSpace(in.CSPhone), 50),
+			truncateString(strings.TrimSpace(in.CSEmail), 120),
+			string(socialJSON),
+			strings.TrimSpace(in.FooterDescription),
+			truncateString(strings.TrimSpace(in.SEOTitle), 160),
+			strings.TrimSpace(in.SEODescription),
+			strings.TrimSpace(in.SEOOGImageURL),
+			string(visJSON),
+			string(orderJSON),
 			truncateString(actor, 80),
 		); err != nil {
 			return nil, fmt.Errorf("insert lp cms config: %w", err)

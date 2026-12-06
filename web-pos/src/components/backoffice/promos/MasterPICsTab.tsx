@@ -8,6 +8,11 @@ import {
 } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
 import { DataGridTable } from '../../common/DataGridTable';
+import {
+    EditModeBanner,
+    editModeFormCardClass,
+    editModeSubmitButtonClass,
+} from '../../common/EditModeBanner';
 import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import type { Customer } from '../../../types/pos';
 
@@ -301,23 +306,17 @@ export function MasterPICsTab({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             <form
                 onSubmit={handleSubmit}
-                className="xl:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs shadow-sm h-fit"
+                className={editModeFormCardClass(form.sales_id > 0, 'xl:col-span-5 text-xs h-fit')}
             >
-                <div className="flex items-center justify-between">
-                    <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <Plus className="h-4 w-4 text-indigo-600" />
-                        {form.sales_id > 0 ? `Edit PIC #${form.sales_id}` : 'Daftarkan PIC Event / Pembawa Rombongan'}
-                    </h2>
-                    {form.sales_id > 0 && (
-                        <button
-                            type="button"
-                            onClick={() => setForm(createInitialForm())}
-                            className="text-[11px] font-bold text-rose-600 hover:underline"
-                        >
-                            Reset Baru
-                        </button>
-                    )}
-                </div>
+                <EditModeBanner
+                    isEditing={form.sales_id > 0}
+                    itemLabel={
+                        form.sales_id > 0 ? `#${form.sales_id} — ${form.nama_pic || 'PIC Event'}` : undefined
+                    }
+                    createTitle="Daftarkan PIC Event / Pembawa Rombongan"
+                    createIcon={<Plus className="h-4 w-4 text-indigo-600 shrink-0" />}
+                    onCancelEdit={() => setForm(createInitialForm())}
+                />
 
                 <div className="rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 px-3 py-2 text-[11px] text-indigo-900 dark:text-indigo-200">
                     <b>Pemisahan Peran:</b> PIC bisa <b>Karyawan HRIS</b> atau <b>Non-Karyawan</b> (Ketua Rombongan / Tour Leader / EO).
@@ -482,7 +481,10 @@ export function MasterPICsTab({
                 <button
                     type="submit"
                     disabled={saving}
-                    className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-sm disabled:opacity-60"
+                    className={`w-full py-2.5 rounded-xl font-extrabold shadow-sm disabled:opacity-60 transition ${editModeSubmitButtonClass(
+                        form.sales_id > 0,
+                        'bg-indigo-600 hover:bg-indigo-700 text-white',
+                    )}`}
                 >
                     {saving ? 'Menyimpan...' : form.sales_id > 0 ? 'Simpan Perubahan PIC' : 'Simpan PIC Baru'}
                 </button>

@@ -101,6 +101,7 @@ export function PenjualanPameranPage() {
       setPrintDocs([
         {
           id: selectedTx.kode_penjualan,
+          templateKey: 'POS_SALES_INVOICE',
           title: 'Faktur Penjualan Pameran',
           subtitle: selectedTx.nama_pameran || 'SYSPro Point of Sales',
           docNumber: selectedTx.kode_penjualan,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   ClipboardCheck,
@@ -26,6 +26,7 @@ import {
   resolveSessionRoleId,
 } from '../../lib/roleAccess';
 import { PORTAL_SWITCH_SHORTCUT } from '../../lib/portalSwitch';
+import { isPublicNoAuthPath } from '../../lib/publicRoutes';
 
 interface PaletteAction {
   id: string;
@@ -39,7 +40,9 @@ interface PaletteAction {
 
 export function CommandPalette() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { user, role, scopes, menus, terminalId, accessToken } = useAuthStore();
+  const isPublicRoute = isPublicNoAuthPath(pathname);
   const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
   const menusCount = menus?.length ?? 0;
   const canAccessBackoffice = canRoleAccessBackoffice(roleId, role, menusCount);
@@ -96,7 +99,7 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!accessToken || isSupplier) return;
+      if (!accessToken || isSupplier || isPublicRoute) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setOpen((v) => !v);
@@ -122,9 +125,9 @@ export function CommandPalette() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [accessToken, isSupplier, open, filtered, selectedIdx, navigate]);
+  }, [accessToken, isSupplier, isPublicRoute, open, filtered, selectedIdx, navigate]);
 
-  if (!open) return null;
+  if (!open || isPublicRoute) return null;
 
   return (
     <div

@@ -72,6 +72,7 @@ export interface SupplierPortalStockRow {
 }
 
 export type SettlementFilterMode = 'UNSETTLED' | 'SETTLED' | 'ALL';
+export type SettlementCalcBasis = 'HPP' | 'OMZET_MARGIN';
 
 export interface SupplierPortalSalesRow {
   kode_produk: string;
@@ -110,6 +111,7 @@ export interface SupplierSettlementSKU {
   unit_hpp: number;
   total_hpp: number;
   retail_net?: number;
+  line_payable?: number;
 }
 
 export interface SupplierSettlementLine {
@@ -124,6 +126,7 @@ export interface SupplierSettlementLine {
   unit_hpp: number;
   total_hpp: number;
   retail_net?: number;
+  line_payable?: number;
 }
 
 export interface SupplierSettlement {
@@ -140,6 +143,10 @@ export interface SupplierSettlement {
   total_qty_sold: number;
   total_hpp_payable: number;
   total_retail_net?: number;
+  calc_basis?: SettlementCalcBasis | string;
+  margin_pct?: number;
+  store_margin_amount?: number;
+  gross_payable_amount?: number;
   deduction_amount: number;
   deduction_note?: string;
   net_payable_amount: number;
@@ -167,6 +174,10 @@ export interface SupplierSettlementPreview {
   kode_suplier: string;
   supplier_name: string;
   business_model: string;
+  default_calc_basis: SettlementCalcBasis | string;
+  default_margin_pct: number;
+  calc_basis: SettlementCalcBasis | string;
+  margin_pct: number;
   period_start: string;
   period_end: string;
   last_settlement_no?: string;
@@ -178,6 +189,8 @@ export interface SupplierSettlementPreview {
   unsettled_qty: number;
   unsettled_hpp: number;
   unsettled_retail_net: number;
+  store_margin_amount: number;
+  gross_payable_amount: number;
   already_settled_qty: number;
   already_settled_hpp: number;
   skus: SupplierSettlementSKU[];
@@ -365,8 +378,20 @@ export const supplierPortalApi = {
     }),
 
   // Backoffice Admin Supplier Sales Closing & Settlement (/api/v1/backoffice/scm/settlements/*)
-  previewSupplierSettlement: (params: { kode_suplier: string; period_start: string; period_end: string }) => {
-    const qs = new URLSearchParams(params);
+  previewSupplierSettlement: (params: {
+    kode_suplier: string;
+    period_start: string;
+    period_end: string;
+    calc_basis?: SettlementCalcBasis | string;
+    margin_pct?: number;
+  }) => {
+    const qs = new URLSearchParams({
+      kode_suplier: params.kode_suplier,
+      period_start: params.period_start,
+      period_end: params.period_end,
+    });
+    if (params.calc_basis) qs.set('calc_basis', params.calc_basis);
+    if (params.margin_pct !== undefined) qs.set('margin_pct', String(params.margin_pct));
     return boFetch<SupplierSettlementPreview>(`/api/v1/backoffice/scm/settlements/preview?${qs.toString()}`);
   },
   listBackofficeSupplierSettlements: (params?: { kode_suplier?: string; status?: string; q?: string }) => {
@@ -383,6 +408,8 @@ export const supplierPortalApi = {
     kode_suplier: string;
     period_start: string;
     period_end: string;
+    calc_basis?: SettlementCalcBasis | string;
+    margin_pct?: number;
     deduction_amount?: number;
     deduction_note?: string;
     notes?: string;

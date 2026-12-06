@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Ban,
   CheckCircle2,
   Eye,
@@ -15,6 +16,7 @@ import {
 import {
   backofficeApi,
   resolvePublicMediaUrl,
+  type SettlementCalcBasis,
   type SupplierSettlement,
 } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
@@ -75,6 +77,8 @@ export function SCMSupplierSettlementTab() {
   const [selectedMonth, setSelectedMonth] = useState(() => currentYearMonth());
   const [periodStart, setPeriodStart] = useState(() => currentMonthToDate().start);
   const [periodEnd, setPeriodEnd] = useState(() => isoDaysAgo(0));
+  const [calcBasis, setCalcBasis] = useState<SettlementCalcBasis>('HPP');
+  const [marginPct, setMarginPct] = useState<number>(0);
   const [deductionAmount, setDeductionAmount] = useState(0);
   const [deductionNote, setDeductionNote] = useState('');
   const [notes, setNotes] = useState('');
@@ -104,12 +108,14 @@ export function SCMSupplierSettlementTab() {
   const suppliers = suppliersRes?.items ?? [];
 
   const previewQ = useQuery({
-    queryKey: ['bo-scm-stl-preview', kodeSuplier, periodStart, periodEnd],
+    queryKey: ['bo-scm-stl-preview', kodeSuplier, periodStart, periodEnd, calcBasis, marginPct],
     queryFn: () =>
       backofficeApi.previewSupplierSettlement({
         kode_suplier: kodeSuplier,
         period_start: periodStart,
         period_end: periodEnd,
+        calc_basis: calcBasis,
+        margin_pct: marginPct,
       }),
     enabled: Boolean(kodeSuplier && periodStart && periodEnd),
   });
@@ -198,7 +204,13 @@ export function SCMSupplierSettlementTab() {
 
   const preview = previewQ.data;
   const rows = listQ.data?.items ?? [];
-  const netAfterDed = Math.max(0, (preview?.unsettled_hpp ?? 0) - deductionAmount);
+  const grossPayable = preview?.gross_payable_amount ?? preview?.unsettled_hpp ?? 0;
+  const netAfterDed = Math.max(0, grossPayable - deductionAmount);
+  const showZeroHppWarning =
+    calcBasis === 'HPP' &&
+    Boolean(preview) &&
+    (preview?.unsettled_hpp ?? 0) === 0 &&
+    (preview?.unsettled_retail_net ?? 0) > 0;
 
   return (
     <div className="space-y-5 text-xs">
@@ -315,7 +327,15 @@ export function SCMSupplierSettlementTab() {
             <label className="block text-[11px] font-bold mb-1">Pilih Supplier *</label>
             <select
               value={kodeSuplier}
-              onChange={(e) => setKodeSuplier(e.target.value)}
+              onChange={(e) => {
+                const code = e.target.value;
+                setKodeSuplier(code);
+                const matched = suppliers.find((x) => x.kode_suplier === code);
+                if (matched) {
+                  setCalcBasis(matched.settlement_calc_basis === 'OMZET_MARGIN' ? 'OMZET_MARGIN' : 'HPP');
+                  setMarginPct(matched.consignment_margin_pct ?? 0);
+                }
+              }}
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-semibold"
             >
               <option value="">-- Pilih Supplier untuk Preview &amp; Closing --</option>
@@ -370,6 +390,78 @@ export function SCMSupplierSettlementTab() {
           )}
         </div>
 
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-1">
+          <div className="md:col-span-2">
+            <label className="block text-[11px] font-bold mb-1">Dasar Perhitungan Hak Supplier</label>
+            <select
+              value={calcBasis}
+              onChange={(e) => setCalcBasis(e.target.value as SettlementCalcBasis)}
+              className="w-full rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50/40 dark:bg-indigo-950/30 px-3 py-2 font-bold text-indigo-900 dark:text-indigo-200"
+            >
+              <option value="HPP">Berdasarkan HPP / Harga Beli Produk (Qty × HPP)</option>
+              <option value="OMZET_MARGIN">Berdasarkan Omzet Retail Bersih − Margin/Komisi Toko (%)</option>
+            </select>
+          </div>
+          {calcBasis === 'OMZET_MARGIN' ? (
+            <div className="md:col-span-2">
+              <label className="block text-[11px] font-bold mb-1">
+                Margin / Komisi Toko (%) — Supplier terima <b>{Math.max(0, 100 - marginPct)}%</b> dari Omzet Bersih
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={marginPct}
+                  onChange={(e) => setMarginPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                  className="w-28 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-950 px-3 py-2 text-right font-extrabold"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {[0, 10, 15, 20, 25, 30].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setMarginPct(pct)}
+                      className={`rounded-lg px-2 py-1 text-[10px] font-bold border ${
+                        marginPct === pct
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="md:col-span-2 flex items-end">
+              <div className="text-[11px] text-slate-500 pb-2">
+                Menggunakan HPP per produk di Master Produk. Untuk konsinyasi/supplier internal tanpa HPP, pilih{' '}
+                <b>Omzet Retail Bersih − Margin Toko (%)</b>.
+              </div>
+            </div>
+          )}
+        </div>
+
+        {showZeroHppWarning && preview && (
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-amber-900 dark:text-amber-200">
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+              Produk terjual memiliki <b>HPP = Rp 0</b>, sedangkan Omzet Retail Bersih mencapai{' '}
+              <b>{formatCurrency(preview.unsettled_retail_net)}</b>. Beralih ke dasar <b>Omzet Bersih − Margin Toko (%)</b>?
+            </span>
+            <button
+              type="button"
+              onClick={() => setCalcBasis('OMZET_MARGIN')}
+              className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 font-bold whitespace-nowrap"
+            >
+              Gunakan Omzet Bersih ({marginPct}% Margin)
+            </button>
+          </div>
+        )}
+
         {kodeSuplier && preview && (
           <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
             {preview.last_settlement_no && (
@@ -408,13 +500,18 @@ export function SCMSupplierSettlementTab() {
 
               <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 p-3">
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold">
-                  Nilai Hak Supplier (HPP)
+                  {calcBasis === 'OMZET_MARGIN'
+                    ? `Hak Kotor Supplier (${100 - marginPct}% Omzet)`
+                    : 'Hak Kotor Supplier (HPP)'}
                 </div>
                 <div className="text-lg font-black text-emerald-800 dark:text-emerald-300 tabular-nums mt-0.5">
-                  {formatCurrency(preview.unsettled_hpp)}
+                  {formatCurrency(grossPayable)}
                 </div>
                 <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
                   Omzet Retail: {formatCurrency(preview.unsettled_retail_net)}
+                  {calcBasis === 'OMZET_MARGIN' && marginPct > 0
+                    ? ` · Margin Toko: -${formatCurrency(preview.store_margin_amount)}`
+                    : ''}
                 </div>
               </div>
 
@@ -456,9 +553,9 @@ export function SCMSupplierSettlementTab() {
                       <tr className="bg-slate-50 dark:bg-slate-800/70 text-[10px] uppercase text-slate-500">
                         <th className="py-2 px-3">SKU / Produk</th>
                         <th className="py-2 px-3 text-right">Qty Terjual</th>
-                        <th className="py-2 px-3 text-right">HPP / Unit</th>
-                        <th className="py-2 px-3 text-right">Total HPP</th>
                         <th className="py-2 px-3 text-right">Omzet Retail</th>
+                        <th className="py-2 px-3 text-right">Total HPP</th>
+                        <th className="py-2 px-3 text-right">Hak Supplier</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -469,11 +566,11 @@ export function SCMSupplierSettlementTab() {
                             <span className="font-semibold">{s.nama_produk}</span>
                           </td>
                           <td className="py-1.5 px-3 text-right font-bold tabular-nums">{s.qty_sold}</td>
-                          <td className="py-1.5 px-3 text-right tabular-nums">{formatCurrency(s.unit_hpp)}</td>
-                          <td className="py-1.5 px-3 text-right font-bold text-indigo-600 tabular-nums">
-                            {formatCurrency(s.total_hpp)}
-                          </td>
                           <td className="py-1.5 px-3 text-right tabular-nums">{formatCurrency(s.retail_net ?? 0)}</td>
+                          <td className="py-1.5 px-3 text-right tabular-nums text-slate-500">{formatCurrency(s.total_hpp)}</td>
+                          <td className="py-1.5 px-3 text-right font-bold text-indigo-600 tabular-nums">
+                            {formatCurrency(s.line_payable ?? s.total_hpp)}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -527,6 +624,8 @@ export function SCMSupplierSettlementTab() {
                           kode_suplier: kodeSuplier,
                           period_start: periodStart,
                           period_end: periodEnd,
+                          calc_basis: calcBasis,
+                          margin_pct: calcBasis === 'OMZET_MARGIN' ? marginPct : 0,
                           deduction_amount: deductionAmount,
                           deduction_note: deductionNote.trim() || undefined,
                           notes: notes.trim() || undefined,
@@ -853,7 +952,7 @@ export function SCMSupplierSettlementTab() {
                       <td className="py-2 px-3 text-right font-bold tabular-nums">{s.qty_sold}</td>
                       <td className="py-2 px-3 text-right tabular-nums">{formatCurrency(s.unit_hpp)}</td>
                       <td className="py-2 px-3 text-right font-bold text-indigo-600 tabular-nums">
-                        {formatCurrency(s.total_hpp)}
+                        {formatCurrency(s.line_payable ?? s.total_hpp)}
                       </td>
                     </tr>
                   ))}

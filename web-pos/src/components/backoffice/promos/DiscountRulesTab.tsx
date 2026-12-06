@@ -9,6 +9,11 @@ import {
 import { notifyCFDSignageUpdated } from '../../../lib/cfdMedia';
 import { APIError } from '../../../lib/api';
 import { DataGridTable } from '../../common/DataGridTable';
+import {
+    EditModeBanner,
+    editModeFormCardClass,
+    editModeSubmitButtonClass,
+} from '../../common/EditModeBanner';
 import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
 import { dateOnly, formatRuleValue, timeHHMM } from './promoHelpers';
 import { OmnichannelPublishBox } from './OmnichannelPublishBox';
@@ -501,25 +506,19 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             <form
                 onSubmit={handleSaveRule}
-                className="xl:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs shadow-sm h-fit"
+                className={editModeFormCardClass(ruleForm.discount_id > 0, 'xl:col-span-5 text-xs h-fit')}
             >
-                <div className="flex items-center justify-between">
-                    <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <Plus className="h-4 w-4 text-indigo-600" />
-                        {ruleForm.discount_id > 0
-                            ? `Edit Aturan Diskon #${ruleForm.discount_id}`
-                            : 'Level 1: Buat Aturan Diskon (Reusable)'}
-                    </h2>
-                    {ruleForm.discount_id > 0 && (
-                        <button
-                            type="button"
-                            onClick={() => setRuleForm(INITIAL_RULE_FORM)}
-                            className="text-[11px] font-bold text-rose-600 hover:underline"
-                        >
-                            Reset Baru
-                        </button>
-                    )}
-                </div>
+                <EditModeBanner
+                    isEditing={ruleForm.discount_id > 0}
+                    itemLabel={
+                        ruleForm.discount_id > 0
+                            ? `#${ruleForm.discount_id} — ${ruleForm.discount_name || 'Aturan Diskon'}`
+                            : undefined
+                    }
+                    createTitle="Level 1: Buat Aturan Diskon (Reusable)"
+                    createIcon={<Plus className="h-4 w-4 text-indigo-600 shrink-0" />}
+                    onCancelEdit={() => setRuleForm(INITIAL_RULE_FORM)}
+                />
 
                 <div>
                     <label className="font-semibold text-slate-600 dark:text-slate-300">Nama Aturan Diskon *</label>
@@ -967,9 +966,12 @@ export function DiscountRulesTab({ discountRules, onSaved, onFeedback }: Discoun
 
                 <button
                     type="submit"
-                    className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 font-bold shadow-sm transition"
+                    className={`w-full rounded-xl py-2.5 font-extrabold shadow-sm transition ${editModeSubmitButtonClass(
+                        ruleForm.discount_id > 0,
+                        'bg-indigo-600 hover:bg-indigo-700 text-white',
+                    )}`}
                 >
-                    {ruleForm.discount_id > 0 ? 'Simpan Perubahan Aturan Diskon' : 'Simpan Aturan Diskon'}
+                    {ruleForm.discount_id > 0 ? 'Simpan Perubahan Aturan Diskon' : 'Simpan Aturan Diskon Baru'}
                 </button>
             </form>
 

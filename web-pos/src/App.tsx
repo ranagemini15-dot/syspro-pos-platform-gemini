@@ -105,6 +105,9 @@ const InventoryOpsPage = lazy(() =>
 const SettingsToolsPage = lazy(() =>
   import('./pages/backoffice/SettingsToolsPage').then((m) => ({ default: m.SettingsToolsPage })),
 );
+const DocumentDesignerPage = lazy(() =>
+  import('./pages/backoffice/DocumentDesignerPage').then((m) => ({ default: m.DocumentDesignerPage })),
+);
 
 const SupplierSalesReportPage = lazy(() =>
   import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
@@ -317,6 +320,14 @@ export function App() {
                   </RequireAdminOrDeveloper>
                 }
               />
+              <Route
+                path="document-designer"
+                element={
+                  <RequireAdminOrDeveloper>
+                    <DocumentDesignerPage />
+                  </RequireAdminOrDeveloper>
+                }
+              />
               <Route path="settings/:section" element={<SettingsToolsPage />} />
               <Route path="*" element={<Navigate to="/backoffice" replace />} />
             </Route>
@@ -334,6 +345,7 @@ export function App() {
             <Route path="/rate" element={<CustomerFeedbackPage />} />
             <Route path="/wisata-quran" element={<WisataQuranLandingPage />} />
             <Route path="/wisata-quran/:reservSlug" element={<PublicReservationStatusPage />} />
+            <Route path="/wisata-quran/*" element={<Navigate to="/wisata-quran" replace />} />
             <Route path="/help" element={<HelpCenterPage />} />
             <Route path="/help/:slug" element={<HelpCenterPage />} />
             <Route path="*" element={<Navigate to="/pos" replace />} />

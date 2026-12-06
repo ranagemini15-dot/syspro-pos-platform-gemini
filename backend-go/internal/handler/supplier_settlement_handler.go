@@ -21,11 +21,19 @@ import (
 
 // PreviewSupplierSettlement serves GET /api/v1/backoffice/scm/settlements/preview
 func (h *BackofficeHandler) PreviewSupplierSettlement(c *gin.Context) {
+	var marginPtr *float64
+	if raw := strings.TrimSpace(c.Query("margin_pct")); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			marginPtr = &v
+		}
+	}
 	prev, err := h.repo.PreviewSupplierSettlement(
 		c.Request.Context(),
 		c.Query("kode_suplier"),
 		c.Query("period_start"),
 		c.Query("period_end"),
+		c.Query("calc_basis"),
+		marginPtr,
 	)
 	if err != nil {
 		handleDomainError(c, err)

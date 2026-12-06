@@ -1,4 +1,5 @@
 import { getOrCreateDeviceId, setSessionRevokedNotice } from './deviceIdentity';
+import { isPublicNoAuthPath } from './publicRoutes';
 import { useAuthStore } from '../store/authStore';
 import type {
   ActiveSessionInfo,
@@ -62,6 +63,7 @@ export class APIError extends Error {
 
 function redirectToPortalLogin() {
   if (typeof window === 'undefined') return;
+  if (isPublicNoAuthPath(window.location.pathname)) return;
   const target = window.location.pathname.startsWith('/supplier') ? '/supplier/login' : '/login';
   if (window.location.pathname !== target) {
     window.location.href = target;

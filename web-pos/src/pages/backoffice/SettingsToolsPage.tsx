@@ -20,6 +20,12 @@ import { isAdminOrDeveloperRole, isDeveloperRole, resolveSessionRoleId } from '.
 import { useAuthStore } from '../../store/authStore';
 import type { DataGridColumn } from '../../hooks/useDataGrid';
 import { DataGridTable } from '../../components/common/DataGridTable';
+import {
+  EditModeBanner,
+  SystemAutoCodeField,
+  editModeFormCardClass,
+  editModeSubmitButtonClass,
+} from '../../components/common/EditModeBanner';
 import { HardwareSettingsPanel } from '../../components/backoffice/HardwareSettingsPanel';
 import { CommunicationSettingsPanel } from '../../components/backoffice/CommunicationSettingsPanel';
 import { CFDSettingsStudio } from '../../components/backoffice/CFDSettingsStudio';
@@ -339,22 +345,26 @@ export function SettingsToolsPage() {
         {termFormOpen && (
           <form
             onSubmit={saveTerminal}
-            className="rounded-2xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 p-5 space-y-4 text-xs shadow-sm"
+            className={editModeFormCardClass(Boolean(termForm.terminal_id), 'text-xs')}
           >
-            <div className="font-bold text-sm text-indigo-700 dark:text-indigo-300">
-              {termForm.terminal_id ? `Edit Terminal #${termForm.terminal_id}` : 'Tambah Terminal Kasir Baru'}
-            </div>
+            <EditModeBanner
+              isEditing={Boolean(termForm.terminal_id)}
+              itemLabel={
+                termForm.terminal_id
+                  ? `${termForm.terminal_code} — ${termForm.terminal_name || `#${termForm.terminal_id}`}`
+                  : undefined
+              }
+              createTitle="Tambah Terminal Kasir Baru"
+              createIcon={<Monitor className="h-4 w-4 text-indigo-600 shrink-0" />}
+              onCancelEdit={() => setTermFormOpen(false)}
+            />
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div>
-                <label className="font-semibold">Kode Terminal *</label>
-                <input
-                  required
-                  value={termForm.terminal_code}
-                  onChange={(e) => setTermForm((f) => ({ ...f, terminal_code: e.target.value.toUpperCase() }))}
-                  placeholder="TERM-01"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono uppercase"
-                />
-              </div>
+              <SystemAutoCodeField
+                label="Kode Terminal"
+                code={termForm.terminal_code}
+                isEditing={Boolean(termForm.terminal_id)}
+                formatExample="TERM-01"
+              />
               <div>
                 <label className="font-semibold">Nama Terminal *</label>
                 <input
@@ -420,9 +430,17 @@ export function SettingsToolsPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 font-bold"
+                className={`inline-flex items-center gap-1.5 rounded-xl px-5 py-2 font-extrabold transition ${editModeSubmitButtonClass(
+                  Boolean(termForm.terminal_id),
+                  'bg-indigo-600 hover:bg-indigo-700 text-white',
+                )}`}
               >
-                <Save className="h-3.5 w-3.5" /> {saving ? 'Menyimpan...' : 'Simpan Terminal'}
+                <Save className="h-3.5 w-3.5" />{' '}
+                {saving
+                  ? 'Menyimpan...'
+                  : termForm.terminal_id
+                    ? 'Simpan Perubahan Terminal'
+                    : 'Simpan Terminal Baru'}
               </button>
             </div>
           </form>

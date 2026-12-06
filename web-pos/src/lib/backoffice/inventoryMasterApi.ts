@@ -25,6 +25,8 @@ export interface SuplierRow {
     lead_time_days?: number;
     payment_terms_days?: number;
     min_order_qty?: number;
+    settlement_calc_basis?: 'HPP' | 'OMZET_MARGIN' | string;
+    consignment_margin_pct?: number;
     portal_account_count?: number;
 }
 
@@ -277,7 +279,14 @@ export const inventoryMasterApi = {
         outlet_type?: string;
         alamat?: string;
         kota?: string;
+        provinsi?: string;
+        kode_pos?: string;
         phone?: string;
+        email?: string;
+        manager_name?: string;
+        manager_phone?: string;
+        operating_hours?: string;
+        maps_url?: string;
         logo_url?: string;
         is_active: boolean;
         is_pkp: boolean;

@@ -51,7 +51,14 @@ export interface DiscountRuleItem {
 export interface EventItem {
     event_id: number;
     kode_event: string;
+    booking_code?: string | null;
     nama_event: string;
+    event_category?: string;
+    booking_tier?: string | null;
+    source_channel?: string | null;
+    approval_status?: string | null;
+    slot_code?: string | null;
+    location_name?: string | null;
     event_desc?: string | null;
     event_start_date?: string | null;
     event_end_date?: string | null;
@@ -70,6 +77,23 @@ export interface EventItem {
     pic_type?: string | null;
     event_sls_comm_prctg: number;
     promotion_ids?: number[];
+    visitor_category_id?: number | null;
+    visitor_category_name?: string | null;
+    visitor_org_name?: string | null;
+    visitor_origin_city?: string | null;
+    visitor_contact_name?: string | null;
+    visitor_phone?: string | null;
+    visitor_email?: string | null;
+    visitor_count?: number;
+    vehicle_type?: string | null;
+    vehicle_count?: number;
+    vehicle_breakdown?: { type: string; count: number }[];
+    package_code?: string | null;
+    package_name?: string | null;
+    estimated_package_total?: number;
+    approved_by?: string | null;
+    approval_notes?: string | null;
+    checked_in_at?: string | null;
     is_public_published?: boolean;
     show_on_cfd?: boolean;
     public_badge?: string | null;
@@ -217,8 +241,12 @@ export const promoEventApi = {
     },
     createEvent: (payload: {
         event_id?: number;
-        kode_event: string;
+        kode_event?: string;
         nama_event: string;
+        event_category?: string;
+        booking_tier?: 'REGULAR' | 'VIP' | string;
+        slot_code?: string;
+        location_name?: string;
         event_desc?: string;
         event_start_date?: string;
         event_end_date?: string;
@@ -232,6 +260,19 @@ export const promoEventApi = {
         cancel_reason?: string;
         event_sls_comm_prctg?: number;
         promotion_ids?: number[];
+        visitor_category_id?: number | null;
+        visitor_org_name?: string;
+        visitor_origin_city?: string;
+        visitor_contact_name?: string;
+        visitor_phone?: string;
+        visitor_email?: string;
+        visitor_count?: number;
+        vehicle_type?: string;
+        vehicle_count?: number;
+        vehicle_breakdown?: { type: string; count: number }[];
+        package_code?: string;
+        package_name?: string;
+        package_price_per_pax?: number;
         is_public_published?: boolean;
         show_on_cfd?: boolean;
         public_badge?: string;

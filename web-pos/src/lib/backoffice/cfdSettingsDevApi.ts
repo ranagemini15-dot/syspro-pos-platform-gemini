@@ -229,7 +229,7 @@ export const cfdSettingsDevApi = {
     listTerminals: () => boFetch<{ items: TerminalRow[]; count: number }>('/api/v1/backoffice/terminals'),
     upsertTerminal: (payload: {
         terminal_id?: number;
-        terminal_code: string;
+        terminal_code?: string;
         terminal_name: string;
         outlet_id: number;
         machine_name?: string;

@@ -11,7 +11,7 @@ export function resolvePublicMediaUrl(url?: string | null): string {
   return clean;
 }
 
-export type EventCategory = 'WISATA_QURAN' | 'KUNJUNGAN' | 'BAZAAR' | 'LAINNYA';
+export type EventCategory = 'WISATA_QURAN' | 'KUNJUNGAN' | 'PAMERAN' | 'BAZAAR' | 'LAINNYA';
 export type EventApprovalStatus = 'PENDING_CONFIRMATION' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 
 export interface EventSlotTemplate {
@@ -44,6 +44,98 @@ export interface EventPackageItem {
   sort_order: number;
 }
 
+export type VisitorCategoryGroup = 'PENDIDIKAN' | 'KEAGAMAAN' | 'KOMUNITAS_INSTANSI';
+
+export interface VisitorGroupCategory {
+  category_id: number;
+  tenant_id?: number | null;
+  category_code: string;
+  category_name: string;
+  category_group: VisitorCategoryGroup | string;
+  description?: string;
+  sort_order: number;
+  is_active: boolean;
+  visit_count: number;
+}
+
+export interface PublicCategoryVisitItem {
+  event_id: number;
+  visitor_org_name: string;
+  visitor_origin_city?: string;
+  visit_date: string;
+  slot_code?: string;
+  start_time?: string;
+  end_time?: string;
+  visitor_count: number;
+  visitor_category_name?: string;
+  booking_tier?: string;
+}
+
+export type LPSectionKey =
+  | 'announcement'
+  | 'hero'
+  | 'stats'
+  | 'highlights'
+  | 'audiences'
+  | 'promos'
+  | 'packages'
+  | 'itinerary'
+  | 'gallery'
+  | 'testimonials'
+  | 'faq'
+  | 'location'
+  | 'footer';
+
+export type LPReorderableSectionKey =
+  | 'hero'
+  | 'highlights'
+  | 'audiences'
+  | 'promos'
+  | 'calendar'
+  | 'packages'
+  | 'itinerary'
+  | 'gallery'
+  | 'testimonials'
+  | 'faq_location';
+
+export const DEFAULT_LP_SECTION_ORDER: LPReorderableSectionKey[] = [
+  'hero',
+  'highlights',
+  'audiences',
+  'promos',
+  'calendar',
+  'packages',
+  'itinerary',
+  'gallery',
+  'testimonials',
+  'faq_location',
+];
+
+export function resolveLPSectionOrder(raw?: string[] | null): LPReorderableSectionKey[] {
+  const validSet = new Set<string>(DEFAULT_LP_SECTION_ORDER);
+  const out: LPReorderableSectionKey[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (validSet.has(item) && !out.includes(item as LPReorderableSectionKey)) {
+        out.push(item as LPReorderableSectionKey);
+      }
+    }
+  }
+  for (const def of DEFAULT_LP_SECTION_ORDER) {
+    if (!out.includes(def)) out.push(def);
+  }
+  return out;
+}
+
+export function isLPSectionVisible(cms: Partial<LPCMSConfig> | undefined | null, key: LPSectionKey): boolean {
+  if (!cms) return true;
+  if (key === 'promos' && cms.show_promo_section === false) return false;
+  if (key === 'packages' && cms.show_packages_section === false) return false;
+  const map = cms.section_visibility;
+  if (map && typeof map[key] === 'boolean') return map[key];
+  return true;
+}
+
 export interface EventCalendarItem {
   event_id: number;
   tenant_id?: number | null;
@@ -60,6 +152,8 @@ export interface EventCalendarItem {
   event_start_time?: string;
   event_end_time?: string;
   location_name?: string;
+  visitor_category_id?: number | null;
+  visitor_category_name?: string;
   visitor_org_name?: string;
   visitor_origin_city?: string;
   visitor_contact_name?: string;
@@ -98,6 +192,7 @@ export interface EventCalendarItem {
   reschedule_request_status?: string;
   checked_in_at?: string | null;
   checked_in_by?: string;
+  promotion_ids?: number[];
   created_at?: string | null;
 }
 
@@ -130,12 +225,34 @@ export interface LPCMSFAQItem {
   answer: string;
 }
 
+export interface LPCMSHighlightItem {
+  icon: 'shield' | 'award' | 'building' | 'book' | 'users' | 'sparkles' | string;
+  badge: string;
+  title: string;
+  description: string;
+}
+
+export interface LPCMSSocialLinks {
+  website?: string;
+  instagram?: string;
+  youtube?: string;
+  facebook?: string;
+  tiktok?: string;
+}
+
 export interface LPCMSConfig {
   cms_id: number;
   tenant_id?: number | null;
   slug: string;
   is_published: boolean;
-  theme_accent: 'emerald' | 'indigo' | 'amber' | 'teal' | 'blue' | string;
+  theme_accent: 'syaamil' | 'emerald' | 'indigo' | 'amber' | 'teal' | 'blue' | string;
+  brand_logo_url?: string;
+  secondary_logo_url?: string;
+  brand_name?: string;
+  brand_tagline?: string;
+  main_website_url?: string;
+  main_website_label?: string;
+  announcement_text?: string;
   hero_badge: string;
   hero_title: string;
   hero_subtitle: string;
@@ -144,6 +261,8 @@ export interface LPCMSConfig {
   favicon_url?: string;
   hero_cta_label: string;
   stats: LPCMSStatItem[];
+  highlights?: LPCMSHighlightItem[];
+  target_audiences?: string[];
   show_promo_section: boolean;
   promo_section_title: string;
   promo_section_subtitle: string;
@@ -157,7 +276,16 @@ export interface LPCMSConfig {
   maps_url: string;
   maps_embed_url?: string;
   cs_whatsapp: string;
+  cs_phone?: string;
+  cs_email?: string;
   cs_operational_hours: string;
+  social_links?: LPCMSSocialLinks;
+  footer_description?: string;
+  seo_title?: string;
+  seo_description?: string;
+  seo_og_image_url?: string;
+  section_visibility?: Record<string, boolean>;
+  section_order?: string[];
   min_lead_days: number;
   max_bus_parking_per_day: number;
   allow_self_reschedule: boolean;
@@ -273,6 +401,7 @@ export interface PublicWisataQuranCalendarResult {
   next_available_slot?: string;
   slots: EventSlotTemplate[];
   packages: EventPackageItem[];
+  visitor_categories?: VisitorGroupCategory[];
   promotions?: PublicPromoHighlight[];
   days: PublicCalendarDay[];
 }
@@ -281,6 +410,8 @@ export interface PublicBookingStatusResult {
   booking_code: string;
   booking_tier?: 'REGULAR' | 'VIP' | string;
   nama_event: string;
+  visitor_category_id?: number | null;
+  visitor_category_name?: string;
   visit_date: string;
   slot_code: string;
   slot_label: string;
@@ -367,6 +498,22 @@ export const publicWisataQuranApi = {
     return publicFetch<PublicWisataQuranCalendarResult>(`/api/v1/public/wisata-quran/calendar?${qs.toString()}`);
   },
 
+  getVisitorCategories: (tenantId?: number) => {
+    const qs = new URLSearchParams();
+    if (tenantId && tenantId > 0) qs.set('tenant_id', String(tenantId));
+    return publicFetch<{ items: VisitorGroupCategory[]; count: number }>(
+      `/api/v1/public/wisata-quran/visitor-categories?${qs.toString()}`,
+    );
+  },
+
+  getVisitsByCategory: (categoryId: number, tenantId?: number) => {
+    const qs = new URLSearchParams();
+    if (tenantId && tenantId > 0) qs.set('tenant_id', String(tenantId));
+    return publicFetch<{ items: PublicCategoryVisitItem[]; count: number }>(
+      `/api/v1/public/wisata-quran/visitor-categories/${categoryId}/visits?${qs.toString()}`,
+    );
+  },
+
   submitBooking: (payload: {
     tenant_id?: number;
     booking_tier?: 'REGULAR' | 'VIP';
@@ -374,6 +521,7 @@ export const publicWisataQuranApi = {
     slot_code?: string;
     custom_start_time?: string;
     custom_end_time?: string;
+    visitor_category_id?: number | null;
     visitor_org_name: string;
     visitor_origin_city: string;
     visitor_contact_name: string;
@@ -382,6 +530,7 @@ export const publicWisataQuranApi = {
     visitor_count: number;
     vehicle_type: string;
     vehicle_count: number;
+    vehicle_breakdown?: { type: string; count: number }[];
     package_code: string;
     referral_sources: string[];
     data_confirmed: boolean;
@@ -441,6 +590,7 @@ export const eventCalendarApi = {
     kode_event?: string;
     nama_event: string;
     event_category: EventCategory;
+    booking_tier?: 'REGULAR' | 'VIP' | string;
     event_desc?: string;
     event_start_date: string;
     event_end_date?: string;
@@ -449,6 +599,7 @@ export const eventCalendarApi = {
     event_start_time?: string;
     event_end_time?: string;
     location_name?: string;
+    visitor_category_id?: number | null;
     visitor_org_name?: string;
     visitor_origin_city?: string;
     visitor_contact_name?: string;
@@ -457,6 +608,7 @@ export const eventCalendarApi = {
     visitor_count?: number;
     vehicle_type?: string;
     vehicle_count?: number;
+    vehicle_breakdown?: { type: string; count: number }[];
     package_code?: string;
     package_name?: string;
     package_price_per_pax?: number;
@@ -465,6 +617,7 @@ export const eventCalendarApi = {
     event_sls_comm_prctg?: number;
     approval_status?: EventApprovalStatus;
     is_public_published?: boolean;
+    promotion_ids?: number[];
   }) =>
     boFetch<EventCalendarItem>('/api/v1/backoffice/event-calendar', {
       method: 'POST',
@@ -480,6 +633,7 @@ export const eventCalendarApi = {
       location_name?: string;
       notes?: string;
       send_whatsapp?: boolean;
+      promotion_ids?: number[];
     },
   ) =>
     boFetch<EventApprovalDecisionResult>(`/api/v1/backoffice/event-calendar/${eventId}/decision`, {
@@ -495,7 +649,7 @@ export const eventCalendarApi = {
   upsertEventSlot: (payload: {
     slot_id?: number;
     event_category?: string;
-    slot_code: string;
+    slot_code?: string;
     slot_label: string;
     slot_type?: 'REGULAR' | 'NIGHT' | string;
     start_time: string;
@@ -519,7 +673,7 @@ export const eventCalendarApi = {
   upsertEventPackage: (payload: {
     package_id?: number;
     event_category?: string;
-    package_code: string;
+    package_code?: string;
     package_name: string;
     description?: string;
     price_per_pax: number;
@@ -529,6 +683,23 @@ export const eventCalendarApi = {
     sort_order?: number;
   }) =>
     boFetch<EventPackageItem>('/api/v1/backoffice/event-calendar/packages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listVisitorCategories: () =>
+    boFetch<{ items: VisitorGroupCategory[]; count: number }>('/api/v1/backoffice/event-calendar/visitor-categories'),
+
+  upsertVisitorCategory: (payload: {
+    category_id?: number;
+    category_code?: string;
+    category_name: string;
+    category_group?: VisitorCategoryGroup | string;
+    description?: string;
+    sort_order?: number;
+    is_active?: boolean;
+  }) =>
+    boFetch<VisitorGroupCategory>('/api/v1/backoffice/event-calendar/visitor-categories', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

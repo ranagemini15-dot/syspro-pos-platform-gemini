@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { DataGridTable } from '../common/DataGridTable';
+import { editModeFormCardClass } from '../common/EditModeBanner';
 import { FormActionBar } from '../common/FormActionBar';
 import { GridToolbar } from '../common/GridToolbar';
 import { GridTypeDropdown, type GridViewType } from '../common/GridTypeDropdown';
@@ -17,6 +18,7 @@ interface FormTemplateMasterProps<T> {
   loading?: boolean;
   mode: 'list' | 'form';
   formTitle?: string;
+  isEditing?: boolean;
   saving?: boolean;
   activeRow?: T | null;
   onSelectRow?: (row: T) => void;
@@ -51,6 +53,7 @@ export function FormTemplateMaster<T>({
   loading = false,
   mode,
   formTitle,
+  isEditing,
   saving = false,
   activeRow = null,
   onSelectRow,
@@ -85,6 +88,10 @@ export function FormTemplateMaster<T>({
   });
 
   const isStickyListMode = mode === 'list' && fullPageGrid && !(viewType === 'report' && renderReport);
+  const resolvedIsEditing =
+    typeof isEditing === 'boolean'
+      ? isEditing
+      : Boolean(formTitle && /^\s*(edit|ubah)/i.test(formTitle));
 
   return (
     <div
@@ -110,13 +117,16 @@ export function FormTemplateMaster<T>({
         <div className="space-y-4">
           <FormActionBar
             title={formTitle || `Form ${title}`}
+            statusLabel={resolvedIsEditing ? 'MODE EDIT' : 'MODE TAMBAH'}
+            statusTone={resolvedIsEditing ? 'warning' : 'success'}
+            saveLabel={resolvedIsEditing ? 'Simpan Perubahan (Ctrl+S)' : 'Simpan Baru (Ctrl+S)'}
             saving={saving}
             onBack={onCancel}
             onCancel={onCancel}
             onSave={onSave}
             onPrint={onPrint}
           />
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+          <div className={editModeFormCardClass(resolvedIsEditing)}>
             {renderForm()}
           </div>
         </div>

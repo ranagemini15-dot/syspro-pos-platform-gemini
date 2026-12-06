@@ -72,6 +72,8 @@ export function MasterEntitiesPage() {
     lead_time_days: 7,
     payment_terms_days: 30,
     min_order_qty: 1,
+    settlement_calc_basis: 'HPP',
+    consignment_margin_pct: 0,
   });
   const [b2bAccountSupplier, setB2bAccountSupplier] = useState<SuplierRow | null>(null);
 
@@ -325,6 +327,8 @@ export function MasterEntitiesPage() {
             lead_time_days: 7,
             payment_terms_days: 30,
             min_order_qty: 1,
+            settlement_calc_basis: 'HPP',
+            consignment_margin_pct: 0,
           });
           setMode('form');
         }}
@@ -345,6 +349,8 @@ export function MasterEntitiesPage() {
             lead_time_days: s.lead_time_days ?? 7,
             payment_terms_days: s.payment_terms_days ?? 30,
             min_order_qty: s.min_order_qty ?? 1,
+            settlement_calc_basis: s.settlement_calc_basis || 'HPP',
+            consignment_margin_pct: s.consignment_margin_pct ?? 0,
           });
           setMode('form');
         }}
@@ -475,6 +481,37 @@ export function MasterEntitiesPage() {
                     min={1}
                     value={supForm.min_order_qty ?? 1}
                     onChange={(e) => setSupForm({ ...supForm, min_order_qty: Math.max(1, Number(e.target.value) || 1) })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-semibold">Dasar Hitung Closing / Pembayaran Supplier</label>
+                  <select
+                    value={supForm.settlement_calc_basis || 'HPP'}
+                    onChange={(e) => setSupForm({ ...supForm, settlement_calc_basis: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                  >
+                    <option value="HPP">Berdasarkan HPP / Harga Beli Produk (Qty × HPP)</option>
+                    <option value="OMZET_MARGIN">Berdasarkan Omzet Retail Bersih − Margin/Komisi Toko (%)</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-semibold">
+                    Margin / Komisi Toko (%) {supForm.settlement_calc_basis === 'OMZET_MARGIN' ? '— Aktif' : '(untuk basis Omzet)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={supForm.consignment_margin_pct ?? 0}
+                    onChange={(e) =>
+                      setSupForm({
+                        ...supForm,
+                        consignment_margin_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      })
+                    }
+                    placeholder="0% = 100% omzet ke supplier internal; 20% = bagi hasil 80/20"
                     className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
                   />
                 </div>

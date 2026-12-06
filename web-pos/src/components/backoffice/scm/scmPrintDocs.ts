@@ -55,6 +55,7 @@ export function buildInventoryRequestPrintableDoc(
 
   return {
     id: `ir-${ir.request_id}`,
+    templateKey: 'SCM_INVENTORY_REQUEST',
     title: 'FORMULIR PERMINTAAN BARANG (INVENTORY REQUEST)',
     subtitle: typeLabel,
     docNumber: ir.request_no,
@@ -111,6 +112,8 @@ export function buildPurchaseOrderPrintableDoc(po: PurchaseOrder, ctx?: SCMPrint
 
   return {
     id: `po-${po.po_id}`,
+    templateKey: 'SCM_PURCHASE_ORDER',
+    templateVars: { supplier_name: po.supplier_name || po.kode_suplier },
     title: 'PURCHASE ORDER (SURAT PESANAN PEMBELIAN)',
     subtitle: `Kepada Supplier: ${po.supplier_name || po.kode_suplier}`,
     docNumber: po.po_no,
@@ -192,6 +195,7 @@ export function buildGRNPrintableDoc(grn: GoodsReceipt, ctx?: SCMPrintContext): 
 
   return {
     id: `grn-${grn.grn_id}`,
+    templateKey: 'SCM_GOODS_RECEIPT',
     title: 'BUKTI PENERIMAAN BARANG (GOODS RECEIPT NOTE)',
     subtitle: `${srcMeta.label}${grn.has_discrepancy ? ' • DENGAN CATATAN SELISIH' : ''}`,
     docNumber: grn.grn_no,
@@ -275,6 +279,7 @@ export function buildStockTransferPrintableDoc(tr: StockTransfer, ctx?: SCMPrint
 
   return {
     id: `trf-${tr.transfer_id}`,
+    templateKey: 'SCM_STOCK_TRANSFER',
     title: 'SURAT JALAN TRANSFER STOK (DELIVERY ORDER)',
     subtitle: `${modeLabel}${tr.interco_invoice_no ? ` · Ref. Inter-Company: ${tr.interco_invoice_no}` : ''}`,
     docNumber: tr.transfer_no,
@@ -420,8 +425,15 @@ export function buildSupplierSettlementPrintableDoc(
   st: SupplierSettlement,
   ctx?: SCMPrintContext,
 ): PrintableDocument {
-  const showRetail = Boolean(st.show_retail_price);
+  const isOmzetBasis = (st.calc_basis || 'HPP').toUpperCase() === 'OMZET_MARGIN';
+  const showRetail = Boolean(st.show_retail_price) || isOmzetBasis;
   const skus = st.sku_summary ?? [];
+  const grossPayable = st.gross_payable_amount ?? st.total_hpp_payable;
+  const marginPct = st.margin_pct ?? 0;
+  const storeMargin = st.store_margin_amount ?? 0;
+  const basisLabel = isOmzetBasis
+    ? `Omzet Bersih − Margin Toko ${marginPct}%`
+    : 'HPP / Harga Beli Produk';
   const statusLabel =
     st.status === 'PAID'
       ? 'LUNAS / DIBAYAR'
@@ -439,6 +451,7 @@ export function buildSupplierSettlementPrintableDoc(
 
   return {
     id: `stl-${st.settlement_id}`,
+    templateKey: 'SCM_SUPPLIER_SETTLEMENT',
     title: 'BERITA ACARA CLOSING PENJUALAN & PEMBAYARAN SUPPLIER',
     subtitle: `${st.supplier_name} (${st.kode_suplier}) • Periode ${st.period_start} s/d ${st.period_end}`,
     docNumber: st.settlement_no,
@@ -452,13 +465,13 @@ export function buildSupplierSettlementPrintableDoc(
         st.status === 'PAID'
           ? `LUNAS / SUDAH DIBAYAR (${st.payment_method || 'Transfer'} · Ref: ${st.payment_ref || '-'})`
           : 'Kunci Anti-Double Reporting Aktif',
-      message: `Seluruh ${st.total_transactions} transaksi (${st.total_qty_sold.toLocaleString('id-ID')} pcs) pada periode ${st.period_start} s/d ${st.period_end} telah dikunci permanen di bawah nomor ${st.settlement_no} sehingga tidak akan terlaporkan ulang di periode berikutnya.`,
+      message: `Seluruh ${st.total_transactions} transaksi (${st.total_qty_sold.toLocaleString('id-ID')} pcs) pada periode ${st.period_start} s/d ${st.period_end} telah dikunci permanen di bawah nomor ${st.settlement_no} (${basisLabel}).`,
     },
     letterhead: makeLetterhead(ctx, {}),
     meta: [
       { label: 'Kode & Nama Supplier', value: `${st.kode_suplier} — ${st.supplier_name}` },
       { label: 'Periode Penjualan', value: `${st.period_start} s/d ${st.period_end}` },
-      { label: 'Model Kerjasama', value: st.business_model || 'CONSIGNMENT' },
+      { label: 'Dasar Perhitungan', value: basisLabel },
       { label: 'Total Transaksi / SKU', value: `${st.total_transactions} faktur • ${st.total_sku} SKU` },
       { label: 'Di-Closing Oleh', value: st.closed_by || 'Admin' },
       {
@@ -471,12 +484,19 @@ export function buildSupplierSettlementPrintableDoc(
     ],
     columns: [
       { key: 'no', label: 'No', align: 'center', width: '34px' },
-      { key: 'kode', label: 'Kode SKU', width: '110px' },
+      { key: 'kode', label: 'Kode SKU', width: '105px' },
       { key: 'nama', label: 'Nama Produk' },
-      { key: 'qty', label: 'Qty Terjual', align: 'right', width: '78px' },
-      { key: 'hpp', label: 'HPP / Unit', align: 'right', width: '98px' },
-      { key: 'total_hpp', label: 'Total Hak Supplier', align: 'right', width: '115px' },
-      ...(showRetail ? [{ key: 'retail', label: 'Omzet Retail Bersih', align: 'right' as const, width: '115px' }] : []),
+      { key: 'qty', label: 'Qty', align: 'right', width: '58px' },
+      ...(isOmzetBasis
+        ? [
+            { key: 'retail', label: 'Omzet Bersih', align: 'right' as const, width: '105px' },
+            { key: 'payable', label: `Hak Supplier (${100 - marginPct}%)`, align: 'right' as const, width: '115px' },
+          ]
+        : [
+            { key: 'hpp', label: 'HPP / Unit', align: 'right' as const, width: '92px' },
+            { key: 'payable', label: 'Total Hak Supplier', align: 'right' as const, width: '110px' },
+            ...(showRetail ? [{ key: 'retail', label: 'Omzet Retail', align: 'right' as const, width: '105px' }] : []),
+          ]),
     ],
     rows: skus.map((r, idx) => ({
       no: idx + 1,
@@ -484,12 +504,20 @@ export function buildSupplierSettlementPrintableDoc(
       nama: r.nama_produk,
       qty: r.qty_sold,
       hpp: formatCurrency(r.unit_hpp),
-      total_hpp: formatCurrency(r.total_hpp),
+      payable: formatCurrency(r.line_payable ?? r.total_hpp),
       ...(showRetail ? { retail: formatCurrency(r.retail_net ?? 0) } : {}),
     })),
     totals: [
       { label: 'Total Kuantitas Terjual (Terkunci)', value: `${st.total_qty_sold.toLocaleString('id-ID')} pcs` },
-      { label: 'Subtotal Hak Supplier (HPP)', value: formatCurrency(st.total_hpp_payable) },
+      ...(isOmzetBasis
+        ? [
+            { label: 'Total Omzet Retail Bersih', value: formatCurrency(st.total_retail_net ?? 0) },
+            ...(marginPct > 0
+              ? [{ label: `Margin / Komisi Toko (${marginPct}%)`, value: `-${formatCurrency(storeMargin)}` }]
+              : []),
+            { label: 'Hak Kotor Supplier', value: formatCurrency(grossPayable) },
+          ]
+        : [{ label: 'Subtotal Hak Supplier (HPP)', value: formatCurrency(grossPayable) }]),
       ...(st.deduction_amount > 0
         ? [
             {
@@ -499,7 +527,7 @@ export function buildSupplierSettlementPrintableDoc(
           ]
         : []),
       { label: 'TOTAL NET DIBAYARKAN KE SUPPLIER', value: formatCurrency(st.net_payable_amount), bold: true },
-      ...(showRetail
+      ...(!isOmzetBasis && showRetail
         ? [{ label: 'Total Omzet Retail Bersih (Referensi)', value: formatCurrency(st.total_retail_net ?? 0) }]
         : []),
     ],

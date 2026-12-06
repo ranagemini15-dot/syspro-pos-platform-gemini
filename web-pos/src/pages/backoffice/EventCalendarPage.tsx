@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   Calendar,
   CalendarOff,
   CheckCircle2,
   Clock,
   Copy,
+  Crown,
   ExternalLink,
   Gift,
   Globe2,
@@ -29,15 +31,32 @@ import {
   type EventSlotTemplate,
 } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
-import { resolveDocumentLetterhead, type PrintableDocument } from '../../lib/documentPrintStandard';
-import { PrintDocumentViewer } from '../../components/common/PrintDocumentViewer';
-import { EventCalendarGrid, categoryBadgeStyle } from '../../components/events/EventCalendarGrid';
+import { useDocumentPrintStudio } from '../../hooks/useDocumentPrintStudio';
+import {
+  EVENT_CATEGORY_OPTIONS,
+  EventCalendarGrid,
+  isVisitEventCategory,
+} from '../../components/events/EventCalendarGrid';
+import { buildMonthlyEventScheduleDoc } from '../../components/events/eventPrintDocs';
 import { EventBookingApprovalModal } from '../../components/events/EventBookingApprovalModal';
 import { EventRescheduleModal } from '../../components/events/EventRescheduleModal';
 import { EventBlackoutsPanel } from '../../components/events/EventBlackoutsPanel';
 import { WisataQuranCMSTab } from '../../components/events/WisataQuranCMSTab';
+import { VisitorCategoriesManager } from '../../components/events/VisitorCategoriesManager';
 import { SchedulePolicyPanel, WEEKDAY_OPTIONS } from '../../components/events/SchedulePolicyPanel';
 import { formatMonthLabel } from '../../components/events/PublicWisataQuranCalendar';
+import {
+  VehicleMixInput,
+  summarizeVehicleMix,
+  type EventVehicleItem,
+} from '../../components/events/VehicleMixInput';
+import {
+  EditModeBanner,
+  SystemAutoCodeField,
+  editModeFormCardClass,
+  editModeRowHighlightClass,
+  editModeSubmitButtonClass,
+} from '../../components/common/EditModeBanner';
 import { useAuthStore } from '../../store/authStore';
 import { useBrandingStore } from '../../store/brandingStore';
 
@@ -104,7 +123,7 @@ export function EventCalendarPage() {
   const [selectedEvent, setSelectedEvent] = useState<EventCalendarItem | null>(null);
   const [rescheduleEvent, setRescheduleEvent] = useState<EventCalendarItem | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
+  const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
 
   const handlePanelFeedback = useCallback((err: string | null, ok: string | null) => {
     if (err) setFeedback({ type: 'err', text: err });
@@ -115,6 +134,7 @@ export function EventCalendarPage() {
   // Create manual event modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [evCategory, setEvCategory] = useState<EventCategory>('WISATA_QURAN');
+  const [evBookingTier, setEvBookingTier] = useState<'REGULAR' | 'VIP'>('REGULAR');
   const [evName, setEvName] = useState('');
   const [evStartDate, setEvStartDate] = useState(todayWIB);
   const [evEndDate, setEvEndDate] = useState(todayWIB);
@@ -123,11 +143,19 @@ export function EventCalendarPage() {
   const [evStartTime, setEvStartTime] = useState('08:30');
   const [evEndTime, setEvEndTime] = useState('11:00');
   const [evLocation, setEvLocation] = useState('Galeri & Percetakan Syaamil Quran');
+  const [evVisitorCategoryId, setEvVisitorCategoryId] = useState('');
   const [evOrg, setEvOrg] = useState('');
+  const [evOriginCity, setEvOriginCity] = useState('');
+  const [evEmail, setEvEmail] = useState('');
   const [evContact, setEvContact] = useState('');
   const [evPhone, setEvPhone] = useState('');
   const [evCount, setEvCount] = useState('40');
+  const [evVehicleBreakdown, setEvVehicleBreakdown] = useState<EventVehicleItem[]>([
+    { type: 'Bus Pariwisata', count: 1 },
+  ]);
+  const [evPackageCode, setEvPackageCode] = useState('');
   const [evPicId, setEvPicId] = useState('');
+  const [evPromoIds, setEvPromoIds] = useState<number[]>([]);
   const [evDesc, setEvDesc] = useState('');
   const [evSaving, setEvSaving] = useState(false);
 
@@ -202,6 +230,12 @@ export function EventCalendarPage() {
     staleTime: 30_000,
   });
 
+  const promoProgramsQ = useQuery({
+    queryKey: ['bo-event-calendar-promo-programs'],
+    queryFn: () => backofficeApi.listPromotionPrograms(),
+    staleTime: 60_000,
+  });
+
   const blackoutsQ = useQuery({
     queryKey: ['bo-event-calendar-blackouts', month],
     queryFn: () => backofficeApi.listBlackouts({ month }),
@@ -214,14 +248,61 @@ export function EventCalendarPage() {
     staleTime: 30_000,
   });
 
+  const visitorCategoriesQ = useQuery({
+    queryKey: ['bo-visitor-categories'],
+    queryFn: backofficeApi.listVisitorCategories,
+    staleTime: 60_000,
+  });
+
   const events = calQ.data?.items ?? [];
   const pendingItems = pendingQ.data?.items ?? [];
   const slots = slotsQ.data?.items ?? [];
   const packages = packagesQ.data?.items ?? [];
+  const visitorCategories = useMemo(
+    () => (visitorCategoriesQ.data?.items ?? []).filter((c) => c.is_active),
+    [visitorCategoriesQ.data],
+  );
   const pics = picsQ.data?.items ?? [];
   const promoCalItems = promosCalQ.data?.items ?? [];
+  const promoPrograms = promoProgramsQ.data?.items ?? [];
   const monthBlackouts = blackoutsQ.data?.items ?? [];
   const allBlackouts = allBlackoutsQ.data?.items ?? [];
+
+  const evIsVisit = isVisitEventCategory(evCategory);
+  const evPaxNum = Math.max(0, Math.floor(Number(evCount) || 0));
+  const evMinPaxViolation = evIsVisit && evBookingTier !== 'VIP' && evPaxNum > 0 && evPaxNum < 30;
+  const evSelectedPkg = useMemo(
+    () => packages.find((p) => p.package_code === evPackageCode) ?? null,
+    [packages, evPackageCode],
+  );
+  const evScheduleConflicts = useMemo(() => {
+    if (!createOpen || !evIsVisit || !evStartDate) return [];
+    const newStart = evStartDate;
+    const newEnd = evEndDate || newStart;
+    const newSlot = evAllDay ? '' : evSlotCode.trim().toUpperCase();
+    const newST = evAllDay ? '' : evStartTime;
+    const newET = evAllDay ? '' : evEndTime;
+    const pool = [...events, ...pendingItems];
+    const seen = new Set<number>();
+    return pool.filter((ev) => {
+      if (seen.has(ev.event_id)) return false;
+      seen.add(ev.event_id);
+      if (!isVisitEventCategory(ev.event_category)) return false;
+      const st = (ev.approval_status ?? 'APPROVED').toUpperCase();
+      if (st === 'REJECTED' || st === 'CANCELLED') return false;
+      if (st === 'APPROVED' && !ev.is_active) return false;
+      const sDate = (ev.event_start_date || '').slice(0, 10);
+      const eDate = (ev.event_end_date || sDate).slice(0, 10);
+      if (!sDate || sDate > newEnd || eDate < newStart) return false;
+      if (evAllDay || ev.is_all_day) return true;
+      const exSlot = (ev.slot_code || '').trim().toUpperCase();
+      if (newSlot && exSlot && newSlot === exSlot) return true;
+      const exST = (ev.event_start_time || '').slice(0, 5);
+      const exET = (ev.event_end_time || '').slice(0, 5);
+      if (newST && newET && exST && exET && exST < newET && exET > newST) return true;
+      return false;
+    });
+  }, [createOpen, evIsVisit, evStartDate, evEndDate, evAllDay, evSlotCode, evStartTime, evEndTime, events, pendingItems]);
 
   const summaryCounts = useMemo(() => {
     let wq = 0;
@@ -230,7 +311,7 @@ export function EventCalendarPage() {
     let locked = 0;
     for (const e of events) {
       if (e.event_category === 'WISATA_QURAN') wq++;
-      else if (e.event_category === 'BAZAAR') bazaar++;
+      else if (e.event_category === 'BAZAAR' || e.event_category === 'PAMERAN') bazaar++;
       else if (e.event_category === 'KUNJUNGAN') kunj++;
       if (e.approval_status === 'APPROVED' && e.is_active) locked++;
     }
@@ -251,12 +332,20 @@ export function EventCalendarPage() {
 
   const openCreateModal = (dateStr?: string) => {
     const d = dateStr || todayWIB();
+    setEvBookingTier('REGULAR');
     setEvStartDate(d);
     setEvEndDate(d);
     setEvName('');
+    setEvVisitorCategoryId('');
     setEvOrg('');
+    setEvOriginCity('');
+    setEvEmail('');
     setEvContact('');
     setEvPhone('');
+    setEvCount('40');
+    setEvVehicleBreakdown([{ type: 'Bus Pariwisata', count: 1 }]);
+    setEvPackageCode('');
+    setEvPromoIds([]);
     setEvDesc('');
     setFeedback(null);
     setCreateOpen(true);
@@ -264,12 +353,30 @@ export function EventCalendarPage() {
 
   const handleCreateManualEvent = async (e: FormEvent) => {
     e.preventDefault();
+    const isVisit = isVisitEventCategory(evCategory);
+    if (evMinPaxViolation) {
+      setFeedback({
+        type: 'err',
+        text: 'Jumlah peserta kunjungan minimal 30 orang (atau pilih tipe layanan VIP).',
+      });
+      return;
+    }
+    if (evScheduleConflicts.length > 0) {
+      const first = evScheduleConflicts[0];
+      setFeedback({
+        type: 'err',
+        text: `Jadwal bentrok dengan "${first.nama_event}" (${first.kode_event}). Pilih tanggal atau sesi lain.`,
+      });
+      return;
+    }
     setEvSaving(true);
     setFeedback(null);
+    const veh = isVisit ? summarizeVehicleMix(evVehicleBreakdown) : { summary: '', totalCount: 0 };
     try {
       await backofficeApi.upsertEventCalendarItem({
         nama_event: evName.trim(),
         event_category: evCategory,
+        booking_tier: isVisit ? evBookingTier : 'REGULAR',
         event_desc: evDesc.trim(),
         event_start_date: evStartDate,
         event_end_date: evEndDate || evStartDate,
@@ -278,18 +385,28 @@ export function EventCalendarPage() {
         event_start_time: evAllDay ? '' : evStartTime,
         event_end_time: evAllDay ? '' : evEndTime,
         location_name: evLocation.trim(),
-        visitor_org_name: evOrg.trim(),
-        visitor_contact_name: evContact.trim(),
-        visitor_phone: evPhone.trim(),
-        visitor_count: Number(evCount) || 0,
+        visitor_category_id: isVisit && Number(evVisitorCategoryId) > 0 ? Number(evVisitorCategoryId) : null,
+        visitor_org_name: isVisit ? evOrg.trim() : '',
+        visitor_origin_city: isVisit ? evOriginCity.trim() : '',
+        visitor_email: isVisit ? evEmail.trim() : '',
+        visitor_contact_name: isVisit ? evContact.trim() : '',
+        visitor_phone: isVisit ? evPhone.trim() : '',
+        visitor_count: isVisit ? evPaxNum : 0,
+        vehicle_type: veh.summary,
+        vehicle_count: veh.totalCount,
+        vehicle_breakdown: isVisit ? evVehicleBreakdown.filter((v) => v.type.trim() && v.count > 0) : [],
+        package_code: isVisit && evPackageCode ? evPackageCode : '',
+        package_name: isVisit && evSelectedPkg ? evSelectedPkg.package_name : '',
+        package_price_per_pax: isVisit && evSelectedPkg ? evSelectedPkg.price_per_pax : 0,
         event_sls_id: Number(evPicId) > 0 ? Number(evPicId) : null,
         approval_status: 'APPROVED',
         is_public_published: evCategory === 'WISATA_QURAN',
+        promotion_ids: evPromoIds,
       });
       setCreateOpen(false);
       setFeedback({
         type: 'ok',
-        text: `Jadwal ${evCategory} "${evName.trim()}" berhasil ditambahkan & dikunci di kalender.`,
+        text: `Jadwal ${evCategory} "${evName.trim()}" berhasil ditambahkan dengan kode otomatis & dikunci di kalender.`,
       });
       void calQ.refetch();
       void pendingQ.refetch();
@@ -459,57 +576,25 @@ export function EventCalendarPage() {
   };
 
   const handlePrintCalendar = () => {
-    const letterhead = resolveDocumentLetterhead(undefined, branding, {});
-    const doc: PrintableDocument = {
-      id: `kalender-event-${month}`,
-      title: `JADWAL KALENDER EVENT & WISATA QURAN — ${formatMonthLabel(month).toUpperCase()}`,
-      subtitle: 'Rekapitulasi Jadwal Wisata Quran, Kunjungan & Bazaar serta Status Konfirmasi SPV Event',
-      docNumber: `EVT-CAL/${month}`,
-      docDate: todayWIB(),
-      statusBadge: `${events.length} JADWAL`,
-      letterhead,
-      meta: [
-        { label: 'Periode Bulan', value: formatMonthLabel(month) },
-        { label: 'Filter Kategori', value: categoryFilter },
-        { label: 'Disiapkan Oleh', value: user?.user_name || 'SPV Acara / Event' },
-        { label: 'Landing Page Publik', value: publicLPUrl },
-      ],
-      columns: [
-        { key: 'tanggal', label: 'Tanggal & Jam', width: '16%' },
-        { key: 'kategori', label: 'Kategori', width: '12%' },
-        { key: 'nama', label: 'Event / Rombongan', width: '24%' },
-        { key: 'koordinator', label: 'Koordinator & WA', width: '18%' },
-        { key: 'peserta', label: 'Peserta', align: 'right', width: '7%' },
-        { key: 'pic', label: 'PIC', width: '11%' },
-        { key: 'status', label: 'Status', width: '12%' },
-      ],
-      rows: events.map((ev) => ({
-        tanggal: `${ev.event_start_date}${ev.event_start_time ? ` (${ev.event_start_time}-${ev.event_end_time})` : ' (All Day)'}`,
-        kategori: categoryBadgeStyle(ev.event_category).label,
-        nama: ev.visitor_org_name
-          ? `${ev.visitor_org_name}${ev.visitor_origin_city ? ` — ${ev.visitor_origin_city}` : ''}${ev.package_name ? ` [${ev.package_code || ev.package_name}]` : ''}`
-          : ev.nama_event,
-        koordinator: `${ev.visitor_contact_name || '-'} ${ev.visitor_phone ? `/ ${ev.visitor_phone}` : ''}`,
-        peserta: ev.visitor_count || 0,
-        pic: ev.pic_name || '-',
-        status:
-          ev.approval_status === 'PENDING_CONFIRMATION'
-            ? 'Sedang Dikonfirmasi'
-            : ev.approval_status === 'APPROVED'
-              ? 'Terkunci (SPV)'
-              : ev.approval_status,
-      })),
-      totals: [
-        { label: 'Wisata Quran / Kunjungan / Bazaar', value: `${summaryCounts.wq} / ${summaryCounts.kunj} / ${summaryCounts.bazaar}` },
-        { label: 'Total Jadwal Terkunci (Disetujui SPV)', value: `${summaryCounts.locked} Jadwal`, bold: true },
-      ],
-      signatures: [
-        { role: 'SPV Acara / Event', name: user?.user_name || '' },
-        { role: 'Koordinator PIC', name: '' },
-        { role: 'Kepala Operasional', name: '' },
-      ],
-    };
-    setPrintDocs([doc]);
+    const doc = buildMonthlyEventScheduleDoc(month, events, {
+      categoryFilter,
+      branding,
+      actorName: user?.user_name || 'SPV Acara / Event',
+      mode: 'FULL_CALENDAR',
+      publicLPUrl,
+    });
+    openPrintStudio(doc, { defaultPaper: 'A4_LANDSCAPE' });
+  };
+
+  const handlePrintGAParkingSchedule = () => {
+    const doc = buildMonthlyEventScheduleDoc(month, events, {
+      categoryFilter,
+      branding,
+      actorName: user?.user_name || 'SPV Acara / Event',
+      mode: 'GA_PARKING',
+      publicLPUrl,
+    });
+    openPrintStudio(doc, { defaultPaper: 'A4_LANDSCAPE' });
   };
 
   return (
@@ -545,10 +630,18 @@ export function EventCalendarPage() {
           </a>
           <button
             type="button"
+            onClick={handlePrintGAParkingSchedule}
+            title="Cetak Rekap Jadwal & Kebutuhan Area Parkir untuk GA / Security"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 px-3 py-2 font-bold"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" /> Cetak Parkir GA / Security
+          </button>
+          <button
+            type="button"
             onClick={handlePrintCalendar}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-3 py-2 font-bold"
           >
-            <Printer className="h-3.5 w-3.5 text-emerald-600" /> Cetak A4
+            <Printer className="h-3.5 w-3.5 text-emerald-600" /> Cetak Jadwal A4
           </button>
           <button
             type="button"
@@ -672,10 +765,11 @@ export function EventCalendarPage() {
               className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 font-semibold"
             >
               <option value="ALL">Semua Kategori</option>
-              <option value="WISATA_QURAN">Wisata Quran</option>
-              <option value="KUNJUNGAN">Kunjungan</option>
-              <option value="BAZAAR">Bazaar</option>
-              <option value="LAINNYA">Lainnya</option>
+              {EVENT_CATEGORY_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.shortLabel}
+                </option>
+              ))}
             </select>
             <select
               value={statusFilter}
@@ -891,23 +985,36 @@ export function EventCalendarPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <form
               onSubmit={handleSaveSlot}
-              className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm h-fit"
+              className={editModeFormCardClass(slotForm.slot_id > 0, 'lg:col-span-5 h-fit')}
             >
-              <div className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                <Clock className="h-4 w-4 text-emerald-600" />
-                {slotForm.slot_id > 0 ? `Edit Sesi #${slotForm.slot_id}` : 'Tambah / Ubah Template Sesi Wisata Quran'}
-              </div>
+              <EditModeBanner
+                isEditing={slotForm.slot_id > 0}
+                itemLabel={slotForm.slot_id > 0 ? `${slotForm.slot_code} — ${slotForm.slot_label}` : undefined}
+                createTitle="Tambah Template Sesi Wisata Quran"
+                createIcon={<Clock className="h-4 w-4 text-emerald-600 shrink-0" />}
+                onCancelEdit={() =>
+                  setSlotForm({
+                    slot_id: 0,
+                    slot_code: '',
+                    slot_label: '',
+                    slot_type: 'REGULAR',
+                    start_time: '09:00',
+                    end_time: '11:30',
+                    min_participants: '30',
+                    max_participants: '150',
+                    active_days: [],
+                    sort_order: String(slots.length + 1),
+                    is_active: true,
+                  })
+                }
+              />
               <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Kode Sesi *</label>
-                  <input
-                    required
-                    value={slotForm.slot_code}
-                    onChange={(e) => setSlotForm((p) => ({ ...p, slot_code: e.target.value.toUpperCase() }))}
-                    placeholder="SESI_1"
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 font-mono font-bold"
-                  />
-                </div>
+                <SystemAutoCodeField
+                  label="Kode Sesi"
+                  code={slotForm.slot_code}
+                  isEditing={slotForm.slot_id > 0}
+                  formatExample={slotForm.slot_type === 'NIGHT' ? 'SESI_MLM_1' : 'SESI_1'}
+                />
                 <div>
                   <label className="font-bold text-slate-600 dark:text-slate-300">Min. Pax</label>
                   <input
@@ -1025,9 +1132,16 @@ export function EventCalendarPage() {
               <button
                 type="submit"
                 disabled={slotSaving}
-                className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white py-2.5 font-extrabold"
+                className={`w-full rounded-xl disabled:opacity-50 py-2.5 font-extrabold transition ${editModeSubmitButtonClass(
+                  slotForm.slot_id > 0,
+                  'bg-emerald-600 hover:bg-emerald-700 text-white',
+                )}`}
               >
-                {slotSaving ? 'Menyimpan...' : 'Simpan Template Sesi'}
+                {slotSaving
+                  ? 'Menyimpan...'
+                  : slotForm.slot_id > 0
+                    ? 'Simpan Perubahan Sesi'
+                    : 'Simpan Template Sesi Baru'}
               </button>
             </form>
 
@@ -1036,8 +1150,16 @@ export function EventCalendarPage() {
                 Daftar Sesi Wisata Quran Terpublikasi ({slots.length})
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {slots.map((sl) => (
-                  <div key={sl.slot_id} className="px-4 py-3 flex items-center justify-between gap-3">
+                {slots.map((sl) => {
+                  const isEditingThisSlot = slotForm.slot_id === sl.slot_id;
+                  return (
+                  <div
+                    key={sl.slot_id}
+                    className={editModeRowHighlightClass(
+                      isEditingThisSlot,
+                      'px-4 py-3 flex items-center justify-between gap-3 transition',
+                    )}
+                  >
                     <div>
                       <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
@@ -1072,13 +1194,18 @@ export function EventCalendarPage() {
                       <button
                         type="button"
                         onClick={() => handleEditSlot(sl)}
-                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className={`rounded-lg border px-3 py-1.5 font-bold transition ${
+                          isEditingThisSlot
+                            ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                            : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
                       >
-                        Edit
+                        {isEditingThisSlot ? 'Sedang Diedit' : 'Edit'}
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -1087,23 +1214,39 @@ export function EventCalendarPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <form
               onSubmit={handleSavePackage}
-              className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm h-fit"
+              className={editModeFormCardClass(pkgForm.package_id > 0, 'lg:col-span-5 h-fit')}
             >
-              <div className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                <Gift className="h-4 w-4 text-indigo-600" />
-                {pkgForm.package_id > 0 ? `Edit Paket #${pkgForm.package_id}` : 'Tambah / Ubah Paket Mushaf Wisata Quran'}
-              </div>
+              <EditModeBanner
+                isEditing={pkgForm.package_id > 0}
+                itemLabel={pkgForm.package_id > 0 ? `${pkgForm.package_code} — ${pkgForm.package_name}` : undefined}
+                createTitle="Tambah Paket Mushaf Wisata Quran"
+                createIcon={<Gift className="h-4 w-4 text-indigo-600 shrink-0" />}
+                onCancelEdit={() =>
+                  setPkgForm({
+                    package_id: 0,
+                    package_code: '',
+                    package_name: '',
+                    description: '',
+                    price_per_pax: '0',
+                    package_tier: 'REGULAR',
+                    sort_order: String(packages.length + 1),
+                    is_available: true,
+                  })
+                }
+              />
               <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Kode Paket *</label>
-                  <input
-                    required
-                    value={pkgForm.package_code}
-                    onChange={(e) => setPkgForm((p) => ({ ...p, package_code: e.target.value.toUpperCase() }))}
-                    placeholder="PKT-100K / VIP-250K"
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 font-mono font-bold"
-                  />
-                </div>
+                <SystemAutoCodeField
+                  label="Kode Paket"
+                  code={pkgForm.package_code}
+                  isEditing={pkgForm.package_id > 0}
+                  formatExample={
+                    pkgForm.package_tier === 'VIP'
+                      ? 'PKT-VIP-001'
+                      : pkgForm.package_tier === 'ALL'
+                        ? 'PKT-ALL-001'
+                        : 'PKT-REG-001'
+                  }
+                />
                 <div>
                   <label className="font-bold text-slate-600 dark:text-slate-300">Tier Paket</label>
                   <select
@@ -1140,56 +1283,25 @@ export function EventCalendarPage() {
                   className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                 />
               </div>
-              <div>
-                <label className="font-bold text-slate-600 dark:text-slate-300">Keterangan Paket</label>
-                <input
-                  value={pkgForm.description}
-                  onChange={(e) => setPkgForm((p) => ({ ...p, description: e.target.value }))}
-                  placeholder="Rincian mushaf / bonus dalam paket..."
-                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Jenis Sesi</label>
-                  <select
-                    value={slotForm.slot_type}
-                    onChange={(e) => setSlotForm((p) => ({ ...p, slot_type: e.target.value as 'REGULAR' | 'NIGHT' }))}
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 font-semibold"
-                  >
-                    <option value="REGULAR">Reguler (Pagi / Siang / Sore)</option>
-                    <option value="NIGHT">Sesi Malam (Night Tour)</option>
-                  </select>
+              <div className="grid grid-cols-12 gap-2.5">
+                <div className="col-span-9">
+                  <label className="font-bold text-slate-600 dark:text-slate-300">Keterangan Paket</label>
+                  <input
+                    value={pkgForm.description}
+                    onChange={(e) => setPkgForm((p) => ({ ...p, description: e.target.value }))}
+                    placeholder="Rincian mushaf / bonus dalam paket..."
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                  />
                 </div>
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Hari Khusus Sesi (opsional)</label>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {WEEKDAY_OPTIONS.map((w) => {
-                      const on = slotForm.active_days.includes(w.code);
-                      return (
-                        <button
-                          key={`sl-day-${w.code}`}
-                          type="button"
-                          onClick={() =>
-                            setSlotForm((p) => ({
-                              ...p,
-                              active_days: on ? p.active_days.filter((x) => x !== w.code) : [...p.active_days, w.code],
-                            }))
-                          }
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
-                            on
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-500'
-                          }`}
-                        >
-                          {w.short}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
-                    Kosong = otomatis ikuti Hari Operasional Global di atas.
-                  </div>
+                <div className="col-span-3">
+                  <label className="font-bold text-slate-600 dark:text-slate-300">Urutan</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={pkgForm.sort_order}
+                    onChange={(e) => setPkgForm((p) => ({ ...p, sort_order: e.target.value }))}
+                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 text-right font-bold"
+                  />
                 </div>
               </div>
               <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
@@ -1203,9 +1315,16 @@ export function EventCalendarPage() {
               <button
                 type="submit"
                 disabled={pkgSaving}
-                className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white py-2.5 font-extrabold"
+                className={`w-full rounded-xl disabled:opacity-50 py-2.5 font-extrabold transition ${editModeSubmitButtonClass(
+                  pkgForm.package_id > 0,
+                  'bg-indigo-600 hover:bg-indigo-700 text-white',
+                )}`}
               >
-                {pkgSaving ? 'Menyimpan...' : 'Simpan Paket Wisata Quran'}
+                {pkgSaving
+                  ? 'Menyimpan...'
+                  : pkgForm.package_id > 0
+                    ? 'Simpan Perubahan Paket'
+                    : 'Simpan Paket Wisata Quran Baru'}
               </button>
             </form>
 
@@ -1214,8 +1333,16 @@ export function EventCalendarPage() {
                 Daftar Paket Mushaf Wisata Quran ({packages.length})
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {packages.map((pkg) => (
-                  <div key={pkg.package_id} className="px-4 py-3 flex items-center justify-between gap-3">
+                {packages.map((pkg) => {
+                  const isEditingThisPkg = pkgForm.package_id === pkg.package_id;
+                  return (
+                  <div
+                    key={pkg.package_id}
+                    className={editModeRowHighlightClass(
+                      isEditingThisPkg,
+                      'px-4 py-3 flex items-center justify-between gap-3 transition',
+                    )}
+                  >
                     <div className="min-w-0">
                       <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
@@ -1268,16 +1395,24 @@ export function EventCalendarPage() {
                             is_available: pkg.is_available,
                           })
                         }
-                        className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
+                        className={`rounded-lg border px-2.5 py-1 font-bold transition ${
+                          isEditingThisPkg
+                            ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                            : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
                       >
-                        Edit
+                        {isEditingThisPkg ? 'Sedang Diedit' : 'Edit'}
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
+
+          {/* Master Kategori Rombongan / Komunitas */}
+          <VisitorCategoriesManager onFeedback={handlePanelFeedback} />
 
           {/* Blackout Dates Panel */}
           <EventBlackoutsPanel
@@ -1310,22 +1445,36 @@ export function EventCalendarPage() {
               </button>
             </div>
             <form onSubmit={handleCreateManualEvent} className="p-5 overflow-y-auto space-y-3 text-xs">
+              <SystemAutoCodeField
+                label="Kode Event / Reservasi"
+                isEditing={false}
+                formatExample={`${
+                  EVENT_CATEGORY_OPTIONS.find((o) => o.value === evCategory)?.codePrefix || 'EVT'
+                }-${(evStartDate || todayWIB()).replace(/-/g, '')}-XXXXXX`}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Kategori Event *</label>
+                  <label className="font-bold text-slate-600 dark:text-slate-300">Tipe / Kategori Event *</label>
                   <select
                     value={evCategory}
                     onChange={(e) => {
                       const nextCat = e.target.value as EventCategory;
+                      const meta = EVENT_CATEGORY_OPTIONS.find((o) => o.value === nextCat);
                       setEvCategory(nextCat);
-                      setEvAllDay(nextCat === 'BAZAAR');
+                      setEvAllDay(meta ? meta.defaultAllDay : false);
+                      if (meta && !meta.isVisit && evLocation === 'Galeri & Percetakan Syaamil Quran') {
+                        setEvLocation('');
+                      } else if (meta?.isVisit && !evLocation) {
+                        setEvLocation('Galeri & Percetakan Syaamil Quran');
+                      }
                     }}
                     className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-bold"
                   >
-                    <option value="WISATA_QURAN">Wisata Quran</option>
-                    <option value="KUNJUNGAN">Kunjungan</option>
-                    <option value="BAZAAR">Bazaar / Pameran</option>
-                    <option value="LAINNYA">Event Lainnya</option>
+                    {EVENT_CATEGORY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1408,51 +1557,8 @@ export function EventCalendarPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-3">
-                <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Jenis Sesi</label>
-                  <select
-                    value={slotForm.slot_type}
-                    onChange={(e) => setSlotForm((p) => ({ ...p, slot_type: e.target.value as 'REGULAR' | 'NIGHT' }))}
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 font-semibold"
-                  >
-                    <option value="REGULAR">Reguler (Pagi / Siang / Sore)</option>
-                    <option value="NIGHT">Sesi Malam (Night Tour)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Hari Khusus Sesi (opsional)</label>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {WEEKDAY_OPTIONS.map((w) => {
-                      const on = slotForm.active_days.includes(w.code);
-                      return (
-                        <button
-                          key={`sl-day-${w.code}`}
-                          type="button"
-                          onClick={() =>
-                            setSlotForm((p) => ({
-                              ...p,
-                              active_days: on ? p.active_days.filter((x) => x !== w.code) : [...p.active_days, w.code],
-                            }))
-                          }
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
-                            on
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-500'
-                          }`}
-                        >
-                          {w.short}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
-                    Kosong = otomatis ikuti Hari Operasional Global di atas.
-                  </div>
-                </div>
-              </div>
-              <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2.5">
+                <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
                   <input type="checkbox" checked={evAllDay} onChange={(e) => setEvAllDay(e.target.checked)} />
                   Sepanjang Hari (All Day)
                 </label>
@@ -1475,55 +1581,264 @@ export function EventCalendarPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Instansi / Rombongan</label>
-                  <input
-                    value={evOrg}
-                    onChange={(e) => setEvOrg(e.target.value)}
-                    placeholder="Nama Sekolah / Mitra"
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
-                  />
+              {evIsVisit && (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-[11px] flex items-start gap-2 ${
+                    evScheduleConflicts.length > 0
+                      ? 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+                      : 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                  }`}
+                >
+                  {evScheduleConflicts.length > 0 ? (
+                    <>
+                      <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="font-extrabold">Bentrok Jadwal / Double Booking Terdeteksi!</div>
+                        <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
+                          {evScheduleConflicts.slice(0, 3).map((c) => (
+                            <li key={c.event_id}>
+                              <strong>{c.nama_event}</strong> ({c.kode_event}) — {c.event_start_date}{' '}
+                              {c.is_all_day ? '(All Day)' : `${c.slot_code || ''} ${c.event_start_time}–${c.event_end_time}`}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Jadwal &amp; Sesi Tersedia</strong> — Tanggal{' '}
+                        <b>{evStartDate}</b>
+                        {evEndDate && evEndDate !== evStartDate ? ` s/d ${evEndDate}` : ''} (
+                        {evAllDay ? 'All Day' : `${evSlotCode ? `${evSlotCode} ` : ''}${evStartTime}–${evEndTime} WIB`})
+                        bebas bentrok.
+                      </div>
+                    </>
+                  )}
                 </div>
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Lokasi Acara</label>
-                  <input
-                    value={evLocation}
-                    onChange={(e) => setEvLocation(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
-                  />
-                </div>
+              )}
+
+              <div>
+                <label className="font-bold text-slate-600 dark:text-slate-300">Lokasi / Venue Acara</label>
+                <input
+                  value={evLocation}
+                  onChange={(e) => setEvLocation(e.target.value)}
+                  placeholder={
+                    evIsVisit
+                      ? 'Galeri & Percetakan Syaamil Quran'
+                      : 'Hall Expo / Mall / Booth Pameran / Lokasi Bazaar'
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                />
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Nama Koordinator</label>
-                  <input
-                    value={evContact}
-                    onChange={(e) => setEvContact(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+              {evIsVisit && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/40 dark:bg-emerald-950/20 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-[11px] text-emerald-800 dark:text-emerald-300">
+                      Detail Rombongan Kunjungan
+                    </div>
+                    <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEvBookingTier('REGULAR');
+                          if (Number(evCount) > 0 && Number(evCount) < 30) setEvCount('30');
+                        }}
+                        className={`px-2 py-0.5 rounded-md transition ${
+                          evBookingTier !== 'VIP'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        Reguler (Min. 30)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEvBookingTier('VIP')}
+                        className={`px-2 py-0.5 rounded-md inline-flex items-center gap-0.5 transition ${
+                          evBookingTier === 'VIP'
+                            ? 'bg-amber-500 text-slate-950 font-black'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        <Crown className="h-2.5 w-2.5" /> VIP (Fleksibel)
+                      </button>
+                    </div>
+                  </div>
+
+                  {visitorCategories.length > 0 && (
+                    <div>
+                      <label className="font-bold text-slate-600 dark:text-slate-300">
+                        Kategori Rombongan / Komunitas
+                      </label>
+                      <select
+                        value={evVisitorCategoryId}
+                        onChange={(e) => setEvVisitorCategoryId(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-semibold"
+                      >
+                        <option value="">-- Pilih Kategori Rombongan / Komunitas --</option>
+                        {(['PENDIDIKAN', 'KEAGAMAAN', 'KOMUNITAS_INSTANSI'] as const).map((grp) => {
+                          const list = visitorCategories.filter((c) => c.category_group === grp);
+                          if (list.length === 0) return null;
+                          const grpLabel =
+                            grp === 'PENDIDIKAN'
+                              ? 'Pendidikan Formal'
+                              : grp === 'KEAGAMAAN'
+                                ? 'Pendidikan Islam & Keagamaan'
+                                : 'Komunitas, Instansi & Umum';
+                          return (
+                            <optgroup key={grp} label={grpLabel}>
+                              {list.map((c) => (
+                                <option key={c.category_id} value={String(c.category_id)}>
+                                  {c.category_name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="font-bold text-slate-600 dark:text-slate-300">Instansi / Rombongan</label>
+                      <input
+                        value={evOrg}
+                        onChange={(e) => setEvOrg(e.target.value)}
+                        placeholder="Nama Sekolah / Lembaga / Mitra"
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-600 dark:text-slate-300">Asal Daerah</label>
+                      <input
+                        value={evOriginCity}
+                        onChange={(e) => setEvOriginCity(e.target.value)}
+                        placeholder="Kota Bandung / Kab. Garut"
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="font-bold text-slate-600 dark:text-slate-300">Nama Koordinator</label>
+                      <input
+                        value={evContact}
+                        onChange={(e) => setEvContact(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-600 dark:text-slate-300">No. WhatsApp</label>
+                      <input
+                        value={evPhone}
+                        onChange={(e) => setEvPhone(e.target.value)}
+                        placeholder="0812xxx"
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-600 dark:text-slate-300">
+                        Jml Peserta {evBookingTier !== 'VIP' && <span className="text-emerald-700">(Min. 30)</span>}
+                      </label>
+                      <input
+                        type="number"
+                        min={evBookingTier === 'VIP' ? 1 : 30}
+                        value={evCount}
+                        onChange={(e) => setEvCount(e.target.value)}
+                        className={`mt-1 w-full rounded-xl border bg-white dark:bg-slate-800 px-3 py-2 text-right font-bold ${
+                          evMinPaxViolation
+                            ? 'border-rose-500 text-rose-700 dark:text-rose-300'
+                            : 'border-slate-300 dark:border-slate-700'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                  {evMinPaxViolation && (
+                    <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-700 dark:text-rose-300">
+                      Kunjungan Reguler minimal 30 peserta. Ubah ke mode <b>VIP (Fleksibel)</b> jika peserta kurang dari 30 orang.
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="font-bold text-slate-600 dark:text-slate-300">Email Lembaga (Opsional)</label>
+                      <input
+                        type="email"
+                        value={evEmail}
+                        onChange={(e) => setEvEmail(e.target.value)}
+                        placeholder="humas@sekolah.sch.id"
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-bold text-slate-600 dark:text-slate-300">Paket Mushaf Wisata Quran</label>
+                      <select
+                        value={evPackageCode}
+                        onChange={(e) => setEvPackageCode(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-semibold"
+                      >
+                        <option value="">-- Tanpa Paket / Pilih Paket --</option>
+                        {packages
+                          .filter((p) => p.is_active && p.is_available)
+                          .map((p) => (
+                            <option key={p.package_code} value={p.package_code}>
+                              [{p.package_code}] {p.package_name}
+                              {p.price_per_pax > 0 ? ` (${formatCurrency(p.price_per_pax)}/pax)` : ''}
+                            </option>
+                          ))}
+                      </select>
+                      {evSelectedPkg && evSelectedPkg.price_per_pax > 0 && evPaxNum > 0 && (
+                        <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                          Est. Paket: {formatCurrency(evSelectedPkg.price_per_pax * evPaxNum)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <VehicleMixInput
+                    compact
+                    value={evVehicleBreakdown}
+                    onChange={setEvVehicleBreakdown}
                   />
                 </div>
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">No. WhatsApp</label>
-                  <input
-                    value={evPhone}
-                    onChange={(e) => setEvPhone(e.target.value)}
-                    placeholder="0812xxx"
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
-                  />
+              )}
+
+              {promoPrograms.length > 0 && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2">
+                  <div className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <Tag className="h-3.5 w-3.5 text-indigo-500" /> Tautkan Promo ke Event ({evPromoIds.length} dipilih)
+                  </div>
+                  <div className="max-h-28 overflow-y-auto flex flex-wrap gap-1.5">
+                    {promoPrograms.map((p) => {
+                      const checked = evPromoIds.includes(p.promotion_id);
+                      return (
+                        <button
+                          key={p.promotion_id}
+                          type="button"
+                          onClick={() =>
+                            setEvPromoIds((prev) =>
+                              prev.includes(p.promotion_id)
+                                ? prev.filter((id) => id !== p.promotion_id)
+                                : [...prev, p.promotion_id],
+                            )
+                          }
+                          className={`rounded-lg px-2.5 py-1 border text-[11px] font-bold transition ${
+                            checked
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-indigo-400'
+                          }`}
+                        >
+                          {checked ? '✓ ' : ''}#{p.promotion_id} {p.promotion_name}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div>
-                  <label className="font-bold text-slate-600 dark:text-slate-300">Jml Peserta</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={evCount}
-                    onChange={(e) => setEvCount(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-right font-bold"
-                  />
-                </div>
-              </div>
+              )}
 
               <div>
                 <label className="font-bold text-slate-600 dark:text-slate-300">Catatan / Deskripsi</label>
@@ -1545,10 +1860,14 @@ export function EventCalendarPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={evSaving}
+                  disabled={evSaving || evMinPaxViolation || evScheduleConflicts.length > 0}
                   className="rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2 font-extrabold"
                 >
-                  {evSaving ? 'Menyimpan...' : 'Simpan & Kunci di Kalender'}
+                  {evSaving
+                    ? 'Menyimpan...'
+                    : evScheduleConflicts.length > 0
+                      ? 'Jadwal Bentrok — Ubah Tanggal/Sesi'
+                      : 'Simpan & Kunci di Kalender'}
                 </button>
               </div>
             </form>
@@ -1561,6 +1880,7 @@ export function EventCalendarPage() {
         <EventBookingApprovalModal
           event={selectedEvent}
           pics={pics}
+          promoPrograms={promoPrograms}
           onOpenReschedule={() => {
             const ev = selectedEvent;
             setSelectedEvent(null);
@@ -1587,15 +1907,8 @@ export function EventCalendarPage() {
         />
       )}
 
-      {/* Official A4 Landscape Print Viewer */}
-      {printDocs && (
-        <PrintDocumentViewer
-          open={Boolean(printDocs)}
-          documents={printDocs}
-          defaultPaper="A4_LANDSCAPE"
-          onClose={() => setPrintDocs(null)}
-        />
-      )}
+      {/* Unified SYSPro Document Print Studio */}
+      {PrintStudioPortal}
     </div>
   );
 }

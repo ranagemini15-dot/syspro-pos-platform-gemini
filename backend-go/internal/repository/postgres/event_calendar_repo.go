@@ -23,7 +23,9 @@ func normalizeEventCategory(raw string) string {
 	switch strings.ToUpper(strings.TrimSpace(raw)) {
 	case domain.EventCategoryWisataQuran, "WISATA QURAN", "WISATA_QURAN_TOUR":
 		return domain.EventCategoryWisataQuran
-	case domain.EventCategoryBazaar, "BAZAR", "PAMERAN":
+	case domain.EventCategoryPameran, "EXPO", "EXHIBITION":
+		return domain.EventCategoryPameran
+	case domain.EventCategoryBazaar, "BAZAR":
 		return domain.EventCategoryBazaar
 	case domain.EventCategoryLainnya, "OTHER":
 		return domain.EventCategoryLainnya
@@ -198,8 +200,8 @@ func (r *BackofficeRepository) UpsertEventSlotTemplate(ctx context.Context, in d
 	}
 	start := strings.TrimSpace(in.StartTime)
 	end := strings.TrimSpace(in.EndTime)
-	if code == "" || label == "" || start == "" || end == "" {
-		return nil, fmt.Errorf("%w: slot_code, slot_label, start_time, dan end_time wajib diisi", domain.ErrInvalidInput)
+	if label == "" || start == "" || end == "" {
+		return nil, fmt.Errorf("%w: slot_label, start_time, dan end_time wajib diisi", domain.ErrInvalidInput)
 	}
 	if end <= start {
 		return nil, fmt.Errorf("%w: jam selesai harus lebih besar dari jam mulai", domain.ErrInvalidInput)
@@ -243,13 +245,38 @@ func (r *BackofficeRepository) UpsertEventSlotTemplate(ctx context.Context, in d
 		tid = r.resolvePublicTenantID(ctx, 0)
 	}
 
+	// Standardized system-generated slot_code on create when omitted
+	if code == "" && in.SlotID == 0 {
+		prefix := "SESI"
+		if slotType == "NIGHT" {
+			prefix = "SESI_MLM"
+		}
+		for seq := 1; seq <= 500; seq++ {
+			cand := fmt.Sprintf("%s_%d", prefix, seq)
+			var exists bool
+			_ = r.pool.QueryRow(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM public.t_event_slot_template
+					WHERE COALESCE(tenant_id, $1) = $1 AND event_category = $2 AND UPPER(slot_code) = $3
+				)
+			`, tid, cat, cand).Scan(&exists)
+			if !exists {
+				code = cand
+				break
+			}
+		}
+		if code == "" {
+			code = fmt.Sprintf("%s_%s", prefix, randomBookingSuffix()[:4])
+		}
+	}
+
 	var out domain.EventSlotTemplate
 	var outDaysRaw []byte
 	if in.SlotID > 0 {
 		err := r.pool.QueryRow(ctx, `
 			UPDATE public.t_event_slot_template
 			SET event_category   = $2,
-			    slot_code        = $3,
+			    slot_code        = COALESCE(NULLIF($3, ''), slot_code),
 			    slot_label       = $4,
 			    slot_type        = $5,
 			    start_time       = $6::time,
@@ -596,6 +623,11 @@ func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context,
 		})
 	}
 
+	visitorCategories, _ := r.ListVisitorGroupCategories(ctx, tid, true)
+	if visitorCategories == nil {
+		visitorCategories = []domain.VisitorGroupCategory{}
+	}
+
 	return &domain.PublicWisataQuranCalendarResult{
 		TenantID:           tid,
 		Month:              monthStr,
@@ -614,6 +646,7 @@ func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context,
 		NextAvailableSlot:  nextAvailSlot,
 		Slots:              slots,
 		Packages:           packages,
+		VisitorCategories:  visitorCategories,
 		Promotions:         publicPromos,
 		Days:               days,
 	}, nil
@@ -878,14 +911,17 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 		bookingCode := fmt.Sprintf("%s-%s-%s", codePrefix, dateCompact, randomBookingSuffix())
 		kodeEvent := bookingCode
 		holdUntil := time.Now().Add(publicReservationHoldDuration)
+		resolvedCatID, resolvedCatName := resolveVisitorCategoryNameTx(ctx, tx, in.VisitorCategoryID)
+		vehTypeSummary, vehTotalCount, vehBreakdownJSON := normalizeEventVehicles(in.VehicleBreakdown, vehicleType, in.VehicleCount)
 
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.t_event (
 				tenant_id, kode_event, booking_code, nama_event, event_category, booking_tier,
 				event_desc, event_start_date, event_end_date,
 				is_all_day, slot_code, event_start_time, event_end_time,
+				visitor_category_id, visitor_category_name,
 				visitor_org_name, visitor_origin_city, visitor_contact_name, visitor_phone, visitor_email, visitor_count,
-				vehicle_type, vehicle_count,
+				vehicle_type, vehicle_count, vehicle_breakdown_json,
 				package_code, package_name, package_price_per_pax, estimated_package_total,
 				referral_sources, data_confirmed,
 				approval_status, is_public_published, source_channel,
@@ -896,24 +932,26 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 				$1, $2, $3, $4, 'WISATA_QURAN', $5,
 				NULLIF($6, ''), $7::date, $7::date,
 				FALSE, $8, $9::time, $10::time,
-				$11, $12, $13, $14, $15, $16,
-				$17, $18,
-				$19, $20, $21, $22,
-				$23::jsonb, TRUE,
+				$11, NULLIF($12, ''),
+				$13, $14, $15, $16, $17, $18,
+				$19, $20, $27::jsonb,
+				$21, $22, $23, $24,
+				$25::jsonb, TRUE,
 				'PENDING_CONFIRMATION', FALSE, 'PUBLIC_LP',
 				FALSE, FALSE, 'Sedang Dikonfirmasi',
-				0, $24, 'public_lp', NOW()
+				0, $26, 'public_lp', NOW()
 			)
 			RETURNING event_id
 		`,
 			tid, kodeEvent, bookingCode, truncateString(namaEvent, 150), bookingTier,
 			strings.TrimSpace(in.Notes), visitDate,
 			slotCode, startTime, endTime,
+			resolvedCatID, truncateString(resolvedCatName, 120),
 			truncateString(orgName, 150), truncateString(originCity, 120),
 			truncateString(contactName, 120), truncateString(phone, 30), truncateString(email, 120), in.VisitorCount,
-			truncateString(vehicleType, 80), in.VehicleCount,
+			vehTypeSummary, vehTotalCount,
 			truncateString(pkgCode, 40), truncateString(pkgName, 180), pkgPrice, estTotal,
-			string(refJSON), holdUntil,
+			string(refJSON), holdUntil, vehBreakdownJSON,
 		).Scan(&savedEventID); err != nil {
 			return fmt.Errorf("insert public wisata quran booking: %w", err)
 		}
@@ -922,6 +960,8 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 			BookingCode:           bookingCode,
 			BookingTier:           bookingTier,
 			NamaEvent:             namaEvent,
+			VisitorCategoryID:     resolvedCatID,
+			VisitorCategoryName:   resolvedCatName,
 			VisitDate:             visitDate,
 			SlotCode:              slotCode,
 			SlotLabel:             slotLabel,
@@ -998,11 +1038,14 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 	}
 	var out domain.PublicBookingStatusResult
 	var refJSON string
+	var vehBreakdownRaw string
 	err := r.pool.QueryRow(ctx, `
 		SELECT
 			COALESCE(e.booking_code, e.kode_event),
 			COALESCE(e.booking_tier, 'REGULAR'),
 			COALESCE(e.nama_event, ''),
+			e.visitor_category_id,
+			COALESCE(e.visitor_category_name, ''),
 			COALESCE(TO_CHAR(e.event_start_date, 'YYYY-MM-DD'), ''),
 			COALESCE(e.slot_code, ''),
 			COALESCE(st.slot_label, COALESCE(e.slot_code, 'Sesi Kunjungan')),
@@ -1015,6 +1058,7 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 			COALESCE(e.visitor_count, 0),
 			COALESCE(e.vehicle_type, ''),
 			COALESCE(e.vehicle_count, 0),
+			COALESCE(e.vehicle_breakdown_json::text, '[]'),
 			COALESCE(e.package_code, ''),
 			COALESCE(e.package_name, ''),
 			COALESCE(e.package_price_per_pax, 0)::float8,
@@ -1046,10 +1090,11 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 		   OR UPPER(COALESCE(e.kode_event, '')) = $1
 		LIMIT 1
 	`, code).Scan(
-		&out.BookingCode, &out.BookingTier, &out.NamaEvent, &out.VisitDate, &out.SlotCode, &out.SlotLabel,
+		&out.BookingCode, &out.BookingTier, &out.NamaEvent, &out.VisitorCategoryID, &out.VisitorCategoryName,
+		&out.VisitDate, &out.SlotCode, &out.SlotLabel,
 		&out.StartTime, &out.EndTime, &out.VisitorOrgName, &out.VisitorOriginCity,
 		&out.VisitorContactName, &out.VisitorEmail, &out.VisitorCount,
-		&out.VehicleType, &out.VehicleCount,
+		&out.VehicleType, &out.VehicleCount, &vehBreakdownRaw,
 		&out.PackageCode, &out.PackageName, &out.PackagePricePerPax, &out.EstimatedPackageTotal,
 		&refJSON, &out.ApprovalStatus, &out.PICName,
 		&out.ApprovedBy, &out.ApprovedAt, &out.ApprovalNotes, &out.CancelReason,
@@ -1064,6 +1109,7 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 		return nil, fmt.Errorf("get public booking status: %w", err)
 	}
 	_ = json.Unmarshal([]byte(refJSON), &out.ReferralSources)
+	_ = json.Unmarshal([]byte(vehBreakdownRaw), &out.VehicleBreakdown)
 	out.StatusURL = buildPublicReservationStatusURL(r.resolvePublicAppBaseURL(ctx, ""), out.BookingCode)
 	switch out.ApprovalStatus {
 	case domain.EventApprovalApproved:
@@ -1123,6 +1169,8 @@ func (r *BackofficeRepository) ListEventCalendar(
 			COALESCE(TO_CHAR(e.event_start_time, 'HH24:MI'), ''),
 			COALESCE(TO_CHAR(e.event_end_time, 'HH24:MI'), ''),
 			COALESCE(e.location_name, ''),
+			e.visitor_category_id,
+			COALESCE(e.visitor_category_name, ''),
 			COALESCE(e.visitor_org_name, ''),
 			COALESCE(e.visitor_origin_city, ''),
 			COALESCE(e.visitor_contact_name, ''),
@@ -1131,6 +1179,7 @@ func (r *BackofficeRepository) ListEventCalendar(
 			COALESCE(e.visitor_count, 0),
 			COALESCE(e.vehicle_type, ''),
 			COALESCE(e.vehicle_count, 0),
+			COALESCE(e.vehicle_breakdown_json::text, '[]'),
 			COALESCE(e.package_code, ''),
 			COALESCE(e.package_name, ''),
 			COALESCE(e.package_price_per_pax, 0)::float8,
@@ -1161,6 +1210,11 @@ func (r *BackofficeRepository) ListEventCalendar(
 			COALESCE(e.reschedule_request_status, ''),
 			e.checked_in_at,
 			COALESCE(e.checked_in_by, ''),
+			COALESCE((
+				SELECT ARRAY_AGG(DISTINCT ep.promotion_id ORDER BY ep.promotion_id)
+				FROM public.t_event_promotion ep
+				WHERE ep.event_id = e.event_id
+			), ARRAY[]::bigint[]),
 			e.created_at
 		FROM public.t_event e
 		LEFT JOIN public.t_sales s ON s.sales_id = e.event_sls_id
@@ -1193,13 +1247,15 @@ func (r *BackofficeRepository) ListEventCalendar(
 	for rows.Next() {
 		var it domain.EventCalendarItem
 		var refJSON string
+		var vehBreakdownRaw string
 		if err := rows.Scan(
 			&it.EventID, &it.TenantID, &it.KodeEvent, &it.BookingCode, &it.NamaEvent,
 			&it.EventCategory, &it.BookingTier, &it.EventDesc, &it.EventStartDate, &it.EventEndDate,
 			&it.IsAllDay, &it.SlotCode, &it.EventStartTime, &it.EventEndTime,
-			&it.LocationName, &it.VisitorOrgName, &it.VisitorOriginCity, &it.VisitorContactName,
+			&it.LocationName, &it.VisitorCategoryID, &it.VisitorCategoryName,
+			&it.VisitorOrgName, &it.VisitorOriginCity, &it.VisitorContactName,
 			&it.VisitorPhone, &it.VisitorEmail, &it.VisitorCount,
-			&it.VehicleType, &it.VehicleCount,
+			&it.VehicleType, &it.VehicleCount, &vehBreakdownRaw,
 			&it.PackageCode, &it.PackageName, &it.PackagePricePerPax, &it.EstimatedPackageTotal,
 			&refJSON, &it.DataConfirmed,
 			&it.ApprovalStatus, &it.IsPublicPublished, &it.SourceChannel,
@@ -1208,11 +1264,15 @@ func (r *BackofficeRepository) ListEventCalendar(
 			&it.CancelReason, &it.WANotifiedAt, &it.WANotificationStatus,
 			&it.RescheduleCount, &it.RescheduledFromDate, &it.RescheduledFromSlot,
 			&it.RescheduleReason, &it.RescheduleRequestedDate, &it.RescheduleRequestedSlot,
-			&it.RescheduleRequestStatus, &it.CheckedInAt, &it.CheckedInBy, &it.CreatedAt,
+			&it.RescheduleRequestStatus, &it.CheckedInAt, &it.CheckedInBy, &it.PromotionIDs, &it.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan event calendar: %w", err)
 		}
+		if it.PromotionIDs == nil {
+			it.PromotionIDs = []int64{}
+		}
 		_ = json.Unmarshal([]byte(refJSON), &it.ReferralSources)
+		_ = json.Unmarshal([]byte(vehBreakdownRaw), &it.VehicleBreakdown)
 		items = append(items, it)
 	}
 	return items, rows.Err()
@@ -1252,11 +1312,19 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 	isAllDay := false
 	if in.IsAllDay != nil {
 		isAllDay = *in.IsAllDay
-	} else if cat == domain.EventCategoryBazaar {
+	} else if cat == domain.EventCategoryBazaar || cat == domain.EventCategoryPameran {
 		isAllDay = true
 	}
 
 	slotCode := strings.ToUpper(strings.TrimSpace(in.SlotCode))
+	bookingTier := strings.ToUpper(strings.TrimSpace(in.BookingTier))
+	if bookingTier != domain.BookingTierVIP {
+		bookingTier = domain.BookingTierRegular
+	}
+	isVisitCat := cat == domain.EventCategoryWisataQuran || cat == domain.EventCategoryKunjungan
+	if isVisitCat && bookingTier != domain.BookingTierVIP && in.VisitorCount > 0 && in.VisitorCount < 30 {
+		return nil, fmt.Errorf("%w: jumlah peserta kunjungan minimal 30 orang (atau pilih tipe layanan VIP)", domain.ErrInvalidInput)
+	}
 	startTime := strings.TrimSpace(in.EventStartTime)
 	endTime := strings.TrimSpace(in.EventEndTime)
 	if isAllDay {
@@ -1270,12 +1338,14 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 		isPublic = *in.IsPublicPublished
 	}
 
-	kode := strings.TrimSpace(in.KodeEvent)
-	if kode == "" {
+	kode := strings.ToUpper(strings.TrimSpace(in.KodeEvent))
+	if kode == "" && in.EventID == 0 {
 		prefix := "EVT"
 		switch cat {
 		case domain.EventCategoryWisataQuran:
 			prefix = "WQ"
+		case domain.EventCategoryPameran:
+			prefix = "PMR"
 		case domain.EventCategoryBazaar:
 			prefix = "BZR"
 		case domain.EventCategoryKunjungan:
@@ -1283,6 +1353,8 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 		}
 		kode = fmt.Sprintf("%s-%s-%s", prefix, strings.ReplaceAll(startDate, "-", ""), randomBookingSuffix())
 	}
+
+	vehTypeSummary, vehTotalCount, vehBreakdownJSON := normalizeEventVehicles(in.VehicleBreakdown, in.VehicleType, in.VehicleCount)
 
 	var tid int64 = 1
 	if wTid := domain.EffectiveTenantWriteID(ctx); wTid != nil && *wTid > 0 {
@@ -1315,24 +1387,57 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 			}
 		}
 
-		// Cek bentrok slot jika Wisata Quran berstatus APPROVED
-		if cat == domain.EventCategoryWisataQuran && approval == domain.EventApprovalApproved && slotCode != "" {
-			var clashID int64
+		// Atomic anti double-booking guard for active visit events (date range + slot + time overlap)
+		if isVisitCat && isActive {
+			lockKey := fmt.Sprintf("evt:%d:%s", tid, startDate)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, lockKey); err != nil {
+				return fmt.Errorf("acquire event slot lock: %w", err)
+			}
+			var clashKode, clashNama, clashDate, clashSlot, clashStart, clashEnd string
 			if err := tx.QueryRow(ctx, `
-				SELECT event_id
+				SELECT
+					COALESCE(BTRIM(kode_event), ''),
+					COALESCE(nama_event, ''),
+					COALESCE(TO_CHAR(event_start_date, 'YYYY-MM-DD'), ''),
+					COALESCE(slot_code, ''),
+					COALESCE(TO_CHAR(event_start_time, 'HH24:MI'), ''),
+					COALESCE(TO_CHAR(event_end_time, 'HH24:MI'), '')
 				FROM public.t_event
 				WHERE COALESCE(tenant_id, $1) = $1
-				  AND event_category = 'WISATA_QURAN'
-				  AND event_start_date = $2::date
-				  AND UPPER(COALESCE(slot_code, '')) = $3
-				  AND approval_status = 'APPROVED'
-				  AND COALESCE(is_active, true) = true
-				  AND event_id <> $4
+				  AND event_id <> $2
+				  AND COALESCE(event_category, 'KUNJUNGAN') IN ('WISATA_QURAN', 'KUNJUNGAN')
+				  AND (
+				      (COALESCE(approval_status, 'APPROVED') = 'APPROVED' AND COALESCE(is_active, true) = true AND event_closed_at IS NULL)
+				      OR (approval_status = 'PENDING_CONFIRMATION' AND (hold_expires_at IS NULL OR hold_expires_at > NOW()))
+				  )
+				  AND event_start_date <= $4::date
+				  AND COALESCE(event_end_date, event_start_date) >= $3::date
+				  AND (
+				      $5 = TRUE
+				      OR COALESCE(is_all_day, true) = TRUE
+				      OR ($6 <> '' AND UPPER(COALESCE(slot_code, '')) = $6)
+				      OR (
+				          NULLIF($7, '')::time IS NOT NULL
+				          AND NULLIF($8, '')::time IS NOT NULL
+				          AND event_start_time IS NOT NULL
+				          AND event_end_time IS NOT NULL
+				          AND event_start_time < NULLIF($8, '')::time
+				          AND event_end_time > NULLIF($7, '')::time
+				      )
+				  )
 				LIMIT 1
-			`, tid, startDate, slotCode, in.EventID).Scan(&clashID); err == nil && clashID > 0 {
+			`, tid, in.EventID, startDate, endDate, isAllDay, slotCode, startTime, endTime).Scan(
+				&clashKode, &clashNama, &clashDate, &clashSlot, &clashStart, &clashEnd,
+			); err == nil && clashNama != "" {
+				sesiInfo := "All Day"
+				if clashStart != "" && clashEnd != "" {
+					sesiInfo = fmt.Sprintf("%s %s–%s", clashSlot, clashStart, clashEnd)
+				} else if clashSlot != "" {
+					sesiInfo = clashSlot
+				}
 				return &domain.ShiftCloseGuardError{
 					Code:    "EVENT_SLOT_ALREADY_LOCKED",
-					Message: fmt.Sprintf("Slot %s pada tanggal %s sudah dikunci oleh Event #%d. Pilih sesi lain atau batalkan event sebelumnya.", slotCode, startDate, clashID),
+					Message: fmt.Sprintf("Bentrok jadwal! Tanggal %s (%s) sudah terisi oleh \"%s\" (%s). Silakan pilih tanggal atau sesi jam lain.", clashDate, strings.TrimSpace(sesiInfo), clashNama, clashKode),
 				}
 			}
 		}
@@ -1341,15 +1446,37 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 		if len(in.ReferralSources) == 0 {
 			refJSON = []byte("[]")
 		}
-		estTotal := roundCurrency(float64(in.VisitorCount) * in.PackagePricePerPax)
+		pkgCode := strings.ToUpper(strings.TrimSpace(in.PackageCode))
+		pkgName := strings.TrimSpace(in.PackageName)
+		pkgPrice := roundCurrency(in.PackagePricePerPax)
+		if pkgCode != "" && (pkgName == "" || pkgPrice == 0) {
+			var dbPkgName string
+			var dbPkgPrice float64
+			if err := tx.QueryRow(ctx, `
+				SELECT package_name, COALESCE(price_per_pax, 0)::float8
+				FROM public.t_event_package
+				WHERE COALESCE(tenant_id, $1) = $1 AND UPPER(package_code) = $2
+				LIMIT 1
+			`, tid, pkgCode).Scan(&dbPkgName, &dbPkgPrice); err == nil {
+				if pkgName == "" {
+					pkgName = dbPkgName
+				}
+				if pkgPrice == 0 {
+					pkgPrice = roundCurrency(dbPkgPrice)
+				}
+			}
+		}
+		estTotal := roundCurrency(float64(in.VisitorCount) * pkgPrice)
+		resolvedCatID, resolvedCatName := resolveVisitorCategoryNameTx(ctx, tx, in.VisitorCategoryID)
 
 		if in.EventID > 0 {
 			savedID = in.EventID
 			tag, err := tx.Exec(ctx, `
 				UPDATE public.t_event
-				SET kode_event              = $2,
+				SET kode_event              = COALESCE(NULLIF($2, ''), kode_event),
 				    nama_event              = $3,
 				    event_category          = $4,
+				    booking_tier            = $36,
 				    event_desc              = NULLIF($5, ''),
 				    event_start_date        = $6::date,
 				    event_end_date          = $7::date,
@@ -1366,6 +1493,7 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 				    visitor_count           = $18,
 				    vehicle_type            = NULLIF($19, ''),
 				    vehicle_count           = $20,
+				    vehicle_breakdown_json  = $37::jsonb,
 				    package_code            = NULLIF($21, ''),
 				    package_name            = NULLIF($22, ''),
 				    package_price_per_pax   = $23,
@@ -1378,6 +1506,8 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 				    is_active               = $30,
 				    event_status            = $31,
 				    updated_by              = $32,
+				    visitor_category_id     = $34,
+				    visitor_category_name   = NULLIF($35, ''),
 				    updated_at              = NOW()
 				WHERE event_id = $1
 				  AND ($33::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $33)
@@ -1388,17 +1518,26 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 				strings.TrimSpace(in.VisitorOriginCity),
 				strings.TrimSpace(in.VisitorContactName), strings.TrimSpace(in.VisitorPhone),
 				strings.TrimSpace(in.VisitorEmail), in.VisitorCount,
-				strings.TrimSpace(in.VehicleType), in.VehicleCount,
-				strings.TrimSpace(in.PackageCode), strings.TrimSpace(in.PackageName),
-				roundCurrency(in.PackagePricePerPax), estTotal, string(refJSON),
+				vehTypeSummary, vehTotalCount,
+				pkgCode, pkgName, pkgPrice, estTotal, string(refJSON),
 				picPtr, in.CommPercentage, approval, isPublic, isActive, evStatus,
 				truncateString(actor, 50), domain.EffectiveTenantFilter(ctx),
+				resolvedCatID, truncateString(resolvedCatName, 120),
+				bookingTier, vehBreakdownJSON,
 			)
 			if err != nil {
 				return fmt.Errorf("update event calendar item: %w", err)
 			}
 			if tag.RowsAffected() == 0 {
 				return domain.ErrNotFound
+			}
+			if kode == "" {
+				_ = tx.QueryRow(ctx, `SELECT COALESCE(BTRIM(kode_event), '') FROM public.t_event WHERE event_id = $1`, in.EventID).Scan(&kode)
+			}
+			if in.PromotionIDs != nil {
+				if err := syncEventPromotionsTx(ctx, tx, savedID, kode, in.PromotionIDs, actor); err != nil {
+					return err
+				}
 			}
 			return nil
 		}
@@ -1410,30 +1549,32 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 			approvedAt = time.Now()
 		}
 
-		return tx.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.t_event (
-				tenant_id, kode_event, booking_code, nama_event, event_category,
+				tenant_id, kode_event, booking_code, nama_event, event_category, booking_tier,
 				event_desc, event_start_date, event_end_date,
 				is_all_day, slot_code, event_start_time, event_end_time,
 				location_name, visitor_org_name, visitor_origin_city, visitor_contact_name, visitor_phone, visitor_email, visitor_count,
-				vehicle_type, vehicle_count,
+				vehicle_type, vehicle_count, vehicle_breakdown_json,
 				package_code, package_name, package_price_per_pax, estimated_package_total, referral_sources, data_confirmed,
 				event_sls_id, event_sls_comm_prctg,
 				approval_status, is_public_published, source_channel,
 				is_active, is_current_event, event_status,
-				approved_by, approved_at, created_by, created_at
+				approved_by, approved_at, created_by,
+				visitor_category_id, visitor_category_name, created_at
 			)
 			VALUES (
-				$1, $2, $2, $3, $4,
+				$1, $2, $2, $3, $4, $37,
 				NULLIF($5, ''), $6::date, $7::date,
 				$8, NULLIF($9, ''), NULLIF($10, '')::time, NULLIF($11, '')::time,
 				NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''), NULLIF($17, ''), $18,
-				NULLIF($19, ''), $20,
+				NULLIF($19, ''), $20, $38::jsonb,
 				NULLIF($21, ''), NULLIF($22, ''), $23, $24, $25::jsonb, TRUE,
 				$26, $27,
 				$28, $29, 'BACKOFFICE',
 				$30, $30, $31,
-				$32, $33, $34, NOW()
+				$32, $33, $34,
+				$35, NULLIF($36, ''), NOW()
 			)
 			RETURNING event_id
 		`,
@@ -1444,13 +1585,22 @@ func (r *BackofficeRepository) UpsertEventCalendarItem(ctx context.Context, in d
 			strings.TrimSpace(in.VisitorOriginCity),
 			strings.TrimSpace(in.VisitorContactName), strings.TrimSpace(in.VisitorPhone),
 			strings.TrimSpace(in.VisitorEmail), in.VisitorCount,
-			strings.TrimSpace(in.VehicleType), in.VehicleCount,
-			strings.TrimSpace(in.PackageCode), strings.TrimSpace(in.PackageName),
-			roundCurrency(in.PackagePricePerPax), estTotal, string(refJSON),
+			vehTypeSummary, vehTotalCount,
+			pkgCode, pkgName, pkgPrice, estTotal, string(refJSON),
 			picPtr, in.CommPercentage,
 			approval, isPublic, isActive, evStatus,
 			approvedBy, approvedAt, truncateString(actor, 50),
-		).Scan(&savedID)
+			resolvedCatID, truncateString(resolvedCatName, 120),
+			bookingTier, vehBreakdownJSON,
+		).Scan(&savedID); err != nil {
+			return err
+		}
+		if in.PromotionIDs != nil {
+			if err := syncEventPromotionsTx(ctx, tx, savedID, kode, in.PromotionIDs, actor); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -1594,6 +1744,14 @@ func (r *BackofficeRepository) DecideEventBooking(
 				WHERE event_id = $1
 			`, eventID, nextApproval, nextStatus, strings.TrimSpace(in.Notes), truncateString(actor, 50)); err != nil {
 				return fmt.Errorf("reject/cancel event booking: %w", err)
+			}
+		}
+
+		if (action == "APPROVE" || action == "ASSIGN_PIC") && in.PromotionIDs != nil {
+			var evCode string
+			_ = tx.QueryRow(ctx, `SELECT COALESCE(BTRIM(kode_event), '') FROM public.t_event WHERE event_id = $1`, eventID).Scan(&evCode)
+			if err := syncEventPromotionsTx(ctx, tx, eventID, evCode, in.PromotionIDs, actor); err != nil {
+				return err
 			}
 		}
 

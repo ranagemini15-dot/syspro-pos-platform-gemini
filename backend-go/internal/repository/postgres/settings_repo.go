@@ -315,15 +315,15 @@ func derefString(s *string) string {
 func (r *BackofficeRepository) UpsertTerminal(ctx context.Context, in domain.TerminalUpsertInput, actor string) (*domain.TerminalRow, error) {
 	code := strings.ToUpper(strings.TrimSpace(in.TerminalCode))
 	name := strings.TrimSpace(in.TerminalName)
-	if code == "" || name == "" {
-		return nil, fmt.Errorf("kode dan nama terminal wajib diisi")
+	if name == "" {
+		return nil, fmt.Errorf("nama terminal wajib diisi")
 	}
 
 	var out domain.TerminalRow
 	if in.TerminalID > 0 {
 		err := r.pool.QueryRow(ctx, `
 			UPDATE public.t_terminal
-			SET terminal_code = $2,
+			SET terminal_code = COALESCE(NULLIF($2, ''), terminal_code),
 			    terminal_name = $3,
 			    outlet_id = $4,
 			    machine_name = NULLIF($5, ''),
@@ -338,12 +338,26 @@ func (r *BackofficeRepository) UpsertTerminal(ctx context.Context, in domain.Ter
 		if err != nil {
 			return nil, err
 		}
-		r.RecordAuditLog(ctx, actor, "UPDATE", "t_terminal", code, nil, out, "", "Update master terminal POS")
+		r.RecordAuditLog(ctx, actor, "UPDATE", "t_terminal", out.TerminalCode, nil, out, "", "Update master terminal POS")
 		return &out, nil
 	}
 
 	var nextID int64
 	_ = r.pool.QueryRow(ctx, `SELECT COALESCE(MAX(terminal_id), 0) + 1 FROM public.t_terminal`).Scan(&nextID)
+	if code == "" {
+		for seq := nextID; seq < nextID+500; seq++ {
+			cand := fmt.Sprintf("TERM-%02d", seq)
+			var exists bool
+			_ = r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.t_terminal WHERE UPPER(terminal_code) = $1)`, cand).Scan(&exists)
+			if !exists {
+				code = cand
+				break
+			}
+		}
+		if code == "" {
+			code = fmt.Sprintf("TERM-%d", nextID)
+		}
+	}
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO public.t_terminal (terminal_id, terminal_code, terminal_name, outlet_id, machine_name, ip_address, mac_address, is_active, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), $8, NOW(), NOW())

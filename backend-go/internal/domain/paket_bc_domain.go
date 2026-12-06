@@ -294,7 +294,7 @@ type POSSettings struct {
 
 type TerminalUpsertInput struct {
 	TerminalID   int64   `json:"terminal_id"`
-	TerminalCode string  `json:"terminal_code" binding:"required"`
+	TerminalCode string  `json:"terminal_code"`
 	TerminalName string  `json:"terminal_name" binding:"required"`
 	OutletID     int64   `json:"outlet_id" binding:"required"`
 	MachineName  *string `json:"machine_name"`

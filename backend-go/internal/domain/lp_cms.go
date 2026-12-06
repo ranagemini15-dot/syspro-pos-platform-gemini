@@ -31,12 +31,34 @@ type LPCMSFAQItem struct {
 	Answer   string `json:"answer"`
 }
 
+type LPCMSHighlightItem struct {
+	Icon        string `json:"icon"`  // shield, award, book, users, sparkles, building
+	Badge       string `json:"badge"` // e.g. "SERTIFIKASI HALAL MUI"
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+type LPCMSSocialLinks struct {
+	Website   string `json:"website,omitempty"`
+	Instagram string `json:"instagram,omitempty"`
+	YouTube   string `json:"youtube,omitempty"`
+	Facebook  string `json:"facebook,omitempty"`
+	TikTok    string `json:"tiktok,omitempty"`
+}
+
 type LPCMSConfig struct {
 	CMSID                   int64                  `json:"cms_id"`
 	TenantID                *int64                 `json:"tenant_id,omitempty"`
 	Slug                    string                 `json:"slug"`
 	IsPublished             bool                   `json:"is_published"`
 	ThemeAccent             string                 `json:"theme_accent"`
+	BrandLogoURL            string                 `json:"brand_logo_url,omitempty"`
+	SecondaryLogoURL        string                 `json:"secondary_logo_url,omitempty"`
+	BrandName               string                 `json:"brand_name,omitempty"`
+	BrandTagline            string                 `json:"brand_tagline,omitempty"`
+	MainWebsiteURL          string                 `json:"main_website_url,omitempty"`
+	MainWebsiteLabel        string                 `json:"main_website_label,omitempty"`
+	AnnouncementText        string                 `json:"announcement_text,omitempty"`
 	HeroBadge               string                 `json:"hero_badge"`
 	HeroTitle               string                 `json:"hero_title"`
 	HeroSubtitle            string                 `json:"hero_subtitle"`
@@ -45,6 +67,8 @@ type LPCMSConfig struct {
 	FaviconURL              string                 `json:"favicon_url,omitempty"`
 	HeroCTALabel            string                 `json:"hero_cta_label"`
 	Stats                   []LPCMSStatItem        `json:"stats"`
+	Highlights              []LPCMSHighlightItem   `json:"highlights"`
+	TargetAudiences         []string               `json:"target_audiences"`
 	ShowPromoSection        bool                   `json:"show_promo_section"`
 	PromoSectionTitle       string                 `json:"promo_section_title"`
 	PromoSectionSubtitle    string                 `json:"promo_section_subtitle"`
@@ -58,7 +82,16 @@ type LPCMSConfig struct {
 	MapsURL                 string                 `json:"maps_url"`
 	MapsEmbedURL            string                 `json:"maps_embed_url,omitempty"`
 	CSWhatsApp              string                 `json:"cs_whatsapp"`
+	CSPhone                 string                 `json:"cs_phone,omitempty"`
+	CSEmail                 string                 `json:"cs_email,omitempty"`
 	CSOperationalHours      string                 `json:"cs_operational_hours"`
+	SocialLinks             LPCMSSocialLinks       `json:"social_links"`
+	FooterDescription       string                 `json:"footer_description,omitempty"`
+	SEOTitle                string                 `json:"seo_title,omitempty"`
+	SEODescription          string                 `json:"seo_description,omitempty"`
+	SEOOGImageURL           string                 `json:"seo_og_image_url,omitempty"`
+	SectionVisibility       map[string]bool        `json:"section_visibility,omitempty"`
+	SectionOrder            []string               `json:"section_order,omitempty"`
 	MinLeadDays             int                    `json:"min_lead_days"`
 	MaxBusParkingPerDay     int                    `json:"max_bus_parking_per_day"`
 	AllowSelfReschedule     bool                   `json:"allow_self_reschedule"`
@@ -79,6 +112,13 @@ type LPCMSConfigUpsertInput struct {
 	Slug                    string                 `json:"slug"`
 	IsPublished             *bool                  `json:"is_published"`
 	ThemeAccent             string                 `json:"theme_accent"`
+	BrandLogoURL            string                 `json:"brand_logo_url"`
+	SecondaryLogoURL        string                 `json:"secondary_logo_url"`
+	BrandName               string                 `json:"brand_name"`
+	BrandTagline            string                 `json:"brand_tagline"`
+	MainWebsiteURL          string                 `json:"main_website_url"`
+	MainWebsiteLabel        string                 `json:"main_website_label"`
+	AnnouncementText        string                 `json:"announcement_text"`
 	HeroBadge               string                 `json:"hero_badge"`
 	HeroTitle               string                 `json:"hero_title"`
 	HeroSubtitle            string                 `json:"hero_subtitle"`
@@ -87,6 +127,8 @@ type LPCMSConfigUpsertInput struct {
 	FaviconURL              string                 `json:"favicon_url"`
 	HeroCTALabel            string                 `json:"hero_cta_label"`
 	Stats                   []LPCMSStatItem        `json:"stats"`
+	Highlights              []LPCMSHighlightItem   `json:"highlights"`
+	TargetAudiences         []string               `json:"target_audiences"`
 	ShowPromoSection        *bool                  `json:"show_promo_section"`
 	PromoSectionTitle       string                 `json:"promo_section_title"`
 	PromoSectionSubtitle    string                 `json:"promo_section_subtitle"`
@@ -100,7 +142,16 @@ type LPCMSConfigUpsertInput struct {
 	MapsURL                 string                 `json:"maps_url"`
 	MapsEmbedURL            string                 `json:"maps_embed_url"`
 	CSWhatsApp              string                 `json:"cs_whatsapp"`
+	CSPhone                 string                 `json:"cs_phone"`
+	CSEmail                 string                 `json:"cs_email"`
 	CSOperationalHours      string                 `json:"cs_operational_hours"`
+	SocialLinks             LPCMSSocialLinks       `json:"social_links"`
+	FooterDescription       string                 `json:"footer_description"`
+	SEOTitle                string                 `json:"seo_title"`
+	SEODescription          string                 `json:"seo_description"`
+	SEOOGImageURL           string                 `json:"seo_og_image_url"`
+	SectionVisibility       map[string]bool        `json:"section_visibility"`
+	SectionOrder            []string               `json:"section_order"`
 	MinLeadDays             int                    `json:"min_lead_days"`
 	MaxBusParkingPerDay     int                    `json:"max_bus_parking_per_day"`
 	AllowSelfReschedule     *bool                  `json:"allow_self_reschedule"`

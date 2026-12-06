@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -20,8 +21,30 @@ func resolveSettlementTenantID(ctx context.Context) int64 {
 	return 1
 }
 
+func normalizeCalcBasis(raw string, fallback string) string {
+	v := strings.ToUpper(strings.TrimSpace(raw))
+	if v == "HPP" || v == "OMZET_MARGIN" {
+		return v
+	}
+	fb := strings.ToUpper(strings.TrimSpace(fallback))
+	if fb == "OMZET_MARGIN" {
+		return "OMZET_MARGIN"
+	}
+	return "HPP"
+}
+
+func clampMarginPct(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return math.Round(v*100) / 100
+}
+
 // PreviewSupplierSettlement calculates unsettled (open) sales vs already-settled sales for a supplier in a period.
-func (r *BackofficeRepository) PreviewSupplierSettlement(ctx context.Context, kodeSuplier, startDate, endDate string) (*domain.SupplierSettlementPreview, error) {
+func (r *BackofficeRepository) PreviewSupplierSettlement(ctx context.Context, kodeSuplier, startDate, endDate, calcBasisOverride string, marginPctOverride *float64) (*domain.SupplierSettlementPreview, error) {
 	sup := strings.TrimSpace(kodeSuplier)
 	sd := strings.TrimSpace(startDate)
 	ed := strings.TrimSpace(endDate)
@@ -36,13 +59,19 @@ func (r *BackofficeRepository) PreviewSupplierSettlement(ctx context.Context, ko
 	}
 
 	tenantID := resolveSettlementTenantID(ctx)
-	var supCode, supName, bizModel string
+	var supCode, supName, bizModel, defBasis string
+	var defMargin float64
 	err := r.pool.QueryRow(ctx, `
-		SELECT kode_suplier, COALESCE(nama_suplier, kode_suplier), COALESCE(NULLIF(BTRIM(business_model),''), 'OUTRIGHT')
+		SELECT
+			kode_suplier,
+			COALESCE(nama_suplier, kode_suplier),
+			COALESCE(NULLIF(BTRIM(business_model),''), 'OUTRIGHT'),
+			COALESCE(NULLIF(BTRIM(settlement_calc_basis),''), 'HPP'),
+			COALESCE(consignment_margin_pct, 0)::float8
 		FROM public.t_suplier
 		WHERE UPPER(BTRIM(kode_suplier)) = UPPER($1)
 		LIMIT 1
-	`, sup).Scan(&supCode, &supName, &bizModel)
+	`, sup).Scan(&supCode, &supName, &bizModel, &defBasis, &defMargin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("%w: supplier '%s' tidak ditemukan", domain.ErrNotFound, sup)
 	}
@@ -50,13 +79,23 @@ func (r *BackofficeRepository) PreviewSupplierSettlement(ctx context.Context, ko
 		return nil, err
 	}
 
+	activeBasis := normalizeCalcBasis(calcBasisOverride, defBasis)
+	activeMargin := clampMarginPct(defMargin)
+	if marginPctOverride != nil {
+		activeMargin = clampMarginPct(*marginPctOverride)
+	}
+
 	prev := &domain.SupplierSettlementPreview{
-		KodeSuplier:   supCode,
-		SupplierName:  supName,
-		BusinessModel: bizModel,
-		PeriodStart:   sd,
-		PeriodEnd:     ed,
-		SKUs:          make([]domain.SupplierSettlementSKU, 0),
+		KodeSuplier:      supCode,
+		SupplierName:     supName,
+		BusinessModel:    bizModel,
+		DefaultCalcBasis: normalizeCalcBasis(defBasis, "HPP"),
+		DefaultMarginPct: clampMarginPct(defMargin),
+		CalcBasis:        activeBasis,
+		MarginPct:        activeMargin,
+		PeriodStart:      sd,
+		PeriodEnd:        ed,
+		SKUs:             make([]domain.SupplierSettlementSKU, 0),
 	}
 
 	// Fetch latest active (non-VOIDED) settlement for this supplier so Admin can continue cleanly after ad-hoc payouts
@@ -137,12 +176,24 @@ func (r *BackofficeRepository) PreviewSupplierSettlement(ctx context.Context, ko
 		if err := rows.Scan(&sku.KodeProduk, &sku.NamaProduk, &sku.QtySold, &sku.UnitHPP, &sku.TotalHPP, &sku.RetailNet); err != nil {
 			return nil, err
 		}
+		if activeBasis == "OMZET_MARGIN" {
+			sku.LinePayable = math.Round(sku.RetailNet * (1 - activeMargin/100))
+		} else {
+			sku.LinePayable = sku.TotalHPP
+		}
 		prev.UnsettledQty += sku.QtySold
 		prev.UnsettledHPP += sku.TotalHPP
 		prev.UnsettledRetailNet += sku.RetailNet
 		prev.SKUs = append(prev.SKUs, sku)
 	}
 	prev.UnsettledSKUCount = len(prev.SKUs)
+	if activeBasis == "OMZET_MARGIN" {
+		prev.StoreMarginAmount = math.Round(prev.UnsettledRetailNet * (activeMargin / 100))
+		prev.GrossPayableAmount = prev.UnsettledRetailNet - prev.StoreMarginAmount
+	} else {
+		prev.StoreMarginAmount = 0
+		prev.GrossPayableAmount = prev.UnsettledHPP
+	}
 	return prev, rows.Err()
 }
 
@@ -172,18 +223,30 @@ func (r *BackofficeRepository) CreateSupplierSettlement(ctx context.Context, in 
 	var newID int64
 
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		var supCode, supName, bizModel string
+		var supCode, supName, bizModel, defBasis string
+		var defMargin float64
 		err := tx.QueryRow(ctx, `
-			SELECT kode_suplier, COALESCE(nama_suplier, kode_suplier), COALESCE(NULLIF(BTRIM(business_model),''), 'OUTRIGHT')
+			SELECT
+				kode_suplier,
+				COALESCE(nama_suplier, kode_suplier),
+				COALESCE(NULLIF(BTRIM(business_model),''), 'OUTRIGHT'),
+				COALESCE(NULLIF(BTRIM(settlement_calc_basis),''), 'HPP'),
+				COALESCE(consignment_margin_pct, 0)::float8
 			FROM public.t_suplier
 			WHERE UPPER(BTRIM(kode_suplier)) = UPPER($1)
 			LIMIT 1
-		`, sup).Scan(&supCode, &supName, &bizModel)
+		`, sup).Scan(&supCode, &supName, &bizModel, &defBasis, &defMargin)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: supplier '%s' tidak ditemukan", domain.ErrNotFound, sup)
 		}
 		if err != nil {
 			return err
+		}
+
+		activeBasis := normalizeCalcBasis(in.CalcBasis, defBasis)
+		activeMargin := clampMarginPct(defMargin)
+		if in.MarginPct != nil {
+			activeMargin = clampMarginPct(*in.MarginPct)
 		}
 
 		stlNo, err := nextERPDocNo(ctx, tx, tenantID, "STL", "STL")
@@ -194,13 +257,15 @@ func (r *BackofficeRepository) CreateSupplierSettlement(ctx context.Context, in 
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.t_scm_supplier_settlement (
 				tenant_id, settlement_no, kode_suplier, supplier_name, business_model,
-				period_start, period_end, deduction_amount, deduction_note, status, notes, closed_by
+				period_start, period_end, calc_basis, margin_pct,
+				deduction_amount, deduction_note, status, notes, closed_by
 			)
-			VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8,NULLIF($9,''),'CLOSED',NULLIF($10,''),$11)
+			VALUES ($1,$2,$3,$4,$5,$6::date,$7::date,$8,$9,$10,NULLIF($11,''),'CLOSED',NULLIF($12,''),$13)
 			RETURNING settlement_id
 		`,
 			tenantID, stlNo, supCode, supName, bizModel,
-			sd, ed, in.DeductionAmount, strings.TrimSpace(in.DeductionNote),
+			sd, ed, activeBasis, activeMargin,
+			in.DeductionAmount, strings.TrimSpace(in.DeductionNote),
 			strings.TrimSpace(in.Notes), truncateString(actor, 100),
 		).Scan(&newID); err != nil {
 			return fmt.Errorf("insert t_scm_supplier_settlement: %w", err)
@@ -277,36 +342,50 @@ func (r *BackofficeRepository) CreateSupplierSettlement(ctx context.Context, in 
 		}
 
 		for _, ln := range claimed {
+			linePayable := ln.totalHPP
+			if activeBasis == "OMZET_MARGIN" {
+				linePayable = math.Round(ln.retailNet * (1 - activeMargin/100))
+			}
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO public.t_scm_supplier_settlement_line (
 					tenant_id, settlement_id, kode_penjualan, sale_date, outlet_name,
-					kode_produk, nama_produk, qty_sold, unit_hpp, total_hpp, retail_net
+					kode_produk, nama_produk, qty_sold, unit_hpp, total_hpp, retail_net, line_payable
 				)
-				VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11)
+				VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9,$10,$11,$12)
 			`,
 				tenantID, newID, ln.kodePenjualan, ln.saleDate, truncateString(ln.outletName, 120),
 				ln.kodeProduk, truncateString(ln.namaProduk, 255),
-				ln.qtySold, ln.unitHPP, ln.totalHPP, ln.retailNet,
+				ln.qtySold, ln.unitHPP, ln.totalHPP, ln.retailNet, linePayable,
 			); err != nil {
 				return fmt.Errorf("insert settlement snapshot line: %w", err)
 			}
 		}
 
-		netPayable := totHPP - in.DeductionAmount
+		var storeMargin, grossPayable float64
+		if activeBasis == "OMZET_MARGIN" {
+			storeMargin = math.Round(totRetail * (activeMargin / 100))
+			grossPayable = totRetail - storeMargin
+		} else {
+			storeMargin = 0
+			grossPayable = totHPP
+		}
+		netPayable := grossPayable - in.DeductionAmount
 		if netPayable < 0 {
 			netPayable = 0
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE public.t_scm_supplier_settlement
-			SET total_transactions = $2,
-			    total_sku          = $3,
-			    total_qty_sold     = $4,
-			    total_hpp_payable  = $5,
-			    total_retail_net   = $6,
-			    net_payable_amount = $7,
-			    updated_at         = NOW()
+			SET total_transactions   = $2,
+			    total_sku            = $3,
+			    total_qty_sold       = $4,
+			    total_hpp_payable    = $5,
+			    total_retail_net     = $6,
+			    store_margin_amount  = $7,
+			    gross_payable_amount = $8,
+			    net_payable_amount   = $9,
+			    updated_at           = NOW()
 			WHERE settlement_id = $1
-		`, newID, len(txSet), len(skuSet), totQty, totHPP, totRetail, netPayable); err != nil {
+		`, newID, len(txSet), len(skuSet), totQty, totHPP, totRetail, storeMargin, grossPayable, netPayable); err != nil {
 			return err
 		}
 		return nil
@@ -355,6 +434,10 @@ func (r *BackofficeRepository) ListSupplierSettlements(ctx context.Context, tena
 			TO_CHAR(st.period_start, 'YYYY-MM-DD'), TO_CHAR(st.period_end, 'YYYY-MM-DD'),
 			st.total_transactions, st.total_sku,
 			st.total_qty_sold::float8, st.total_hpp_payable::float8, st.total_retail_net::float8,
+			COALESCE(NULLIF(BTRIM(st.calc_basis), ''), 'HPP'),
+			COALESCE(st.margin_pct, 0)::float8,
+			COALESCE(st.store_margin_amount, 0)::float8,
+			COALESCE(NULLIF(st.gross_payable_amount, 0), st.total_hpp_payable)::float8,
 			st.deduction_amount::float8, COALESCE(st.deduction_note, ''),
 			st.net_payable_amount::float8, st.status, COALESCE(st.notes, ''),
 			COALESCE(st.closed_by, ''), st.closed_at,
@@ -385,6 +468,7 @@ func (r *BackofficeRepository) ListSupplierSettlements(ctx context.Context, tena
 			&st.PeriodStart, &st.PeriodEnd,
 			&st.TotalTransactions, &st.TotalSKU,
 			&st.TotalQtySold, &st.TotalHPPPayable, &retailNet,
+			&st.CalcBasis, &st.MarginPct, &st.StoreMarginAmount, &st.GrossPayableAmount,
 			&st.DeductionAmount, &st.DeductionNote,
 			&st.NetPayableAmount, &st.Status, &st.Notes,
 			&st.ClosedBy, &st.ClosedAt,
@@ -396,7 +480,7 @@ func (r *BackofficeRepository) ListSupplierSettlements(ctx context.Context, tena
 		); err != nil {
 			return nil, err
 		}
-		st.ShowRetailPrice = !forSupplierPortal || showRetail
+		st.ShowRetailPrice = !forSupplierPortal || showRetail || st.CalcBasis == "OMZET_MARGIN"
 		if st.ShowRetailPrice {
 			st.TotalRetailNet = retailNet
 		}
@@ -437,6 +521,10 @@ func (r *BackofficeRepository) GetSupplierSettlement(ctx context.Context, tenant
 			TO_CHAR(st.period_start, 'YYYY-MM-DD'), TO_CHAR(st.period_end, 'YYYY-MM-DD'),
 			st.total_transactions, st.total_sku,
 			st.total_qty_sold::float8, st.total_hpp_payable::float8, st.total_retail_net::float8,
+			COALESCE(NULLIF(BTRIM(st.calc_basis), ''), 'HPP'),
+			COALESCE(st.margin_pct, 0)::float8,
+			COALESCE(st.store_margin_amount, 0)::float8,
+			COALESCE(NULLIF(st.gross_payable_amount, 0), st.total_hpp_payable)::float8,
 			st.deduction_amount::float8, COALESCE(st.deduction_note, ''),
 			st.net_payable_amount::float8, st.status, COALESCE(st.notes, ''),
 			COALESCE(st.closed_by, ''), st.closed_at,
@@ -480,18 +568,19 @@ func (r *BackofficeRepository) GetSupplierSettlement(ctx context.Context, tenant
 			COALESCE(SUM(qty_sold), 0)::float8,
 			CASE WHEN SUM(qty_sold) > 0 THEN (SUM(total_hpp) / SUM(qty_sold))::float8 ELSE 0 END,
 			COALESCE(SUM(total_hpp), 0)::float8,
-			COALESCE(SUM(retail_net), 0)::float8
+			COALESCE(SUM(retail_net), 0)::float8,
+			COALESCE(SUM(CASE WHEN line_payable > 0 THEN line_payable ELSE total_hpp END), 0)::float8
 		FROM public.t_scm_supplier_settlement_line
 		WHERE settlement_id = $1
 		GROUP BY kode_produk
-		ORDER BY SUM(total_hpp) DESC, kode_produk ASC
+		ORDER BY SUM(CASE WHEN line_payable > 0 THEN line_payable ELSE total_hpp END) DESC, kode_produk ASC
 	`, settlementID)
 	if err == nil {
 		st.SKUSummary = make([]domain.SupplierSettlementSKU, 0)
 		for skuRows.Next() {
 			var sku domain.SupplierSettlementSKU
 			var rNet float64
-			if skuRows.Scan(&sku.KodeProduk, &sku.NamaProduk, &sku.QtySold, &sku.UnitHPP, &sku.TotalHPP, &rNet) == nil {
+			if skuRows.Scan(&sku.KodeProduk, &sku.NamaProduk, &sku.QtySold, &sku.UnitHPP, &sku.TotalHPP, &rNet, &sku.LinePayable) == nil {
 				if st.ShowRetailPrice {
 					sku.RetailNet = rNet
 				}
@@ -506,7 +595,8 @@ func (r *BackofficeRepository) GetSupplierSettlement(ctx context.Context, tenant
 		SELECT
 			line_id, settlement_id, kode_penjualan, TO_CHAR(sale_date, 'YYYY-MM-DD'),
 			COALESCE(outlet_name, ''), kode_produk, COALESCE(nama_produk, kode_produk),
-			qty_sold::float8, unit_hpp::float8, total_hpp::float8, retail_net::float8
+			qty_sold::float8, unit_hpp::float8, total_hpp::float8, retail_net::float8,
+			(CASE WHEN line_payable > 0 THEN line_payable ELSE total_hpp END)::float8
 		FROM public.t_scm_supplier_settlement_line
 		WHERE settlement_id = $1
 		ORDER BY sale_date DESC, kode_penjualan DESC, line_id ASC
@@ -520,7 +610,7 @@ func (r *BackofficeRepository) GetSupplierSettlement(ctx context.Context, tenant
 			if lineRows.Scan(
 				&ln.LineID, &ln.SettlementID, &ln.KodePenjualan, &ln.SaleDate,
 				&ln.OutletName, &ln.KodeProduk, &ln.NamaProduk,
-				&ln.QtySold, &ln.UnitHPP, &ln.TotalHPP, &rNet,
+				&ln.QtySold, &ln.UnitHPP, &ln.TotalHPP, &rNet, &ln.LinePayable,
 			) == nil {
 				if st.ShowRetailPrice {
 					ln.RetailNet = rNet

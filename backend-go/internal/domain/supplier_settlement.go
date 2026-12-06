@@ -18,6 +18,10 @@ type SupplierSettlement struct {
 	TotalQtySold        float64                  `json:"total_qty_sold"`
 	TotalHPPPayable     float64                  `json:"total_hpp_payable"`
 	TotalRetailNet      float64                  `json:"total_retail_net,omitempty"`
+	CalcBasis           string                   `json:"calc_basis"` // HPP | OMZET_MARGIN
+	MarginPct           float64                  `json:"margin_pct"`
+	StoreMarginAmount   float64                  `json:"store_margin_amount"`
+	GrossPayableAmount  float64                  `json:"gross_payable_amount"`
 	DeductionAmount     float64                  `json:"deduction_amount"`
 	DeductionNote       string                   `json:"deduction_note,omitempty"`
 	NetPayableAmount    float64                  `json:"net_payable_amount"`
@@ -42,12 +46,13 @@ type SupplierSettlement struct {
 }
 
 type SupplierSettlementSKU struct {
-	KodeProduk string  `json:"kode_produk"`
-	NamaProduk string  `json:"nama_produk"`
-	QtySold    float64 `json:"qty_sold"`
-	UnitHPP    float64 `json:"unit_hpp"`
-	TotalHPP   float64 `json:"total_hpp"`
-	RetailNet  float64 `json:"retail_net,omitempty"`
+	KodeProduk  string  `json:"kode_produk"`
+	NamaProduk  string  `json:"nama_produk"`
+	QtySold     float64 `json:"qty_sold"`
+	UnitHPP     float64 `json:"unit_hpp"`
+	TotalHPP    float64 `json:"total_hpp"`
+	RetailNet   float64 `json:"retail_net,omitempty"`
+	LinePayable float64 `json:"line_payable"`
 }
 
 type SupplierSettlementLine struct {
@@ -62,6 +67,7 @@ type SupplierSettlementLine struct {
 	UnitHPP       float64 `json:"unit_hpp"`
 	TotalHPP      float64 `json:"total_hpp"`
 	RetailNet     float64 `json:"retail_net,omitempty"`
+	LinePayable   float64 `json:"line_payable"`
 }
 
 // SupplierSettlementPreview summarizes unsettled (open) sales for a supplier in a period before closing.
@@ -69,6 +75,10 @@ type SupplierSettlementPreview struct {
 	KodeSuplier             string                  `json:"kode_suplier"`
 	SupplierName            string                  `json:"supplier_name"`
 	BusinessModel           string                  `json:"business_model"`
+	DefaultCalcBasis        string                  `json:"default_calc_basis"` // HPP | OMZET_MARGIN
+	DefaultMarginPct        float64                 `json:"default_margin_pct"`
+	CalcBasis               string                  `json:"calc_basis"`
+	MarginPct               float64                 `json:"margin_pct"`
 	PeriodStart             string                  `json:"period_start"`
 	PeriodEnd               string                  `json:"period_end"`
 	LastSettlementNo        string                  `json:"last_settlement_no,omitempty"`
@@ -80,18 +90,22 @@ type SupplierSettlementPreview struct {
 	UnsettledQty            float64                 `json:"unsettled_qty"`
 	UnsettledHPP            float64                 `json:"unsettled_hpp"`
 	UnsettledRetailNet      float64                 `json:"unsettled_retail_net"`
+	StoreMarginAmount       float64                 `json:"store_margin_amount"`
+	GrossPayableAmount      float64                 `json:"gross_payable_amount"`
 	AlreadySettledQty       float64                 `json:"already_settled_qty"`
 	AlreadySettledHPP       float64                 `json:"already_settled_hpp"`
 	SKUs                    []SupplierSettlementSKU `json:"skus"`
 }
 
 type SupplierSettlementCreateInput struct {
-	KodeSuplier     string  `json:"kode_suplier" binding:"required"`
-	PeriodStart     string  `json:"period_start" binding:"required"`
-	PeriodEnd       string  `json:"period_end" binding:"required"`
-	DeductionAmount float64 `json:"deduction_amount"`
-	DeductionNote   string  `json:"deduction_note"`
-	Notes           string  `json:"notes"`
+	KodeSuplier     string   `json:"kode_suplier" binding:"required"`
+	PeriodStart     string   `json:"period_start" binding:"required"`
+	PeriodEnd       string   `json:"period_end" binding:"required"`
+	CalcBasis       string   `json:"calc_basis"` // HPP | OMZET_MARGIN (optional -> defaults to supplier config)
+	MarginPct       *float64 `json:"margin_pct"` // 0..100 (optional -> defaults to supplier config)
+	DeductionAmount float64  `json:"deduction_amount"`
+	DeductionNote   string   `json:"deduction_note"`
+	Notes           string   `json:"notes"`
 }
 
 type SupplierSettlementPayInput struct {

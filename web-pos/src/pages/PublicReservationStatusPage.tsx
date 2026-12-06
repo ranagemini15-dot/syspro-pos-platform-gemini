@@ -113,8 +113,13 @@ export function PublicReservationStatusPage() {
 
   const cms = cmsQ.data ?? FALLBACK_CMS_PARTIAL;
   const booking = bookingQ.data;
-  const brandTitle = brandingQ.data?.app_title || brandingQ.data?.tenant_name || 'Syaamil Quran';
-  const brandLogo = brandingQ.data?.logo_url || '/syaamil-group-logo.svg';
+  const brandTitle =
+    cms.brand_name?.trim() || brandingQ.data?.brand_name || brandingQ.data?.tenant_name || 'Syaamil Quran';
+  const brandLogo = cms.brand_logo_url?.trim()
+    ? resolvePublicMediaUrl(cms.brand_logo_url)
+    : brandingQ.data?.logo_url
+      ? resolvePublicMediaUrl(brandingQ.data.logo_url)
+      : '/syaamil-group-logo.svg';
 
   // Apply CMS favicon & dynamic page title
   useEffect(() => {

@@ -24,16 +24,15 @@ import {
   type EventPackageItem,
   type PublicBookingStatusResult,
   type PublicCalendarSlotStatus,
+  type VisitorGroupCategory,
 } from '../../lib/backoffice/eventCalendarApi';
 import { formatCurrency } from '../../lib/format';
 import { formatIndonesianDate } from './PublicWisataQuranCalendar';
-
-const VEHICLE_PRESETS = [
-  'Bus Pariwisata',
-  'Minibus / Elf / HiAce',
-  'Minivan / Mobil Pribadi',
-  'Angkutan Umum / Lainnya',
-];
+import {
+  VehicleMixInput,
+  summarizeVehicleMix,
+  type EventVehicleItem,
+} from './VehicleMixInput';
 
 const REFERRAL_OPTIONS = [
   'Tim penjualan Syaamil',
@@ -45,6 +44,7 @@ const REFERRAL_OPTIONS = [
 interface WisataQuranReservationModalProps {
   tenantId?: number;
   bookingTier?: 'REGULAR' | 'VIP';
+  allowVIPBooking?: boolean;
   visitDate: string;
   slot?: PublicCalendarSlotStatus;
   vipConfig?: {
@@ -54,6 +54,7 @@ interface WisataQuranReservationModalProps {
     latestTime: string;
   };
   packages: EventPackageItem[];
+  visitorCategories?: VisitorGroupCategory[];
   onSuccess: (receipt: PublicBookingStatusResult) => void;
   onClose: () => void;
 }
@@ -68,14 +69,17 @@ const VIP_TIME_PRESETS = [
 export function WisataQuranReservationModal({
   tenantId,
   bookingTier = 'REGULAR',
+  allowVIPBooking = true,
   visitDate,
   slot,
   vipConfig,
   packages,
+  visitorCategories = [],
   onSuccess,
   onClose,
 }: WisataQuranReservationModalProps) {
-  const isVIP = bookingTier === 'VIP';
+  const [activeTier, setActiveTier] = useState<'REGULAR' | 'VIP'>(bookingTier);
+  const isVIP = activeTier === 'VIP';
   const minPax = isVIP
     ? vipConfig?.minParticipants || 10
     : slot && slot.min_participants > 0
@@ -105,14 +109,16 @@ export function WisataQuranReservationModal({
 
   const [customStartTime, setCustomStartTime] = useState('10:00');
   const [customEndTime, setCustomEndTime] = useState('12:30');
+  const [visitorCategoryId, setVisitorCategoryId] = useState<string>('');
   const [orgName, setOrgName] = useState('');
   const [email, setEmail] = useState('');
   const [visitorCount, setVisitorCount] = useState(String(minPax));
   const [originCity, setOriginCity] = useState('');
   const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState('');
-  const [vehicleType, setVehicleType] = useState('Bus Pariwisata');
-  const [vehicleCount, setVehicleCount] = useState('1');
+  const [vehicleBreakdown, setVehicleBreakdown] = useState<EventVehicleItem[]>([
+    { type: 'Bus Pariwisata', count: 1 },
+  ]);
   const [packageCode, setPackageCode] = useState(firstAvailablePkg);
   const [referrals, setReferrals] = useState<string[]>([]);
   const [notes, setNotes] = useState('');
@@ -158,6 +164,12 @@ export function WisataQuranReservationModal({
       return;
     }
 
+    const veh = summarizeVehicleMix(vehicleBreakdown);
+    if (veh.totalCount <= 0) {
+      setError('Mohon pilih minimal 1 jenis kendaraan rombongan.');
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     try {
@@ -168,14 +180,16 @@ export function WisataQuranReservationModal({
         slot_code: isVIP ? 'VIP_CUSTOM' : slot?.slot_code || 'SESI_1',
         custom_start_time: isVIP ? customStartTime : undefined,
         custom_end_time: isVIP ? customEndTime : undefined,
+        visitor_category_id: visitorCategoryId ? Number(visitorCategoryId) : null,
         visitor_org_name: orgName.trim(),
         visitor_email: email.trim(),
         visitor_count: paxNum,
         visitor_origin_city: originCity.trim(),
         visitor_contact_name: contactName.trim(),
         visitor_phone: phone.trim(),
-        vehicle_type: vehicleType.trim(),
-        vehicle_count: Math.max(1, Math.floor(Number(vehicleCount) || 1)),
+        vehicle_type: veh.summary,
+        vehicle_count: veh.totalCount,
+        vehicle_breakdown: vehicleBreakdown.filter((v) => v.type.trim() && v.count > 0),
         package_code: packageCode,
         referral_sources: referrals,
         data_confirmed: dataConfirmed,
@@ -227,6 +241,44 @@ export function WisataQuranReservationModal({
 
         {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+          {/* Mode Layanan: Reguler (Min. 30) vs VIP (Fleksibel) */}
+          {allowVIPBooking && slot && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5">
+              <div>
+                <div className="font-extrabold text-slate-800">Tipe Layanan Kunjungan</div>
+                <div className="text-[11px] text-slate-500">
+                  {isVIP
+                    ? `Mode VIP: peserta mulai ${vipConfig?.minParticipants || 10} orang & jam fleksibel (${vipEarliest}–${vipLatest} WIB).`
+                    : `Mode Reguler: minimal ${slot.min_participants || 30} peserta sesuai jadwal sesi resmi.`}
+                </div>
+              </div>
+              <div className="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTier('REGULAR');
+                    const regMin = slot.min_participants > 0 ? slot.min_participants : 30;
+                    if (Number(visitorCount) < regMin) setVisitorCount(String(regMin));
+                  }}
+                  className={`px-2.5 py-1 rounded-md transition ${
+                    !isVIP ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Reguler (Min. {slot.min_participants || 30})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTier('VIP')}
+                  className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 transition ${
+                    isVIP ? 'bg-amber-500 text-slate-950 font-black' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Crown className="h-3 w-3" /> VIP (Fleksibel)
+                </button>
+              </div>
+            </div>
+          )}
+
           {isVIP && (
             <div className="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-3.5 space-y-2.5">
               <div className="font-extrabold text-amber-950 flex items-center gap-1.5">
@@ -300,6 +352,41 @@ export function WisataQuranReservationModal({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {visitorCategories.length > 0 && (
+                <div className="sm:col-span-2">
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Kategori Rombongan / Komunitas *
+                  </label>
+                  <select
+                    required
+                    value={visitorCategoryId}
+                    onChange={(e) => setVisitorCategoryId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none"
+                  >
+                    <option value="">-- Pilih Kategori Lembaga / Komunitas --</option>
+                    {(['PENDIDIKAN', 'KEAGAMAAN', 'KOMUNITAS_INSTANSI'] as const).map((grp) => {
+                      const list = visitorCategories.filter((c) => c.category_group === grp);
+                      if (list.length === 0) return null;
+                      const grpTitle =
+                        grp === 'PENDIDIKAN'
+                          ? 'Pendidikan Formal'
+                          : grp === 'KEAGAMAAN'
+                            ? 'Pendidikan Islam & Keagamaan'
+                            : 'Komunitas, Instansi & Umum';
+                      return (
+                        <optgroup key={grp} label={grpTitle}>
+                          {list.map((c) => (
+                            <option key={c.category_id} value={String(c.category_id)}>
+                              {c.category_name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+
               <div className="sm:col-span-2">
                 <label className="block font-bold text-slate-700 mb-1">Nama Lembaga / Komunitas *</label>
                 <input
@@ -400,54 +487,16 @@ export function WisataQuranReservationModal({
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Jenis Kendaraan *</label>
-                <div className="flex flex-wrap gap-1.5 mb-1.5">
-                  {VEHICLE_PRESETS.map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      onClick={() => setVehicleType(v)}
-                      className={`px-2 py-1 rounded-lg border text-[10px] font-bold transition ${
-                        vehicleType === v
-                          ? 'bg-emerald-700 text-white border-emerald-700'
-                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-emerald-400'
-                      }`}
-                    >
-                      {v}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  required
-                  value={vehicleType}
-                  onChange={(e) => setVehicleType(e.target.value)}
-                  placeholder="Bis / Minibis / Minivan / Angkutan umum"
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs focus:border-emerald-500 outline-none"
+              <div className="sm:col-span-2">
+                <VehicleMixInput
+                  surface="light"
+                  requireAtLeastOne
+                  value={vehicleBreakdown}
+                  onChange={setVehicleBreakdown}
                 />
                 <p className="text-[10px] text-slate-500 mt-1">
-                  Disarankan menggunakan bis/minibis/minivan dan angkutan umum lainnya.
-                </p>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Jumlah Kendaraan *</label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    required
-                    value={vehicleCount}
-                    onChange={(e) => setVehicleCount(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-12 py-2.5 text-sm font-extrabold tabular-nums focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 outline-none"
-                  />
-                  <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
-                    unit
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  Maksimal kapasitas parkir seukuran 3 bis pariwisata.
+                  Bisa menambahkan lebih dari 1 jenis kendaraan (mis. 1 Bus Pariwisata + 3 Angkot). Kapasitas area parkir
+                  setara maksimal 3 bus pariwisata.
                 </p>
               </div>
             </div>

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -360,6 +361,54 @@ func (r *BackofficeRepository) ToggleDiscountRule(ctx context.Context, discountI
 	return nil
 }
 
+func syncEventPromotionsTx(ctx context.Context, tx pgx.Tx, eventID int64, eventCode string, promotionIDs []int64, actor string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM public.t_event_promotion WHERE event_id = $1`, eventID); err != nil {
+		return fmt.Errorf("clear t_event_promotion: %w", err)
+	}
+	for _, pid := range promotionIDs {
+		if pid <= 0 {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO public.t_event_promotion (event_id, event_code, promotion_id, created_by, created_at)
+			VALUES ($1, $2, $3, $4, NOW())
+			ON CONFLICT (event_id, promotion_id) DO NOTHING
+		`, eventID, eventCode, pid, truncateString(actor, 50)); err != nil {
+			return fmt.Errorf("insert t_event_promotion (%d): %w", pid, err)
+		}
+	}
+	return nil
+}
+
+func normalizeEventVehicles(items []domain.EventVehicleItem, fallbackType string, fallbackCount int) (string, int, string) {
+	cleaned := make([]domain.EventVehicleItem, 0, len(items))
+	parts := make([]string, 0, len(items))
+	total := 0
+	for _, it := range items {
+		t := strings.TrimSpace(it.Type)
+		if t == "" || it.Count <= 0 {
+			continue
+		}
+		cleaned = append(cleaned, domain.EventVehicleItem{Type: truncateString(t, 60), Count: it.Count})
+		parts = append(parts, fmt.Sprintf("%d %s", it.Count, t))
+		total += it.Count
+	}
+	if len(cleaned) > 0 {
+		raw, _ := json.Marshal(cleaned)
+		return truncateString(strings.Join(parts, " + "), 80), total, string(raw)
+	}
+	ft := strings.TrimSpace(fallbackType)
+	fc := fallbackCount
+	if fc < 0 {
+		fc = 0
+	}
+	if ft != "" && fc > 0 {
+		raw, _ := json.Marshal([]domain.EventVehicleItem{{Type: truncateString(ft, 60), Count: fc}})
+		return truncateString(ft, 80), fc, string(raw)
+	}
+	return truncateString(ft, 80), fc, "[]"
+}
+
 func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool) ([]domain.EventItem, error) {
 	whereClause := ""
 	if ongoingOnly {
@@ -369,7 +418,14 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 		SELECT
 			t_event.event_id,
 			COALESCE(BTRIM(t_event.kode_event), ''),
+			t_event.booking_code,
 			COALESCE(t_event.nama_event, ''),
+			COALESCE(NULLIF(BTRIM(t_event.event_category), ''), 'KUNJUNGAN'),
+			t_event.booking_tier,
+			t_event.source_channel,
+			t_event.approval_status,
+			t_event.slot_code,
+			t_event.location_name,
 			t_event.event_desc,
 			t_event.event_start_date,
 			t_event.event_end_date,
@@ -392,6 +448,23 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 				FROM public.t_event_promotion ep
 				WHERE ep.event_id = t_event.event_id
 			), ARRAY[]::bigint[]),
+			t_event.visitor_category_id,
+			t_event.visitor_category_name,
+			t_event.visitor_org_name,
+			t_event.visitor_origin_city,
+			t_event.visitor_contact_name,
+			t_event.visitor_phone,
+			t_event.visitor_email,
+			COALESCE(t_event.visitor_count, 0),
+			t_event.vehicle_type,
+			COALESCE(t_event.vehicle_count, 0),
+			COALESCE(t_event.vehicle_breakdown_json::text, '[]'),
+			t_event.package_code,
+			t_event.package_name,
+			COALESCE(t_event.estimated_package_total, 0)::float8,
+			t_event.approved_by,
+			t_event.approval_notes,
+			t_event.checked_in_at,
 			COALESCE(t_event.is_public_published, false),
 			COALESCE(t_event.show_on_cfd, false),
 			t_event.public_badge,
@@ -413,8 +486,11 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 	items := make([]domain.EventItem, 0)
 	for rows.Next() {
 		var ev domain.EventItem
+		var vehBreakdownRaw string
 		if err := rows.Scan(
-			&ev.EventID, &ev.KodeEvent, &ev.NamaEvent, &ev.EventDesc,
+			&ev.EventID, &ev.KodeEvent, &ev.BookingCode, &ev.NamaEvent,
+			&ev.EventCategory, &ev.BookingTier, &ev.SourceChannel, &ev.ApprovalStatus,
+			&ev.SlotCode, &ev.LocationName, &ev.EventDesc,
 			&ev.EventStartDate, &ev.EventEndDate,
 			&ev.IsAllDay, &ev.EventStartTime, &ev.EventEndTime,
 			&ev.EventClosedAt, &ev.IsActive, &ev.IsCurrentEvent,
@@ -422,6 +498,12 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 			&ev.EventStatus, &ev.CancelReason,
 			&ev.EventSalesID, &ev.PICName, &ev.PICType,
 			&ev.CommPercentage, &ev.PromotionIDs,
+			&ev.VisitorCategoryID, &ev.VisitorCategoryName,
+			&ev.VisitorOrgName, &ev.VisitorOriginCity, &ev.VisitorContactName,
+			&ev.VisitorPhone, &ev.VisitorEmail, &ev.VisitorCount,
+			&ev.VehicleType, &ev.VehicleCount, &vehBreakdownRaw,
+			&ev.PackageCode, &ev.PackageName, &ev.EstimatedPackageTotal,
+			&ev.ApprovedBy, &ev.ApprovalNotes, &ev.CheckedInAt,
 			&ev.IsPublicPublished, &ev.ShowOnCFD, &ev.PublicBadge, &ev.PublicSummary, &ev.PublicBannerURL,
 		); err != nil {
 			return nil, fmt.Errorf("scan t_event: %w", err)
@@ -429,16 +511,17 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 		if ev.PromotionIDs == nil {
 			ev.PromotionIDs = []int64{}
 		}
+		_ = json.Unmarshal([]byte(vehBreakdownRaw), &ev.VehicleBreakdown)
 		items = append(items, ev)
 	}
 	return items, rows.Err()
 }
 
 func (r *BackofficeRepository) CreateEvent(ctx context.Context, in domain.EventUpsertInput, actor string) (*domain.EventItem, error) {
-	kode := strings.TrimSpace(in.KodeEvent)
+	kode := strings.ToUpper(strings.TrimSpace(in.KodeEvent))
 	nama := strings.TrimSpace(in.NamaEvent)
-	if kode == "" || nama == "" {
-		return nil, fmt.Errorf("%w: kode_event dan nama_event wajib diisi", domain.ErrInvalidInput)
+	if nama == "" {
+		return nil, fmt.Errorf("%w: nama_event wajib diisi", domain.ErrInvalidInput)
 	}
 
 	isAllDay := true
@@ -478,46 +561,196 @@ func (r *BackofficeRepository) CreateEvent(ctx context.Context, in domain.EventU
 		picSalesID = &v
 	}
 
+	eventCat := ""
+	if strings.TrimSpace(in.EventCategory) != "" {
+		eventCat = normalizeEventCategory(in.EventCategory)
+	}
+	bookingTier := strings.ToUpper(strings.TrimSpace(in.BookingTier))
+	if bookingTier != domain.BookingTierVIP {
+		bookingTier = domain.BookingTierRegular
+	}
+	slotCode := strings.ToUpper(strings.TrimSpace(in.SlotCode))
+	startDateStr := strings.TrimSpace(in.EventStartDate)
+	endDateStr := strings.TrimSpace(in.EventEndDate)
+	if endDateStr == "" {
+		endDateStr = startDateStr
+	}
+
+	isVisitCat := eventCat == domain.EventCategoryWisataQuran || eventCat == domain.EventCategoryKunjungan
+	if isVisitCat && bookingTier != domain.BookingTierVIP && in.VisitorCount > 0 && in.VisitorCount < 30 {
+		return nil, fmt.Errorf("%w: jumlah peserta kunjungan minimal 30 orang (atau pilih tipe layanan VIP)", domain.ErrInvalidInput)
+	}
+
+	// Standardized system-generated kode_event when omitted on create
+	if kode == "" && in.EventID == 0 {
+		prefix := "EVT"
+		switch eventCat {
+		case domain.EventCategoryWisataQuran:
+			prefix = "WQ"
+		case domain.EventCategoryKunjungan:
+			prefix = "KNJ"
+		case domain.EventCategoryPameran:
+			prefix = "PMR"
+		case domain.EventCategoryBazaar:
+			prefix = "BZR"
+		}
+		datePart := strings.ReplaceAll(startDateStr, "-", "")
+		if len(datePart) != 8 {
+			datePart = time.Now().In(wibLocation).Format("20060102")
+		}
+		kode = fmt.Sprintf("%s-%s-%s", prefix, datePart, randomBookingSuffix())
+	}
+
+	vehTypeSummary, vehTotalCount, vehBreakdownJSON := normalizeEventVehicles(in.VehicleBreakdown, in.VehicleType, in.VehicleCount)
+
 	var savedID int64
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		// Anti double-booking guard for active visit events (WISATA_QURAN / KUNJUNGAN)
+		if isActive && isVisitCat && startDateStr != "" && endDateStr != "" {
+			tid := int64(1)
+			if wTid := domain.EffectiveTenantWriteID(ctx); wTid != nil && *wTid > 0 {
+				tid = *wTid
+			}
+			lockKey := fmt.Sprintf("evt:%d:%s", tid, startDateStr)
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, lockKey); err != nil {
+				return fmt.Errorf("acquire event slot lock: %w", err)
+			}
+			var clashKode, clashNama, clashDate, clashSlot, clashStart, clashEnd string
+			clashErr := tx.QueryRow(ctx, `
+				SELECT
+					COALESCE(BTRIM(kode_event), ''),
+					COALESCE(nama_event, ''),
+					COALESCE(TO_CHAR(event_start_date, 'YYYY-MM-DD'), ''),
+					COALESCE(slot_code, ''),
+					COALESCE(TO_CHAR(event_start_time, 'HH24:MI'), ''),
+					COALESCE(TO_CHAR(event_end_time, 'HH24:MI'), '')
+				FROM public.t_event
+				WHERE event_id <> $1
+				  AND COALESCE(event_category, 'KUNJUNGAN') IN ('WISATA_QURAN', 'KUNJUNGAN')
+				  AND (
+				      (COALESCE(approval_status, 'APPROVED') = 'APPROVED' AND COALESCE(is_active, true) = true AND event_closed_at IS NULL)
+				      OR (approval_status = 'PENDING_CONFIRMATION' AND (hold_expires_at IS NULL OR hold_expires_at > NOW()))
+				  )
+				  AND event_start_date <= $3::date
+				  AND COALESCE(event_end_date, event_start_date) >= $2::date
+				  AND (
+				      $4 = TRUE
+				      OR COALESCE(is_all_day, true) = TRUE
+				      OR ($5 <> '' AND UPPER(COALESCE(slot_code, '')) = $5)
+				      OR (
+				          NULLIF($6, '')::time IS NOT NULL
+				          AND NULLIF($7, '')::time IS NOT NULL
+				          AND event_start_time IS NOT NULL
+				          AND event_end_time IS NOT NULL
+				          AND event_start_time < NULLIF($7, '')::time
+				          AND event_end_time > NULLIF($6, '')::time
+				      )
+				  )
+				LIMIT 1
+			`, in.EventID, startDateStr, endDateStr, isAllDay, slotCode, startTime, endTime).Scan(
+				&clashKode, &clashNama, &clashDate, &clashSlot, &clashStart, &clashEnd,
+			)
+			if clashErr == nil && clashNama != "" {
+				sesiInfo := "All Day"
+				if clashStart != "" && clashEnd != "" {
+					sesiInfo = fmt.Sprintf("%s %s–%s", clashSlot, clashStart, clashEnd)
+				} else if clashSlot != "" {
+					sesiInfo = clashSlot
+				}
+				return &domain.ShiftCloseGuardError{
+					Code:    "EVENT_SLOT_ALREADY_LOCKED",
+					Message: fmt.Sprintf("Bentrok jadwal! Tanggal %s (%s) sudah terisi oleh \"%s\" (%s). Silakan pilih tanggal atau sesi jam lain.", clashDate, strings.TrimSpace(sesiInfo), clashNama, clashKode),
+				}
+			}
+		}
+
+		resolvedCatID, resolvedCatName := resolveVisitorCategoryNameTx(ctx, tx, in.VisitorCategoryID)
+
+		// Resolve package details if package_code is provided
+		pkgCode := strings.ToUpper(strings.TrimSpace(in.PackageCode))
+		pkgName := strings.TrimSpace(in.PackageName)
+		pkgPrice := roundCurrency(in.PackagePricePerPax)
+		if pkgCode != "" && (pkgName == "" || pkgPrice == 0) {
+			var dbPkgName string
+			var dbPkgPrice float64
+			if err := tx.QueryRow(ctx, `
+				SELECT package_name, COALESCE(price_per_pax, 0)::float8
+				FROM public.t_event_package
+				WHERE UPPER(package_code) = $1
+				LIMIT 1
+			`, pkgCode).Scan(&dbPkgName, &dbPkgPrice); err == nil {
+				if pkgName == "" {
+					pkgName = dbPkgName
+				}
+				if pkgPrice == 0 {
+					pkgPrice = roundCurrency(dbPkgPrice)
+				}
+			}
+		}
+		estPkgTotal := roundCurrency(float64(in.VisitorCount) * pkgPrice)
+
 		if in.EventID > 0 {
 			savedID = in.EventID
 			tag, err := tx.Exec(ctx, `
 				UPDATE public.t_event
-				SET kode_event           = $2,
-				    nama_event           = $3,
-				    event_desc           = NULLIF($4, ''),
-				    event_start_date     = NULLIF($5, '')::date,
-				    event_end_date       = NULLIF($6, '')::date,
-				    is_all_day           = $7,
-				    event_start_time     = NULLIF($8, '')::time,
-				    event_end_time       = NULLIF($9, '')::time,
-				    event_sls_id         = $10,
-				    is_active            = $11,
-				    is_current_event     = $12,
-				    event_status         = $13,
-				    event_closed_at      = CASE WHEN $11 THEN NULL ELSE COALESCE(event_closed_at, NOW()) END,
-				    cancel_reason        = CASE WHEN $11 THEN NULL ELSE NULLIF($14, '') END,
-				    event_sls_comm_prctg = $15,
-				    is_public_published  = $16,
-				    show_on_cfd          = $17,
-				    public_badge         = NULLIF($18, ''),
-				    public_summary       = NULLIF($19, ''),
-				    public_banner_url    = NULLIF($20, ''),
-				    updated_by           = $21,
-				    updated_at           = NOW()
+				SET kode_event              = COALESCE(NULLIF($2, ''), kode_event),
+				    nama_event              = $3,
+				    event_category          = COALESCE(NULLIF($4, ''), event_category),
+				    booking_tier            = $31,
+				    slot_code               = NULLIF($32, ''),
+				    location_name           = NULLIF($5, ''),
+				    event_desc              = NULLIF($6, ''),
+				    event_start_date        = NULLIF($7, '')::date,
+				    event_end_date          = NULLIF($8, '')::date,
+				    is_all_day              = $9,
+				    event_start_time        = NULLIF($10, '')::time,
+				    event_end_time          = NULLIF($11, '')::time,
+				    event_sls_id            = $12,
+				    is_active               = $13,
+				    is_current_event        = $14,
+				    event_status            = $15,
+				    event_closed_at         = CASE WHEN $13 THEN NULL ELSE COALESCE(event_closed_at, NOW()) END,
+				    cancel_reason           = CASE WHEN $13 THEN NULL ELSE NULLIF($16, '') END,
+				    event_sls_comm_prctg    = $17,
+				    visitor_category_id     = $33,
+				    visitor_category_name   = NULLIF($34, ''),
+				    visitor_org_name        = COALESCE(NULLIF($18, ''), visitor_org_name),
+				    visitor_origin_city     = COALESCE(NULLIF($19, ''), visitor_origin_city),
+				    visitor_contact_name    = COALESCE(NULLIF($20, ''), visitor_contact_name),
+				    visitor_phone           = COALESCE(NULLIF($21, ''), visitor_phone),
+				    visitor_email           = COALESCE(NULLIF($36, ''), visitor_email),
+				    visitor_count           = $22,
+				    vehicle_type            = NULLIF($23, ''),
+				    vehicle_count           = $24,
+				    vehicle_breakdown_json  = $35::jsonb,
+				    package_code            = NULLIF($37, ''),
+				    package_name            = NULLIF($38, ''),
+				    package_price_per_pax   = $39,
+				    estimated_package_total = $40,
+				    is_public_published     = $25,
+				    show_on_cfd             = $26,
+				    public_badge            = NULLIF($27, ''),
+				    public_summary          = NULLIF($28, ''),
+				    public_banner_url       = NULLIF($29, ''),
+				    updated_by              = $30,
+				    updated_at              = NOW()
 				WHERE event_id = $1
 			`,
-				in.EventID, kode, nama, strings.TrimSpace(in.EventDesc),
-				strings.TrimSpace(in.EventStartDate), strings.TrimSpace(in.EventEndDate),
+				in.EventID, kode, nama, eventCat, strings.TrimSpace(in.LocationName), strings.TrimSpace(in.EventDesc),
+				startDateStr, endDateStr,
 				isAllDay, startTime, endTime, picSalesID,
 				isActive, in.IsCurrentEvent, status, strings.TrimSpace(in.CancelReason),
 				in.CommPercentage,
+				strings.TrimSpace(in.VisitorOrgName), strings.TrimSpace(in.VisitorOriginCity),
+				strings.TrimSpace(in.VisitorContactName), strings.TrimSpace(in.VisitorPhone),
+				in.VisitorCount, vehTypeSummary, vehTotalCount,
 				in.IsPublicPublished, in.ShowOnCFD,
 				truncateString(strings.TrimSpace(in.PublicBadge), 60),
 				strings.TrimSpace(in.PublicSummary),
 				strings.TrimSpace(in.PublicBannerURL),
 				truncateString(actor, 50),
+				bookingTier, slotCode, resolvedCatID, truncateString(resolvedCatName, 120), vehBreakdownJSON,
+				strings.TrimSpace(in.VisitorEmail), pkgCode, pkgName, pkgPrice, estPkgTotal,
 			)
 			if err != nil {
 				return fmt.Errorf("update t_event: %w", err)
@@ -525,59 +758,69 @@ func (r *BackofficeRepository) CreateEvent(ctx context.Context, in domain.EventU
 			if tag.RowsAffected() == 0 {
 				return domain.ErrNotFound
 			}
+			if kode == "" {
+				_ = tx.QueryRow(ctx, `SELECT COALESCE(BTRIM(kode_event), '') FROM public.t_event WHERE event_id = $1`, in.EventID).Scan(&kode)
+			}
 		} else {
+			insertCat := eventCat
+			if insertCat == "" {
+				insertCat = domain.EventCategoryPameran
+			}
 			if err := tx.QueryRow(ctx, `
 				INSERT INTO public.t_event (
-					kode_event, nama_event, event_desc,
+					kode_event, booking_code, nama_event, event_category, booking_tier, slot_code, location_name, event_desc,
 					event_start_date, event_end_date,
 					is_all_day, event_start_time, event_end_time,
 					event_sls_id, is_active, is_current_event,
-					event_status, event_closed_at, cancel_reason,
-					event_sls_comm_prctg, is_public_published, show_on_cfd,
+					event_status, approval_status, source_channel, event_closed_at, cancel_reason,
+					event_sls_comm_prctg,
+					visitor_category_id, visitor_category_name,
+					visitor_org_name, visitor_origin_city, visitor_contact_name, visitor_phone, visitor_email,
+					visitor_count, vehicle_type, vehicle_count, vehicle_breakdown_json,
+					package_code, package_name, package_price_per_pax, estimated_package_total,
+					is_public_published, show_on_cfd,
 					public_badge, public_summary, public_banner_url, created_by, created_at
 				)
 				VALUES (
-					$1, $2, NULLIF($3, ''),
-					NULLIF($4, '')::date, NULLIF($5, '')::date,
-					$6, NULLIF($7, '')::time, NULLIF($8, '')::time,
-					$9, $10, $11,
-					$12, CASE WHEN $10 THEN NULL ELSE NOW() END, CASE WHEN $10 THEN NULL ELSE NULLIF($13, '') END,
-					$14, $15, $16,
-					NULLIF($17, ''), NULLIF($18, ''), NULLIF($19, ''), $20, NOW()
+					$1, $1, $2, $3, $30, NULLIF($31, ''), NULLIF($4, ''), NULLIF($5, ''),
+					NULLIF($6, '')::date, NULLIF($7, '')::date,
+					$8, NULLIF($9, '')::time, NULLIF($10, '')::time,
+					$11, $12, $13,
+					$14, 'APPROVED', 'BACKOFFICE', CASE WHEN $12 THEN NULL ELSE NOW() END, CASE WHEN $12 THEN NULL ELSE NULLIF($15, '') END,
+					$16,
+					$32, NULLIF($33, ''),
+					NULLIF($17, ''), NULLIF($18, ''), NULLIF($19, ''), NULLIF($20, ''), NULLIF($35, ''),
+					$21, NULLIF($22, ''), $23, $34::jsonb,
+					NULLIF($36, ''), NULLIF($37, ''), $38, $39,
+					$24, $25,
+					NULLIF($26, ''), NULLIF($27, ''), NULLIF($28, ''), $29, NOW()
 				)
 				RETURNING event_id
 			`,
-				kode, nama, strings.TrimSpace(in.EventDesc),
-				strings.TrimSpace(in.EventStartDate), strings.TrimSpace(in.EventEndDate),
+				kode, nama, insertCat, strings.TrimSpace(in.LocationName), strings.TrimSpace(in.EventDesc),
+				startDateStr, endDateStr,
 				isAllDay, startTime, endTime,
 				picSalesID, isActive, in.IsCurrentEvent,
 				status, strings.TrimSpace(in.CancelReason),
 				in.CommPercentage,
+				strings.TrimSpace(in.VisitorOrgName), strings.TrimSpace(in.VisitorOriginCity),
+				strings.TrimSpace(in.VisitorContactName), strings.TrimSpace(in.VisitorPhone),
+				in.VisitorCount, vehTypeSummary, vehTotalCount,
 				in.IsPublicPublished, in.ShowOnCFD,
 				truncateString(strings.TrimSpace(in.PublicBadge), 60),
 				strings.TrimSpace(in.PublicSummary),
 				strings.TrimSpace(in.PublicBannerURL),
 				truncateString(actor, 50),
+				bookingTier, slotCode, resolvedCatID, truncateString(resolvedCatName, 120), vehBreakdownJSON,
+				strings.TrimSpace(in.VisitorEmail), pkgCode, pkgName, pkgPrice, estPkgTotal,
 			).Scan(&savedID); err != nil {
 				return fmt.Errorf("insert t_event: %w", err)
 			}
 		}
 
 		// Sinkronisasi Many-to-Many promo terikat di t_event_promotion
-		if _, err := tx.Exec(ctx, `DELETE FROM public.t_event_promotion WHERE event_id = $1`, savedID); err != nil {
-			return fmt.Errorf("clear t_event_promotion: %w", err)
-		}
-		for _, pid := range in.PromotionIDs {
-			if pid <= 0 {
-				continue
-			}
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO public.t_event_promotion (event_id, event_code, promotion_id, created_by, created_at)
-				VALUES ($1, $2, $3, $4, NOW())
-				ON CONFLICT (event_id, promotion_id) DO NOTHING
-			`, savedID, kode, pid, truncateString(actor, 50)); err != nil {
-				return fmt.Errorf("insert t_event_promotion (%d): %w", pid, err)
-			}
+		if err := syncEventPromotionsTx(ctx, tx, savedID, kode, in.PromotionIDs, actor); err != nil {
+			return err
 		}
 		return nil
 	})

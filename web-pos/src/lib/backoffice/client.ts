@@ -1,10 +1,13 @@
 import { useAuthStore } from '../../store/authStore';
 import { APIError } from '../api';
+import { isPublicNoAuthPath } from '../publicRoutes';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
-function resolveLoginRedirectPath(): string {
-    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/supplier')) {
+function resolveLoginRedirectPath(): string | null {
+    if (typeof window === 'undefined') return null;
+    if (isPublicNoAuthPath(window.location.pathname)) return null;
+    if (window.location.pathname.startsWith('/supplier')) {
         return '/supplier/login';
     }
     return '/login';
@@ -21,7 +24,7 @@ export async function boFetch<T>(path: string, options: RequestInit = {}): Promi
         if (token.length > 6144) {
             useAuthStore.getState().logout();
             const target = resolveLoginRedirectPath();
-            if (typeof window !== 'undefined' && window.location.pathname !== target) {
+            if (target && typeof window !== 'undefined' && window.location.pathname !== target) {
                 window.location.href = target;
             }
             throw new APIError(431, 'TOKEN_TOO_LARGE', 'Sesi lama terlalu besar. Silakan login ulang.');
@@ -32,7 +35,7 @@ export async function boFetch<T>(path: string, options: RequestInit = {}): Promi
     if (res.status === 431) {
         useAuthStore.getState().logout();
         const target = resolveLoginRedirectPath();
-        if (typeof window !== 'undefined' && window.location.pathname !== target) {
+        if (target && typeof window !== 'undefined' && window.location.pathname !== target) {
             window.location.href = target;
         }
         throw new APIError(431, 'HEADER_TOO_LARGE', 'Header sesi terlalu besar (431). Silakan login ulang.');

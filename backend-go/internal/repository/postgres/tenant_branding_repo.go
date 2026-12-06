@@ -59,6 +59,15 @@ func (r *BackofficeRepository) GetTenantBranding(ctx context.Context, tenantID i
 			COALESCE(tenant_code, ''),
 			COALESCE(tenant_name, ''),
 			COALESCE(NULLIF(BTRIM(brand_name), ''), COALESCE(tenant_name, 'Syaamil Group')),
+			COALESCE(legal_name, ''),
+			COALESCE(alamat, ''),
+			COALESCE(kota, ''),
+			COALESCE(provinsi, ''),
+			COALESCE(kode_pos, ''),
+			COALESCE(phone, ''),
+			COALESCE(email, ''),
+			COALESCE(website, ''),
+			COALESCE(npwp, ''),
 			COALESCE(NULLIF(BTRIM(app_title), ''), COALESCE(NULLIF(BTRIM(brand_name), ''), COALESCE(tenant_name, 'Syaamil Group'))),
 			COALESCE(NULLIF(BTRIM(app_subtitle), ''), 'SYSPro Point of Sales'),
 			COALESCE(NULLIF(BTRIM(logo_url), ''), '/syaamil-group-logo.svg'),
@@ -71,19 +80,22 @@ func (r *BackofficeRepository) GetTenantBranding(ctx context.Context, tenantID i
 	switch {
 	case tenantID > 0:
 		err = r.pool.QueryRow(ctx, selectCols+` WHERE tenant_id = $1 LIMIT 1`, tenantID).Scan(
-			&b.TenantID, &b.TenantCode, &b.TenantName, &b.BrandName,
+			&b.TenantID, &b.TenantCode, &b.TenantName, &b.BrandName, &b.LegalName,
+			&b.Alamat, &b.Kota, &b.Provinsi, &b.KodePos, &b.Phone, &b.Email, &b.Website, &b.NPWP,
 			&b.AppTitle, &b.AppSubtitle, &b.LogoURL,
 			&b.DefaultThemeMode, &b.DefaultThemePreset, &b.PrimaryColor,
 		)
 	case code != "":
 		err = r.pool.QueryRow(ctx, selectCols+` WHERE LOWER(tenant_code) = LOWER($1) LIMIT 1`, code).Scan(
-			&b.TenantID, &b.TenantCode, &b.TenantName, &b.BrandName,
+			&b.TenantID, &b.TenantCode, &b.TenantName, &b.BrandName, &b.LegalName,
+			&b.Alamat, &b.Kota, &b.Provinsi, &b.KodePos, &b.Phone, &b.Email, &b.Website, &b.NPWP,
 			&b.AppTitle, &b.AppSubtitle, &b.LogoURL,
 			&b.DefaultThemeMode, &b.DefaultThemePreset, &b.PrimaryColor,
 		)
 	default:
 		err = r.pool.QueryRow(ctx, selectCols+` WHERE `+sqlBoolExpr("is_active")+` ORDER BY tenant_id ASC LIMIT 1`).Scan(
-			&b.TenantID, &b.TenantCode, &b.TenantName, &b.BrandName,
+			&b.TenantID, &b.TenantCode, &b.TenantName, &b.BrandName, &b.LegalName,
+			&b.Alamat, &b.Kota, &b.Provinsi, &b.KodePos, &b.Phone, &b.Email, &b.Website, &b.NPWP,
 			&b.AppTitle, &b.AppSubtitle, &b.LogoURL,
 			&b.DefaultThemeMode, &b.DefaultThemePreset, &b.PrimaryColor,
 		)
@@ -108,22 +120,47 @@ func (r *BackofficeRepository) UpdateTenantBranding(ctx context.Context, tenantI
 	mode := normalizeThemeMode(in.DefaultThemeMode)
 	preset := normalizeThemePreset(in.DefaultThemePreset)
 
+	tz := strings.TrimSpace(in.DefaultTimezone)
+	if tz == "" {
+		tz = "Asia/Jakarta"
+	}
+
 	tag, err := r.pool.Exec(ctx, `
 		UPDATE public.t_org_tenant
 		SET
 			brand_name           = COALESCE(NULLIF($2, ''), brand_name),
-			app_title            = NULLIF($3, ''),
-			app_subtitle         = NULLIF($4, ''),
-			logo_url             = NULLIF($5, ''),
-			default_theme_mode   = $6,
-			default_theme_preset = $7,
-			primary_color        = NULLIF($8, ''),
-			updated_by           = $9,
+			legal_name           = COALESCE(NULLIF($3, ''), legal_name),
+			alamat               = NULLIF($4, ''),
+			kota                 = NULLIF($5, ''),
+			provinsi             = NULLIF($6, ''),
+			kode_pos             = NULLIF($7, ''),
+			phone                = NULLIF($8, ''),
+			email                = NULLIF($9, ''),
+			website              = NULLIF($10, ''),
+			npwp                 = NULLIF($11, ''),
+			default_timezone     = $12,
+			app_title            = NULLIF($13, ''),
+			app_subtitle         = NULLIF($14, ''),
+			logo_url             = NULLIF($15, ''),
+			default_theme_mode   = $16,
+			default_theme_preset = $17,
+			primary_color        = NULLIF($18, ''),
+			updated_by           = $19,
 			updated_at           = NOW()
 		WHERE tenant_id = $1
 	`,
 		tenantID,
 		strings.TrimSpace(in.BrandName),
+		strings.TrimSpace(in.LegalName),
+		strings.TrimSpace(in.Alamat),
+		strings.TrimSpace(in.Kota),
+		strings.TrimSpace(in.Provinsi),
+		strings.TrimSpace(in.KodePos),
+		strings.TrimSpace(in.Phone),
+		strings.TrimSpace(in.Email),
+		strings.TrimSpace(in.Website),
+		strings.TrimSpace(in.NPWP),
+		tz,
 		strings.TrimSpace(in.AppTitle),
 		strings.TrimSpace(in.AppSubtitle),
 		strings.TrimSpace(in.LogoURL),

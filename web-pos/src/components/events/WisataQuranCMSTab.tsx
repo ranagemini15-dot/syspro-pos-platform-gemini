@@ -25,6 +25,7 @@ import {
 } from '../../lib/backoffice/eventCalendarApi';
 import { applyMediaFitMode, parseMediaFitMode, type MediaFitMode } from '../../lib/mediaFit';
 import { MediaFitSelector } from '../common/MediaFitSelector';
+import { SYAAMIL_OFFICIAL_PRESET, WisataQuranCMSBrandPanel } from './WisataQuranCMSBrandPanel';
 
 interface WisataQuranCMSTabProps {
   promos: PromoCalendarItem[];
@@ -32,6 +33,7 @@ interface WisataQuranCMSTabProps {
 }
 
 const THEME_ACCENTS = [
+  { id: 'syaamil', label: 'Syaamil Signature (Gold & Emerald)', swatch: 'bg-gradient-to-r from-emerald-800 to-amber-500' },
   { id: 'emerald', label: 'Emerald Islami', swatch: 'bg-emerald-600' },
   { id: 'teal', label: 'Teal Modern', swatch: 'bg-teal-600' },
   { id: 'indigo', label: 'Indigo Korporat', swatch: 'bg-indigo-600' },
@@ -65,9 +67,12 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
     };
   }, [onFeedback]);
 
-  const handleUploadImage = async (file: File | null, target: 'hero' | 'favicon' | { galleryIdx: number }) => {
+  const handleUploadImage = async (
+    file: File | null,
+    target: 'hero' | 'favicon' | 'brand_logo' | 'secondary_logo' | 'seo_og' | { galleryIdx: number },
+  ) => {
     if (!file || !cms) return;
-    const key = target === 'hero' ? 'hero' : target === 'favicon' ? 'favicon' : `gal-${target.galleryIdx}`;
+    const key = typeof target === 'string' ? target : `gal-${target.galleryIdx}`;
     setUploadingKey(key);
     onFeedback(null, null);
     try {
@@ -77,6 +82,12 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
         setCms({ ...cms, hero_image_url: applyMediaFitMode(res.media_url, curFit) });
       } else if (target === 'favicon') {
         setCms({ ...cms, favicon_url: res.media_url });
+      } else if (target === 'brand_logo') {
+        setCms({ ...cms, brand_logo_url: res.media_url });
+      } else if (target === 'secondary_logo') {
+        setCms({ ...cms, secondary_logo_url: res.media_url });
+      } else if (target === 'seo_og') {
+        setCms({ ...cms, seo_og_image_url: res.media_url });
       } else {
         const next = [...cms.gallery];
         const curFit = parseMediaFitMode(next[target.galleryIdx]?.image_url, 'cover');
@@ -150,6 +161,22 @@ export function WisataQuranCMSTab({ promos, onFeedback }: WisataQuranCMSTabProps
           </button>
         </div>
       </div>
+
+      {/* Section 0: Brand Logo, Website Utama Integration, Keunggulan, Social & SEO */}
+      <WisataQuranCMSBrandPanel
+        cms={cms}
+        uploadingKey={uploadingKey}
+        onChange={setCms}
+        onUploadMedia={(file, target) => void handleUploadImage(file, target)}
+        onApplyPreset={() => {
+          setCms({
+            ...cms,
+            ...SYAAMIL_OFFICIAL_PRESET,
+            social_links: { ...(cms.social_links ?? {}), ...(SYAAMIL_OFFICIAL_PRESET.social_links ?? {}) },
+          });
+          onFeedback(null, 'Preset resmi Syaamil Qur\'an diterapkan ke draft. Silakan tinjau lalu klik "Simpan & Publikasikan CMS".');
+        }}
+      />
 
       {/* Section 1: Hero Section & Theme */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-sm">

@@ -1,4 +1,5 @@
 import type {
+  OrgAddressItem,
   OrgBranchOption,
   OrgEntityOption,
   OrgHierarchyResult,
@@ -24,6 +25,8 @@ export interface DocumentLetterhead {
   warehouseName?: string;
   address?: string;
   phone?: string;
+  email?: string;
+  website?: string;
   logoUrl?: string;
   scopeBadge?: string;
 }
@@ -48,6 +51,10 @@ export interface DocumentCalloutBlock {
 
 export interface PrintableDocument {
   id: string;
+  /** Optional key matching DOCUMENT_TEMPLATE_CATALOG (e.g. EVENT_MANAGEMENT_BRIEF) for Document Designer customization. */
+  templateKey?: string;
+  /** Optional runtime placeholder values for {{var}} interpolation when customized in Document Designer. */
+  templateVars?: Record<string, string>;
   title: string;
   subtitle?: string;
   docNumber?: string;
@@ -140,10 +147,73 @@ function normalizeLogoUrl(raw?: string | null): string {
   return trimmed;
 }
 
+function formatFullAddressParts(parts: {
+  line1?: string | null;
+  line2?: string | null;
+  kelurahan?: string | null;
+  kecamatan?: string | null;
+  city?: string | null;
+  province?: string | null;
+  postalCode?: string | null;
+}): string | undefined {
+  const street = [parts.line1, parts.line2, parts.kelurahan, parts.kecamatan]
+    .map((v) => (v || '').trim())
+    .filter(Boolean)
+    .join(', ');
+  const region = [parts.city, parts.province].map((v) => (v || '').trim()).filter(Boolean).join(', ');
+  const zip = (parts.postalCode || '').trim();
+  const combined = [street, region].filter(Boolean).join(', ');
+  if (!combined) return undefined;
+  return zip ? `${combined} ${zip}` : combined;
+}
+
+function findPrimaryOrgAddress(
+  addresses: OrgAddressItem[],
+  level: 'TENANT' | 'ENTITY' | 'BRANCH' | 'OUTLET',
+  ownerId?: number | null,
+): OrgAddressItem | undefined {
+  if (!ownerId || ownerId <= 0 || addresses.length === 0) return undefined;
+  return (
+    addresses.find((a) => a.owner_level === level && a.owner_id === ownerId && a.is_primary && a.is_active) ??
+    addresses.find((a) => a.owner_level === level && a.owner_id === ownerId && a.is_active)
+  );
+}
+
+/**
+ * Safely merges a document-specific letterhead override onto the auto-resolved org letterhead
+ * without clobbering populated fields with undefined or empty strings.
+ */
+export function mergeDocumentLetterhead(
+  base: DocumentLetterhead,
+  override?: DocumentLetterhead | null,
+): DocumentLetterhead {
+  if (!override) return base;
+  const pick = (a?: string, b?: string) => (a && a.trim() ? a : b);
+  return {
+    tenantName: pick(override.tenantName, base.tenantName),
+    entityName: pick(override.entityName, base.entityName),
+    entityLegalName: pick(override.entityLegalName, base.entityLegalName),
+    npwp: pick(override.npwp, base.npwp),
+    branchName: pick(override.branchName, base.branchName),
+    outletName: pick(override.outletName, base.outletName),
+    outletCode: pick(override.outletCode, base.outletCode),
+    warehouseName: pick(override.warehouseName, base.warehouseName),
+    address: pick(override.address, base.address),
+    phone: pick(override.phone, base.phone),
+    email: pick(override.email, base.email),
+    website: pick(override.website, base.website),
+    logoUrl: pick(override.logoUrl, base.logoUrl),
+    scopeBadge: pick(override.scopeBadge, base.scopeBadge),
+  };
+}
+
 /**
  * Canonical Organization Letterhead Resolver for SYSPro Enterprise Document Print Standard.
- * Resolves cascading organizational identity: Outlet/Store -> Branch -> Entity (PT) -> Tenant (Holding).
- * Ensures every printed report/form clearly states which Holding, PT, Branch, and Outlet/Warehouse issued it.
+ * Priority for Kop Surat Address, Contact & Logo (per ERP Operational Standard):
+ *   1. Branch (Cabang aktif / ter-scope) — DIUTAMAKAN
+ *   2. Entity / PT (jika Branch belum ada atau alamat kosong)
+ *   3. Tenant / Holding (jika Entity belum ada atau alamat kosong)
+ *   4. Outlet / Warehouse (fallback terakhir)
  */
 export function resolveDocumentLetterhead(
   org: Partial<OrgHierarchyResult> | undefined | null,
@@ -154,6 +224,7 @@ export function resolveDocumentLetterhead(
   const entities: OrgEntityOption[] = org?.entities ?? [];
   const branches: OrgBranchOption[] = org?.branches ?? [];
   const outlets: OrgOutletOption[] = org?.outlets ?? [];
+  const addresses: OrgAddressItem[] = org?.addresses ?? [];
 
   const matchedWh: WarehouseItem | undefined =
     target?.warehouse ??
@@ -166,16 +237,24 @@ export function resolveDocumentLetterhead(
     (outletId ? outlets.find((o) => o.outlet_id === outletId) : undefined) ??
     (outletCode ? outlets.find((o) => o.outlet_code.trim().toLowerCase() === outletCode) : undefined);
 
+  // Resolve Branch (explicit target -> outlet's branch -> primary active branch with address -> first active branch)
   const branchId = target?.branchId ?? outlet?.branch_id ?? matchedWh?.branch_id ?? null;
-  const branch = branchId ? branches.find((b) => b.branch_id === branchId) : undefined;
+  const branch =
+    (branchId ? branches.find((b) => b.branch_id === branchId) : undefined) ??
+    branches.find((b) => b.is_active !== false && Boolean(b.alamat?.trim())) ??
+    branches.find((b) => b.is_active !== false) ??
+    branches[0];
 
-  const entityId = target?.entityId ?? outlet?.entity_id ?? branch?.entity_id ?? matchedWh?.entity_id ?? null;
+  const entityId = target?.entityId ?? branch?.entity_id ?? outlet?.entity_id ?? matchedWh?.entity_id ?? null;
   const entity =
     (entityId ? entities.find((e) => e.entity_id === entityId) : undefined) ??
-    (entities.length === 1 ? entities[0] : undefined);
+    entities.find((e) => e.is_active !== false && Boolean(e.alamat?.trim())) ??
+    entities.find((e) => e.is_active !== false) ??
+    entities[0];
 
   const tenant =
     (entity?.tenant_id ? tenants.find((t) => t.tenant_id === entity.tenant_id) : undefined) ??
+    (branch?.tenant_id ? tenants.find((t) => t.tenant_id === branch.tenant_id) : undefined) ??
     tenants[0];
 
   const tenantName =
@@ -186,8 +265,9 @@ export function resolveDocumentLetterhead(
     'Syaamil Group';
 
   const entityName = entity?.entity_name?.trim() || matchedWh?.entity_name?.trim() || undefined;
-  const entityLegalName = entity?.legal_name?.trim() || undefined;
-  const npwp = entity?.npwp?.trim() || undefined;
+  const entityLegalName =
+    entity?.legal_name?.trim() || tenant?.legal_name?.trim() || branding?.legal_name?.trim() || undefined;
+  const npwp = entity?.npwp?.trim() || tenant?.npwp?.trim() || branding?.npwp?.trim() || undefined;
   const branchName = branch?.branch_name?.trim() || matchedWh?.branch_name?.trim() || undefined;
   const outletName = outlet?.outlet_name?.trim() || matchedWh?.outlet_name?.trim() || undefined;
   const resolvedOutletCode = outlet?.outlet_code?.trim() || matchedWh?.outlet_code?.trim() || undefined;
@@ -195,20 +275,89 @@ export function resolveDocumentLetterhead(
     ? `${matchedWh.warehouse_code} — ${matchedWh.warehouse_name}`
     : undefined;
 
-  const address =
-    outlet?.alamat?.trim() ||
-    matchedWh?.address?.trim() ||
-    entity?.alamat?.trim() ||
-    undefined;
+  // Lookup primary structured rows in t_org_address for each org level
+  const branchAddrRow = findPrimaryOrgAddress(addresses, 'BRANCH', branch?.branch_id);
+  const entityAddrRow = findPrimaryOrgAddress(addresses, 'ENTITY', entity?.entity_id);
+  const tenantAddrRow = findPrimaryOrgAddress(addresses, 'TENANT', tenant?.tenant_id);
+  const outletAddrRow = findPrimaryOrgAddress(addresses, 'OUTLET', outlet?.outlet_id);
+
+  const branchAddress =
+    formatFullAddressParts({
+      line1: branchAddrRow?.address_line1 || branch?.alamat,
+      line2: branchAddrRow?.address_line2,
+      kelurahan: branchAddrRow?.kelurahan,
+      kecamatan: branchAddrRow?.kecamatan,
+      city: branchAddrRow?.city || branch?.kota,
+      province: branchAddrRow?.province || branch?.provinsi,
+      postalCode: branchAddrRow?.postal_code || branch?.kode_pos,
+    });
+  const entityAddress =
+    formatFullAddressParts({
+      line1: entityAddrRow?.address_line1 || entity?.alamat,
+      line2: entityAddrRow?.address_line2,
+      kelurahan: entityAddrRow?.kelurahan,
+      kecamatan: entityAddrRow?.kecamatan,
+      city: entityAddrRow?.city || entity?.kota,
+      province: entityAddrRow?.province || entity?.provinsi,
+      postalCode: entityAddrRow?.postal_code || entity?.kode_pos,
+    });
+  const tenantAddress =
+    formatFullAddressParts({
+      line1: tenantAddrRow?.address_line1 || tenant?.alamat || branding?.alamat,
+      line2: tenantAddrRow?.address_line2,
+      kelurahan: tenantAddrRow?.kelurahan,
+      kecamatan: tenantAddrRow?.kecamatan,
+      city: tenantAddrRow?.city || tenant?.kota || branding?.kota,
+      province: tenantAddrRow?.province || tenant?.provinsi || branding?.provinsi,
+      postalCode: tenantAddrRow?.postal_code || tenant?.kode_pos || branding?.kode_pos,
+    });
+  const outletAddress =
+    formatFullAddressParts({
+      line1: outletAddrRow?.address_line1 || outlet?.alamat || matchedWh?.address,
+      line2: outletAddrRow?.address_line2,
+      kelurahan: outletAddrRow?.kelurahan,
+      kecamatan: outletAddrRow?.kecamatan,
+      city: outletAddrRow?.city || outlet?.kota,
+      province: outletAddrRow?.province || outlet?.provinsi,
+      postalCode: outletAddrRow?.postal_code || outlet?.kode_pos,
+    });
+
+  // Strict priority: Branch (primary) -> Entity (PT) -> Tenant (Holding) -> Outlet/Warehouse
+  const address = branchAddress || entityAddress || tenantAddress || outletAddress || undefined;
 
   const phone =
+    branchAddrRow?.phone?.trim() ||
+    branch?.phone?.trim() ||
+    entityAddrRow?.phone?.trim() ||
+    entity?.phone?.trim() ||
+    tenantAddrRow?.phone?.trim() ||
+    tenant?.phone?.trim() ||
+    branding?.phone?.trim() ||
+    outletAddrRow?.phone?.trim() ||
     outlet?.phone?.trim() ||
     matchedWh?.phone?.trim() ||
-    entity?.phone?.trim() ||
+    undefined;
+
+  const email =
+    branchAddrRow?.email?.trim() ||
+    branch?.email?.trim() ||
+    entityAddrRow?.email?.trim() ||
+    entity?.email?.trim() ||
+    tenantAddrRow?.email?.trim() ||
+    tenant?.email?.trim() ||
+    branding?.email?.trim() ||
+    outletAddrRow?.email?.trim() ||
+    outlet?.email?.trim() ||
+    undefined;
+
+  const website =
+    entity?.website?.trim() ||
+    tenant?.website?.trim() ||
+    branding?.website?.trim() ||
     undefined;
 
   const logoUrl = normalizeLogoUrl(
-    outlet?.logo_url || entity?.logo_url || tenant?.logo_url || branding?.logo_url,
+    branch?.logo_url || entity?.logo_url || tenant?.logo_url || branding?.logo_url || outlet?.logo_url,
   );
 
   const scopeBadge = outletName
@@ -234,6 +383,8 @@ export function resolveDocumentLetterhead(
     warehouseName,
     address,
     phone,
+    email,
+    website,
     logoUrl,
     scopeBadge,
   };

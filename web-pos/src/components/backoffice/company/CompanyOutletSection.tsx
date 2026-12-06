@@ -12,6 +12,7 @@ import { useBrandingStore } from '../../../store/brandingStore';
 import type { DataGridColumn } from '../../../hooks/useDataGrid';
 import { TenantBrandLogo } from '../../common/TenantBrandLogo';
 import { FormTemplateMaster } from '../../templates/FormTemplateMaster';
+import { OrgAddressBookPanel } from './OrgAddressBookPanel';
 
 const OUTLET_TYPES = [
   { value: 'STORE', label: 'STORE — Toko Permanen / Retail' },
@@ -80,7 +81,14 @@ export function CompanyOutletSection({
     outlet_type: 'STORE',
     alamat: '',
     kota: '',
+    provinsi: '',
+    kode_pos: '',
     phone: '',
+    email: '',
+    manager_name: '',
+    manager_phone: '',
+    operating_hours: '',
+    maps_url: '',
     logo_url: '',
     is_active: true,
     is_pkp: false,
@@ -182,7 +190,14 @@ export function CompanyOutletSection({
         outlet_type: form.outlet_type,
         alamat: form.alamat.trim(),
         kota: form.kota.trim(),
+        provinsi: form.provinsi.trim(),
+        kode_pos: form.kode_pos.trim(),
         phone: form.phone.trim(),
+        email: form.email.trim(),
+        manager_name: form.manager_name.trim(),
+        manager_phone: form.manager_phone.trim(),
+        operating_hours: form.operating_hours.trim(),
+        maps_url: form.maps_url.trim(),
         logo_url: form.logo_url.trim(),
         is_active: form.is_active,
         is_pkp: form.is_pkp,
@@ -415,7 +430,14 @@ export function CompanyOutletSection({
           outlet_type: 'STORE',
           alamat: '',
           kota: '',
+          provinsi: '',
+          kode_pos: '',
           phone: '',
+          email: '',
+          manager_name: '',
+          manager_phone: '',
+          operating_hours: '',
+          maps_url: '',
           logo_url: '',
           is_active: true,
           is_pkp: false,
@@ -442,7 +464,14 @@ export function CompanyOutletSection({
           outlet_type: (o.outlet_type || 'STORE').toUpperCase(),
           alamat: o.alamat || '',
           kota: o.kota || '',
+          provinsi: o.provinsi || '',
+          kode_pos: o.kode_pos || '',
           phone: o.phone || '',
+          email: o.email || '',
+          manager_name: o.manager_name || '',
+          manager_phone: o.manager_phone || '',
+          operating_hours: o.operating_hours || '',
+          maps_url: o.maps_url || '',
           logo_url: o.logo_url || '',
           is_active: o.is_active !== false,
           is_pkp: Boolean(o.is_pkp),
@@ -551,7 +580,78 @@ export function CompanyOutletSection({
                   className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
                 />
               </div>
+              <div>
+                <label className="font-semibold">Provinsi</label>
+                <input
+                  value={form.provinsi}
+                  onChange={(e) => setForm({ ...form, provinsi: e.target.value })}
+                  placeholder="Jawa Barat"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Kode Pos</label>
+                <input
+                  value={form.kode_pos}
+                  onChange={(e) => setForm({ ...form, kode_pos: e.target.value })}
+                  placeholder="40283"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Email Outlet / Toko</label>
+                <input
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="store@syaamil.co.id"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Jam Operasional</label>
+                <input
+                  value={form.operating_hours}
+                  onChange={(e) => setForm({ ...form, operating_hours: e.target.value })}
+                  placeholder="Senin–Sabtu, 08:30–17:00 WIB"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Kepala Toko / PIC Lokasi</label>
+                <input
+                  value={form.manager_name}
+                  onChange={(e) => setForm({ ...form, manager_name: e.target.value })}
+                  placeholder="Nama Store Manager / PIC"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">No. HP / WA PIC Lokasi</label>
+                <input
+                  value={form.manager_phone}
+                  onChange={(e) => setForm({ ...form, manager_phone: e.target.value })}
+                  placeholder="0812-xxxx-xxxx"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="font-semibold">Link Google Maps Lokasi</label>
+                <input
+                  value={form.maps_url}
+                  onChange={(e) => setForm({ ...form, maps_url: e.target.value })}
+                  placeholder="https://maps.google.com/..."
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
             </div>
+
+            <OrgAddressBookPanel
+              ownerLevel="OUTLET"
+              ownerId={form.outlet_id}
+              ownerLabel={`Outlet ${form.outlet_name || ''}`}
+              onSynced={onRefresh}
+            />
 
             {/* Logo Store (Opsional - Warisi Logo PT -> Holding jika kosong) */}
             {(() => {

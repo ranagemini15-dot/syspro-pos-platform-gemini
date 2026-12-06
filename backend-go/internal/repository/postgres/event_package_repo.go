@@ -71,8 +71,8 @@ func (r *BackofficeRepository) UpsertEventPackage(ctx context.Context, in domain
 	}
 	code := strings.ToUpper(strings.TrimSpace(in.PackageCode))
 	name := strings.TrimSpace(in.PackageName)
-	if code == "" || name == "" {
-		return nil, fmt.Errorf("%w: package_code dan package_name wajib diisi", domain.ErrInvalidInput)
+	if name == "" {
+		return nil, fmt.Errorf("%w: package_name wajib diisi", domain.ErrInvalidInput)
 	}
 	if in.PricePerPax < 0 {
 		return nil, fmt.Errorf("%w: price_per_pax tidak boleh negatif", domain.ErrInvalidInput)
@@ -103,12 +103,45 @@ func (r *BackofficeRepository) UpsertEventPackage(ctx context.Context, in domain
 		tid = r.resolvePublicTenantID(ctx, 0)
 	}
 
+	// Standardized system-generated package_code on create when omitted (immutable on edit when omitted)
+	if code == "" && in.PackageID == 0 {
+		prefix := "PKT-REG"
+		switch tier {
+		case "VIP":
+			prefix = "PKT-VIP"
+		case "ALL":
+			prefix = "PKT-ALL"
+		}
+		var count int
+		_ = r.pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM public.t_event_package
+			WHERE COALESCE(tenant_id, $1) = $1 AND event_category = $2
+		`, tid, cat).Scan(&count)
+		for seq := count + 1; seq < count+500; seq++ {
+			cand := fmt.Sprintf("%s-%03d", prefix, seq)
+			var exists bool
+			_ = r.pool.QueryRow(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM public.t_event_package
+					WHERE COALESCE(tenant_id, $1) = $1 AND event_category = $2 AND UPPER(package_code) = $3
+				)
+			`, tid, cat, cand).Scan(&exists)
+			if !exists {
+				code = cand
+				break
+			}
+		}
+		if code == "" {
+			code = fmt.Sprintf("%s-%s", prefix, randomBookingSuffix()[:4])
+		}
+	}
+
 	var out domain.EventPackageItem
 	if in.PackageID > 0 {
 		err := r.pool.QueryRow(ctx, `
 			UPDATE public.t_event_package
 			SET event_category = $2,
-			    package_code   = $3,
+			    package_code   = COALESCE(NULLIF($3, ''), package_code),
 			    package_name   = $4,
 			    description    = NULLIF($5, ''),
 			    price_per_pax  = $6,

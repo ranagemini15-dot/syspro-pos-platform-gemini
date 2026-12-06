@@ -190,3 +190,70 @@ func (h *BackofficeHandler) UpsertEventPackage(c *gin.Context) {
 	}
 	respondOK(c, item)
 }
+
+// GetPublicVisitorCategories serves GET /api/v1/public/wisata-quran/visitor-categories (no auth).
+func (h *BackofficeHandler) GetPublicVisitorCategories(c *gin.Context) {
+	var tenantID int64
+	if raw := strings.TrimSpace(c.Query("tenant_id")); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			tenantID = parsed
+		}
+	}
+	items, err := h.repo.ListVisitorGroupCategories(c.Request.Context(), tenantID, true)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"items": items, "count": len(items)})
+}
+
+// GetPublicVisitsByCategory serves GET /api/v1/public/wisata-quran/visitor-categories/:id/visits (no auth, privacy-safe).
+func (h *BackofficeHandler) GetPublicVisitsByCategory(c *gin.Context) {
+	catID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || catID <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_PARAM", "id kategori rombongan tidak valid")
+		return
+	}
+	var tenantID int64
+	if raw := strings.TrimSpace(c.Query("tenant_id")); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			tenantID = parsed
+		}
+	}
+	items, err := h.repo.ListPublicVisitsByCategory(c.Request.Context(), tenantID, catID)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"items": items, "count": len(items)})
+}
+
+// ListVisitorGroupCategories serves GET /api/v1/backoffice/event-calendar/visitor-categories.
+func (h *BackofficeHandler) ListVisitorGroupCategories(c *gin.Context) {
+	items, err := h.repo.ListVisitorGroupCategories(c.Request.Context(), 0, false)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"items": items, "count": len(items)})
+}
+
+// UpsertVisitorGroupCategory serves POST /api/v1/backoffice/event-calendar/visitor-categories.
+func (h *BackofficeHandler) UpsertVisitorGroupCategory(c *gin.Context) {
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "system"
+	if claims != nil && strings.TrimSpace(claims.UserName) != "" {
+		actor = claims.UserName
+	}
+	var req domain.VisitorGroupCategoryUpsertInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+		return
+	}
+	item, err := h.repo.UpsertVisitorGroupCategory(c.Request.Context(), req, actor)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, item)
+}

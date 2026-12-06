@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { DataGridTable } from '../common/DataGridTable';
+import { editModeFormCardClass } from '../common/EditModeBanner';
 import { FormActionBar } from '../common/FormActionBar';
 import { FormActionSidebar, type SidebarActionItem, type SidebarAuditItem } from '../common/FormActionSidebar';
 import { FormSubTabs, type FormSubTabItem } from '../common/FormSubTabs';
@@ -108,7 +109,9 @@ export function FormTemplateMasterDetail<M>({
         <div className="space-y-4">
           <FormActionBar
             title={`Editor ${title}`}
-            statusLabel={sidebarStatus}
+            statusLabel={sidebarStatus || 'MODE EDIT'}
+            statusTone="warning"
+            saveLabel="Simpan Perubahan (Ctrl+S)"
             saving={saving}
             onBack={onCancel}
             onCancel={onCancel}
@@ -116,7 +119,7 @@ export function FormTemplateMasterDetail<M>({
             onPrint={onPrint}
           />
           <div className="flex flex-col lg:flex-row gap-4 items-start">
-            <div className="flex-1 min-w-0 w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
+            <div className={editModeFormCardClass(true, 'flex-1 min-w-0 w-full')}>
               {renderEditor()}
             </div>
             {(sidebarActions?.length || sidebarHistory?.length) && (

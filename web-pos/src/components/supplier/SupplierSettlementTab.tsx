@@ -178,28 +178,34 @@ export function SupplierSettlementTab() {
             <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/70 text-[10px] uppercase text-slate-500">
-                    <th className="py-2 px-3">SKU / Produk</th>
-                    <th className="py-2 px-3 text-right">Qty Terjual</th>
-                    <th className="py-2 px-3 text-right">HPP / Unit</th>
-                    <th className="py-2 px-3 text-right">Total Hak Supplier</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {(detailSt.sku_summary ?? []).map((s) => (
-                    <tr key={s.kode_produk}>
-                      <td className="py-2 px-3">
-                        <div className="font-bold">{s.nama_produk}</div>
-                        <div className="font-mono text-[10px] text-slate-400">{s.kode_produk}</div>
-                      </td>
-                      <td className="py-2 px-3 text-right font-bold tabular-nums">{s.qty_sold}</td>
-                      <td className="py-2 px-3 text-right tabular-nums">{formatCurrency(s.unit_hpp)}</td>
-                      <td className="py-2 px-3 text-right font-bold text-indigo-600 tabular-nums">
-                        {formatCurrency(s.total_hpp)}
-                      </td>
+                    <tr className="bg-slate-50 dark:bg-slate-800/70 text-[10px] uppercase text-slate-500">
+                      <th className="py-2 px-3">SKU / Produk</th>
+                      <th className="py-2 px-3 text-right">Qty Terjual</th>
+                      <th className="py-2 px-3 text-right">
+                        {detailSt.calc_basis === 'OMZET_MARGIN' ? 'Omzet Bersih' : 'HPP / Unit'}
+                      </th>
+                      <th className="py-2 px-3 text-right">Total Hak Supplier</th>
                     </tr>
-                  ))}
-                </tbody>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {(detailSt.sku_summary ?? []).map((s) => (
+                      <tr key={s.kode_produk}>
+                        <td className="py-2 px-3">
+                          <div className="font-bold">{s.nama_produk}</div>
+                          <div className="font-mono text-[10px] text-slate-400">{s.kode_produk}</div>
+                        </td>
+                        <td className="py-2 px-3 text-right font-bold tabular-nums">{s.qty_sold}</td>
+                        <td className="py-2 px-3 text-right tabular-nums">
+                          {detailSt.calc_basis === 'OMZET_MARGIN'
+                            ? formatCurrency(s.retail_net ?? 0)
+                            : formatCurrency(s.unit_hpp)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-bold text-indigo-600 tabular-nums">
+                          {formatCurrency(s.line_payable ?? s.total_hpp)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
               </table>
             </div>
 

@@ -10,12 +10,78 @@ import { formatMonthLabel } from './PublicWisataQuranCalendar';
 const WEEKDAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 const JS_DAY_CODES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
-export function categoryBadgeStyle(cat: string): { label: string; cls: string } {
-  switch (cat.toUpperCase()) {
+export const EVENT_CATEGORY_OPTIONS: Array<{
+  value: 'WISATA_QURAN' | 'KUNJUNGAN' | 'PAMERAN' | 'BAZAAR' | 'LAINNYA';
+  label: string;
+  shortLabel: string;
+  codePrefix: string;
+  defaultAllDay: boolean;
+  isVisit: boolean;
+  hint: string;
+}> = [
+  {
+    value: 'PAMERAN',
+    label: 'Pameran / Expo',
+    shortLabel: 'Pameran',
+    codePrefix: 'PMR',
+    defaultAllDay: true,
+    isVisit: false,
+    hint: 'Multi-hari / expo luar atau dalam kota, fokus promo & komisi PIC.',
+  },
+  {
+    value: 'BAZAAR',
+    label: 'Bazaar / Pop-Up Booth',
+    shortLabel: 'Bazaar',
+    codePrefix: 'BZR',
+    defaultAllDay: true,
+    isVisit: false,
+    hint: 'Stand bazaar sekolah, masjid, atau komunitas.',
+  },
+  {
+    value: 'WISATA_QURAN',
+    label: 'Kunjungan Wisata Quran',
+    shortLabel: 'Wisata Quran',
+    codePrefix: 'WQ',
+    defaultAllDay: false,
+    isVisit: true,
+    hint: 'Reservasi rombongan dari LP Publik (/wisata-quran) atau input SPV.',
+  },
+  {
+    value: 'KUNJUNGAN',
+    label: 'Kunjungan Umum / Dinas / VIP',
+    shortLabel: 'Kunjungan',
+    codePrefix: 'KNJ',
+    defaultAllDay: false,
+    isVisit: true,
+    hint: 'Tamu dinas, mitra, studi banding, atau rombongan khusus.',
+  },
+  {
+    value: 'LAINNYA',
+    label: 'Event Internal / Lainnya',
+    shortLabel: 'Lainnya',
+    codePrefix: 'EVT',
+    defaultAllDay: true,
+    isVisit: false,
+    hint: 'Acara tematik, kajian, atau kampanye khusus lainnya.',
+  },
+];
+
+export function isVisitEventCategory(cat?: string | null): boolean {
+  const c = (cat ?? '').toUpperCase();
+  return c === 'WISATA_QURAN' || c === 'KUNJUNGAN';
+}
+
+export function categoryBadgeStyle(cat?: string | null): { label: string; cls: string } {
+  switch ((cat ?? '').toUpperCase()) {
     case 'WISATA_QURAN':
       return {
         label: 'Wisata Quran',
         cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+      };
+    case 'PAMERAN':
+      return {
+        label: 'Pameran',
+        cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-200 dark:border-amber-800',
       };
     case 'BAZAAR':
       return {

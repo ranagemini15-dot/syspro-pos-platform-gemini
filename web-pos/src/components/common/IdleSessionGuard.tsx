@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock, LogOut, ShieldAlert } from 'lucide-react';
 import { posApi, type POSSettingsConfig } from '../../lib/api';
 import { setSessionRevokedNotice } from '../../lib/deviceIdentity';
+import { isPublicNoAuthPath } from '../../lib/publicRoutes';
 import { isCashierAuthState, useAuthStore } from '../../store/authStore';
 
 const DEFAULT_IDLE_MINUTES = 15;
@@ -27,11 +28,7 @@ export function IdleSessionGuard() {
   const logout = useAuthStore((s) => s.logout);
 
   const isPublicOrLoginRoute =
-    pathname === '/login' ||
-    pathname.startsWith('/supplier') ||
-    pathname.startsWith('/wisata-quran') ||
-    pathname.startsWith('/display') ||
-    pathname.startsWith('/rate');
+    isPublicNoAuthPath(pathname) || pathname.startsWith('/supplier');
 
   const { data: posSettings } = useQuery({
     queryKey: ['pos-settings'],

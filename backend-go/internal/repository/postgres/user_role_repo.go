@@ -16,10 +16,11 @@ import (
 
 func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.OrgHierarchyResult, error) {
 	res := &domain.OrgHierarchyResult{
-		Tenants:  []domain.OrgTenantOption{},
-		Entities: []domain.OrgEntityOption{},
-		Branches: []domain.OrgBranchOption{},
-		Outlets:  []domain.OrgOutletOption{},
+		Tenants:   []domain.OrgTenantOption{},
+		Entities:  []domain.OrgEntityOption{},
+		Branches:  []domain.OrgBranchOption{},
+		Outlets:   []domain.OrgOutletOption{},
+		Addresses: []domain.OrgAddressItem{},
 	}
 
 	tenantFilter := domain.EffectiveTenantFilter(ctx)
@@ -39,6 +40,15 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 			COALESCE(tenant_type, ''),
 			COALESCE(legal_name, ''),
 			COALESCE(brand_name, ''),
+			COALESCE(alamat, ''),
+			COALESCE(kota, ''),
+			COALESCE(provinsi, ''),
+			COALESCE(kode_pos, ''),
+			COALESCE(phone, ''),
+			COALESCE(email, ''),
+			COALESCE(website, ''),
+			COALESCE(npwp, ''),
+			COALESCE(NULLIF(BTRIM(default_timezone), ''), 'Asia/Jakarta'),
 			COALESCE(base_currency_code, 'IDR'),
 			`+sqlBoolExpr("is_active")+`,
 			COALESCE(NULLIF(BTRIM(logo_url), ''), '/syaamil-group-logo.svg'),
@@ -54,8 +64,10 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 			var t domain.OrgTenantOption
 			if rows.Scan(
 				&t.TenantID, &t.TenantCode, &t.TenantName,
-				&t.TenantType, &t.LegalName,
-				&t.BrandName, &t.BaseCurrencyCode, &t.IsActive, &t.LogoURL,
+				&t.TenantType, &t.LegalName, &t.BrandName,
+				&t.Alamat, &t.Kota, &t.Provinsi, &t.KodePos,
+				&t.Phone, &t.Email, &t.Website, &t.NPWP, &t.DefaultTimezone,
+				&t.BaseCurrencyCode, &t.IsActive, &t.LogoURL,
 				&t.AppTitle, &t.AppSubtitle,
 				&t.DefaultThemeMode, &t.DefaultThemePreset, &t.PrimaryColor,
 			) == nil {
@@ -72,8 +84,19 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 			COALESCE(entity_name, ''),
 			COALESCE(legal_name, ''),
 			COALESCE(npwp, ''),
+			COALESCE(nib, ''),
+			COALESCE(is_pkp, false),
 			COALESCE(alamat, ''),
+			COALESCE(kota, ''),
+			COALESCE(provinsi, ''),
+			COALESCE(kode_pos, ''),
 			COALESCE(phone, ''),
+			COALESCE(email, ''),
+			COALESCE(website, ''),
+			COALESCE(pic_name, ''),
+			COALESCE(bank_name, ''),
+			COALESCE(bank_account_no, ''),
+			COALESCE(bank_account_holder, ''),
 			COALESCE(logo_url, ''),
 			COALESCE(base_currency_code, 'IDR'),
 			`+sqlBoolExpr("is_active")+`
@@ -84,8 +107,11 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 			var e domain.OrgEntityOption
 			if rows.Scan(
 				&e.EntityID, &e.TenantID, &e.EntityCode, &e.EntityName,
-				&e.LegalName, &e.NPWP, &e.Alamat, &e.Phone, &e.LogoURL,
-				&e.BaseCurrencyCode, &e.IsActive,
+				&e.LegalName, &e.NPWP, &e.NIB, &e.IsPKP,
+				&e.Alamat, &e.Kota, &e.Provinsi, &e.KodePos,
+				&e.Phone, &e.Email, &e.Website, &e.PICName,
+				&e.BankName, &e.BankAccountNo, &e.BankAccountHolder,
+				&e.LogoURL, &e.BaseCurrencyCode, &e.IsActive,
 			) == nil {
 				res.Entities = append(res.Entities, e)
 			}
@@ -101,6 +127,16 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 			COALESCE(branch_name, ''),
 			COALESCE(branch_type, ''),
 			COALESCE(cost_center_code, ''),
+			COALESCE(alamat, ''),
+			COALESCE(kota, ''),
+			COALESCE(provinsi, ''),
+			COALESCE(kode_pos, ''),
+			COALESCE(phone, ''),
+			COALESCE(email, ''),
+			COALESCE(logo_url, ''),
+			COALESCE(manager_name, ''),
+			COALESCE(manager_phone, ''),
+			COALESCE(NULLIF(BTRIM(timezone), ''), 'Asia/Jakarta'),
 			`+sqlBoolExpr("is_active")+`
 		FROM public.t_org_branch
 	`, "tenant_id", "ORDER BY "+sqlBoolExpr("is_active")+" DESC, branch_name ASC"); err == nil {
@@ -109,7 +145,10 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 			var b domain.OrgBranchOption
 			if rows.Scan(
 				&b.BranchID, &b.TenantID, &b.EntityID, &b.BranchCode, &b.BranchName,
-				&b.BranchType, &b.CostCenterCode, &b.IsActive,
+				&b.BranchType, &b.CostCenterCode,
+				&b.Alamat, &b.Kota, &b.Provinsi, &b.KodePos,
+				&b.Phone, &b.Email, &b.LogoURL, &b.ManagerName, &b.ManagerPhone, &b.Timezone,
+				&b.IsActive,
 			) == nil {
 				res.Branches = append(res.Branches, b)
 			}
@@ -129,7 +168,14 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 			COALESCE(NULLIF(BTRIM(o.outlet_type), ''), 'STORE'),
 			COALESCE(o.alamat, ''),
 			COALESCE(o.kota, ''),
+			COALESCE(o.provinsi, ''),
+			COALESCE(o.kode_pos, ''),
 			COALESCE(o.phone, ''),
+			COALESCE(o.email, ''),
+			COALESCE(o.manager_name, ''),
+			COALESCE(o.manager_phone, ''),
+			COALESCE(o.operating_hours, ''),
+			COALESCE(o.maps_url, ''),
 			COALESCE(o.logo_url, ''),
 			`+sqlBoolExpr("o.is_active")+`,
 			`+sqlBoolExpr("o.is_pkp")+`,
@@ -154,7 +200,9 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 				&o.OutletID, &o.TenantID, &o.EntityID, &o.BranchID,
 				&o.DefaultWarehouseID, &o.DefaultWarehouseCode,
 				&o.OutletCode, &o.OutletName, &o.OutletType,
-				&o.Alamat, &o.Kota, &o.Phone, &o.LogoURL, &o.IsActive, &o.IsPKP,
+				&o.Alamat, &o.Kota, &o.Provinsi, &o.KodePos,
+				&o.Phone, &o.Email, &o.ManagerName, &o.ManagerPhone, &o.OperatingHours, &o.MapsURL,
+				&o.LogoURL, &o.IsActive, &o.IsPKP,
 				&o.TaxRate, &o.ServiceChargeRate,
 				&o.RoundingMode, &o.RoundingValue, &o.IsTaxIncluded, &o.IsCurrentEvent,
 				&o.ReceiptHeader, &o.ReceiptHeader2, &o.ReceiptFooter, &o.ReceiptFooter2,
@@ -163,6 +211,10 @@ func (r *BackofficeRepository) GetOrgHierarchy(ctx context.Context) (*domain.Org
 				res.Outlets = append(res.Outlets, o)
 			}
 		}
+	}
+
+	if addrs, err := r.ListOrgAddresses(ctx, "", 0); err == nil {
+		res.Addresses = addrs
 	}
 
 	return res, nil

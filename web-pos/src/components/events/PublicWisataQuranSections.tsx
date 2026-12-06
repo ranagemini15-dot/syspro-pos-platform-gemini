@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { APIError } from '../../lib/api';
 import {
+  isLPSectionVisible,
   publicWisataQuranApi,
   resolvePublicMediaUrl,
   type EventPackageItem,
@@ -233,7 +234,7 @@ export function PublicItinerarySection({ cms }: { cms: LPCMSConfig }) {
   if (!cms.itinerary || cms.itinerary.length === 0) return null;
 
   return (
-    <section className="space-y-4">
+    <section id="alur-kunjungan" className="space-y-4">
       <div>
         <h2 className="text-2xl font-extrabold text-slate-900">Alur Pengalaman Kunjungan</h2>
         <p className="text-sm text-slate-500">Rangkaian aktivitas edukatif rombongan selama berkunjung.</p>
@@ -263,9 +264,19 @@ export function PublicItinerarySection({ cms }: { cms: LPCMSConfig }) {
   );
 }
 
-export function PublicGalleryTestimonialsSection({ cms }: { cms: LPCMSConfig }) {
-  const hasGallery = (cms.gallery?.length ?? 0) > 0;
-  const hasTesti = (cms.testimonials?.length ?? 0) > 0;
+export function PublicGalleryTestimonialsSection({
+  cms,
+  part = 'all',
+}: {
+  cms: LPCMSConfig;
+  part?: 'all' | 'gallery' | 'testimonials';
+}) {
+  const hasGallery =
+    (part === 'all' || part === 'gallery') && isLPSectionVisible(cms, 'gallery') && (cms.gallery?.length ?? 0) > 0;
+  const hasTesti =
+    (part === 'all' || part === 'testimonials') &&
+    isLPSectionVisible(cms, 'testimonials') &&
+    (cms.testimonials?.length ?? 0) > 0;
   if (!hasGallery && !hasTesti) return null;
 
   return (
@@ -337,13 +348,17 @@ export function PublicGalleryTestimonialsSection({ cms }: { cms: LPCMSConfig }) 
 export function PublicFAQLocationSection({ cms }: { cms: LPCMSConfig }) {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
+  const showFaq = isLPSectionVisible(cms, 'faq') && (cms.faqs?.length ?? 0) > 0;
+  const showLoc = isLPSectionVisible(cms, 'location');
+  if (!showFaq && !showLoc) return null;
+
   const waDigits = (cms.cs_whatsapp || '').replace(/\D/g, '').replace(/^0/, '62');
   const waHref = waDigits ? `https://wa.me/${waDigits}?text=${encodeURIComponent('Assalamu\'alaikum, saya ingin bertanya tentang reservasi Wisata Quran.')}` : '';
 
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {(cms.faqs?.length ?? 0) > 0 && (
-        <div className="lg:col-span-7 space-y-3">
+    <section id="lokasi-faq" className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {showFaq && (
+        <div className={`${showLoc ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-3`}>
           <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
             <HelpCircle className="w-5 h-5 text-emerald-600" /> Pertanyaan yang Sering Diajukan (FAQ)
           </h2>
@@ -374,7 +389,8 @@ export function PublicFAQLocationSection({ cms }: { cms: LPCMSConfig }) {
         </div>
       )}
 
-      <div className={`${(cms.faqs?.length ?? 0) > 0 ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-3`}>
+      {showLoc && (
+      <div className={`${showFaq ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-3`}>
         <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
           <MapPin className="w-5 h-5 text-rose-600" /> Lokasi &amp; Layanan Informasi
         </h2>
@@ -387,6 +403,33 @@ export function PublicFAQLocationSection({ cms }: { cms: LPCMSConfig }) {
             <div>
               <div className="font-bold text-slate-400 uppercase text-[10px]">Jam Operasional</div>
               <p className="text-slate-700 font-semibold mt-0.5">{cms.cs_operational_hours}</p>
+            </div>
+          )}
+          {(cms.cs_phone || cms.cs_email) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+              {cms.cs_phone && (
+                <div>
+                  <div className="font-bold text-slate-400 uppercase text-[10px]">Telepon Kantor</div>
+                  <p className="text-slate-700 font-semibold mt-0.5">{cms.cs_phone}</p>
+                </div>
+              )}
+              {cms.cs_email && (
+                <div>
+                  <div className="font-bold text-slate-400 uppercase text-[10px]">Email Resmi</div>
+                  <p className="text-slate-700 font-semibold mt-0.5">{cms.cs_email}</p>
+                </div>
+              )}
+            </div>
+          )}
+          {cms.maps_embed_url && (
+            <div className="rounded-xl overflow-hidden border border-slate-200 h-44 w-full bg-slate-100">
+              <iframe
+                src={cms.maps_embed_url}
+                title="Peta Lokasi Wisata Qur'an"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="w-full h-full border-0"
+              />
             </div>
           )}
           <div className="flex flex-wrap gap-2 pt-1">
@@ -413,6 +456,7 @@ export function PublicFAQLocationSection({ cms }: { cms: LPCMSConfig }) {
           </div>
         </div>
       </div>
+      )}
     </section>
   );
 }

@@ -1,6 +1,40 @@
 import type { RoleAccessMode, RoleDefaultLanding, UserRole } from '../../types/pos';
 import { boFetch } from './client';
 
+export type OrgOwnerLevel = 'TENANT' | 'ENTITY' | 'BRANCH' | 'OUTLET';
+export type OrgAddressType =
+    | 'HEAD_OFFICE'
+    | 'OPERATIONAL'
+    | 'BILLING'
+    | 'SHIPPING'
+    | 'TAX_DOMICILE'
+    | 'EVENT_VENUE';
+
+export interface OrgAddressItem {
+    address_id: number;
+    tenant_id: number;
+    owner_level: OrgOwnerLevel;
+    owner_id: number;
+    address_type: OrgAddressType;
+    label: string;
+    address_line1: string;
+    address_line2?: string;
+    kelurahan?: string;
+    kecamatan?: string;
+    city?: string;
+    province?: string;
+    postal_code?: string;
+    country?: string;
+    phone?: string;
+    email?: string;
+    pic_name?: string;
+    maps_url?: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    is_primary: boolean;
+    is_active: boolean;
+}
+
 export interface OrgTenantOption {
     tenant_id: number;
     tenant_code: string;
@@ -8,6 +42,15 @@ export interface OrgTenantOption {
     tenant_type?: string;
     legal_name?: string;
     brand_name?: string;
+    alamat?: string;
+    kota?: string;
+    provinsi?: string;
+    kode_pos?: string;
+    phone?: string;
+    email?: string;
+    website?: string;
+    npwp?: string;
+    default_timezone?: string;
     base_currency_code?: string;
     is_active?: boolean;
     logo_url?: string;
@@ -23,6 +66,15 @@ export interface TenantBranding {
     tenant_code: string;
     tenant_name: string;
     brand_name: string;
+    legal_name?: string;
+    alamat?: string;
+    kota?: string;
+    provinsi?: string;
+    kode_pos?: string;
+    phone?: string;
+    email?: string;
+    website?: string;
+    npwp?: string;
     app_title: string;
     app_subtitle: string;
     logo_url: string;
@@ -38,8 +90,19 @@ export interface OrgEntityOption {
     entity_name: string;
     legal_name?: string;
     npwp?: string;
+    nib?: string;
+    is_pkp?: boolean;
     alamat?: string;
+    kota?: string;
+    provinsi?: string;
+    kode_pos?: string;
     phone?: string;
+    email?: string;
+    website?: string;
+    pic_name?: string;
+    bank_name?: string;
+    bank_account_no?: string;
+    bank_account_holder?: string;
     logo_url?: string;
     base_currency_code?: string;
     is_active?: boolean;
@@ -53,6 +116,16 @@ export interface OrgBranchOption {
     branch_name: string;
     branch_type?: string;
     cost_center_code?: string;
+    alamat?: string;
+    kota?: string;
+    provinsi?: string;
+    kode_pos?: string;
+    phone?: string;
+    email?: string;
+    logo_url?: string;
+    manager_name?: string;
+    manager_phone?: string;
+    timezone?: string;
     is_active?: boolean;
 }
 
@@ -68,7 +141,14 @@ export interface OrgOutletOption {
     outlet_type?: string;
     alamat?: string;
     kota?: string;
+    provinsi?: string;
+    kode_pos?: string;
     phone?: string;
+    email?: string;
+    manager_name?: string;
+    manager_phone?: string;
+    operating_hours?: string;
+    maps_url?: string;
     logo_url?: string;
     is_active?: boolean;
     is_pkp?: boolean;
@@ -90,6 +170,7 @@ export interface OrgHierarchyResult {
     entities: OrgEntityOption[];
     branches: OrgBranchOption[];
     outlets: OrgOutletOption[];
+    addresses?: OrgAddressItem[];
 }
 
 export interface UserScopeDetail {
@@ -260,6 +341,16 @@ export const usersOrgRbacApi = {
         tenantId: number,
         payload: {
             brand_name?: string;
+            legal_name?: string;
+            alamat?: string;
+            kota?: string;
+            provinsi?: string;
+            kode_pos?: string;
+            phone?: string;
+            email?: string;
+            website?: string;
+            npwp?: string;
+            default_timezone?: string;
             app_title?: string;
             app_subtitle?: string;
             logo_url?: string;
@@ -288,6 +379,15 @@ export const usersOrgRbacApi = {
         base_currency_code?: string;
         brand_name?: string;
         legal_name?: string;
+        alamat?: string;
+        kota?: string;
+        provinsi?: string;
+        kode_pos?: string;
+        phone?: string;
+        email?: string;
+        website?: string;
+        npwp?: string;
+        default_timezone?: string;
         is_active: boolean;
         logo_url?: string;
         app_title?: string;
@@ -303,8 +403,19 @@ export const usersOrgRbacApi = {
         entity_name: string;
         legal_name?: string;
         npwp?: string;
+        nib?: string;
+        is_pkp?: boolean;
         alamat?: string;
+        kota?: string;
+        provinsi?: string;
+        kode_pos?: string;
         phone?: string;
+        email?: string;
+        website?: string;
+        pic_name?: string;
+        bank_name?: string;
+        bank_account_no?: string;
+        bank_account_holder?: string;
         logo_url?: string;
         base_currency_code?: string;
         is_active: boolean;
@@ -313,6 +424,14 @@ export const usersOrgRbacApi = {
         const fd = new FormData();
         fd.append('logo', file);
         return boFetch<{ entity_id: number; logo_url: string }>(`/api/v1/backoffice/org/entities/${entityId}/logo`, {
+            method: 'POST',
+            body: fd,
+        });
+    },
+    uploadBranchLogo: (branchId: number, file: File) => {
+        const fd = new FormData();
+        fd.append('logo', file);
+        return boFetch<{ branch_id: number; logo_url: string }>(`/api/v1/backoffice/org/branches/${branchId}/logo`, {
             method: 'POST',
             body: fd,
         });
@@ -332,8 +451,51 @@ export const usersOrgRbacApi = {
         branch_name: string;
         branch_type?: string;
         cost_center_code?: string;
+        alamat?: string;
+        kota?: string;
+        provinsi?: string;
+        kode_pos?: string;
+        phone?: string;
+        email?: string;
+        logo_url?: string;
+        manager_name?: string;
+        manager_phone?: string;
+        timezone?: string;
         is_active: boolean;
     }) => boFetch<OrgBranchOption>('/api/v1/backoffice/org/branches', { method: 'POST', body: JSON.stringify(payload) }),
+
+    listOrgAddresses: (params?: { owner_level?: OrgOwnerLevel; owner_id?: number }) => {
+        const qs = new URLSearchParams();
+        if (params?.owner_level) qs.set('owner_level', params.owner_level);
+        if (params?.owner_id && params.owner_id > 0) qs.set('owner_id', String(params.owner_id));
+        const suffix = qs.toString() ? `?${qs.toString()}` : '';
+        return boFetch<{ items: OrgAddressItem[]; count: number }>(`/api/v1/backoffice/org/addresses${suffix}`);
+    },
+    upsertOrgAddress: (payload: {
+        address_id?: number;
+        owner_level: OrgOwnerLevel;
+        owner_id: number;
+        address_type?: OrgAddressType;
+        label?: string;
+        address_line1: string;
+        address_line2?: string;
+        kelurahan?: string;
+        kecamatan?: string;
+        city?: string;
+        province?: string;
+        postal_code?: string;
+        country?: string;
+        phone?: string;
+        email?: string;
+        pic_name?: string;
+        maps_url?: string;
+        is_primary: boolean;
+        is_active?: boolean;
+    }) => boFetch<OrgAddressItem>('/api/v1/backoffice/org/addresses', { method: 'POST', body: JSON.stringify(payload) }),
+    deleteOrgAddress: (addressId: number) =>
+        boFetch<{ address_id: number; deleted: boolean }>(`/api/v1/backoffice/org/addresses/${addressId}`, {
+            method: 'DELETE',
+        }),
 
     changePassword: (payload: { old_password: string; new_password: string }) =>
         boFetch<{ status: string; message?: string }>('/api/v1/backoffice/change-password', {

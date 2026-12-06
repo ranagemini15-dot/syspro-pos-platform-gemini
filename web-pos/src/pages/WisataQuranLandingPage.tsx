@@ -13,11 +13,15 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  isLPSectionVisible,
   publicWisataQuranApi,
+  resolveLPSectionOrder,
   resolvePublicMediaUrl,
   type LPCMSConfig,
+  type LPReorderableSectionKey,
   type PublicBookingStatusResult,
   type PublicCalendarSlotStatus,
+  type VisitorGroupCategory,
 } from '../lib/backoffice/eventCalendarApi';
 import { mediaFitClassName, parseMediaFitMode } from '../lib/mediaFit';
 import { formatCurrency } from '../lib/format';
@@ -34,6 +38,16 @@ import {
   PublicPromoShowcase,
   downloadBookingICS,
 } from '../components/events/PublicWisataQuranSections';
+import {
+  extractYouTubeEmbedUrl,
+  PublicEmbeddedVideoModal,
+  PublicHighlightsAndAudienceSection,
+  PublicWisataQuranFooter,
+  PublicWisataQuranNavbar,
+  resolvePrimaryBrandLogo,
+} from '../components/events/PublicWisataQuranBrandBlocks';
+import { SYAAMIL_OFFICIAL_PRESET } from '../components/events/WisataQuranCMSBrandPanel';
+import { PublicVisitorCategoryModal } from '../components/events/PublicVisitorCategoryModal';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
 
@@ -50,6 +64,7 @@ function currentMonthWIB(): string {
 }
 
 const HERO_GRADIENTS: Record<string, string> = {
+  syaamil: 'from-[#04281f] via-[#064e3b] to-[#111827]',
   emerald: 'from-emerald-950 via-emerald-900 to-teal-800',
   teal: 'from-teal-950 via-teal-900 to-cyan-800',
   indigo: 'from-indigo-950 via-indigo-900 to-blue-800',
@@ -61,18 +76,21 @@ const FALLBACK_CMS: LPCMSConfig = {
   cms_id: 0,
   slug: 'wisata-quran',
   is_published: true,
-  theme_accent: 'emerald',
-  hero_badge: "WISATA EDUKASI & PERCETAKAN AL-QUR'AN SYAAMIL",
-  hero_title: "Rasakan Pengalaman Langsung Melihat Proses Pencetakan Mushaf Al-Qur'an",
+  theme_accent: 'syaamil',
+  brand_name: SYAAMIL_OFFICIAL_PRESET.brand_name,
+  brand_tagline: SYAAMIL_OFFICIAL_PRESET.brand_tagline,
+  main_website_url: SYAAMIL_OFFICIAL_PRESET.main_website_url,
+  main_website_label: SYAAMIL_OFFICIAL_PRESET.main_website_label,
+  announcement_text: SYAAMIL_OFFICIAL_PRESET.announcement_text,
+  hero_badge: SYAAMIL_OFFICIAL_PRESET.hero_badge || "WISATA EDUKASI & PERCETAKAN AL-QUR'AN SYAAMIL",
+  hero_title: SYAAMIL_OFFICIAL_PRESET.hero_title || "Rasakan Pengalaman Langsung Melihat Proses Pencetakan Mushaf Al-Qur'an",
   hero_subtitle:
-    'Program kunjungan edukatif untuk sekolah, pesantren, majelis taklim, instansi, dan komunitas. Pilih tanggal & sesi secara real-time, dapatkan panduan interaktif, dan nikmati penawaran khusus rombongan.',
+    SYAAMIL_OFFICIAL_PRESET.hero_subtitle ||
+    'Program kunjungan edukatif untuk sekolah, pesantren, majelis taklim, instansi, dan komunitas.',
   hero_cta_label: 'Pilih Tanggal & Reservasi',
-  stats: [
-    { value: '500+', label: 'Lembaga & Sekolah Berkunjung' },
-    { value: '30–150', label: 'Peserta per Sesi Kunjungan' },
-    { value: '3 Bus', label: 'Kapasitas Parkir Pariwisata' },
-    { value: '100%', label: 'Panduan Edukatif & Interaktif' },
-  ],
+  stats: SYAAMIL_OFFICIAL_PRESET.stats ?? [],
+  highlights: SYAAMIL_OFFICIAL_PRESET.highlights ?? [],
+  target_audiences: SYAAMIL_OFFICIAL_PRESET.target_audiences ?? [],
   show_promo_section: true,
   promo_section_title: 'Promo Spesial & Penawaran Aktif',
   promo_section_subtitle:
@@ -83,10 +101,17 @@ const FALLBACK_CMS: LPCMSConfig = {
   gallery: [],
   testimonials: [],
   faqs: [],
-  location_address: 'Jl. Babakan Sari I No. 71, Kiaracondong, Kota Bandung, Jawa Barat',
+  location_address:
+    SYAAMIL_OFFICIAL_PRESET.location_address || 'Jl. Babakansari I No. 71, Kiaracondong, Kota Bandung, Jawa Barat 40283',
   maps_url: 'https://maps.google.com/?q=Syaamil+Quran+Bandung',
   cs_whatsapp: '081122334455',
+  cs_phone: SYAAMIL_OFFICIAL_PRESET.cs_phone,
+  cs_email: SYAAMIL_OFFICIAL_PRESET.cs_email,
   cs_operational_hours: 'Senin – Sabtu, 08:00 – 16:00 WIB',
+  social_links: SYAAMIL_OFFICIAL_PRESET.social_links,
+  footer_description: SYAAMIL_OFFICIAL_PRESET.footer_description,
+  seo_title: SYAAMIL_OFFICIAL_PRESET.seo_title,
+  seo_description: SYAAMIL_OFFICIAL_PRESET.seo_description,
   min_lead_days: 1,
   max_bus_parking_per_day: 3,
   allow_self_reschedule: true,
@@ -109,6 +134,8 @@ export function WisataQuranLandingPage() {
   } | null>(null);
   const [bookingReceipt, setBookingReceipt] = useState<PublicBookingStatusResult | null>(null);
   const [copiedReceiptLink, setCopiedReceiptLink] = useState(false);
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
+  const [activeCategoryModal, setActiveCategoryModal] = useState<VisitorGroupCategory | null>(null);
 
   const brandingQ = useQuery({
     queryKey: ['public-branding-wq'],
@@ -133,9 +160,34 @@ export function WisataQuranLandingPage() {
     staleTime: 20_000,
   });
 
-  const cms = cmsQ.data ?? FALLBACK_CMS;
-  const heroGradient = HERO_GRADIENTS[cms.theme_accent] ?? HERO_GRADIENTS.emerald;
+  const cms: LPCMSConfig = useMemo(() => {
+    const raw = cmsQ.data ?? FALLBACK_CMS;
+    return {
+      ...raw,
+      brand_name: raw.brand_name?.trim() || FALLBACK_CMS.brand_name,
+      brand_tagline: raw.brand_tagline?.trim() || FALLBACK_CMS.brand_tagline,
+      main_website_url: raw.main_website_url?.trim() || FALLBACK_CMS.main_website_url,
+      main_website_label: raw.main_website_label?.trim() || FALLBACK_CMS.main_website_label,
+      highlights: raw.highlights && raw.highlights.length > 0 ? raw.highlights : FALLBACK_CMS.highlights,
+      target_audiences:
+        raw.target_audiences && raw.target_audiences.length > 0
+          ? raw.target_audiences
+          : FALLBACK_CMS.target_audiences,
+      cs_phone: raw.cs_phone?.trim() || FALLBACK_CMS.cs_phone,
+      cs_email: raw.cs_email?.trim() || FALLBACK_CMS.cs_email,
+      footer_description: raw.footer_description?.trim() || FALLBACK_CMS.footer_description,
+    };
+  }, [cmsQ.data]);
+  const heroGradient = HERO_GRADIENTS[cms.theme_accent] ?? HERO_GRADIENTS.syaamil;
   const publicPromos = calQ.data?.promotions ?? [];
+  const visitorCategories = calQ.data?.visitor_categories ?? [];
+  const showHero = isLPSectionVisible(cms, 'hero');
+  const showStats = isLPSectionVisible(cms, 'stats');
+  const showPromos = isLPSectionVisible(cms, 'promos');
+  const showPackages = isLPSectionVisible(cms, 'packages');
+  const showItinerary = isLPSectionVisible(cms, 'itinerary');
+  const showFooter = isLPSectionVisible(cms, 'footer');
+  const orderedSections = useMemo(() => resolveLPSectionOrder(cms.section_order), [cms.section_order]);
 
   useEffect(() => {
     if (calQ.data && !selectedDate) {
@@ -147,10 +199,15 @@ export function WisataQuranLandingPage() {
     }
   }, [calQ.data, selectedDate]);
 
-  const brandTitle = brandingQ.data?.app_title || brandingQ.data?.tenant_name || 'Syaamil Quran';
-  const brandLogo = brandingQ.data?.logo_url || '/syaamil-group-logo.svg';
+  const brandTitle =
+    cms.brand_name?.trim() || brandingQ.data?.brand_name || brandingQ.data?.tenant_name || 'Syaamil Quran';
+  const brandLogo = resolvePrimaryBrandLogo(cms, brandingQ.data?.logo_url);
+  const secondaryLogo = cms.secondary_logo_url?.trim()
+    ? resolvePublicMediaUrl(cms.secondary_logo_url)
+    : undefined;
+  const hasEmbeddableVideo = Boolean(extractYouTubeEmbedUrl(cms.hero_video_url));
 
-  // Dynamically apply CMS Favicon & browser tab title on /wisata-quran (restored on unmount)
+  // Dynamically apply CMS SEO Title, Description, OG Image & Favicon on /wisata-quran (restored on unmount)
   useEffect(() => {
     const prevTitle = document.title;
     const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -159,7 +216,20 @@ export function WisataQuranLandingPage() {
     const prevIconType = iconLink?.getAttribute('type') ?? 'image/svg+xml';
     const prevAppleHref = appleLink?.getAttribute('href') ?? '/pwa-icon.svg';
 
-    document.title = `Wisata Qur'an • ${brandTitle}`;
+    document.title = cms.seo_title?.trim() || `Wisata Qur'an • ${brandTitle}`;
+
+    const metaDesc = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    const prevMetaDesc = metaDesc?.getAttribute('content') ?? '';
+    if (cms.seo_description?.trim()) {
+      if (metaDesc) {
+        metaDesc.setAttribute('content', cms.seo_description.trim());
+      } else {
+        const el = document.createElement('meta');
+        el.name = 'description';
+        el.content = cms.seo_description.trim();
+        document.head.appendChild(el);
+      }
+    }
 
     const customFavicon = cms.favicon_url ? resolvePublicMediaUrl(cms.favicon_url) : '';
     if (customFavicon) {
@@ -191,6 +261,7 @@ export function WisataQuranLandingPage() {
 
     return () => {
       document.title = prevTitle;
+      if (metaDesc && prevMetaDesc) metaDesc.setAttribute('content', prevMetaDesc);
       if (iconLink) {
         iconLink.setAttribute('href', prevIconHref);
         iconLink.setAttribute('type', prevIconType);
@@ -199,122 +270,209 @@ export function WisataQuranLandingPage() {
         appleLink.setAttribute('href', prevAppleHref);
       }
     };
-  }, [cms.favicon_url, brandTitle]);
+  }, [cms.favicon_url, cms.seo_title, cms.seo_description, brandTitle]);
   const waDigits = (cms.cs_whatsapp || '').replace(/\D/g, '').replace(/^0/, '62');
   const floatingWaHref = waDigits
     ? `https://wa.me/${waDigits}?text=${encodeURIComponent("Assalamu'alaikum, saya ingin berkonsultasi mengenai kunjungan Wisata Qur'an.")}`
     : '';
 
-  return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50/60 via-white to-slate-50 text-slate-900">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-emerald-100">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <img
-              src={brandLogo}
-              alt={brandTitle}
-              className="h-9 w-9 rounded-xl object-contain bg-emerald-50 p-1 border border-emerald-100"
+  const renderOrderedSection = (key: LPReorderableSectionKey) => {
+    switch (key) {
+      case 'hero':
+        if (!showHero) return null;
+        return (
+          <section key="hero" className={`relative overflow-hidden bg-gradient-to-br ${heroGradient} text-white`}>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-amber-400/15 blur-3xl"
             />
-            <div>
-              <div className="font-extrabold text-sm sm:text-base text-emerald-950 leading-tight">
-                Wisata Qur&apos;an • {brandTitle}
+            {cms.hero_image_url && (
+              <img
+                src={resolvePublicMediaUrl(cms.hero_image_url)}
+                alt="Hero Banner Wisata Quran"
+                className={`absolute inset-0 h-full w-full ${mediaFitClassName(parseMediaFitMode(cms.hero_image_url, 'cover'))} opacity-25 mix-blend-luminosity`}
+              />
+            )}
+            <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+              <div className={`${showStats ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}>
+                {cms.hero_badge && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-amber-300/35 px-3 py-1 text-[11px] font-extrabold text-amber-200 tracking-wide">
+                    <Sparkles className="h-3.5 w-3.5" /> {cms.hero_badge}
+                  </span>
+                )}
+                <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black tracking-tight leading-tight">
+                  {cms.hero_title}
+                </h1>
+                <p className="text-sm sm:text-base text-white/85 leading-relaxed max-w-2xl">
+                  {cms.hero_subtitle}
+                </p>
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <a
+                    href="#kalender-wisata"
+                    className="inline-flex items-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-5 py-3 text-sm font-extrabold shadow-lg transition"
+                  >
+                    <CalendarCheck2 className="h-4 w-4" /> {cms.hero_cta_label || 'Pilih Tanggal & Reservasi'}
+                  </a>
+                  {cms.hero_video_url &&
+                    (hasEmbeddableVideo ? (
+                      <button
+                        type="button"
+                        onClick={() => setVideoModalOpen(true)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-black/30 hover:bg-black/45 border border-white/25 text-white px-4 py-3 text-sm font-bold transition"
+                      >
+                        <PlayCircle className="h-4 w-4 text-amber-300" /> Tonton Video Profil
+                      </button>
+                    ) : (
+                      <a
+                        href={cms.hero_video_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-2 rounded-xl bg-black/30 hover:bg-black/45 border border-white/25 text-white px-4 py-3 text-sm font-bold transition"
+                      >
+                        <PlayCircle className="h-4 w-4 text-amber-300" /> Tonton Profil
+                      </a>
+                    ))}
+                </div>
               </div>
-              <div className="text-[11px] text-emerald-700 font-medium hidden sm:block">
-                Portal Reservasi Kunjungan Edukasi &amp; Percetakan Al-Qur&apos;an
-              </div>
-            </div>
-          </div>
 
-          <nav className="hidden md:flex items-center gap-5 text-xs font-bold text-slate-600">
-            {cms.show_promo_section && publicPromos.length > 0 && (
-              <a href="#promo-aktif" className="hover:text-emerald-700">
-                Promo Aktif ({publicPromos.length})
-              </a>
-            )}
-            {cms.show_packages_section && (
-              <a href="#paket-mushaf" className="hover:text-emerald-700">
-                Paket Mushaf
-              </a>
-            )}
-            <a href="#kalender-wisata" className="hover:text-emerald-700">
-              Kalender
-            </a>
-          </nav>
-
-          <a
-            href="#kalender-wisata"
-            className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-xs font-bold shadow-sm transition shrink-0"
-          >
-            {cms.hero_cta_label || 'Pilih Jadwal'}
-          </a>
-        </div>
-      </header>
-
-      {/* Dynamic CMS Hero Section */}
-      <section className={`relative overflow-hidden bg-gradient-to-br ${heroGradient} text-white`}>
-        {cms.hero_image_url && (
-          <img
-            src={resolvePublicMediaUrl(cms.hero_image_url)}
-            alt="Hero Banner Wisata Quran"
-            className={`absolute inset-0 h-full w-full ${mediaFitClassName(parseMediaFitMode(cms.hero_image_url, 'cover'))} opacity-20 mix-blend-luminosity`}
-          />
-        )}
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-7 space-y-4">
-            {cms.hero_badge && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-[11px] font-extrabold text-amber-200 tracking-wide">
-                <Sparkles className="h-3.5 w-3.5" /> {cms.hero_badge}
-              </span>
-            )}
-            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black tracking-tight leading-tight">
-              {cms.hero_title}
-            </h1>
-            <p className="text-sm sm:text-base text-white/85 leading-relaxed max-w-2xl">
-              {cms.hero_subtitle}
-            </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <a
-                href="#kalender-wisata"
-                className="inline-flex items-center gap-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-5 py-3 text-sm font-extrabold shadow-lg transition"
-              >
-                <CalendarCheck2 className="h-4 w-4" /> {cms.hero_cta_label || 'Pilih Tanggal & Reservasi'}
-              </a>
-              {cms.hero_video_url && (
-                <a
-                  href={cms.hero_video_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl bg-black/25 hover:bg-black/40 border border-white/20 text-white px-4 py-3 text-sm font-bold transition"
-                >
-                  <PlayCircle className="h-4 w-4 text-amber-300" /> Tonton Profil
-                </a>
+              {showStats && (
+                <div className="lg:col-span-5 grid grid-cols-2 gap-3 text-xs">
+                  {(cms.stats?.length ? cms.stats : FALLBACK_CMS.stats).map((st, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-2xl bg-white/10 backdrop-blur-xs border border-white/15 p-4 flex flex-col justify-center space-y-1"
+                    >
+                      <div className="text-2xl sm:text-3xl font-black text-amber-300 tracking-tight">{st.value}</div>
+                      <div className="text-white/90 font-semibold leading-snug">{st.label}</div>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
+          </section>
+        );
+      case 'highlights':
+        return (
+          <div key="highlights" className="max-w-6xl mx-auto px-4 sm:px-6">
+            <PublicHighlightsAndAudienceSection cms={cms} part="highlights" />
           </div>
-
-          <div className="lg:col-span-5 grid grid-cols-2 gap-3 text-xs">
-            {(cms.stats?.length ? cms.stats : FALLBACK_CMS.stats).map((st, idx) => (
-              <div
-                key={idx}
-                className="rounded-2xl bg-white/10 backdrop-blur-xs border border-white/15 p-4 flex flex-col justify-center space-y-1"
-              >
-                <div className="text-2xl sm:text-3xl font-black text-amber-300 tracking-tight">{st.value}</div>
-                <div className="text-white/90 font-semibold leading-snug">{st.label}</div>
-              </div>
-            ))}
+        );
+      case 'audiences':
+        return (
+          <div key="audiences" className="max-w-6xl mx-auto px-4 sm:px-6">
+            <PublicHighlightsAndAudienceSection
+              cms={cms}
+              visitorCategories={visitorCategories}
+              onSelectCategory={(cat) => setActiveCategoryModal(cat)}
+              part="audiences"
+            />
           </div>
-        </div>
-      </section>
+        );
+      case 'promos':
+        if (!showPromos || publicPromos.length === 0) return null;
+        return (
+          <div key="promos" className="max-w-6xl mx-auto px-4 sm:px-6">
+            <PublicPromoShowcase cms={cms} promos={publicPromos} />
+          </div>
+        );
+      case 'calendar':
+        return (
+          <section key="calendar" id="kalender-wisata" className="max-w-6xl mx-auto px-4 sm:px-6 space-y-4">
+            <div>
+              <h2 className="text-2xl font-extrabold text-slate-900">
+                Kalender Ketersediaan Wisata Qur&apos;an
+              </h2>
+              <p className="text-sm text-slate-500">
+                Pilih <strong>Hari → Tanggal → Sesi</strong> yang tersedia untuk langsung membuka{' '}
+                <strong>Modal Reservasi Kunjungan</strong>. Tanggal bertanda bintang oranye memiliki promo toko aktif!
+              </p>
+            </div>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-12">
-        {/* Booking Receipt Banner after submission (private to current browser session) */}
-        {bookingReceipt && (() => {
-          const privateStatusPath = `/wisata-quran/reserv-${encodeURIComponent(bookingReceipt.booking_code)}`;
-          const privateStatusFullUrl =
-            bookingReceipt.status_url ||
-            (typeof window !== 'undefined' ? `${window.location.origin}${privateStatusPath}` : privateStatusPath);
-          return (
+            <PublicWisataQuranCalendar
+              month={month}
+              todayWIB={calQ.data?.today_wib ?? new Date().toISOString().slice(0, 10)}
+              minLeadDays={calQ.data?.min_lead_days ?? cms.min_lead_days}
+              maxBusParking={calQ.data?.max_bus_parking_per_day ?? cms.max_bus_parking_per_day}
+              operationalDays={calQ.data?.operational_days ?? cms.operational_days}
+              allowVIPBooking={calQ.data?.allow_vip_booking ?? cms.allow_vip_booking ?? true}
+              vipDescription={calQ.data?.vip_description ?? cms.vip_description}
+              nextAvailableDate={calQ.data?.next_available_date}
+              days={calQ.data?.days ?? []}
+              selectedDate={selectedDate}
+              selectedSlotCode={modalSlot?.slot?.slot_code ?? ''}
+              isLoading={calQ.isLoading}
+              onChangeMonth={(next) => {
+                setMonth(next);
+                setModalSlot(null);
+              }}
+              onSelectDate={(d) => setSelectedDate(d)}
+              onSelectSlot={(d, sl) => {
+                setSelectedDate(d);
+                setModalSlot({ date: d, bookingTier: 'REGULAR', slot: sl });
+              }}
+              onSelectVIP={(d) => {
+                setSelectedDate(d);
+                setModalSlot({ date: d, bookingTier: 'VIP' });
+              }}
+            />
+          </section>
+        );
+      case 'packages':
+        if (!showPackages || (calQ.data?.packages?.length ?? 0) === 0) return null;
+        return (
+          <div key="packages" className="max-w-6xl mx-auto px-4 sm:px-6">
+            <PublicPackagesShowcase show={showPackages} packages={calQ.data?.packages ?? []} />
+          </div>
+        );
+      case 'itinerary':
+        if (!showItinerary || (cms.itinerary?.length ?? 0) === 0) return null;
+        return (
+          <div key="itinerary" className="max-w-6xl mx-auto px-4 sm:px-6">
+            <PublicItinerarySection cms={cms} />
+          </div>
+        );
+      case 'gallery':
+        return (
+          <div key="gallery" className="max-w-6xl mx-auto px-4 sm:px-6">
+            <PublicGalleryTestimonialsSection cms={cms} part="gallery" />
+          </div>
+        );
+      case 'testimonials':
+        return (
+          <div key="testimonials" className="max-w-6xl mx-auto px-4 sm:px-6">
+            <PublicGalleryTestimonialsSection cms={cms} part="testimonials" />
+          </div>
+        );
+      case 'faq_location':
+        return (
+          <div key="faq_location" className="max-w-6xl mx-auto px-4 sm:px-6">
+            <PublicFAQLocationSection cms={cms} />
+          </div>
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div id="top" className="min-h-screen bg-gradient-to-b from-amber-50/35 via-white to-slate-50 text-slate-900">
+      {/* Integrated Syaamil Corporate Announcement & Brand Navbar */}
+      <PublicWisataQuranNavbar
+        cms={cms}
+        brandName={brandTitle}
+        primaryLogo={brandLogo}
+        secondaryLogo={secondaryLogo}
+        publicPromoCount={publicPromos.length}
+      />
+
+      {/* Booking Receipt Banner after submission (always prominent at top of page) */}
+      {bookingReceipt && (() => {
+        const privateStatusPath = `/wisata-quran/reserv-${encodeURIComponent(bookingReceipt.booking_code)}`;
+        const privateStatusFullUrl =
+          bookingReceipt.status_url ||
+          (typeof window !== 'undefined' ? `${window.location.origin}${privateStatusPath}` : privateStatusPath);
+        return (
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
             <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50/90 p-5 shadow-md space-y-3.5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-start gap-2.5">
@@ -437,65 +595,45 @@ export function WisataQuranLandingPage() {
                 </div>
               </div>
             </div>
-          );
-        })()}
-
-        {/* Live Published Promotions Showcase (t_promotion: BOGO, Diskon, Voucher) */}
-        <PublicPromoShowcase cms={cms} promos={publicPromos} />
-
-        {/* Interactive Public Calendar Section */}
-        <section id="kalender-wisata" className="space-y-4">
-          <div>
-            <h2 className="text-2xl font-extrabold text-slate-900">
-              Kalender Ketersediaan Wisata Qur&apos;an
-            </h2>
-            <p className="text-sm text-slate-500">
-              Pilih <strong>Hari → Tanggal → Sesi</strong> yang tersedia untuk langsung membuka{' '}
-              <strong>Modal Reservasi Kunjungan</strong>. Tanggal bertanda bintang oranye memiliki promo toko aktif!
-            </p>
           </div>
+        );
+      })()}
 
-          <PublicWisataQuranCalendar
-            month={month}
-            todayWIB={calQ.data?.today_wib ?? new Date().toISOString().slice(0, 10)}
-            minLeadDays={calQ.data?.min_lead_days ?? cms.min_lead_days}
-            maxBusParking={calQ.data?.max_bus_parking_per_day ?? cms.max_bus_parking_per_day}
-            operationalDays={calQ.data?.operational_days ?? cms.operational_days}
-            allowVIPBooking={calQ.data?.allow_vip_booking ?? cms.allow_vip_booking ?? true}
-            vipDescription={calQ.data?.vip_description ?? cms.vip_description}
-            nextAvailableDate={calQ.data?.next_available_date}
-            days={calQ.data?.days ?? []}
-            selectedDate={selectedDate}
-            selectedSlotCode={modalSlot?.slot?.slot_code ?? ''}
-            isLoading={calQ.isLoading}
-            onChangeMonth={(next) => {
-              setMonth(next);
-              setModalSlot(null);
-            }}
-            onSelectDate={(d) => setSelectedDate(d)}
-            onSelectSlot={(d, sl) => {
-              setSelectedDate(d);
-              setModalSlot({ date: d, bookingTier: 'REGULAR', slot: sl });
-            }}
-            onSelectVIP={(d) => {
-              setSelectedDate(d);
-              setModalSlot({ date: d, bookingTier: 'VIP' });
-            }}
-          />
-        </section>
-
-        {/* Mushaf Packages Showcase */}
-        <PublicPackagesShowcase show={cms.show_packages_section} packages={calQ.data?.packages ?? []} />
-
-        {/* CMS Itinerary, Gallery & Testimonials, FAQ & Location */}
-        <PublicItinerarySection cms={cms} />
-        <PublicGalleryTestimonialsSection cms={cms} />
-        <PublicFAQLocationSection cms={cms} />
+      {/* Dynamically Ordered & Toggleable Landing Page Blocks */}
+      <main className="space-y-10 pb-10">
+        {orderedSections.map((secKey, idx) => {
+          const rendered = renderOrderedSection(secKey);
+          if (!rendered) return null;
+          const needsTopPad = idx === 0 && secKey !== 'hero';
+          return (
+            <div key={secKey} className={needsTopPad ? 'pt-8' : undefined}>
+              {rendered}
+            </div>
+          );
+        })}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500">
-        © {new Date().getFullYear()} {brandTitle} — Portal Wisata Qur&apos;an &amp; Event Terintegrasi SYSPro POS.
-      </footer>
+      {showFooter && <PublicWisataQuranFooter cms={cms} brandName={brandTitle} primaryLogo={brandLogo} />}
+
+      {activeCategoryModal && (
+        <PublicVisitorCategoryModal
+          category={activeCategoryModal}
+          tenantId={calQ.data?.tenant_id ?? tenantIdParam}
+          todayWIB={calQ.data?.today_wib ?? new Date().toISOString().slice(0, 10)}
+          onClose={() => setActiveCategoryModal(null)}
+          onBookNow={() => {
+            document.getElementById('kalender-wisata')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+        />
+      )}
+
+      {videoModalOpen && cms.hero_video_url && (
+        <PublicEmbeddedVideoModal
+          videoUrl={cms.hero_video_url}
+          title={`Profil Wisata Qur'an • ${brandTitle}`}
+          onClose={() => setVideoModalOpen(false)}
+        />
+      )}
 
       {/* Floating WhatsApp CS Button */}
       {floatingWaHref && (
@@ -516,6 +654,7 @@ export function WisataQuranLandingPage() {
         <WisataQuranReservationModal
           tenantId={calQ.data?.tenant_id}
           bookingTier={modalSlot.bookingTier}
+          allowVIPBooking={calQ.data?.allow_vip_booking ?? cms.allow_vip_booking ?? true}
           visitDate={modalSlot.date}
           slot={modalSlot.slot}
           vipConfig={{
@@ -525,6 +664,7 @@ export function WisataQuranLandingPage() {
             latestTime: calQ.data?.vip_latest_time ?? cms.vip_latest_time ?? '21:00',
           }}
           packages={calQ.data?.packages ?? []}
+          visitorCategories={visitorCategories}
           onSuccess={(receipt) => {
             setModalSlot(null);
             setBookingReceipt(receipt);

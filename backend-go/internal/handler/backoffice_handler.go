@@ -250,7 +250,7 @@ func (h *BackofficeHandler) CreateEvent(c *gin.Context) {
 	}
 	item, err := h.repo.CreateEvent(c.Request.Context(), req, actor)
 	if err != nil {
-		handleDomainError(c, err)
+		respondShiftGuardOrError(c, err)
 		return
 	}
 	if req.EventID > 0 {

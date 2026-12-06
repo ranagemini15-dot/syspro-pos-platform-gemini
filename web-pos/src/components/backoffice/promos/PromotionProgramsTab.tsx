@@ -9,6 +9,12 @@ import {
 } from '../../../lib/backofficeApi';
 import { notifyCFDSignageUpdated } from '../../../lib/cfdMedia';
 import { APIError } from '../../../lib/api';
+import {
+    EditModeBanner,
+    editModeFormCardClass,
+    editModeRowHighlightClass,
+    editModeSubmitButtonClass,
+} from '../../common/EditModeBanner';
 import { OmnichannelPublishBox } from './OmnichannelPublishBox';
 import {
     ALL_DAYS,
@@ -219,25 +225,19 @@ export function PromotionProgramsTab({
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
             <form
                 onSubmit={handleSaveProgram}
-                className="xl:col-span-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3 text-xs shadow-sm h-fit"
+                className={editModeFormCardClass(programForm.promotion_id > 0, 'xl:col-span-5 text-xs h-fit')}
             >
-                <div className="flex items-center justify-between">
-                    <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
-                        <Gift className="h-4 w-4 text-amber-500" />
-                        {programForm.promotion_id > 0
-                            ? `Edit Program Promo #${programForm.promotion_id}`
-                            : 'Level 2: Buat Program Promo (Wadah & Jadwal)'}
-                    </h2>
-                    {programForm.promotion_id > 0 && (
-                        <button
-                            type="button"
-                            onClick={() => setProgramForm(createInitialProgramForm())}
-                            className="text-[11px] text-rose-600 hover:underline font-semibold"
-                        >
-                            Reset Baru
-                        </button>
-                    )}
-                </div>
+                <EditModeBanner
+                    isEditing={programForm.promotion_id > 0}
+                    itemLabel={
+                        programForm.promotion_id > 0
+                            ? `#${programForm.promotion_id} — ${programForm.promotion_name || 'Program Promo'}`
+                            : undefined
+                    }
+                    createTitle="Level 2: Buat Program Promo (Wadah & Jadwal)"
+                    createIcon={<Gift className="h-4 w-4 text-amber-500 shrink-0" />}
+                    onCancelEdit={() => setProgramForm(createInitialProgramForm())}
+                />
 
                 <div>
                     <label className="font-semibold text-slate-600 dark:text-slate-300">Nama Program Promo *</label>
@@ -639,9 +639,12 @@ export function PromotionProgramsTab({
 
                 <button
                     type="submit"
-                    className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 font-bold shadow-sm transition"
+                    className={`w-full rounded-xl py-2.5 font-extrabold shadow-sm transition ${editModeSubmitButtonClass(
+                        programForm.promotion_id > 0,
+                        'bg-indigo-600 hover:bg-indigo-700 text-white',
+                    )}`}
                 >
-                    Simpan Program Promo
+                    {programForm.promotion_id > 0 ? 'Simpan Perubahan Program Promo' : 'Simpan Program Promo Baru'}
                 </button>
             </form>
 
@@ -659,6 +662,7 @@ export function PromotionProgramsTab({
                         </div>
                     ) : (
                         promoPrograms.map((row) => {
+                            const isEditingRow = programForm.promotion_id === row.promotion_id;
                             const days = row.active_days ?? [];
                             const isPartialDays = days.length > 0 && days.length < 7;
                             const sTime = timeHHMM(row.start_time);
@@ -666,7 +670,10 @@ export function PromotionProgramsTab({
                             return (
                                 <div
                                     key={row.promotion_id}
-                                    className="p-4 flex items-start justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                                    className={editModeRowHighlightClass(
+                                        isEditingRow,
+                                        'p-4 flex items-start justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition',
+                                    )}
                                 >
                                     <div className="space-y-1.5 min-w-0">
                                         <div className="flex flex-wrap items-center gap-1.5">
@@ -756,9 +763,13 @@ export function PromotionProgramsTab({
                                         <button
                                             type="button"
                                             onClick={() => handleEditProgram(row)}
-                                            className="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                                                isEditingRow
+                                                    ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-xs'
+                                                    : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                            }`}
                                         >
-                                            Edit
+                                            {isEditingRow ? 'Sedang Diedit' : 'Edit'}
                                         </button>
                                         <button
                                             type="button"

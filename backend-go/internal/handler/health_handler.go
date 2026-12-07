@@ -15,7 +15,7 @@ import (
 
 // DefaultAppVersion, BuildCommit, and BuildTime can be injected at compile time via -ldflags -X.
 var (
-	DefaultAppVersion = "2.11.9"
+	DefaultAppVersion = "2.12.0"
 	BuildCommit       = ""
 	BuildTime         = ""
 )

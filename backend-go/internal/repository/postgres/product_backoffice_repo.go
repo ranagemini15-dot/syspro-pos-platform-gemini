@@ -98,6 +98,11 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 	}
 
 	stockClass := domain.NormalizeStockClassification(in.StockClassification)
+	var explicitLock *bool
+	if in.ClassificationLocked != nil {
+		v := *in.ClassificationLocked
+		explicitLock = &v
+	}
 
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
@@ -105,31 +110,43 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 				tenant_id, entity_id,
 				kode_produk, kode_barcode, kode_isbn, nama_produk,
 				kode_satuan, satuan, harga, diskon, hpp,
-				category, stock_classification, kode_suplier, nama_suplier, status_aktif, image_url
+				category, stock_classification, classification_locked, classification_source, classification_updated_at,
+				kode_suplier, nama_suplier, status_aktif, image_url
 			)
 			VALUES (
 				$1, $2,
 				$3, NULLIF($4, ''), NULLIF($5, ''), $6,
 				$7, $8, $9, $10, $11,
-				NULLIF($12, ''), $13, NULLIF($14, ''), NULLIF($15, ''), $16, NULLIF($17, '')
+				NULLIF($12, ''), $13, COALESCE($18::boolean, FALSE), CASE WHEN COALESCE($18::boolean, FALSE) THEN 'MANUAL' ELSE 'AUTO_FSN' END, NOW(),
+				NULLIF($14, ''), NULLIF($15, ''), $16, NULLIF($17, '')
 			)
 			ON CONFLICT (kode_produk) DO UPDATE SET
-				tenant_id            = COALESCE(t_produk.tenant_id, EXCLUDED.tenant_id),
-				entity_id            = EXCLUDED.entity_id,
-				kode_barcode         = EXCLUDED.kode_barcode,
-				kode_isbn            = EXCLUDED.kode_isbn,
-				nama_produk          = EXCLUDED.nama_produk,
-				kode_satuan          = EXCLUDED.kode_satuan,
-				satuan               = EXCLUDED.satuan,
-				harga                = EXCLUDED.harga,
-				diskon               = EXCLUDED.diskon,
-				hpp                  = EXCLUDED.hpp,
-				category             = EXCLUDED.category,
-				stock_classification = EXCLUDED.stock_classification,
-				kode_suplier         = EXCLUDED.kode_suplier,
-				nama_suplier         = EXCLUDED.nama_suplier,
-				status_aktif         = EXCLUDED.status_aktif,
-				image_url            = EXCLUDED.image_url
+				tenant_id                 = COALESCE(t_produk.tenant_id, EXCLUDED.tenant_id),
+				entity_id                 = EXCLUDED.entity_id,
+				kode_barcode              = EXCLUDED.kode_barcode,
+				kode_isbn                 = EXCLUDED.kode_isbn,
+				nama_produk               = EXCLUDED.nama_produk,
+				kode_satuan               = EXCLUDED.kode_satuan,
+				satuan                    = EXCLUDED.satuan,
+				harga                     = EXCLUDED.harga,
+				diskon                    = EXCLUDED.diskon,
+				hpp                       = EXCLUDED.hpp,
+				category                  = EXCLUDED.category,
+				stock_classification      = EXCLUDED.stock_classification,
+				classification_locked     = COALESCE($18::boolean, CASE WHEN t_produk.stock_classification IS DISTINCT FROM EXCLUDED.stock_classification THEN TRUE ELSE t_produk.classification_locked END),
+				classification_source     = CASE
+					WHEN t_produk.stock_classification IS DISTINCT FROM EXCLUDED.stock_classification THEN 'MANUAL'
+					WHEN $18::boolean IS TRUE THEN 'MANUAL'
+					ELSE t_produk.classification_source
+				END,
+				classification_updated_at = CASE
+					WHEN t_produk.stock_classification IS DISTINCT FROM EXCLUDED.stock_classification THEN NOW()
+					ELSE t_produk.classification_updated_at
+				END,
+				kode_suplier              = EXCLUDED.kode_suplier,
+				nama_suplier              = EXCLUDED.nama_suplier,
+				status_aktif              = EXCLUDED.status_aktif,
+				image_url                 = EXCLUDED.image_url
 		`,
 			tenantID,
 			entityID,
@@ -148,6 +165,7 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 			strings.TrimSpace(in.NamaSuplier),
 			statusAktif,
 			strings.TrimSpace(in.ImageURL),
+			explicitLock,
 		)
 		if err != nil {
 			return fmt.Errorf("upsert t_produk: %w", err)

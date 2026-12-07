@@ -214,6 +214,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 					bo.GET("/products", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListProducts)
 					bo.GET("/products/next-barcode", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.NextProductBarcode)
+					bo.GET("/products/fsn/config", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetFSNConfig)
+					bo.PUT("/products/fsn/config", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.SaveFSNConfig)
+					bo.POST("/products/fsn/recalculate", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.RecalculateFSN)
 					bo.POST("/products", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertProduct)
 					bo.POST("/products/:code/image", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UploadProductImage)
 					bo.PATCH("/products/:code/status", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.SetProductStatus)

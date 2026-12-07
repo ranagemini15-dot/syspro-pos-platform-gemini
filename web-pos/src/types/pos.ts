@@ -297,6 +297,9 @@ export interface Product {
   hpp?: number;
   category: string | null;
   stock_classification?: string;
+  classification_locked?: boolean;
+  classification_source?: string;
+  classification_updated_at?: string | null;
   kode_suplier?: string | null;
   nama_suplier?: string | null;
   status_aktif: string;

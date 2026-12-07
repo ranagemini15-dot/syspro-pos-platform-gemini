@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Activity,
   Barcode,
   Building2,
   Check,
   ImagePlus,
+  Lock,
   Pencil,
   RotateCcw,
   Search,
@@ -30,6 +32,7 @@ import {
   getStockClassificationMeta,
   normalizeStockClassification,
 } from '../../lib/stockClassification';
+import { FSNRecalculateModal } from '../../components/backoffice/products/FSNRecalculateModal';
 
 type ProductWithSupplier = Product & {
   kode_suplier?: string;
@@ -56,6 +59,7 @@ function isValidEan8(code: string): boolean {
 export function MasterProductsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [classificationFilter, setClassificationFilter] = useState('');
+  const [fsnModalOpen, setFsnModalOpen] = useState(false);
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -82,6 +86,7 @@ export function MasterProductsPage() {
     hpp: 0,
     category: '',
     stock_classification: 'REGULAR',
+    classification_locked: false,
     kode_suplier: '',
     nama_suplier: '',
     status_aktif: 'Y',
@@ -134,6 +139,7 @@ export function MasterProductsPage() {
       hpp: 0,
       category: '',
       stock_classification: 'REGULAR',
+      classification_locked: false,
       kode_suplier: '',
       nama_suplier: '',
       status_aktif: 'Y',
@@ -160,6 +166,7 @@ export function MasterProductsPage() {
       hpp: p.hpp ?? 0,
       category: p.category ?? '',
       stock_classification: normalizeStockClassification(p.stock_classification),
+      classification_locked: Boolean(p.classification_locked),
       kode_suplier: prod.kode_suplier ?? '',
       nama_suplier: prod.nama_suplier ?? '',
       status_aktif: p.status_aktif || 'Y',
@@ -245,6 +252,7 @@ export function MasterProductsPage() {
         hpp: form.hpp || 0,
         category: form.category.trim(),
         stock_classification: form.stock_classification || 'REGULAR',
+        classification_locked: form.classification_locked,
         kode_suplier: form.kode_suplier.trim(),
         nama_suplier: form.nama_suplier.trim(),
         status_aktif: form.status_aktif,
@@ -365,10 +373,15 @@ export function MasterProductsPage() {
         const meta = getStockClassificationMeta(p.stock_classification);
         return (
           <span
-            title={meta.description}
-            className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${meta.badgeClass}`}
+            title={
+              p.classification_locked
+                ? `${meta.description} (Terkunci manual — tidak ditimpa saat rekalibrasi FSN)`
+                : meta.description
+            }
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${meta.badgeClass}`}
           >
             {meta.shortLabel}
+            {p.classification_locked && <Lock className="h-2.5 w-2.5 opacity-80" />}
           </span>
         );
       },
@@ -506,7 +519,16 @@ export function MasterProductsPage() {
           },
         ]}
         toolbarRightSlot={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFsnModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-3 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 transition"
+              title="Atur parameter & hitung ulang klasifikasi FSN secara dinamis"
+            >
+              <Activity className="h-3.5 w-3.5" />
+              Rekalibrasi FSN
+            </button>
             <select
               value={classificationFilter}
               onChange={(e) => setClassificationFilter(e.target.value)}
@@ -725,7 +747,13 @@ export function MasterProductsPage() {
                 </label>
                 <select
                   value={form.stock_classification}
-                  onChange={(e) => setForm({ ...form, stock_classification: e.target.value })}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      stock_classification: e.target.value,
+                      classification_locked: true,
+                    })
+                  }
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
                 >
                   {STOCK_CLASSIFICATION_OPTIONS.map((opt) => (
@@ -734,7 +762,17 @@ export function MasterProductsPage() {
                     </option>
                   ))}
                 </select>
-                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                <label className="mt-1.5 inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.classification_locked}
+                    onChange={(e) => setForm({ ...form, classification_locked: e.target.checked })}
+                    className="rounded border-slate-300 text-indigo-600"
+                  />
+                  <Lock className="h-3 w-3 text-amber-600" />
+                  Kunci manual (jangan timpa saat Rekalibrasi FSN)
+                </label>
+                <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
                   {getStockClassificationMeta(form.stock_classification).description}
                 </p>
               </div>
@@ -807,6 +845,16 @@ export function MasterProductsPage() {
             </div>
           </div>
         )}
+      />
+
+      {/* Modal Rekalibrasi & Parameter FSN Dinamis */}
+      <FSNRecalculateModal
+        open={fsnModalOpen}
+        onClose={() => setFsnModalOpen(false)}
+        onApplied={(msg) => {
+          setFeedback({ type: 'ok', text: msg });
+          void refetch();
+        }}
       />
 
       {/* Lookup Modal Supplier (public.t_suplier) */}

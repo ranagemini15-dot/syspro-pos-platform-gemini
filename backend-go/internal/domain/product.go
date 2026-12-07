@@ -49,9 +49,12 @@ type Product struct {
 	StatusPajak         *string `json:"status_pajak"`
 	PaketProduk         *string `json:"paket_produk"`
 	HPP                 float64 `json:"hpp"`
-	Category            *string `json:"category"`
-	StockClassification string  `json:"stock_classification"`
-	StatusAktif         string  `json:"status_aktif"`
+	Category                *string    `json:"category"`
+	StockClassification     string     `json:"stock_classification"`
+	ClassificationLocked    bool       `json:"classification_locked"`
+	ClassificationSource    string     `json:"classification_source,omitempty"`
+	ClassificationUpdatedAt *time.Time `json:"classification_updated_at,omitempty"`
+	StatusAktif             string     `json:"status_aktif"`
 	NamaSuplier         *string `json:"nama_suplier"`
 	KodeBarcode         *string `json:"kode_barcode"`
 	ImageURL            *string `json:"image_url,omitempty"`

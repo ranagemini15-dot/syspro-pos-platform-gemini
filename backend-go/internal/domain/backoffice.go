@@ -83,9 +83,10 @@ type ProductUpsertInput struct {
 	Harga       float64 `json:"harga"`
 	Diskon      float64 `json:"diskon"`
 	HPP                 float64 `json:"hpp"`
-	Category            string  `json:"category"`
-	StockClassification string  `json:"stock_classification"`
-	KodeSuplier         string  `json:"kode_suplier"`
+	Category             string  `json:"category"`
+	StockClassification  string  `json:"stock_classification"`
+	ClassificationLocked *bool   `json:"classification_locked,omitempty"`
+	KodeSuplier          string  `json:"kode_suplier"`
 	NamaSuplier string  `json:"nama_suplier"`
 	StatusAktif string  `json:"status_aktif"` // Y or N
 	ImageURL    string  `json:"image_url"`

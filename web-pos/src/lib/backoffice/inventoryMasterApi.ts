@@ -201,6 +201,75 @@ export interface StockIntelligenceResult {
     items: StockIntelligenceItem[];
 }
 
+export interface FSNConfig {
+    config_id?: number;
+    tenant_id?: number;
+    short_window_days: number;
+    long_window_days: number;
+    new_arrival_days: number;
+    fast_min_qty_short: number;
+    fast_min_qty_freq: number;
+    fast_min_tx_short: number;
+    fast_min_qty_long: number;
+    fast_min_active_months: number;
+    fast_min_qty_recent: number;
+    regular_min_qty_short: number;
+    regular_min_tx_short: number;
+    regular_min_qty_long: number;
+    regular_min_active_months: number;
+    limited_keywords: string;
+    new_arrival_code_prefixes: string;
+    respect_manual_lock: boolean;
+    last_recalibrated_at?: string | null;
+    last_recalibrated_by?: string | null;
+    updated_at?: string | null;
+    updated_by?: string | null;
+}
+
+export interface FSNClassBucket {
+    classification: string;
+    sku_count: number;
+    locked_count: number;
+    qty_all_time: number;
+    qty_short_window: number;
+    revenue_all_time: number;
+    stock_total: number;
+}
+
+export interface FSNConfigResponse {
+    config: FSNConfig;
+    current_summary: FSNClassBucket[];
+    total_skus: number;
+    total_locked_skus: number;
+    reference_date: string;
+}
+
+export interface FSNChangeSample {
+    kode_produk: string;
+    nama_produk: string;
+    category: string;
+    old_class: string;
+    new_class: string;
+    qty_short_window: number;
+    qty_long_window: number;
+    qty_all_time: number;
+    tx_short_window: number;
+    active_months: number;
+    was_locked: boolean;
+}
+
+export interface FSNRecalculateResult {
+    dry_run: boolean;
+    reference_date: string;
+    total_skus: number;
+    changed_count: number;
+    skipped_locked: number;
+    config_used: FSNConfig;
+    before_summary: FSNClassBucket[];
+    after_summary: FSNClassBucket[];
+    changes: FSNChangeSample[];
+}
+
 export const inventoryMasterApi = {
     stockIntelligence: (params?: { kode_cabang?: string; lookback_days?: number; target_cover_days?: number }) => {
         const qs = new URLSearchParams();
@@ -222,6 +291,26 @@ export const inventoryMasterApi = {
     getNextBarcode: () =>
         boFetch<{ kode_barcode: string; format: string }>('/api/v1/backoffice/products/next-barcode'),
 
+    getFSNConfig: () =>
+        boFetch<FSNConfigResponse>('/api/v1/backoffice/products/fsn/config'),
+
+    saveFSNConfig: (payload: FSNConfig) =>
+        boFetch<FSNConfig>('/api/v1/backoffice/products/fsn/config', {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+        }),
+
+    recalculateFSN: (payload: {
+        dry_run: boolean;
+        override_locked?: boolean;
+        save_config?: boolean;
+        config?: FSNConfig;
+    }) =>
+        boFetch<FSNRecalculateResult>('/api/v1/backoffice/products/fsn/recalculate', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
     upsertProduct: (payload: {
         entity_id?: number | null;
         kode_produk: string;
@@ -234,6 +323,7 @@ export const inventoryMasterApi = {
         hpp: number;
         category?: string;
         stock_classification?: string;
+        classification_locked?: boolean;
         kode_suplier?: string;
         nama_suplier?: string;
         status_aktif?: string;

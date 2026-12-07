@@ -609,3 +609,153 @@ func TestRepricingEngine_CrossSellProductA_DiscountProductB_And_MemberExtraDisco
 		t.Fatalf("expected grand total 228500, got %.2f", resMember.GrandTotal)
 	}
 }
+
+func TestRepricingEngine_EmployeeOnlyRegularAndMultiTargetRules(t *testing.T) {
+	catAnak := "Buku Anak & Edukasi"
+	catIslami := "Buku Islami & Referensi"
+	catAlquran := "Al-Quran"
+	empCust := domain.Customer{
+		CustomerID:   99,
+		KodeCustomer: "EMP-001",
+		NamaCustomer: "Budi Karyawan",
+		IsEmployee:   true,
+	}
+
+	prodRepo := &mockProductRepo{
+		customers: map[string]domain.Customer{empCust.KodeCustomer: empCust},
+		products: map[string]domain.Product{
+			"REG-ANAK": {
+				KodeProduk:          "REG-ANAK",
+				NamaProduk:          "Buku Anak Regular",
+				Category:            &catAnak,
+				StockClassification: domain.StockClassRegular,
+				Harga:               100000,
+			},
+			"FAST-ANAK": {
+				KodeProduk:          "FAST-ANAK",
+				NamaProduk:          "Buku Anak Fast Moving",
+				Category:            &catAnak,
+				StockClassification: domain.StockClassFastMoving,
+				Harga:               100000,
+			},
+			"SLOW-ISLAMI": {
+				KodeProduk:          "SLOW-ISLAMI",
+				NamaProduk:          "Buku Islami Slow Moving",
+				Category:            &catIslami,
+				StockClassification: domain.StockClassSlowMoving,
+				Harga:               100000,
+			},
+			"REG-QURAN": {
+				KodeProduk:          "REG-QURAN",
+				NamaProduk:          "Al-Quran Regular",
+				Category:            &catAlquran,
+				StockClassification: domain.StockClassRegular,
+				Harga:               100000,
+			},
+		},
+	}
+
+	// 1) Employee 40%/30% rule strictly for REGULAR classification only!
+	empRule := domain.DiscountRule{
+		DiscountID:             3,
+		DiscountName:           "Diskon Karyawan 40%/30% (Regular Only)",
+		DiscountType:           "percentage",
+		DiscountValue:          40,
+		SecondaryDiscountValue: 30,
+		MaxQuantity:            testIntPtr(2),
+		AppliesTo:              "classification",
+		TargetClassifications:  []string{"REGULAR"},
+		IsEmployeeOnly:         true,
+		CustomerGroup:          "employee",
+		Priority:               1,
+		IsActive:               true,
+		Tier2TriggerType:       "qty_history_quota",
+		Tier2TriggerValue:      2,
+		Tier2ApplyMode:         "slab",
+	}
+
+	engineEmp := NewRepricingEngine(prodRepo, &mockPromoRepo{rules: []domain.DiscountRule{empRule}}, nil, nil, nil)
+	resEmp, err := engineEmp.Reprice(context.Background(), domain.RepriceCartInput{
+		CustKode: "EMP-001",
+		Items: []domain.CartItemInput{
+			{KodeProduk: "REG-ANAK", Qty: 3},   // 2 @ 40% (120k) + 1 @ 30% (70k) = 190k
+			{KodeProduk: "FAST-ANAK", Qty: 1},  // FAST_MOVING -> 0% discount = 100k
+			{KodeProduk: "SLOW-ISLAMI", Qty: 1}, // SLOW_MOVING -> 0% discount = 100k
+		},
+	})
+	if err != nil {
+		t.Fatalf("employee reprice failed: %v", err)
+	}
+	if resEmp.Items[0].Total != 120000 || resEmp.Items[1].Total != 70000 {
+		t.Fatalf("expected REGULAR employee split 120000 + 70000, got %+v and %+v", resEmp.Items[0], resEmp.Items[1])
+	}
+	if resEmp.Items[2].KodeProduk != "FAST-ANAK" || resEmp.Items[2].DiskonAngka != 0 || resEmp.Items[2].Total != 100000 {
+		t.Fatalf("expected FAST_MOVING employee item to get 0%% discount, got %+v", resEmp.Items[2])
+	}
+	if resEmp.Items[3].KodeProduk != "SLOW-ISLAMI" || resEmp.Items[3].DiskonAngka != 0 || resEmp.Items[3].Total != 100000 {
+		t.Fatalf("expected SLOW_MOVING employee item to get 0%% discount, got %+v", resEmp.Items[3])
+	}
+
+	// 2) Multi-category, classification_category (AND), and multi-product rules for general customer
+	multiRules := []domain.DiscountRule{
+		{
+			DiscountID:            11,
+			DiscountName:          "Promo Multi-Kategori (Anak + Islami) 10%",
+			DiscountType:          "percentage",
+			DiscountValue:         10,
+			AppliesTo:             "category",
+			TargetCategories:      []string{"Buku Anak & Edukasi", "Buku Islami & Referensi"},
+			CustomerGroup:         "all",
+			Priority:              5,
+			IsActive:              true,
+		},
+		{
+			DiscountID:            12,
+			DiscountName:          "Promo Regular + Buku Anak 20%",
+			DiscountType:          "percentage",
+			DiscountValue:         20,
+			AppliesTo:             "classification_category",
+			TargetClassifications: []string{"REGULAR"},
+			TargetCategories:      []string{"Buku Anak & Edukasi"},
+			CustomerGroup:         "all",
+			Priority:              2,
+			IsActive:              true,
+		},
+		{
+			DiscountID:         13,
+			DiscountName:       "Promo Multi Produk Pilihan 25%",
+			DiscountType:       "percentage",
+			DiscountValue:      25,
+			AppliesTo:          "product",
+			TargetProductCodes: []string{"SLOW-ISLAMI", "REG-QURAN"},
+			CustomerGroup:      "all",
+			Priority:           1,
+			IsActive:           true,
+		},
+	}
+
+	engineMulti := NewRepricingEngine(prodRepo, &mockPromoRepo{rules: multiRules}, nil, nil, nil)
+	resMulti, err := engineMulti.Reprice(context.Background(), domain.RepriceCartInput{
+		Items: []domain.CartItemInput{
+			{KodeProduk: "REG-ANAK", Qty: 1},    // matches rule 12 (20%) & 11 (10%) -> best 20% = 80k
+			{KodeProduk: "FAST-ANAK", Qty: 1},   // does NOT match rule 12 (FAST_MOVING), matches rule 11 (10%) -> 90k
+			{KodeProduk: "SLOW-ISLAMI", Qty: 1}, // matches rule 13 (25%) & 11 (10%) -> best 25% = 75k
+			{KodeProduk: "REG-QURAN", Qty: 1},   // matches rule 13 (25%) -> 75k
+		},
+	})
+	if err != nil {
+		t.Fatalf("multi-target reprice failed: %v", err)
+	}
+	if resMulti.Items[0].Total != 80000 {
+		t.Fatalf("expected REG-ANAK total 80000 (20%% classification_category), got %+v", resMulti.Items[0])
+	}
+	if resMulti.Items[1].Total != 90000 {
+		t.Fatalf("expected FAST-ANAK total 90000 (10%% multi-category only), got %+v", resMulti.Items[1])
+	}
+	if resMulti.Items[2].Total != 75000 {
+		t.Fatalf("expected SLOW-ISLAMI total 75000 (25%% multi-product), got %+v", resMulti.Items[2])
+	}
+	if resMulti.Items[3].Total != 75000 {
+		t.Fatalf("expected REG-QURAN total 75000 (25%% multi-product), got %+v", resMulti.Items[3])
+	}
+}

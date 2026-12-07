@@ -113,7 +113,9 @@ export async function listLocalBridgePrinters(): Promise<string[] | null> {
   for (const baseUrl of getPrintBridgeCandidates()) {
     try {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 1600);
+      // Timeout 7000ms agar kompatibel dengan Print Bridge versi lama (PowerShell ~2.5-4s)
+      // maupun versi baru Win32 EnumPrintersW (< 5ms)
+      const timeout = window.setTimeout(() => controller.abort(), 7000);
       const res = await fetch(`${baseUrl}/printers`, { signal: controller.signal });
       window.clearTimeout(timeout);
       if (!res.ok) continue;
@@ -132,7 +134,7 @@ export async function probePrintBridgeHealth(urlOverride?: string): Promise<{ ok
     if (!url) continue;
     try {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 2000);
+      const timeout = window.setTimeout(() => controller.abort(), 3000);
       const res = await fetch(`${url}/health`, { signal: controller.signal });
       window.clearTimeout(timeout);
       if (res.ok) {

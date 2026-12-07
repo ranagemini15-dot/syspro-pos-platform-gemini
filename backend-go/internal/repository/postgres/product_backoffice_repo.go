@@ -42,6 +42,7 @@ func (r *BackofficeRepository) ListProducts(ctx context.Context, q, statusFilter
 		    OR COALESCE(p.kode_barcode, '') ILIKE $2
 		    OR COALESCE(p.kode_isbn, '') ILIKE $2
 		    OR COALESCE(p.category, '') ILIKE $2
+		    OR COALESCE(p.stock_classification, '') ILIKE $2
 		  )
 		ORDER BY p.nama_produk ASC, p.kode_produk ASC
 		LIMIT $5 OFFSET $6`
@@ -96,36 +97,39 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 		entityID = &v
 	}
 
+	stockClass := domain.NormalizeStockClassification(in.StockClassification)
+
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO public.t_produk (
 				tenant_id, entity_id,
 				kode_produk, kode_barcode, kode_isbn, nama_produk,
 				kode_satuan, satuan, harga, diskon, hpp,
-				category, kode_suplier, nama_suplier, status_aktif, image_url
+				category, stock_classification, kode_suplier, nama_suplier, status_aktif, image_url
 			)
 			VALUES (
 				$1, $2,
 				$3, NULLIF($4, ''), NULLIF($5, ''), $6,
 				$7, $8, $9, $10, $11,
-				NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), $15, NULLIF($16, '')
+				NULLIF($12, ''), $13, NULLIF($14, ''), NULLIF($15, ''), $16, NULLIF($17, '')
 			)
 			ON CONFLICT (kode_produk) DO UPDATE SET
-				tenant_id    = COALESCE(t_produk.tenant_id, EXCLUDED.tenant_id),
-				entity_id    = EXCLUDED.entity_id,
-				kode_barcode = EXCLUDED.kode_barcode,
-				kode_isbn    = EXCLUDED.kode_isbn,
-				nama_produk  = EXCLUDED.nama_produk,
-				kode_satuan  = EXCLUDED.kode_satuan,
-				satuan       = EXCLUDED.satuan,
-				harga        = EXCLUDED.harga,
-				diskon       = EXCLUDED.diskon,
-				hpp          = EXCLUDED.hpp,
-				category     = EXCLUDED.category,
-				kode_suplier = EXCLUDED.kode_suplier,
-				nama_suplier = EXCLUDED.nama_suplier,
-				status_aktif = EXCLUDED.status_aktif,
-				image_url    = EXCLUDED.image_url
+				tenant_id            = COALESCE(t_produk.tenant_id, EXCLUDED.tenant_id),
+				entity_id            = EXCLUDED.entity_id,
+				kode_barcode         = EXCLUDED.kode_barcode,
+				kode_isbn            = EXCLUDED.kode_isbn,
+				nama_produk          = EXCLUDED.nama_produk,
+				kode_satuan          = EXCLUDED.kode_satuan,
+				satuan               = EXCLUDED.satuan,
+				harga                = EXCLUDED.harga,
+				diskon               = EXCLUDED.diskon,
+				hpp                  = EXCLUDED.hpp,
+				category             = EXCLUDED.category,
+				stock_classification = EXCLUDED.stock_classification,
+				kode_suplier         = EXCLUDED.kode_suplier,
+				nama_suplier         = EXCLUDED.nama_suplier,
+				status_aktif         = EXCLUDED.status_aktif,
+				image_url            = EXCLUDED.image_url
 		`,
 			tenantID,
 			entityID,
@@ -139,6 +143,7 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 			clampPercent(in.Diskon),
 			in.HPP,
 			strings.TrimSpace(in.Category),
+			stockClass,
 			strings.TrimSpace(in.KodeSuplier),
 			strings.TrimSpace(in.NamaSuplier),
 			statusAktif,

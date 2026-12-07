@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Building2, Package, Search, Tag, X } from 'lucide-react';
+import { AlertTriangle, Building2, Layers, Package, Search, Tag, X } from 'lucide-react';
 import type { DiscountRuleItem } from '../../../lib/backofficeApi';
+import {
+  STOCK_CLASSIFICATION_OPTIONS,
+  normalizeStockClassification,
+} from '../../../lib/stockClassification';
 
 export interface SimpleProductOption {
   kode_produk: string;
@@ -230,6 +234,72 @@ export function CategoryPicker({
           );
         })}
         {filtered.length === 0 && <span className="text-[10.5px] text-slate-400">Belum ada kategori produk.</span>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Multi-Select Stock Movement Classification Picker (Fast Moving, Regular, Slow Moving, etc.).
+ */
+export function ClassificationPicker({
+  label,
+  selected,
+  onChange,
+}: {
+  label: string;
+  selected: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const normalizedSelected = useMemo(
+    () => selected.map((c) => normalizeStockClassification(c)),
+    [selected],
+  );
+
+  const toggle = (code: string) => {
+    if (normalizedSelected.includes(code as never)) {
+      onChange(normalizedSelected.filter((c) => c !== code));
+    } else {
+      onChange([...normalizedSelected, code]);
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label className="font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+          <Layers className="h-3 w-3 text-indigo-500" /> {label}
+        </label>
+        {normalizedSelected.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            className="text-[10px] font-bold text-rose-600 hover:underline"
+          >
+            Hapus ({normalizedSelected.length})
+          </button>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {STOCK_CLASSIFICATION_OPTIONS.map((opt) => {
+          const on = normalizedSelected.includes(opt.code);
+          return (
+            <button
+              key={opt.code}
+              type="button"
+              onClick={() => toggle(opt.code)}
+              title={opt.description}
+              className={`rounded-lg px-2.5 py-1 text-[10.5px] font-bold border transition ${
+                on
+                  ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+              }`}
+            >
+              {on ? '✓ ' : ''}
+              {opt.shortLabel}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

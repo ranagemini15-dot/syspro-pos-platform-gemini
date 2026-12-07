@@ -25,6 +25,11 @@ import { MoneyInput } from '../../components/common/MoneyInput';
 import { ProductImage } from '../../components/common/ProductImage';
 import { ReportGridTab } from '../../components/common/ReportGridTab';
 import { EntityScopeBadge, EntityScopeSelector } from '../../components/common/EntityScopeSelector';
+import {
+  STOCK_CLASSIFICATION_OPTIONS,
+  getStockClassificationMeta,
+  normalizeStockClassification,
+} from '../../lib/stockClassification';
 
 type ProductWithSupplier = Product & {
   kode_suplier?: string;
@@ -50,6 +55,7 @@ function isValidEan8(code: string): boolean {
  */
 export function MasterProductsPage() {
   const [statusFilter, setStatusFilter] = useState('');
+  const [classificationFilter, setClassificationFilter] = useState('');
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -75,6 +81,7 @@ export function MasterProductsPage() {
     diskon: 0,
     hpp: 0,
     category: '',
+    stock_classification: 'REGULAR',
     kode_suplier: '',
     nama_suplier: '',
     status_aktif: 'Y',
@@ -126,6 +133,7 @@ export function MasterProductsPage() {
       diskon: 0,
       hpp: 0,
       category: '',
+      stock_classification: 'REGULAR',
       kode_suplier: '',
       nama_suplier: '',
       status_aktif: 'Y',
@@ -151,6 +159,7 @@ export function MasterProductsPage() {
       diskon: p.diskon,
       hpp: p.hpp ?? 0,
       category: p.category ?? '',
+      stock_classification: normalizeStockClassification(p.stock_classification),
       kode_suplier: prod.kode_suplier ?? '',
       nama_suplier: prod.nama_suplier ?? '',
       status_aktif: p.status_aktif || 'Y',
@@ -235,6 +244,7 @@ export function MasterProductsPage() {
         diskon: form.diskon || 0,
         hpp: form.hpp || 0,
         category: form.category.trim(),
+        stock_classification: form.stock_classification || 'REGULAR',
         kode_suplier: form.kode_suplier.trim(),
         nama_suplier: form.nama_suplier.trim(),
         status_aktif: form.status_aktif,
@@ -296,6 +306,11 @@ export function MasterProductsPage() {
         { key: 'nama_produk', header: 'Nama Produk' },
         { key: 'category', header: 'Kategori', accessor: (p) => p.category ?? '' },
         {
+          key: 'stock_classification',
+          header: 'Klasifikasi Stok',
+          accessor: (p) => getStockClassificationMeta(p.stock_classification).shortLabel,
+        },
+        {
           key: 'nama_suplier',
           header: 'Supplier',
           accessor: (p) => (p as ProductWithSupplier).nama_suplier ?? '',
@@ -341,6 +356,22 @@ export function MasterProductsPage() {
       key: 'category',
       header: 'Kategori',
       accessor: (p) => p.category ?? '',
+    },
+    {
+      key: 'stock_classification',
+      header: 'Klasifikasi',
+      accessor: (p) => getStockClassificationMeta(p.stock_classification).shortLabel,
+      render: (p) => {
+        const meta = getStockClassificationMeta(p.stock_classification);
+        return (
+          <span
+            title={meta.description}
+            className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${meta.badgeClass}`}
+          >
+            {meta.shortLabel}
+          </span>
+        );
+      },
     },
     {
       key: 'entity_name',
@@ -429,7 +460,11 @@ export function MasterProductsPage() {
     },
   ];
 
-  const rows = data?.items ?? [];
+  const rows = useMemo(() => {
+    const all = data?.items ?? [];
+    if (!classificationFilter) return all;
+    return all.filter((p) => normalizeStockClassification(p.stock_classification) === classificationFilter);
+  }, [data?.items, classificationFilter]);
 
   return (
     <>
@@ -471,15 +506,30 @@ export function MasterProductsPage() {
           },
         ]}
         toolbarRightSlot={
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100"
-          >
-            <option value="">Semua Status</option>
-            <option value="Y">Aktif (Y)</option>
-            <option value="N">Non-Aktif (N)</option>
-          </select>
+          <div className="flex items-center gap-2">
+            <select
+              value={classificationFilter}
+              onChange={(e) => setClassificationFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+              title="Filter Klasifikasi Pergerakan Stok"
+            >
+              <option value="">Semua Klasifikasi</option>
+              {STOCK_CLASSIFICATION_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.shortLabel}
+                </option>
+              ))}
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+            >
+              <option value="">Semua Status</option>
+              <option value="Y">Aktif (Y)</option>
+              <option value="N">Non-Aktif (N)</option>
+            </select>
+          </div>
         }
         feedbackBanner={
           feedback && (
@@ -658,8 +708,8 @@ export function MasterProductsPage() {
               </div>
             </div>
 
-            {/* Kategori & Lookup Supplier (public.t_suplier) */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Kategori, Klasifikasi Pergerakan Stok & Lookup Supplier (public.t_suplier) */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">Kategori</label>
                 <input
@@ -668,6 +718,25 @@ export function MasterProductsPage() {
                   placeholder="Buku / Mushaf"
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
                 />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                  Klasifikasi Pergerakan Stok *
+                </label>
+                <select
+                  value={form.stock_classification}
+                  onChange={(e) => setForm({ ...form, stock_classification: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                >
+                  {STOCK_CLASSIFICATION_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  {getStockClassificationMeta(form.stock_classification).description}
+                </p>
               </div>
               <div>
                 <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">

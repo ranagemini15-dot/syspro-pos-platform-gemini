@@ -30,7 +30,79 @@ var (
 	procStartPage    = winspool.NewProc("StartPagePrinter")
 	procEndPage      = winspool.NewProc("EndPagePrinter")
 	procWritePrinter = winspool.NewProc("WritePrinter")
+	procEnumPrinters = winspool.NewProc("EnumPrintersW")
 )
+
+const (
+	printerEnumLocal       = 0x00000002
+	printerEnumConnections = 0x00000004
+)
+
+type printerInfo4W struct {
+	pPrinterName *uint16
+	pServerName  *uint16
+	Attributes   uint32
+}
+
+func utf16PtrToString(p *uint16) string {
+	if p == nil {
+		return ""
+	}
+	var buf []uint16
+	for i := 0; i < 512; i++ {
+		ch := *(*uint16)(unsafe.Add(unsafe.Pointer(p), uintptr(i)*2))
+		if ch == 0 {
+			break
+		}
+		buf = append(buf, ch)
+	}
+	return syscall.UTF16ToString(buf)
+}
+
+func enumWindowsPrintersNative() ([]string, error) {
+	flags := uintptr(printerEnumLocal | printerEnumConnections)
+	var needed, returned uint32
+	_, _, _ = procEnumPrinters.Call(
+		flags,
+		0,
+		4, // Level 4: PRINTER_INFO_4W (fast, registry-based, never blocks on offline network printers)
+		0,
+		0,
+		uintptr(unsafe.Pointer(&needed)),
+		uintptr(unsafe.Pointer(&returned)),
+	)
+	if needed == 0 {
+		return []string{}, nil
+	}
+	buf := make([]byte, needed)
+	r1, _, callErr := procEnumPrinters.Call(
+		flags,
+		0,
+		4,
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(needed),
+		uintptr(unsafe.Pointer(&needed)),
+		uintptr(unsafe.Pointer(&returned)),
+	)
+	if r1 == 0 {
+		return nil, fmt.Errorf("EnumPrintersW failed: %v", callErr)
+	}
+	elemSize := unsafe.Sizeof(printerInfo4W{})
+	list := make([]string, 0, returned)
+	seen := make(map[string]struct{}, returned)
+	for i := uint32(0); i < returned; i++ {
+		info := (*printerInfo4W)(unsafe.Add(unsafe.Pointer(&buf[0]), uintptr(i)*elemSize))
+		name := strings.TrimSpace(utf16PtrToString(info.pPrinterName))
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; !dup {
+			seen[name] = struct{}{}
+			list = append(list, name)
+		}
+	}
+	return list, nil
+}
 
 type docInfo1W struct {
 	pDocName    *uint16
@@ -456,6 +528,11 @@ if ($logoImg -ne $null) { $logoImg.Dispose() }
 }
 
 func getWindowsPrinters(ctx context.Context) ([]string, error) {
+	// Primary: native Win32 EnumPrintersW (~1-3ms, no PowerShell spawn overhead!)
+	if list, err := enumWindowsPrintersNative(); err == nil && len(list) > 0 {
+		return list, nil
+	}
+	// Fallback: PowerShell Get-Printer
 	out, err := runHiddenPowershell(ctx, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", "Get-Printer | Select-Object -ExpandProperty Name")
 	if err != nil {
 		return nil, fmt.Errorf("%s", strings.TrimSpace(string(out)))

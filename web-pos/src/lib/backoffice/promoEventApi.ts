@@ -21,8 +21,11 @@ export interface DiscountRuleItem {
     min_purchase_amount: number;
     min_quantity: number;
     max_quantity?: number | null;
-    applies_to: string; // all, product, category, invoice
+    applies_to: string; // all, product, category, classification, classification_category, invoice
     target_id: string | null;
+    target_classifications?: string[];
+    target_categories?: string[];
+    target_product_codes?: string[];
     is_employee_only: boolean;
     is_first_purchase?: boolean;
     discount_code: string | null;
@@ -167,6 +170,9 @@ export const promoEventApi = {
         max_quantity?: number | null;
         applies_to?: string;
         target_id?: string;
+        target_classifications?: string[];
+        target_categories?: string[];
+        target_product_codes?: string[];
         is_employee_only?: boolean;
         is_first_purchase?: boolean;
         discount_code?: string;

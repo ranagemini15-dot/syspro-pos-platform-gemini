@@ -57,7 +57,7 @@ func (h *BackofficeHandler) DeletePaketBundling(c *gin.Context) {
 		actor = claims.UserName
 	}
 	code := strings.TrimSpace(c.Param("code"))
-	if err := h.repo.DeletePaketBundling(c.Request.Context(), code); err != nil {
+	if err := h.repo.DeletePaketBundling(c.Request.Context(), code, actor); err != nil {
 		handleDomainError(c, err)
 		return
 	}
@@ -594,7 +594,7 @@ func (h *BackofficeHandler) UploadReceiptLogo(c *gin.Context) {
 // ListSystemPrinters handles GET /api/v1/backoffice/hardware-settings/printers.
 // Returns installed OS printer drivers (Windows Print Spooler / CUPS) for dropdown selection.
 func (h *BackofficeHandler) ListSystemPrinters(c *gin.Context) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
 	defer cancel()
 
 	var cmd *exec.Cmd

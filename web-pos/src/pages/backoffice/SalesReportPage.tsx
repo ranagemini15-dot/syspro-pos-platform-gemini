@@ -195,6 +195,14 @@ export function SalesReportPage() {
       summaries: [
         { label: 'Jumlah Event/PIC', value: rows.length },
         { label: 'Total Omzet', value: formatCurrency(rows.reduce((s, r) => s + r.total_omzet, 0)) },
+        {
+          label: 'Omzet Sendiri (Non-Komisi)',
+          value: formatCurrency(rows.reduce((s, r) => s + (r.own_supplier_omzet ?? 0), 0)),
+        },
+        {
+          label: 'Omzet Lintas (Dasar Komisi)',
+          value: formatCurrency(rows.reduce((s, r) => s + (r.commissionable_omzet ?? 0), 0)),
+        },
         { label: 'Total Komisi', value: formatCurrency(rows.reduce((s, r) => s + r.commission_amount, 0)) },
         {
           label: 'Belum Dibayar',
@@ -209,9 +217,12 @@ export function SalesReportPage() {
         { key: 'sesi_jam_label', header: 'Jam Sesi' },
         { key: 'nama_pic', header: 'PIC Event' },
         { key: 'pic_type_label', header: 'Tipe PIC' },
+        { key: 'origin_supplier_code', header: 'Asal Supplier', accessor: (r: EventCommissionRow) => r.origin_supplier_code || '-' },
         { key: 'kode_customer', header: 'Kode PIC' },
         { key: 'tx_count', header: 'Jumlah Trx', isNumber: true, align: 'right' as const },
         { key: 'total_omzet', header: 'Total Omzet', isMoney: true, align: 'right' as const },
+        { key: 'own_supplier_omzet', header: 'Omzet Sendiri (Non-Komisi)', isMoney: true, align: 'right' as const },
+        { key: 'commissionable_omzet', header: 'Omzet Lintas (Kena Komisi)', isMoney: true, align: 'right' as const },
         { key: 'commission_percentage', header: 'Komisi %', isNumber: true, align: 'right' as const },
         { key: 'commission_amount', header: 'Nominal Komisi', isMoney: true, align: 'right' as const },
         {

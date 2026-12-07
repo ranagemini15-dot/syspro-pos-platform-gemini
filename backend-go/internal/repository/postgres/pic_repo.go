@@ -33,6 +33,7 @@ func (r *BackofficeRepository) ListPICs(ctx context.Context, query, picType stri
 			s.bank_account_info,
 			s.assigned_area,
 			s.organization_name,
+			s.origin_supplier_code,
 			COALESCE(NULLIF(BTRIM(s.phone), ''), NULLIF(BTRIM(c.telepon_customer), '')),
 			s.notes,
 			COALESCE(s.is_active, true)
@@ -65,7 +66,7 @@ func (r *BackofficeRepository) ListPICs(ctx context.Context, query, picType stri
 			&row.SalesID, &row.CustomerID, &row.TenantID,
 			&row.KodeCustomer, &row.NamaPIC, &row.IsEmployee,
 			&row.PICType, &row.DefaultCommPct, &row.PayoutMethod,
-			&row.BankAccountInfo, &row.AssignedArea, &row.OrganizationName,
+			&row.BankAccountInfo, &row.AssignedArea, &row.OrganizationName, &row.OriginSupplierCode,
 			&row.Phone, &row.Notes, &row.IsActive,
 		); err != nil {
 			return nil, fmt.Errorf("scan pic row: %w", err)
@@ -104,6 +105,7 @@ func (r *BackofficeRepository) UpsertPIC(ctx context.Context, in domain.PICUpser
 	}
 
 	orgName := clampUTF8(strings.TrimSpace(in.OrganizationName), 120)
+	originSup := strings.ToUpper(clampUTF8(strings.TrimSpace(in.OriginSupplierCode), 30))
 	phone := clampUTF8(strings.TrimSpace(in.Phone), 30)
 	area := clampUTF8(strings.TrimSpace(in.AssignedArea), 120)
 	bankInfo := clampUTF8(strings.TrimSpace(in.BankAccountInfo), 150)
@@ -163,13 +165,14 @@ func (r *BackofficeRepository) UpsertPIC(ctx context.Context, in domain.PICUpser
 				    bank_account_info = NULLIF($5, ''),
 				    assigned_area = NULLIF($6, ''),
 				    organization_name = NULLIF($7, ''),
+				    origin_supplier_code = NULLIF($12, ''),
 				    phone = NULLIF($8, ''),
 				    notes = NULLIF($9, ''),
 				    is_active = $10,
 				    tenant_id = COALESCE(tenant_id, $11),
 				    updated_at = NOW()
 				WHERE sales_id = $1
-			`, in.SalesID, picType, in.DefaultCommPct, payoutMethod, bankInfo, area, orgName, phone, notes, isActive, tenantID); err != nil {
+			`, in.SalesID, picType, in.DefaultCommPct, payoutMethod, bankInfo, area, orgName, phone, notes, isActive, tenantID, originSup); err != nil {
 				return fmt.Errorf("update t_sales: %w", err)
 			}
 			savedSalesID = in.SalesID
@@ -249,13 +252,13 @@ func (r *BackofficeRepository) UpsertPIC(ctx context.Context, in domain.PICUpser
 			INSERT INTO public.t_sales (
 				tenant_id, customer_id, employee_id, commission_rate, assigned_area,
 				hire_date, is_active, pic_type, default_commission_pct,
-				payout_method, bank_account_info, organization_name, phone, notes,
+				payout_method, bank_account_info, organization_name, origin_supplier_code, phone, notes,
 				created_at, updated_at
 			)
 			VALUES (
 				$1, $2, NULLIF($3, ''), $4, NULLIF($5, ''),
 				CURRENT_DATE, $6, $7, $4,
-				$8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''),
+				$8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($13, ''), NULLIF($11, ''), NULLIF($12, ''),
 				NOW(), NOW()
 			)
 			ON CONFLICT (customer_id) DO UPDATE SET
@@ -269,11 +272,12 @@ func (r *BackofficeRepository) UpsertPIC(ctx context.Context, in domain.PICUpser
 				payout_method = EXCLUDED.payout_method,
 				bank_account_info = EXCLUDED.bank_account_info,
 				organization_name = EXCLUDED.organization_name,
+				origin_supplier_code = EXCLUDED.origin_supplier_code,
 				phone = EXCLUDED.phone,
 				notes = EXCLUDED.notes,
 				updated_at = NOW()
 			RETURNING sales_id
-		`, tenantID, custID, empCode, in.DefaultCommPct, area, isActive, picType, payoutMethod, bankInfo, orgName, phone, notes).Scan(&savedSalesID); err != nil {
+		`, tenantID, custID, empCode, in.DefaultCommPct, area, isActive, picType, payoutMethod, bankInfo, orgName, phone, notes, originSup).Scan(&savedSalesID); err != nil {
 			return fmt.Errorf("upsert t_sales: %w", err)
 		}
 		return nil

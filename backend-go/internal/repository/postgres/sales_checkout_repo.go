@@ -422,30 +422,71 @@ func snapshotPicCommissionTx(ctx context.Context, tx pgx.Tx, invoiceNo string) {
 	if _, spErr := tx.Exec(ctx, `SAVEPOINT sp_pic_commission`); spErr != nil {
 		return
 	}
+	// Aturan Komisi Lintas-Supplier vs Omzet Sendiri:
+	// - Jika PIC memiliki origin_supplier_code (mis. SMA) dan produk berasal dari supplier yang SAMA (SMA):
+	//   masuk pic_own_omzet (omzet dia sendiri, komisi = Rp 0).
+	// - Jika origin_supplier_code kosong ATAU produk berasal dari supplier BERBEDA (mis. SALES SMA jual barang SDI):
+	//   masuk pic_commissionable_omzet dan dikalikan % komisi.
 	_, cErr := tx.Exec(ctx, `
-		WITH calc AS (
+		WITH line_split AS (
 			SELECT
 				m0.kode_penjualan,
 				COALESCE(m0.pic_event_id, ev.event_sls_id) AS resolved_pic_id,
 				COALESCE(NULLIF(ev.event_sls_comm_prctg, 0), s.default_commission_pct, 0)::numeric(5,2) AS resolved_pct,
-				ROUND(
-					(COALESCE(m0.grand_total, 0) * (COALESCE(NULLIF(ev.event_sls_comm_prctg, 0), s.default_commission_pct, 0) / 100.0))::numeric,
-					2
-				) AS resolved_amt
+				COALESCE(m0.grand_total, 0)::numeric(18,2) AS grand_total,
+				COALESCE(SUM(COALESCE(d.total, 0)), 0)::numeric(18,2) AS detail_sum,
+				COALESCE(SUM(
+					CASE
+						WHEN NULLIF(UPPER(BTRIM(COALESCE(s.origin_supplier_code, ''))), '') IS NOT NULL
+						 AND UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER(BTRIM(COALESCE(s.origin_supplier_code, '')))
+						THEN COALESCE(d.total, 0)
+						ELSE 0
+					END
+				), 0)::numeric(18,2) AS raw_own,
+				COALESCE(SUM(
+					CASE
+						WHEN NULLIF(UPPER(BTRIM(COALESCE(s.origin_supplier_code, ''))), '') IS NULL
+						  OR UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) <> UPPER(BTRIM(COALESCE(s.origin_supplier_code, '')))
+						THEN COALESCE(d.total, 0)
+						ELSE 0
+					END
+				), 0)::numeric(18,2) AS raw_comm
 			FROM public.t_penjualan_master m0
 			INNER JOIN public.t_event ev
 				ON LOWER(BTRIM(ev.kode_event)) = LOWER(BTRIM(m0.event_code))
 			LEFT JOIN public.t_sales s
 				ON s.sales_id = COALESCE(m0.pic_event_id, ev.event_sls_id)
+			LEFT JOIN public.t_penjualan_detail d
+				ON d.kode_penjualan = m0.kode_penjualan
+			LEFT JOIN public.t_produk p
+				ON p.kode_produk = d.kode_produk
 			WHERE m0.kode_penjualan = $1
 			  AND NULLIF(BTRIM(COALESCE(m0.event_code, '')), '') IS NOT NULL
+			GROUP BY m0.kode_penjualan, m0.pic_event_id, ev.event_sls_id, ev.event_sls_comm_prctg, s.default_commission_pct, m0.grand_total
+		),
+		calc AS (
+			SELECT
+				kode_penjualan,
+				resolved_pic_id,
+				resolved_pct,
+				CASE
+					WHEN detail_sum > 0 THEN ROUND((grand_total * (raw_own / detail_sum))::numeric, 2)
+					ELSE 0
+				END AS own_omzet,
+				CASE
+					WHEN detail_sum > 0 THEN ROUND((grand_total * (raw_comm / detail_sum))::numeric, 2)
+					ELSE grand_total
+				END AS comm_omzet
+			FROM line_split
 		)
 		UPDATE public.t_penjualan_master m
 		SET
-			pic_event_id          = calc.resolved_pic_id,
-			pic_commission_pct    = calc.resolved_pct,
-			pic_commission_amount = calc.resolved_amt,
-			pic_commission_status = 'UNPAID'
+			pic_event_id             = calc.resolved_pic_id,
+			pic_own_omzet            = calc.own_omzet,
+			pic_commissionable_omzet = calc.comm_omzet,
+			pic_commission_pct       = calc.resolved_pct,
+			pic_commission_amount    = ROUND((calc.comm_omzet * (calc.resolved_pct / 100.0))::numeric, 2),
+			pic_commission_status    = CASE WHEN calc.comm_omzet > 0 AND calc.resolved_pct > 0 THEN 'UNPAID' ELSE 'NONE' END
 		FROM calc
 		WHERE m.kode_penjualan = calc.kode_penjualan
 	`, invoiceNo)

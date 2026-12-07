@@ -132,8 +132,11 @@ export interface EventCommissionRow {
     nama_pic: string;
     kode_customer: string;
     pic_type?: string;
+    origin_supplier_code?: string | null;
     tx_count: number;
     total_omzet: number;
+    own_supplier_omzet: number;
+    commissionable_omzet: number;
     commission_percentage: number;
     commission_amount: number;
     is_paid: boolean;

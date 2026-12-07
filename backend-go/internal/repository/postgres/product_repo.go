@@ -175,12 +175,50 @@ const sqlActiveStandaloneRuleFilter = `
 		WHERE pb0.discount_id = dr.discount_id
 	)
 	AND (
-		(LOWER(COALESCE(dr.applies_to, '')) = 'product' AND LOWER(BTRIM(COALESCE(dr.target_id, ''))) = LOWER(BTRIM(p.kode_produk)))
+		(
+			LOWER(COALESCE(dr.applies_to, '')) = 'product'
+			AND (
+				LOWER(BTRIM(COALESCE(dr.target_id, ''))) = LOWER(BTRIM(p.kode_produk))
+				OR EXISTS (
+					SELECT 1 FROM jsonb_array_elements_text(COALESCE(dr.target_product_codes, '[]'::jsonb)) tp(val)
+					WHERE LOWER(BTRIM(tp.val)) = LOWER(BTRIM(p.kode_produk))
+				)
+			)
+		)
 		OR (
 			LOWER(COALESCE(dr.applies_to, '')) = 'category'
 			AND p.category IS NOT NULL
 			AND BTRIM(p.category) <> ''
-			AND LOWER(BTRIM(COALESCE(dr.target_id, ''))) = LOWER(BTRIM(p.category))
+			AND (
+				LOWER(BTRIM(COALESCE(dr.target_id, ''))) = LOWER(BTRIM(p.category))
+				OR EXISTS (
+					SELECT 1 FROM jsonb_array_elements_text(COALESCE(dr.target_categories, '[]'::jsonb)) tc(val)
+					WHERE LOWER(BTRIM(tc.val)) = LOWER(BTRIM(p.category))
+				)
+			)
+		)
+		OR (
+			LOWER(COALESCE(dr.applies_to, '')) = 'classification'
+			AND (
+				UPPER(BTRIM(COALESCE(dr.target_id, ''))) = UPPER(COALESCE(NULLIF(BTRIM(p.stock_classification), ''), 'REGULAR'))
+				OR EXISTS (
+					SELECT 1 FROM jsonb_array_elements_text(COALESCE(dr.target_classifications, '[]'::jsonb)) tcl(val)
+					WHERE UPPER(BTRIM(tcl.val)) = UPPER(COALESCE(NULLIF(BTRIM(p.stock_classification), ''), 'REGULAR'))
+				)
+			)
+		)
+		OR (
+			LOWER(COALESCE(dr.applies_to, '')) = 'classification_category'
+			AND p.category IS NOT NULL
+			AND BTRIM(p.category) <> ''
+			AND EXISTS (
+				SELECT 1 FROM jsonb_array_elements_text(COALESCE(dr.target_classifications, '[]'::jsonb)) tcl(val)
+				WHERE UPPER(BTRIM(tcl.val)) = UPPER(COALESCE(NULLIF(BTRIM(p.stock_classification), ''), 'REGULAR'))
+			)
+			AND EXISTS (
+				SELECT 1 FROM jsonb_array_elements_text(COALESCE(dr.target_categories, '[]'::jsonb)) tc(val)
+				WHERE LOWER(BTRIM(tc.val)) = LOWER(BTRIM(p.category))
+			)
 		)
 	)
 	AND NOT (COALESCE(dr.excluded_targets, '[]'::jsonb) ? BTRIM(p.kode_produk))
@@ -216,6 +254,7 @@ const productSelectWithStock = `
 	NULLIF(BTRIM(p.paket_produk), ''),
 	COALESCE(p.hpp, 0)::float8,
 	p.category,
+	COALESCE(NULLIF(BTRIM(p.stock_classification), ''), 'REGULAR'),
 	COALESCE(BTRIM(p.status_aktif), 'N'),
 	p.nama_suplier,
 	NULLIF(BTRIM(p.kode_barcode), ''),
@@ -772,6 +811,7 @@ func scanProduct(scanner interface{ Scan(dest ...any) error }) (domain.Product, 
 		&p.PaketProduk,
 		&p.HPP,
 		&p.Category,
+		&p.StockClassification,
 		&p.StatusAktif,
 		&p.NamaSuplier,
 		&p.KodeBarcode,

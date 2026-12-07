@@ -37,8 +37,9 @@ type PICRow struct {
 	PayoutMethod     string  `json:"payout_method"`
 	BankAccountInfo  *string `json:"bank_account_info,omitempty"`
 	AssignedArea     *string `json:"assigned_area,omitempty"`
-	OrganizationName *string `json:"organization_name,omitempty"`
-	Phone            *string `json:"phone,omitempty"`
+	OrganizationName   *string `json:"organization_name,omitempty"`
+	OriginSupplierCode *string `json:"origin_supplier_code,omitempty"`
+	Phone              *string `json:"phone,omitempty"`
 	Notes            *string `json:"notes,omitempty"`
 	IsActive         bool    `json:"is_active"`
 }
@@ -51,8 +52,9 @@ type PICUpsertInput struct {
 	PICType          string  `json:"pic_type"`
 	NamaPIC          string  `json:"nama_pic"`
 	Phone            string  `json:"phone"`
-	OrganizationName string  `json:"organization_name"`
-	AssignedArea     string  `json:"assigned_area"`
+	OrganizationName   string  `json:"organization_name"`
+	OriginSupplierCode string  `json:"origin_supplier_code"`
+	AssignedArea       string  `json:"assigned_area"`
 	DefaultCommPct   float64 `json:"default_commission_pct"`
 	PayoutMethod     string  `json:"payout_method"`
 	BankAccountInfo  string  `json:"bank_account_info"`

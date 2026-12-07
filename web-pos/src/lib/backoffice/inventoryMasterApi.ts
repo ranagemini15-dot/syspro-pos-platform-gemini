@@ -139,6 +139,10 @@ export interface PaketDetailItem {
     nama_produk?: string;
     jumlah: number;
     harga: number;
+    hpp?: number;
+    qty_fisik?: number;
+    qty_booked?: number;
+    qty_available?: number;
     seq: number;
 }
 
@@ -151,6 +155,11 @@ export interface PaketBundlingRow {
     pajak_paket: number;
     kode_event: string;
     remark: string;
+    kode_barcode?: string;
+    synced_to_produk?: boolean;
+    total_harga_normal?: number;
+    total_hpp?: number;
+    available_pack_stock?: number | null;
     items: PaketDetailItem[];
 }
 
@@ -224,6 +233,7 @@ export const inventoryMasterApi = {
         diskon: number;
         hpp: number;
         category?: string;
+        stock_classification?: string;
         kode_suplier?: string;
         nama_suplier?: string;
         status_aktif?: string;
@@ -449,13 +459,15 @@ export const inventoryMasterApi = {
 
     listPaket: () => boFetch<{ items: PaketBundlingRow[]; count: number }>('/api/v1/backoffice/paket'),
     upsertPaket: (payload: {
-        kode_paket: string;
+        kode_paket?: string;
         nama_paket: string;
         satuan_paket?: string;
         harga_paket: number;
         diskon_paket: number;
         kode_event?: string;
         remark?: string;
+        kode_barcode?: string;
+        sync_to_produk?: boolean;
         items: Array<{ kode_produk: string; jumlah: number; harga: number; seq?: number }>;
     }) => boFetch<PaketBundlingRow>('/api/v1/backoffice/paket', { method: 'POST', body: JSON.stringify(payload) }),
     deletePaket: (code: string) =>

@@ -112,8 +112,8 @@ export function EventCommissionsTab({
             },
             {
                 key: 'nama_pic',
-                header: 'PIC Event',
-                accessor: (r) => `${r.nama_pic} ${r.pic_type ?? ''} ${r.kode_customer ?? ''}`,
+                header: 'PIC Event & Asal',
+                accessor: (r) => `${r.nama_pic} ${r.pic_type ?? ''} ${r.origin_supplier_code ?? ''} ${r.kode_customer ?? ''}`,
                 render: (r) => (
                     <div>
                         <div className="font-semibold flex items-center gap-1.5 flex-wrap">
@@ -121,6 +121,14 @@ export function EventCommissionsTab({
                             {r.pic_type && (
                                 <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${picBadgeClass(r.pic_type)}`}>
                                     {r.pic_type}
+                                </span>
+                            )}
+                            {r.origin_supplier_code && (
+                                <span
+                                    title={`Asal Supplier PIC: ${r.origin_supplier_code} (jualan barang ${r.origin_supplier_code} = Omzet Sendiri, barang supplier lain = Kena Komisi)`}
+                                    className="px-1.5 py-0.5 rounded font-mono text-[9px] font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                                >
+                                    Asal: {r.origin_supplier_code}
                                 </span>
                             )}
                         </div>
@@ -131,10 +139,44 @@ export function EventCommissionsTab({
             { key: 'tx_count', header: 'Trx', align: 'right' },
             {
                 key: 'total_omzet',
-                header: 'Omzet Event',
+                header: 'Total Omzet',
                 isMoney: true,
                 align: 'right',
                 render: (r) => <span className="font-semibold tabular-nums">{formatCurrency(r.total_omzet)}</span>,
+            },
+            {
+                key: 'own_supplier_omzet',
+                header: 'Omzet Sendiri (Non-Komisi)',
+                isMoney: true,
+                align: 'right',
+                accessor: (r) => r.own_supplier_omzet ?? 0,
+                render: (r) => (
+                    <span
+                        title="Penjualan produk dari supplier asal PIC sendiri — tercatat sebagai Omzet Sendiri (Komisi Rp 0)"
+                        className={`font-semibold tabular-nums ${
+                            (r.own_supplier_omzet ?? 0) > 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-slate-400'
+                        }`}
+                    >
+                        {formatCurrency(r.own_supplier_omzet ?? 0)}
+                    </span>
+                ),
+            },
+            {
+                key: 'commissionable_omzet',
+                header: 'Omzet Lintas (Kena Komisi)',
+                isMoney: true,
+                align: 'right',
+                accessor: (r) => r.commissionable_omzet ?? 0,
+                render: (r) => (
+                    <span
+                        title="Penjualan produk lintas supplier (di luar supplier asal PIC) — menjadi dasar perhitungan komisi"
+                        className="font-bold text-sky-700 dark:text-sky-400 tabular-nums"
+                    >
+                        {formatCurrency(r.commissionable_omzet ?? 0)}
+                    </span>
+                ),
             },
             {
                 key: 'commission_percentage',
@@ -261,16 +303,57 @@ export function EventCommissionsTab({
                 </div>
             )}
 
-            <div className="rounded-2xl px-4 py-3 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
-                <span>Perhitungan Komisi PIC Event — Klik baris event untuk drilldown daftar faktur</span>
-                <div className="flex flex-wrap items-center gap-3 tabular-nums">
-                    <span>Total Omzet: {formatCurrency(items.reduce((s, r) => s + r.total_omzet, 0))}</span>
-                    <span>Total Komisi: {formatCurrency(items.reduce((s, r) => s + r.commission_amount, 0))}</span>
-                    <span className="text-rose-700 dark:text-rose-300">
+            {/* KPI Ringkasan Pemisahan Omzet Asal PIC vs Omzet Lintas Supplier (Dasar Komisi) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 shadow-xs">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Total Omzet Event</div>
+                    <div className="mt-1 text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
+                        {formatCurrency(items.reduce((s, r) => s + r.total_omzet, 0))}
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                        {items.reduce((s, r) => s + r.tx_count, 0)} transaksi • {items.length} baris event/PIC
+                    </div>
+                </div>
+                <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/60 p-3.5 shadow-xs">
+                    <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                        Omzet Asal Sendiri (Non-Komisi)
+                    </div>
+                    <div className="mt-1 text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                        {formatCurrency(items.reduce((s, r) => s + (r.own_supplier_omzet ?? 0), 0))}
+                    </div>
+                    <div className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5">
+                        Produk dari supplier asal PIC (Komisi Rp 0)
+                    </div>
+                </div>
+                <div className="rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-900/60 p-3.5 shadow-xs">
+                    <div className="text-[11px] font-semibold text-sky-800 dark:text-sky-300">
+                        Omzet Lintas Supplier (Dasar Komisi)
+                    </div>
+                    <div className="mt-1 text-lg font-extrabold text-sky-700 dark:text-sky-300 tabular-nums">
+                        {formatCurrency(items.reduce((s, r) => s + (r.commissionable_omzet ?? 0), 0))}
+                    </div>
+                    <div className="text-[10px] text-sky-700/80 dark:text-sky-400/80 mt-0.5">
+                        Produk di luar supplier asal PIC (dihitung komisi %)
+                    </div>
+                </div>
+                <div className="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 p-3.5 shadow-xs">
+                    <div className="text-[11px] font-semibold text-indigo-800 dark:text-indigo-300">Total Komisi PIC</div>
+                    <div className="mt-1 text-lg font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                        {formatCurrency(items.reduce((s, r) => s + r.commission_amount, 0))}
+                    </div>
+                    <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">
                         Belum Bayar:{' '}
                         {formatCurrency(items.filter((r) => !r.is_paid).reduce((s, r) => s + r.commission_amount, 0))}
-                    </span>
+                    </div>
                 </div>
+            </div>
+
+            <div className="rounded-2xl px-4 py-2.5 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
+                <span>
+                    <b>Aturan Komisi Lintas-Supplier:</b> Penjualan barang dari <b>supplier asal PIC</b> (mis. Sales{' '}
+                    <b>SMA</b> jual <b>SMA</b>) tercatat sebagai <b>Omzet Sendiri (Komisi Rp 0)</b>; penjualan barang{' '}
+                    <b>supplier lain</b> (mis. Sales <b>SMA</b> jual <b>SDI</b>) mendapat komisi. Klik baris event untuk drilldown faktur.
+                </span>
             </div>
 
             <DataGridTable

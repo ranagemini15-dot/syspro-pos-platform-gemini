@@ -56,6 +56,9 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 			dr.max_quantity,
 			COALESCE(dr.applies_to, 'all'),
 			dr.target_id,
+			COALESCE(dr.target_classifications, '[]'::jsonb)::text,
+			COALESCE(dr.target_categories, '[]'::jsonb)::text,
+			COALESCE(dr.target_product_codes, '[]'::jsonb)::text,
 			`+sqlBoolExpr("dr.is_employee_only")+`,
 			`+sqlBoolExpr("dr.is_first_purchase")+`,
 			dr.discount_code,
@@ -98,11 +101,12 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 	rules := make([]domain.DiscountRule, 0)
 	for rows.Next() {
 		var dr domain.DiscountRule
-		var excludedText, outletCodesText string
+		var excludedText, outletCodesText, targetClassText, targetCatText, targetProdText string
 		if err := rows.Scan(
 			&dr.DiscountID, &dr.DiscountName, &dr.DiscountType, &dr.PromotionID,
 			&dr.DiscountValue, &dr.SecondaryDiscountValue, &dr.MaxDiscountAmount, &dr.MinPurchaseAmount,
 			&dr.MinQuantity, &dr.MaxQuantity, &dr.AppliesTo, &dr.TargetID,
+			&targetClassText, &targetCatText, &targetProdText,
 			&dr.IsEmployeeOnly, &dr.IsFirstPurchase, &dr.DiscountCode,
 			&dr.UsageLimit, &dr.UsedCount,
 			&dr.MaxTotalRedemptions, &dr.UsedRedemptions, &dr.MaxPerCustomer,
@@ -120,6 +124,15 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 		}
 		if strings.TrimSpace(outletCodesText) != "" {
 			_ = json.Unmarshal([]byte(outletCodesText), &dr.OutletCodes)
+		}
+		if strings.TrimSpace(targetClassText) != "" {
+			_ = json.Unmarshal([]byte(targetClassText), &dr.TargetClassifications)
+		}
+		if strings.TrimSpace(targetCatText) != "" {
+			_ = json.Unmarshal([]byte(targetCatText), &dr.TargetCategories)
+		}
+		if strings.TrimSpace(targetProdText) != "" {
+			_ = json.Unmarshal([]byte(targetProdText), &dr.TargetProductCodes)
 		}
 		rules = append(rules, dr)
 	}
@@ -168,6 +181,61 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 	}
 	outletCodesJSON, _ := json.Marshal(outletCodes)
 
+	cleanList := func(raw []string, upper bool) []string {
+		seen := make(map[string]struct{})
+		out := make([]string, 0, len(raw))
+		for _, v := range raw {
+			t := strings.TrimSpace(v)
+			if t == "" {
+				continue
+			}
+			if upper {
+				t = domain.NormalizeStockClassification(t)
+			}
+			k := strings.ToUpper(t)
+			if _, ok := seen[k]; !ok {
+				seen[k] = struct{}{}
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	targetClasses := cleanList(in.TargetClassifications, true)
+	targetCats := cleanList(in.TargetCategories, false)
+	targetProds := cleanList(in.TargetProductCodes, false)
+
+	// Legacy target_id fallback & human-readable summary sync
+	targetIDSummary := strings.TrimSpace(in.TargetID)
+	switch appliesTo {
+	case "classification":
+		if len(targetClasses) == 0 && targetIDSummary != "" {
+			targetClasses = cleanList(strings.Split(targetIDSummary, ","), true)
+		}
+		targetIDSummary = strings.Join(targetClasses, ",")
+	case "category":
+		if len(targetCats) == 0 && targetIDSummary != "" {
+			targetCats = cleanList(strings.Split(targetIDSummary, ","), false)
+		}
+		targetIDSummary = strings.Join(targetCats, ",")
+	case "product":
+		if len(targetProds) == 0 && targetIDSummary != "" {
+			targetProds = cleanList(strings.Split(targetIDSummary, ","), false)
+		}
+		targetIDSummary = strings.Join(targetProds, ",")
+	case "classification_category":
+		parts := make([]string, 0, 2)
+		if len(targetClasses) > 0 {
+			parts = append(parts, strings.Join(targetClasses, ","))
+		}
+		if len(targetCats) > 0 {
+			parts = append(parts, strings.Join(targetCats, ","))
+		}
+		targetIDSummary = strings.Join(parts, " | ")
+	}
+	targetClassesJSON, _ := json.Marshal(targetClasses)
+	targetCatsJSON, _ := json.Marshal(targetCats)
+	targetProdsJSON, _ := json.Marshal(targetProds)
+
 	tier2TriggerType := normalizeDiscountTier2Trigger(in.Tier2TriggerType)
 	tier2ApplyMode := normalizeDiscountTier2Mode(in.Tier2ApplyMode)
 	tier2TriggerValue := in.Tier2TriggerValue
@@ -199,6 +267,9 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			    max_quantity             = $9,
 			    applies_to               = $10,
 			    target_id                = NULLIF($11, ''),
+			    target_classifications   = $40::jsonb,
+			    target_categories        = $41::jsonb,
+			    target_product_codes     = $42::jsonb,
 			    is_employee_only         = $12,
 			    is_first_purchase        = $13,
 			    discount_code            = NULLIF($14, ''),
@@ -240,7 +311,7 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			minQty,
 			in.MaxQuantity,
 			appliesTo,
-			strings.TrimSpace(in.TargetID),
+			truncateString(targetIDSummary, 250),
 			in.IsEmployeeOnly,
 			in.IsFirstPurchase,
 			strings.TrimSpace(in.DiscountCode),
@@ -269,6 +340,9 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			in.MaxBudgetAmount,
 			in.MinMarginPct,
 			string(outletCodesJSON),
+			string(targetClassesJSON),
+			string(targetCatsJSON),
+			string(targetProdsJSON),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("update t_discount_rules: %w", err)
@@ -287,7 +361,8 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 				discount_start_date, discount_end_date, discount_start_time, discount_end_time,
 				excluded_targets, tier2_trigger_type, tier2_trigger_value, tier2_apply_mode,
 				is_active, is_public_published, show_on_cfd, public_badge, public_summary, public_banner_url, created_by,
-				max_total_redemptions, max_per_customer, max_budget_amount, min_margin_pct, outlet_codes
+				max_total_redemptions, max_per_customer, max_budget_amount, min_margin_pct, outlet_codes,
+				target_classifications, target_categories, target_product_codes
 			)
 			VALUES (
 				$1, $2, $3, $4,
@@ -297,7 +372,8 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 				NULLIF($19, '')::date, NULLIF($20, '')::date, NULLIF($21, '')::time, NULLIF($22, '')::time,
 				$23::jsonb, $24, $25, $26,
 				$27, $28, $29, NULLIF($30, ''), NULLIF($31, ''), NULLIF($32, ''), $33,
-				$34, $35, $36, $37, $38::jsonb
+				$34, $35, $36, $37, $38::jsonb,
+				$39::jsonb, $40::jsonb, $41::jsonb
 			)
 			RETURNING discount_id
 		`,
@@ -310,7 +386,7 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			minQty,
 			in.MaxQuantity,
 			appliesTo,
-			strings.TrimSpace(in.TargetID),
+			truncateString(targetIDSummary, 250),
 			in.IsEmployeeOnly,
 			in.IsFirstPurchase,
 			strings.TrimSpace(in.DiscountCode),
@@ -339,6 +415,9 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			in.MaxBudgetAmount,
 			in.MinMarginPct,
 			string(outletCodesJSON),
+			string(targetClassesJSON),
+			string(targetCatsJSON),
+			string(targetProdsJSON),
 		).Scan(&id)
 		if err != nil {
 			return nil, fmt.Errorf("insert t_discount_rules: %w", err)
@@ -356,6 +435,11 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 		pubBanner = &v
 	}
 
+	var targetIDPtr *string
+	if t := truncateString(targetIDSummary, 250); t != "" {
+		targetIDPtr = &t
+	}
+
 	return &domain.DiscountRule{
 		DiscountID:             id,
 		DiscountName:           strings.TrimSpace(in.DiscountName),
@@ -367,6 +451,10 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 		MinQuantity:            minQty,
 		MaxQuantity:            in.MaxQuantity,
 		AppliesTo:              appliesTo,
+		TargetID:               targetIDPtr,
+		TargetClassifications:  targetClasses,
+		TargetCategories:       targetCats,
+		TargetProductCodes:     targetProds,
 		IsEmployeeOnly:         in.IsEmployeeOnly,
 		IsFirstPurchase:        in.IsFirstPurchase,
 		CustomerGroup:          custGroup,

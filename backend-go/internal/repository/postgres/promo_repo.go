@@ -70,6 +70,9 @@ func (r *PromoRepository) FindActiveDiscountRules(
 			dr.max_quantity,
 			COALESCE(dr.applies_to, 'all'),
 			dr.target_id,
+			COALESCE(dr.target_classifications, '[]'::jsonb),
+			COALESCE(dr.target_categories, '[]'::jsonb),
+			COALESCE(dr.target_product_codes, '[]'::jsonb),
 			COALESCE(dr.is_employee_only, false),
 			COALESCE(dr.is_first_purchase, false),
 			dr.discount_code,
@@ -215,7 +218,7 @@ func (r *PromoRepository) FindActiveDiscountRules(
 	rules := make([]domain.DiscountRule, 0)
 	for rows.Next() {
 		var rule domain.DiscountRule
-		var excludedRaw, outletCodesRaw []byte
+		var excludedRaw, outletCodesRaw, targetClassRaw, targetCatRaw, targetProdRaw []byte
 		if err := rows.Scan(
 			&rule.DiscountID,
 			&rule.DiscountName,
@@ -230,6 +233,9 @@ func (r *PromoRepository) FindActiveDiscountRules(
 			&rule.MaxQuantity,
 			&rule.AppliesTo,
 			&rule.TargetID,
+			&targetClassRaw,
+			&targetCatRaw,
+			&targetProdRaw,
 			&rule.IsEmployeeOnly,
 			&rule.IsFirstPurchase,
 			&rule.DiscountCode,
@@ -264,6 +270,15 @@ func (r *PromoRepository) FindActiveDiscountRules(
 		}
 		if len(outletCodesRaw) > 0 {
 			_ = json.Unmarshal(outletCodesRaw, &rule.OutletCodes)
+		}
+		if len(targetClassRaw) > 0 {
+			_ = json.Unmarshal(targetClassRaw, &rule.TargetClassifications)
+		}
+		if len(targetCatRaw) > 0 {
+			_ = json.Unmarshal(targetCatRaw, &rule.TargetCategories)
+		}
+		if len(targetProdRaw) > 0 {
+			_ = json.Unmarshal(targetProdRaw, &rule.TargetProductCodes)
 		}
 		rules = append(rules, rule)
 	}

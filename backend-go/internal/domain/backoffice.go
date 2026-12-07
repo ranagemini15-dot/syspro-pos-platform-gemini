@@ -82,9 +82,10 @@ type ProductUpsertInput struct {
 	Satuan      string  `json:"satuan"`
 	Harga       float64 `json:"harga"`
 	Diskon      float64 `json:"diskon"`
-	HPP         float64 `json:"hpp"`
-	Category    string  `json:"category"`
-	KodeSuplier string  `json:"kode_suplier"`
+	HPP                 float64 `json:"hpp"`
+	Category            string  `json:"category"`
+	StockClassification string  `json:"stock_classification"`
+	KodeSuplier         string  `json:"kode_suplier"`
 	NamaSuplier string  `json:"nama_suplier"`
 	StatusAktif string  `json:"status_aktif"` // Y or N
 	ImageURL    string  `json:"image_url"`
@@ -150,8 +151,11 @@ type DiscountRuleUpsertInput struct {
 	MinPurchaseAmount      float64  `json:"min_purchase_amount"`
 	MinQuantity            int      `json:"min_quantity"`
 	MaxQuantity            *int     `json:"max_quantity"`
-	AppliesTo              string   `json:"applies_to"` // all, product, category, invoice
+	AppliesTo              string   `json:"applies_to"` // all, product, category, classification, classification_category, invoice
 	TargetID               string   `json:"target_id"`
+	TargetClassifications  []string `json:"target_classifications"`
+	TargetCategories       []string `json:"target_categories"`
+	TargetProductCodes     []string `json:"target_product_codes"`
 	IsEmployeeOnly         bool     `json:"is_employee_only"`
 	IsFirstPurchase        bool     `json:"is_first_purchase"`
 	DiscountCode           string   `json:"discount_code"`

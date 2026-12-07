@@ -24,6 +24,33 @@ func resolveBogoThresholds(minQty int, discVal, secDiscVal float64) (buyQty, fre
 	return buyQty, freeQty
 }
 
+func splitTargetTokens(list []string, fallbackCSV string) []string {
+	seen := make(map[string]struct{})
+	out := make([]string, 0, len(list)+2)
+	add := func(raw string) {
+		t := strings.TrimSpace(raw)
+		if t == "" {
+			return
+		}
+		k := strings.ToUpper(t)
+		if _, ok := seen[k]; !ok {
+			seen[k] = struct{}{}
+			out = append(out, t)
+		}
+	}
+	for _, item := range list {
+		for _, part := range strings.Split(item, ",") {
+			add(part)
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(fallbackCSV) != "" {
+		for _, part := range strings.Split(fallbackCSV, ",") {
+			add(part)
+		}
+	}
+	return out
+}
+
 func ruleMatchesProduct(rule domain.DiscountRule, prod domain.Product) bool {
 	if isItemExcluded(rule.ExcludedTargets, prod.KodeProduk, prod.Category) {
 		return false
@@ -42,17 +69,68 @@ func ruleMatchesProduct(rule domain.DiscountRule, prod domain.Product) bool {
 	if rule.TargetID != nil {
 		target = strings.TrimSpace(*rule.TargetID)
 	}
+	prodClass := domain.NormalizeStockClassification(prod.StockClassification)
+	prodCat := ""
+	if prod.Category != nil {
+		prodCat = strings.TrimSpace(*prod.Category)
+	}
+
+	matchAnyProduct := func(codes []string) bool {
+		if len(codes) == 0 {
+			return false
+		}
+		for _, c := range codes {
+			if strings.EqualFold(c, prod.KodeProduk) {
+				return true
+			}
+		}
+		return false
+	}
+	matchAnyCategory := func(cats []string) bool {
+		if prodCat == "" || len(cats) == 0 {
+			return false
+		}
+		for _, c := range cats {
+			if strings.EqualFold(c, prodCat) {
+				return true
+			}
+		}
+		return false
+	}
+	matchAnyClassification := func(classes []string) bool {
+		if len(classes) == 0 {
+			return false
+		}
+		for _, c := range classes {
+			if domain.NormalizeStockClassification(c) == prodClass {
+				return true
+			}
+		}
+		return false
+	}
 
 	switch appliesTo {
 	case "", "all":
 		return true
 	case "product":
-		return target != "" && strings.EqualFold(target, prod.KodeProduk)
+		return matchAnyProduct(splitTargetTokens(rule.TargetProductCodes, target))
 	case "category":
-		if prod.Category == nil || target == "" {
+		return matchAnyCategory(splitTargetTokens(rule.TargetCategories, target))
+	case "classification":
+		return matchAnyClassification(splitTargetTokens(rule.TargetClassifications, target))
+	case "classification_category":
+		classes := splitTargetTokens(rule.TargetClassifications, "")
+		cats := splitTargetTokens(rule.TargetCategories, "")
+		if len(classes) == 0 && len(cats) == 0 {
 			return false
 		}
-		return strings.EqualFold(target, strings.TrimSpace(*prod.Category))
+		if len(classes) > 0 && !matchAnyClassification(classes) {
+			return false
+		}
+		if len(cats) > 0 && !matchAnyCategory(cats) {
+			return false
+		}
+		return true
 	default:
 		return target == "" || strings.EqualFold(target, prod.KodeProduk)
 	}

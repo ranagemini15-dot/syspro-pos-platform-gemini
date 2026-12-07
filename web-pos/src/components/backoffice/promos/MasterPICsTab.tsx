@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Briefcase, Building2, Pencil, Phone, Plus, Search, Users } from 'lucide-react';
 import {
     backofficeApi,
@@ -57,6 +58,7 @@ const createInitialForm = () => ({
     nama_pic: '',
     phone: '',
     organization_name: '',
+    origin_supplier_code: '',
     assigned_area: '',
     default_commission_pct: '5',
     payout_method: 'TUNAI' as PICPayoutMethod,
@@ -76,6 +78,13 @@ export function MasterPICsTab({
     const [listSearch, setListSearch] = useState('');
     const [typeFilter, setTypeFilter] = useState<string>('ALL');
     const [saving, setSaving] = useState(false);
+
+    const suppliersQ = useQuery({
+        queryKey: ['bo-suppliers'],
+        queryFn: backofficeApi.listSuppliers,
+        staleTime: 5 * 60_000,
+    });
+    const supplierOptions = suppliersQ.data?.items ?? [];
 
     const filteredEmployees = useMemo(() => {
         const q = empSearch.trim().toLowerCase();
@@ -100,6 +109,7 @@ export function MasterPICsTab({
                 p.nama_pic.toLowerCase().includes(q) ||
                 p.kode_customer.toLowerCase().includes(q) ||
                 (p.organization_name ?? '').toLowerCase().includes(q) ||
+                (p.origin_supplier_code ?? '').toLowerCase().includes(q) ||
                 (p.assigned_area ?? '').toLowerCase().includes(q) ||
                 (p.phone ?? '').toLowerCase().includes(q)
             );
@@ -115,6 +125,7 @@ export function MasterPICsTab({
             nama_pic: p.nama_pic,
             phone: p.phone ?? '',
             organization_name: p.organization_name ?? '',
+            origin_supplier_code: p.origin_supplier_code ?? '',
             assigned_area: p.assigned_area ?? '',
             default_commission_pct: String(p.default_commission_pct ?? 0),
             payout_method: (p.payout_method as PICPayoutMethod) || 'TRANSFER',
@@ -157,6 +168,7 @@ export function MasterPICsTab({
                 nama_pic: form.nama_pic.trim(),
                 phone: form.phone.trim(),
                 organization_name: form.organization_name.trim(),
+                origin_supplier_code: form.origin_supplier_code.trim().toUpperCase(),
                 assigned_area: form.assigned_area.trim(),
                 default_commission_pct: Number(form.default_commission_pct) || 0,
                 payout_method: form.payout_method,
@@ -196,6 +208,14 @@ export function MasterPICsTab({
                                 <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${meta.badgeClass}`}>
                                     {meta.label}
                                 </span>
+                                {p.origin_supplier_code && (
+                                    <span
+                                        title={`Sales/PIC berasal dari supplier ${p.origin_supplier_code}. Penjualan produk ${p.origin_supplier_code} dihitung sebagai Omzet Sendiri (Komisi Rp 0); penjualan produk supplier lain mendapat Komisi.`}
+                                        className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800"
+                                    >
+                                        Asal: {p.origin_supplier_code}
+                                    </span>
+                                )}
                             </div>
                             <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex items-center gap-1.5">
                                 <span>{p.kode_customer}</span>
@@ -418,6 +438,45 @@ export function MasterPICsTab({
                             className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                         />
                     </div>
+                </div>
+
+                <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/20 p-2.5 space-y-1.5">
+                    <label className="font-semibold text-indigo-900 dark:text-indigo-200 block">
+                        Asal Supplier / Entitas PIC (Aturan Komisi Lintas-Supplier)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                        <select
+                            value={
+                                supplierOptions.some((s) => s.kode_suplier === form.origin_supplier_code)
+                                    ? form.origin_supplier_code
+                                    : ''
+                            }
+                            onChange={(e) =>
+                                setForm((prev) => ({ ...prev, origin_supplier_code: e.target.value.toUpperCase() }))
+                            }
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold"
+                        >
+                            <option value="">— Tanpa Supplier Asal (Semua Kena Komisi) —</option>
+                            {supplierOptions.map((s) => (
+                                <option key={s.kode_suplier} value={s.kode_suplier}>
+                                    {s.kode_suplier} — {s.nama_suplier}
+                                </option>
+                            ))}
+                        </select>
+                        <input
+                            value={form.origin_supplier_code}
+                            onChange={(e) =>
+                                setForm((prev) => ({ ...prev, origin_supplier_code: e.target.value.toUpperCase() }))
+                            }
+                            placeholder="Atau ketik kode (mis: SMA, SDI)"
+                            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 font-mono uppercase text-xs"
+                        />
+                    </div>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-400">
+                        Penjualan produk dari <b>supplier asal sendiri</b> (mis. Sales <b>SMA</b> jual <b>SMA</b>) dihitung sebagai{' '}
+                        <b>Omzet Sendiri (Komisi Rp 0)</b>; penjualan produk <b>supplier lain</b> (mis. Sales <b>SMA</b> jual{' '}
+                        <b>SDI</b>) mendapat <b>Komisi</b>.
+                    </p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">

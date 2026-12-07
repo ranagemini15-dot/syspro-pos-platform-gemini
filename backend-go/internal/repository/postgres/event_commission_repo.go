@@ -68,19 +68,53 @@ func (r *BackofficeRepository) ListEventCommissions(
 	picTypeFilter := strings.ToUpper(strings.TrimSpace(picType))
 
 	rows, err := r.pool.Query(ctx, `
-		WITH tx_scoped AS (
+		WITH tx_line_split AS (
 			SELECT
 				e.event_id,
 				COALESCE(m.pic_event_id, e.event_sls_id, 0)::bigint AS effective_sales_id,
 				m.kode_penjualan,
 				COALESCE(m.grand_total, 0)::float8 AS grand_total,
 				COALESCE(m.pic_commission_pct, 0)::float8 AS snap_pct,
-				COALESCE(m.pic_commission_amount, 0)::float8 AS snap_amt
+				COALESCE(SUM(COALESCE(d.total, 0)), 0)::float8 AS detail_sum,
+				COALESCE(SUM(
+					CASE
+						WHEN NULLIF(UPPER(BTRIM(COALESCE(s0.origin_supplier_code, ''))), '') IS NOT NULL
+						 AND UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER(BTRIM(COALESCE(s0.origin_supplier_code, '')))
+						THEN COALESCE(d.total, 0)
+						ELSE 0
+					END
+				), 0)::float8 AS raw_own,
+				COALESCE(SUM(
+					CASE
+						WHEN NULLIF(UPPER(BTRIM(COALESCE(s0.origin_supplier_code, ''))), '') IS NULL
+						  OR UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) <> UPPER(BTRIM(COALESCE(s0.origin_supplier_code, '')))
+						THEN COALESCE(d.total, 0)
+						ELSE 0
+					END
+				), 0)::float8 AS raw_comm
 			FROM public.t_event e
 			INNER JOIN public.t_penjualan_master m
 				ON LOWER(BTRIM(COALESCE(m.event_code, ''))) = LOWER(BTRIM(COALESCE(e.kode_event, '')))
+			LEFT JOIN public.t_sales s0
+				ON s0.sales_id = COALESCE(m.pic_event_id, e.event_sls_id, 0)
+			LEFT JOIN public.t_penjualan_detail d
+				ON d.kode_penjualan = m.kode_penjualan
+			LEFT JOIN public.t_produk p
+				ON p.kode_produk = d.kode_produk
 			WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
 			  AND COALESCE(m.tanggal, m.waktu::date) BETWEEN $1::date AND $2::date
+			GROUP BY e.event_id, COALESCE(m.pic_event_id, e.event_sls_id, 0), m.kode_penjualan, m.grand_total, m.pic_commission_pct
+		),
+		tx_scoped AS (
+			SELECT
+				event_id,
+				effective_sales_id,
+				kode_penjualan,
+				grand_total,
+				snap_pct,
+				CASE WHEN detail_sum > 0 THEN ROUND((grand_total * (raw_own / detail_sum))::numeric, 2)::float8 ELSE 0::float8 END AS own_omzet,
+				CASE WHEN detail_sum > 0 THEN ROUND((grand_total * (raw_comm / detail_sum))::numeric, 2)::float8 ELSE grand_total END AS comm_omzet
+			FROM tx_line_split
 		),
 		event_pic_pairs AS (
 			SELECT event_id, effective_sales_id AS sales_id FROM tx_scoped
@@ -112,8 +146,11 @@ func (r *BackofficeRepository) ListEventCommissions(
 			COALESCE(c.nama_customer, s.employee_id, 'Tanpa PIC'),
 			COALESCE(c.kode_customer, s.employee_id, ''),
 			COALESCE(NULLIF(BTRIM(s.pic_type), ''), 'KARYAWAN'),
+			COALESCE(UPPER(BTRIM(s.origin_supplier_code)), ''),
 			COUNT(tx.kode_penjualan)::bigint AS tx_count,
 			COALESCE(SUM(tx.grand_total), 0)::float8 AS total_omzet,
+			COALESCE(SUM(tx.own_omzet), 0)::float8 AS own_supplier_omzet,
+			COALESCE(SUM(tx.comm_omzet), 0)::float8 AS commissionable_omzet,
 			COALESCE(
 				sec.commission_percentage,
 				NULLIF(MAX(tx.snap_pct), 0),
@@ -123,12 +160,18 @@ func (r *BackofficeRepository) ListEventCommissions(
 			)::float8 AS commission_percentage,
 			COALESCE(
 				NULLIF(sec.commission_amount, 0),
-				ROUND(COALESCE(SUM(
-					CASE
-						WHEN tx.snap_amt > 0 THEN tx.snap_amt
-						ELSE tx.grand_total * (COALESCE(NULLIF(e.event_sls_comm_prctg, 0), s.default_commission_pct, 0) / 100.0)
-					END
-				), 0)::numeric, 2)
+				ROUND(
+					(COALESCE(SUM(tx.comm_omzet), 0) * (
+						COALESCE(
+							sec.commission_percentage,
+							NULLIF(MAX(tx.snap_pct), 0),
+							NULLIF(e.event_sls_comm_prctg, 0),
+							s.default_commission_pct,
+							0
+						) / 100.0
+					))::numeric,
+					2
+				)
 			)::float8 AS commission_amount,
 			COALESCE(sec.is_paid, false),
 			COALESCE(TO_CHAR(sec.paid_date, 'YYYY-MM-DD'), '')
@@ -159,7 +202,8 @@ func (r *BackofficeRepository) ListEventCommissions(
 			e.event_start_date, e.event_end_date,
 			e.is_all_day, e.event_start_time, e.event_end_time,
 			e.event_status, e.is_active, e.event_closed_at, e.event_sls_comm_prctg,
-			ep.sales_id, c.nama_customer, c.kode_customer, s.employee_id, s.pic_type, s.default_commission_pct,
+			ep.sales_id, c.nama_customer, c.kode_customer, s.employee_id, s.pic_type,
+			s.origin_supplier_code, s.default_commission_pct,
 			sec.commission_percentage, sec.commission_amount, sec.is_paid, sec.paid_date
 		ORDER BY
 			total_omzet DESC,
@@ -181,8 +225,8 @@ func (r *BackofficeRepository) ListEventCommissions(
 			&row.EventStartDate, &row.EventEndDate,
 			&row.IsAllDay, &row.EventStartTime, &row.EventEndTime, &row.SesiJam,
 			&row.EventStatus, &row.IsActive,
-			&row.SalesID, &row.NamaPIC, &row.KodeCustomer, &row.PICType,
-			&row.TxCount, &row.TotalOmzet,
+			&row.SalesID, &row.NamaPIC, &row.KodeCustomer, &row.PICType, &row.OriginSupplierCode,
+			&row.TxCount, &row.TotalOmzet, &row.OwnSupplierOmzet, &row.CommissionableOmzet,
 			&row.CommPercentage, &row.CommissionAmount, &row.IsPaid, &row.PaidDate,
 		); err != nil {
 			return nil, fmt.Errorf("scan event commission: %w", err)

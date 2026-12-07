@@ -541,6 +541,7 @@ func (r *BackofficeRepository) GetSupplierSettlement(ctx context.Context, tenant
 		&st.PeriodStart, &st.PeriodEnd,
 		&st.TotalTransactions, &st.TotalSKU,
 		&st.TotalQtySold, &st.TotalHPPPayable, &retailNet,
+		&st.CalcBasis, &st.MarginPct, &st.StoreMarginAmount, &st.GrossPayableAmount,
 		&st.DeductionAmount, &st.DeductionNote,
 		&st.NetPayableAmount, &st.Status, &st.Notes,
 		&st.ClosedBy, &st.ClosedAt,
@@ -556,7 +557,7 @@ func (r *BackofficeRepository) GetSupplierSettlement(ctx context.Context, tenant
 	if err != nil {
 		return nil, err
 	}
-	st.ShowRetailPrice = !forSupplierPortal || showRetail
+	st.ShowRetailPrice = !forSupplierPortal || showRetail || st.CalcBasis == "OMZET_MARGIN"
 	if st.ShowRetailPrice {
 		st.TotalRetailNet = retailNet
 	}

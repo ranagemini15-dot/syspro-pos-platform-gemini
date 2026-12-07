@@ -3,34 +3,45 @@ package domain
 // --- Paket B: Paket Bundling (t_paket + t_paket_detail) ---
 
 type PaketDetailItem struct {
-	KodeProduk string  `json:"kode_produk" binding:"required"`
-	NamaProduk string  `json:"nama_produk,omitempty"`
-	Jumlah     float64 `json:"jumlah" binding:"required,gt=0"`
-	Harga      float64 `json:"harga"`
-	Seq        int     `json:"seq"`
+	KodeProduk   string  `json:"kode_produk" binding:"required"`
+	NamaProduk   string  `json:"nama_produk,omitempty"`
+	Jumlah       float64 `json:"jumlah" binding:"required,gt=0"`
+	Harga        float64 `json:"harga"`
+	HPP          float64 `json:"hpp,omitempty"`
+	QtyFisik     int     `json:"qty_fisik,omitempty"`
+	QtyBooked    int     `json:"qty_booked,omitempty"`
+	QtyAvailable int     `json:"qty_available,omitempty"`
+	Seq          int     `json:"seq"`
 }
 
 type PaketBundlingRow struct {
-	KodePaket   string            `json:"kode_paket"`
-	NamaPaket   string            `json:"nama_paket"`
-	SatuanPaket string            `json:"satuan_paket"`
-	HargaPaket  float64           `json:"harga_paket"`
-	DiskonPaket float64           `json:"diskon_paket"`
-	PajakPaket  float64           `json:"pajak_paket"`
-	KodeEvent   string            `json:"kode_event"`
-	Remark      string            `json:"remark"`
-	Items       []PaketDetailItem `json:"items"`
+	KodePaket          string            `json:"kode_paket"`
+	NamaPaket          string            `json:"nama_paket"`
+	SatuanPaket        string            `json:"satuan_paket"`
+	HargaPaket         float64           `json:"harga_paket"`
+	DiskonPaket        float64           `json:"diskon_paket"`
+	PajakPaket         float64           `json:"pajak_paket"`
+	KodeEvent          string            `json:"kode_event"`
+	Remark             string            `json:"remark"`
+	KodeBarcode        string            `json:"kode_barcode,omitempty"`
+	SyncedToProduk     bool              `json:"synced_to_produk"`
+	TotalHargaNormal   float64           `json:"total_harga_normal"`
+	TotalHPP           float64           `json:"total_hpp"`
+	AvailablePackStock *int              `json:"available_pack_stock,omitempty"`
+	Items              []PaketDetailItem `json:"items"`
 }
 
 type PaketBundlingUpsertInput struct {
-	KodePaket   string            `json:"kode_paket" binding:"required"`
-	NamaPaket   string            `json:"nama_paket" binding:"required"`
-	SatuanPaket string            `json:"satuan_paket"`
-	HargaPaket  float64           `json:"harga_paket"`
-	DiskonPaket float64           `json:"diskon_paket"`
-	KodeEvent   string            `json:"kode_event"`
-	Remark      string            `json:"remark"`
-	Items       []PaketDetailItem `json:"items"`
+	KodePaket      string            `json:"kode_paket"`
+	NamaPaket      string            `json:"nama_paket" binding:"required"`
+	SatuanPaket    string            `json:"satuan_paket"`
+	HargaPaket     float64           `json:"harga_paket"`
+	DiskonPaket    float64           `json:"diskon_paket"`
+	KodeEvent      string            `json:"kode_event"`
+	Remark         string            `json:"remark"`
+	KodeBarcode    string            `json:"kode_barcode"`
+	SyncToProduk   *bool             `json:"sync_to_produk"`
+	Items          []PaketDetailItem `json:"items"`
 }
 
 // --- Paket B: Rekap Potong Gaji HRD (Deduksi) ---
@@ -65,10 +76,13 @@ type EventCommissionRow struct {
 	SalesID          int64   `json:"sales_id"`
 	NamaPIC          string  `json:"nama_pic"`
 	KodeCustomer     string  `json:"kode_customer"`
-	PICType          string  `json:"pic_type"`
-	TxCount          int64   `json:"tx_count"`
-	TotalOmzet       float64 `json:"total_omzet"`
-	CommPercentage   float64 `json:"commission_percentage"`
+	PICType             string  `json:"pic_type"`
+	OriginSupplierCode  string  `json:"origin_supplier_code,omitempty"`
+	TxCount             int64   `json:"tx_count"`
+	TotalOmzet          float64 `json:"total_omzet"`
+	OwnSupplierOmzet    float64 `json:"own_supplier_omzet"`
+	CommissionableOmzet float64 `json:"commissionable_omzet"`
+	CommPercentage      float64 `json:"commission_percentage"`
 	CommissionAmount float64 `json:"commission_amount"`
 	IsPaid           bool    `json:"is_paid"`
 	PaidDate         string  `json:"paid_date"`

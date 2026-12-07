@@ -16,6 +16,7 @@ export interface PICRow {
     bank_account_info?: string | null;
     assigned_area?: string | null;
     organization_name?: string | null;
+    origin_supplier_code?: string | null;
     phone?: string | null;
     notes?: string | null;
     is_active: boolean;
@@ -28,6 +29,7 @@ export interface PICUpsertInput {
     nama_pic?: string;
     phone?: string;
     organization_name?: string;
+    origin_supplier_code?: string;
     assigned_area?: string;
     default_commission_pct: number;
     payout_method?: PICPayoutMethod;

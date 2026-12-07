@@ -19,12 +19,14 @@ import { dateOnly, formatRuleValue, timeHHMM } from './promoHelpers';
 import { OmnichannelPublishBox } from './OmnichannelPublishBox';
 import {
     CategoryPicker,
+    ClassificationPicker,
     OutletScopePicker,
     ProductCodePicker,
     StackingConflictInspector,
     type SimpleOutletOption,
     type SimpleProductOption,
 } from './PromoTargetPickers';
+import { getStockClassificationMeta } from '../../../lib/stockClassification';
 
 interface DiscountRulesTabProps {
     discountRules: DiscountRuleItem[];
@@ -49,6 +51,9 @@ const INITIAL_RULE_FORM = {
     max_quantity: '',
     applies_to: 'all',
     target_id: '',
+    target_classifications: [] as string[],
+    target_categories: [] as string[],
+    target_product_codes: [] as string[],
     customer_group: 'all',
     is_employee_only: false,
     is_first_purchase: false,
@@ -247,11 +252,41 @@ export function DiscountRulesTab({
             triggerVal = 0;
         }
 
+        if (ruleForm.applies_to === 'classification' && ruleForm.target_classifications.length === 0) {
+            onFeedback('Pilih minimal 1 Klasifikasi Produk untuk target Klasifikasi.', null);
+            return;
+        }
+        if (ruleForm.applies_to === 'category' && ruleForm.target_categories.length === 0) {
+            onFeedback('Pilih minimal 1 Kategori Produk untuk target Kategori.', null);
+            return;
+        }
+        if (
+            ruleForm.applies_to === 'classification_category' &&
+            (ruleForm.target_classifications.length === 0 || ruleForm.target_categories.length === 0)
+        ) {
+            onFeedback('Pilih minimal 1 Klasifikasi Produk DAN 1 Kategori Produk untuk target kombinasi.', null);
+            return;
+        }
+        if (ruleForm.applies_to === 'product' && ruleForm.target_product_codes.length === 0) {
+            onFeedback('Pilih minimal 1 Produk untuk target Produk Tertentu.', null);
+            return;
+        }
+
         try {
             const excludedTargets = ruleForm.excluded_targets_csv
                 .split(',')
                 .map((s) => s.trim())
                 .filter(Boolean);
+
+            const targetClasses =
+                ruleForm.applies_to === 'classification' || ruleForm.applies_to === 'classification_category'
+                    ? ruleForm.target_classifications
+                    : [];
+            const targetCats =
+                ruleForm.applies_to === 'category' || ruleForm.applies_to === 'classification_category'
+                    ? ruleForm.target_categories
+                    : [];
+            const targetProds = ruleForm.applies_to === 'product' ? ruleForm.target_product_codes : [];
 
             await backofficeApi.createPromo({
                 discount_id: ruleForm.discount_id || undefined,
@@ -268,6 +303,9 @@ export function DiscountRulesTab({
                 max_quantity: maxQty,
                 applies_to: ruleForm.applies_to,
                 target_id: ruleForm.applies_to === 'invoice' || ruleForm.applies_to === 'all' ? '' : ruleForm.target_id.trim(),
+                target_classifications: targetClasses,
+                target_categories: targetCats,
+                target_product_codes: targetProds,
                 is_employee_only: ruleForm.is_employee_only || ruleForm.customer_group === 'employee',
                 is_first_purchase: ruleForm.is_first_purchase,
                 discount_code: ruleForm.discount_code.trim(),
@@ -321,6 +359,31 @@ export function DiscountRulesTab({
         const fallbackTriggerVal =
             rawTriggerVal > 0 ? String(rawTriggerVal) : r.max_quantity && r.max_quantity > 0 ? String(r.max_quantity) : '';
 
+        const splitLegacy = (raw?: string | null) =>
+            (raw ?? '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
+        const applies = (r.applies_to || 'all').toLowerCase();
+        const loadedClasses =
+            r.target_classifications && r.target_classifications.length > 0
+                ? r.target_classifications
+                : applies === 'classification'
+                    ? splitLegacy(r.target_id)
+                    : [];
+        const loadedCats =
+            r.target_categories && r.target_categories.length > 0
+                ? r.target_categories
+                : applies === 'category'
+                    ? splitLegacy(r.target_id)
+                    : [];
+        const loadedProds =
+            r.target_product_codes && r.target_product_codes.length > 0
+                ? r.target_product_codes
+                : applies === 'product'
+                    ? splitLegacy(r.target_id)
+                    : [];
+
         setRuleForm({
             discount_id: r.discount_id,
             discount_name: r.discount_name,
@@ -336,6 +399,9 @@ export function DiscountRulesTab({
             max_quantity: r.max_quantity != null && r.max_quantity > 0 ? String(r.max_quantity) : '',
             applies_to: r.applies_to || 'all',
             target_id: r.target_id ?? '',
+            target_classifications: loadedClasses,
+            target_categories: loadedCats,
+            target_product_codes: loadedProds,
             customer_group: r.customer_group || 'all',
             is_employee_only: Boolean(r.is_employee_only),
             is_first_purchase: Boolean(r.is_first_purchase),
@@ -443,23 +509,80 @@ export function DiscountRulesTab({
             {
                 key: 'applies_to',
                 header: 'Level / Segmen',
-                accessor: (r) => `${r.applies_to || 'all'} ${r.customer_group || 'all'} ${r.target_id || ''}`,
+                accessor: (r) =>
+                    `${r.applies_to || 'all'} ${r.customer_group || 'all'} ${r.target_id || ''} ${(r.target_classifications ?? []).join(' ')} ${(r.target_categories ?? []).join(' ')} ${(r.target_product_codes ?? []).join(' ')}`,
                 render: (r) => {
-                    const isInvoice = (r.applies_to || '').toLowerCase() === 'invoice';
+                    const applies = (r.applies_to || 'all').toLowerCase();
+                    const isInvoice = applies === 'invoice';
+                    const appliesLabel =
+                        applies === 'invoice'
+                            ? 'INVOICE (Tahap 2)'
+                            : applies === 'classification'
+                                ? 'KLASIFIKASI'
+                                : applies === 'classification_category'
+                                    ? 'KLASIFIKASI + KATEGORI'
+                                    : applies === 'category'
+                                        ? 'KATEGORI'
+                                        : applies === 'product'
+                                            ? 'PRODUK'
+                                            : 'SEMUA PRODUK';
+                    const classes = r.target_classifications ?? [];
+                    const cats = r.target_categories ?? [];
+                    const prods = r.target_product_codes ?? [];
                     return (
-                        <div>
-                            <span
-                                className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    isInvoice
-                                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                                }`}
-                            >
-                                {isInvoice ? 'INVOICE (Tahap 2)' : (r.applies_to || 'all').toUpperCase()}
-                            </span>
-                            <div className="text-[10px] text-slate-500 mt-0.5">
-                                {r.customer_group || 'all'}
-                                {r.target_id ? ` • ${r.target_id}` : ''}
+                        <div className="space-y-1">
+                            <div className="flex items-center gap-1 flex-wrap">
+                                <span
+                                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        isInvoice
+                                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                            : applies === 'classification' || applies === 'classification_category'
+                                                ? 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
+                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                >
+                                    {appliesLabel}
+                                </span>
+                                <span className="text-[10px] text-slate-500 font-semibold">
+                                    • {r.customer_group || 'all'}
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                                {classes.map((c) => {
+                                    const m = getStockClassificationMeta(c);
+                                    return (
+                                        <span
+                                            key={c}
+                                            className={`px-1.5 py-0.2 rounded border text-[9.5px] font-bold ${m.badgeClass}`}
+                                        >
+                                            {m.shortLabel}
+                                        </span>
+                                    );
+                                })}
+                                {cats.map((c) => (
+                                    <span
+                                        key={c}
+                                        className="px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[9.5px] font-semibold"
+                                    >
+                                        {c}
+                                    </span>
+                                ))}
+                                {prods.slice(0, 3).map((p) => (
+                                    <span
+                                        key={p}
+                                        className="px-1.5 py-0.2 rounded bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-mono text-[9.5px] font-bold"
+                                    >
+                                        {p}
+                                    </span>
+                                ))}
+                                {prods.length > 3 && (
+                                    <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9.5px] font-bold">
+                                        +{prods.length - 3} produk
+                                    </span>
+                                )}
+                                {classes.length === 0 && cats.length === 0 && prods.length === 0 && r.target_id && (
+                                    <span className="text-[10px] text-slate-500">{r.target_id}</span>
+                                )}
                             </div>
                         </div>
                     );
@@ -603,8 +726,10 @@ export function DiscountRulesTab({
                             className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 font-semibold"
                         >
                             <option value="all">Tahap 1 — Semua Produk (Item-Level)</option>
-                            <option value="product">Tahap 1 — Produk Tertentu</option>
-                            <option value="category">Tahap 1 — Kategori Produk</option>
+                            <option value="classification">Tahap 1 — Klasifikasi Produk (Multi)</option>
+                            <option value="category">Tahap 1 — Kategori Produk (Multi)</option>
+                            <option value="classification_category">Tahap 1 — Klasifikasi &amp; Kategori Produk</option>
+                            <option value="product">Tahap 1 — Produk Tertentu (Multi)</option>
                             <option value="invoice">Tahap 2 — Total Invoice (Rekomendasi Member)</option>
                         </select>
                     </div>
@@ -860,22 +985,85 @@ export function DiscountRulesTab({
                 </div>
 
                 {ruleForm.applies_to === 'product' && (
-                    <ProductCodePicker
-                        label="Produk Target (Cari & Pilih)"
-                        products={products}
-                        selectedCodes={ruleForm.target_id ? [ruleForm.target_id] : []}
-                        onChange={(next) => setRuleForm({ ...ruleForm, target_id: next[0] ?? '' })}
-                        single
-                    />
+                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/20 p-3">
+                        <ProductCodePicker
+                            label="Produk Target — Multi-Pilih (Bisa Pilih > 1 Barang)"
+                            products={products}
+                            selectedCodes={ruleForm.target_product_codes}
+                            onChange={(next) =>
+                                setRuleForm({
+                                    ...ruleForm,
+                                    target_product_codes: next,
+                                    target_id: next.join(','),
+                                })
+                            }
+                        />
+                    </div>
                 )}
                 {ruleForm.applies_to === 'category' && (
-                    <CategoryPicker
-                        label="Kategori Produk Target"
-                        categories={productCategories}
-                        selected={ruleForm.target_id ? [ruleForm.target_id] : []}
-                        onChange={(next) => setRuleForm({ ...ruleForm, target_id: next[0] ?? '' })}
-                        single
-                    />
+                    <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/40 dark:bg-emerald-950/20 p-3">
+                        <CategoryPicker
+                            label="Kategori Produk Target — Multi-Pilih (Bisa > 1 Kategori)"
+                            categories={productCategories}
+                            selected={ruleForm.target_categories}
+                            onChange={(next) =>
+                                setRuleForm({
+                                    ...ruleForm,
+                                    target_categories: next,
+                                    target_id: next.join(','),
+                                })
+                            }
+                        />
+                    </div>
+                )}
+                {ruleForm.applies_to === 'classification' && (
+                    <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/70 bg-indigo-50/40 dark:bg-indigo-950/20 p-3 space-y-1.5">
+                        <ClassificationPicker
+                            label="Klasifikasi Pergerakan Stok — Multi-Pilih"
+                            selected={ruleForm.target_classifications}
+                            onChange={(next) =>
+                                setRuleForm({
+                                    ...ruleForm,
+                                    target_classifications: next,
+                                    target_id: next.join(','),
+                                })
+                            }
+                        />
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                            Contoh: pilih <b>Regular</b> saja untuk aturan Diskon Karyawan 40%/30% (barang di luar Regular mendapat 0%).
+                        </p>
+                    </div>
+                )}
+                {ruleForm.applies_to === 'classification_category' && (
+                    <div className="rounded-xl border border-violet-200 dark:border-violet-900/70 bg-violet-50/40 dark:bg-violet-950/20 p-3 space-y-3">
+                        <div className="text-[10.5px] font-semibold text-violet-800 dark:text-violet-300">
+                            Aturan Kombinasi (DAN): Barang mendapat diskon jika masuk <b>salah satu Klasifikasi</b> DAN{' '}
+                            <b>salah satu Kategori</b> yang dipilih di bawah ini.
+                        </div>
+                        <ClassificationPicker
+                            label="1. Pilih Klasifikasi Produk (Multi-Pilih)"
+                            selected={ruleForm.target_classifications}
+                            onChange={(next) =>
+                                setRuleForm((prev) => ({
+                                    ...prev,
+                                    target_classifications: next,
+                                    target_id: [next.join(','), prev.target_categories.join(',')].filter(Boolean).join(' | '),
+                                }))
+                            }
+                        />
+                        <CategoryPicker
+                            label="2. Pilih Kategori Produk (Multi-Pilih)"
+                            categories={productCategories}
+                            selected={ruleForm.target_categories}
+                            onChange={(next) =>
+                                setRuleForm((prev) => ({
+                                    ...prev,
+                                    target_categories: next,
+                                    target_id: [prev.target_classifications.join(','), next.join(',')].filter(Boolean).join(' | '),
+                                }))
+                            }
+                        />
+                    </div>
                 )}
 
                 <div className="grid grid-cols-3 gap-2">

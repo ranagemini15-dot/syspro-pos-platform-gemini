@@ -16,8 +16,11 @@ type DiscountRule struct {
 	MinPurchaseAmount      float64    `json:"min_purchase_amount"`
 	MinQuantity            int        `json:"min_quantity"`
 	MaxQuantity            *int       `json:"max_quantity,omitempty"`
-	AppliesTo              string     `json:"applies_to"` // all, product, category, invoice
+	AppliesTo              string     `json:"applies_to"` // all, product, category, classification, classification_category, invoice
 	TargetID               *string    `json:"target_id,omitempty"`
+	TargetClassifications  []string   `json:"target_classifications,omitempty"`
+	TargetCategories       []string   `json:"target_categories,omitempty"`
+	TargetProductCodes     []string   `json:"target_product_codes,omitempty"`
 	IsEmployeeOnly         bool       `json:"is_employee_only"`
 	IsFirstPurchase        bool       `json:"is_first_purchase"`
 	DiscountCode           *string    `json:"discount_code,omitempty"`

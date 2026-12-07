@@ -254,9 +254,19 @@ export function HardwareSettingsPanel() {
         return { printers: localPrinters, source: 'Local Terminal (Print Bridge)' };
       }
       const res = await backofficeApi.listSystemPrinters();
-      return { printers: res.printers ?? [], source: 'Windows Spooler (Server)' };
+      const serverPrinters = res.printers ?? [];
+      if (serverPrinters.length > 0) {
+        return {
+          printers: serverPrinters,
+          source: res.os === 'windows' ? 'Windows Spooler (Server)' : 'CUPS Spooler (Server)',
+        };
+      }
+      return {
+        printers: [],
+        source: res.os === 'windows' ? 'Windows Spooler (0 driver)' : 'Print Bridge Tidak Terjangkau',
+      };
     },
-    staleTime: 60_000,
+    staleTime: 30_000,
   });
 
   const installedPrinters = printersQ.data?.printers ?? [];

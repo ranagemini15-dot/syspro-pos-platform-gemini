@@ -24,6 +24,7 @@ import {
 import { formatCurrency } from '../lib/format';
 import { formatIndonesianDate } from '../components/events/PublicWisataQuranCalendar';
 import { PublicBookingActionsCard, downloadBookingICS } from '../components/events/PublicWisataQuranSections';
+import { PublicPaymentConfirmationCard } from '../components/events/PublicPaymentConfirmationCard';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ?? '';
 
@@ -185,9 +186,12 @@ export function PublicReservationStatusPage() {
   };
 
   const isApproved = booking?.approval_status === 'APPROVED';
+  const isWaitingPayment = booking?.approval_status === 'WAITING_PAYMENT';
+  const isPaymentSubmitted = booking?.approval_status === 'PAYMENT_SUBMITTED';
   const isPending = booking?.approval_status === 'PENDING_CONFIRMATION';
   const isRejectedOrCancelled =
     booking?.approval_status === 'REJECTED' || booking?.approval_status === 'CANCELLED';
+  const scheduleConfirmed = isApproved || isWaitingPayment || isPaymentSubmitted;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-emerald-50/70 via-white to-slate-50 text-slate-900">
@@ -262,9 +266,11 @@ export function PublicReservationStatusPage() {
               className={`rounded-2xl border-2 p-5 sm:p-6 shadow-sm space-y-4 ${
                 isApproved
                   ? 'bg-emerald-50/90 border-emerald-400'
-                  : isPending
-                    ? 'bg-amber-50/90 border-amber-400'
-                    : 'bg-rose-50/90 border-rose-300'
+                  : isPaymentSubmitted
+                    ? 'bg-indigo-50/90 border-indigo-400'
+                    : isWaitingPayment || isPending
+                      ? 'bg-amber-50/90 border-amber-400'
+                      : 'bg-rose-50/90 border-rose-300'
               }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -273,14 +279,16 @@ export function PublicReservationStatusPage() {
                     className={`p-2.5 rounded-xl shrink-0 ${
                       isApproved
                         ? 'bg-emerald-600 text-white'
-                        : isPending
-                          ? 'bg-amber-500 text-white'
-                          : 'bg-rose-600 text-white'
+                        : isPaymentSubmitted
+                          ? 'bg-indigo-600 text-white'
+                          : isWaitingPayment || isPending
+                            ? 'bg-amber-500 text-white'
+                            : 'bg-rose-600 text-white'
                     }`}
                   >
                     {isApproved ? (
                       <CheckCircle2 className="h-6 w-6" />
-                    ) : isPending ? (
+                    ) : isWaitingPayment || isPaymentSubmitted || isPending ? (
                       <Hourglass className="h-6 w-6" />
                     ) : (
                       <XCircle className="h-6 w-6" />
@@ -293,10 +301,14 @@ export function PublicReservationStatusPage() {
                     <h1 className="text-lg sm:text-xl font-black text-slate-900 mt-0.5">{booking.status_label}</h1>
                     <p className="text-xs text-slate-700 mt-1 leading-relaxed">
                       {isApproved
-                        ? 'Jadwal kunjungan rombongan Anda sudah resmi dikunci. Mohon hadir 15 menit sebelum sesi dimulai.'
-                        : isPending
-                          ? 'Tim PIC & SPV Event kami sedang memverifikasi jadwal dan menyiapkan pendamping. Slot Anda telah diamankan sementara agar tidak terjadi double booking.'
-                          : 'Pengajuan jadwal ini tidak aktif / dibatalkan. Anda dapat mengajukan jadwal baru di halaman kalender.'}
+                        ? 'Jadwal kunjungan & alokasi stok paket rombongan Anda sudah resmi dikunci. Mohon hadir 15 menit sebelum sesi dimulai.'
+                        : isPaymentSubmitted
+                          ? 'Konfirmasi pembayaran Anda sudah kami terima dan timer 24 jam dijeda sementara hingga Tim Keuangan selesai memverifikasi mutasi.'
+                          : isWaitingPayment
+                            ? 'Jadwal Anda telah dikonfirmasi & stok paket telah di-booking sementara (24 jam). Silakan lakukan transfer (Bayar Penuh atau DP) lalu klik tombol Konfirmasi Pembayaran di bawah.'
+                            : isPending
+                              ? 'Tim PIC & SPV Event kami sedang memverifikasi jadwal dan menyiapkan pendamping. Slot Anda telah diamankan sementara agar tidak terjadi double booking.'
+                              : 'Pengajuan jadwal ini tidak aktif / dibatalkan. Anda dapat mengajukan jadwal baru di halaman kalender.'}
                     </p>
                   </div>
                 </div>
@@ -316,9 +328,9 @@ export function PublicReservationStatusPage() {
                 </div>
               </div>
 
-              {/* 3-Step Visual Progress Tracker */}
+              {/* 4-Step Visual Progress Tracker */}
               {!isRejectedOrCancelled && (
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-black/10 text-[11px]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-black/10 text-[11px]">
                   <div className="rounded-xl bg-white/80 p-2.5 border border-emerald-200 flex items-center gap-2">
                     <span className="h-5 w-5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
                       ✓
@@ -330,22 +342,61 @@ export function PublicReservationStatusPage() {
                   </div>
                   <div
                     className={`rounded-xl p-2.5 border flex items-center gap-2 ${
-                      isApproved
+                      scheduleConfirmed
                         ? 'bg-white/80 border-emerald-200'
                         : 'bg-amber-100/90 border-amber-400 ring-1 ring-amber-400'
                     }`}
                   >
                     <span
                       className={`h-5 w-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
-                        isApproved ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
+                        scheduleConfirmed ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
                       }`}
                     >
-                      {isApproved ? '✓' : '2'}
+                      {scheduleConfirmed ? '✓' : '2'}
                     </span>
                     <div className="min-w-0">
-                      <div className="font-extrabold text-slate-900 truncate">2. Konfirmasi</div>
+                      <div className="font-extrabold text-slate-900 truncate">2. Jadwal</div>
                       <div className="text-[10px] text-slate-600 truncate">
-                        {isApproved ? 'Disetujui SPV' : 'Sedang Diproses'}
+                        {scheduleConfirmed ? 'Dikonfirmasi WA' : 'Cek SPV'}
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    className={`rounded-xl p-2.5 border flex items-center gap-2 ${
+                      isApproved
+                        ? 'bg-white/80 border-emerald-200'
+                        : isPaymentSubmitted
+                          ? 'bg-indigo-100 border-indigo-400 ring-1 ring-indigo-400'
+                          : isWaitingPayment
+                            ? 'bg-amber-100/90 border-amber-400 ring-1 ring-amber-400'
+                            : 'bg-white/50 border-slate-200 text-slate-400'
+                    }`}
+                  >
+                    <span
+                      className={`h-5 w-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
+                        isApproved
+                          ? 'bg-emerald-600 text-white'
+                          : isPaymentSubmitted
+                            ? 'bg-indigo-600 text-white'
+                            : isWaitingPayment
+                              ? 'bg-amber-500 text-white'
+                              : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {isApproved ? '✓' : '3'}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-slate-900 truncate">3. Pembayaran</div>
+                      <div className="text-[10px] text-slate-600 truncate">
+                        {isApproved
+                          ? booking.payment_status === 'DP_PAID'
+                            ? 'DP Terverifikasi'
+                            : 'Terverifikasi'
+                          : isPaymentSubmitted
+                            ? 'Cek Keuangan'
+                            : isWaitingPayment
+                              ? 'Booking 24 Jam'
+                              : 'Menunggu'}
                       </div>
                     </div>
                   </div>
@@ -361,10 +412,10 @@ export function PublicReservationStatusPage() {
                         isApproved ? 'bg-white text-emerald-700' : 'bg-slate-200 text-slate-500'
                       }`}
                     >
-                      {isApproved ? '✓' : '3'}
+                      {isApproved ? '✓' : '4'}
                     </span>
                     <div className="min-w-0">
-                      <div className="font-extrabold truncate">3. Terkunci</div>
+                      <div className="font-extrabold truncate">4. Terkunci</div>
                       <div className={`text-[10px] truncate ${isApproved ? 'text-emerald-100' : 'text-slate-400'}`}>
                         {isApproved ? 'Siap Berkunjung' : 'Menunggu'}
                       </div>
@@ -383,6 +434,14 @@ export function PublicReservationStatusPage() {
                 </div>
               )}
             </div>
+
+            {/* Pembayaran Paket & Tombol Konfirmasi Pembayaran */}
+            <PublicPaymentConfirmationCard
+              booking={booking}
+              onUpdated={() => {
+                void bookingQ.refetch();
+              }}
+            />
 
             {/* Detail Reservasi Card */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">

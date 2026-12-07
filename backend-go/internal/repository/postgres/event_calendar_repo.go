@@ -38,6 +38,10 @@ func normalizeApprovalStatus(raw string) string {
 	switch strings.ToUpper(strings.TrimSpace(raw)) {
 	case domain.EventApprovalPending, "PENDING":
 		return domain.EventApprovalPending
+	case domain.EventApprovalWaitingPayment:
+		return domain.EventApprovalWaitingPayment
+	case domain.EventApprovalPaymentSubmitted:
+		return domain.EventApprovalPaymentSubmitted
 	case domain.EventApprovalRejected:
 		return domain.EventApprovalRejected
 	case domain.EventApprovalCancelled, "CANCELED":
@@ -430,6 +434,9 @@ func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context,
 		vipDesc = cmsCfg.VIPDescription
 	}
 
+	// Lazy auto-expire overdue 24h WAITING_PAYMENT bookings so calendar slots & booked stock free up immediately
+	_, _ = r.ExpireOverdueEventBookings(ctx)
+
 	slots, err := r.ListEventSlotTemplates(ctx, tid, domain.EventCategoryWisataQuran, true)
 	if err != nil {
 		return nil, err
@@ -472,6 +479,8 @@ func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context,
 		  AND (
 		      (approval_status = 'APPROVED' AND COALESCE(is_active, true) = true)
 		      OR (approval_status = 'PENDING_CONFIRMATION' AND (hold_expires_at IS NULL OR hold_expires_at > NOW()))
+		      OR (approval_status = 'WAITING_PAYMENT' AND (COALESCE(payment_timer_paused, false) = true OR payment_deadline_at IS NULL OR payment_deadline_at > NOW()))
+		      OR (approval_status = 'PAYMENT_SUBMITTED')
 		  )
 	`, tid, monthStart.Format("2006-01-02"), monthEnd.Format("2006-01-02"))
 	if err != nil {
@@ -591,10 +600,11 @@ func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context,
 					if !matched {
 						continue
 					}
-					if m.status == domain.EventApprovalApproved || m.status == domain.EventApprovalPending {
+					if m.status == domain.EventApprovalApproved || m.status == domain.EventApprovalPending ||
+						m.status == domain.EventApprovalWaitingPayment || m.status == domain.EventApprovalPaymentSubmitted {
 						// Privasi & Anti Double-Booking:
-						// Baik jadwal APPROVED maupun PENDING_CONFIRMATION (selama masa soft-lock hold 48 jam)
-						// langsung tampil sebagai LOCKED di kalender publik tanpa membocorkan status menunggu konfirmasi.
+						// Baik jadwal APPROVED, WAITING_PAYMENT, PAYMENT_SUBMITTED maupun PENDING_CONFIRMATION
+						// langsung tampil sebagai LOCKED di kalender publik.
 						st.Status = domain.PublicSlotLocked
 						st.LockedLabel = "Penuh / Tidak Tersedia"
 						st.PendingCount = 0
@@ -1036,11 +1046,15 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 	if code == "" {
 		return nil, fmt.Errorf("%w: kode booking wajib diisi", domain.ErrInvalidInput)
 	}
+	_, _ = r.ExpireOverdueEventBookings(ctx)
 	var out domain.PublicBookingStatusResult
+	var evID, evTenantID int64
 	var refJSON string
 	var vehBreakdownRaw string
 	err := r.pool.QueryRow(ctx, `
 		SELECT
+			e.event_id,
+			COALESCE(e.tenant_id, 1),
 			COALESCE(e.booking_code, e.kode_event),
 			COALESCE(e.booking_tier, 'REGULAR'),
 			COALESCE(e.nama_event, ''),
@@ -1067,6 +1081,16 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 			COALESCE(e.dp_amount, 0)::float8,
 			COALESCE(e.paid_amount, 0)::float8,
 			COALESCE(e.payment_notes, ''),
+			e.payment_deadline_at,
+			COALESCE(e.payment_timer_paused, FALSE),
+			e.payment_timer_remaining_sec,
+			e.last_confirmed_at,
+			COALESCE(e.stock_reservation_status, 'NONE'),
+			COALESCE((
+				SELECT COUNT(*)::int
+				FROM public.t_event_payment_confirmation pc
+				WHERE pc.event_id = e.event_id AND pc.verification_status = 'PENDING_FINANCE'
+			), 0),
 			COALESCE(e.referral_sources::text, '[]'),
 			COALESCE(e.approval_status, 'PENDING_CONFIRMATION'),
 			COALESCE(c.nama_customer, ''),
@@ -1082,7 +1106,12 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 			COALESCE(e.reschedule_requested_slot, ''),
 			COALESCE(e.reschedule_request_status, ''),
 			e.checked_in_at,
-			e.hold_expires_at
+			e.hold_expires_at,
+			e.payment_deadline_at,
+			COALESCE(e.payment_timer_paused, FALSE),
+			e.payment_timer_remaining_sec,
+			e.last_confirmed_at,
+			COALESCE(e.stock_reservation_status, 'NONE')
 		FROM public.t_event e
 		LEFT JOIN public.t_event_slot_template st
 		  ON st.event_category = e.event_category
@@ -1094,6 +1123,7 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 		   OR UPPER(COALESCE(e.kode_event, '')) = $1
 		LIMIT 1
 	`, code).Scan(
+		&evID, &evTenantID,
 		&out.BookingCode, &out.BookingTier, &out.NamaEvent, &out.VisitorCategoryID, &out.VisitorCategoryName,
 		&out.VisitDate, &out.SlotCode, &out.SlotLabel,
 		&out.StartTime, &out.EndTime, &out.VisitorOrgName, &out.VisitorOriginCity,
@@ -1106,6 +1136,8 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 		&out.RescheduleCount, &out.RescheduledFromDate, &out.RescheduledFromSlot,
 		&out.RescheduleReason, &out.RescheduleRequestedDate, &out.RescheduleRequestedSlot,
 		&out.RescheduleRequestStatus, &out.CheckedInAt, &out.HoldExpiresAt,
+		&out.PaymentDeadlineAt, &out.PaymentTimerPaused, &out.PaymentTimerRemainingSec,
+		&out.LastConfirmedAt, &out.StockReservationStatus,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1116,9 +1148,31 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 	_ = json.Unmarshal([]byte(refJSON), &out.ReferralSources)
 	_ = json.Unmarshal([]byte(vehBreakdownRaw), &out.VehicleBreakdown)
 	out.StatusURL = buildPublicReservationStatusURL(r.resolvePublicAppBaseURL(ctx, ""), out.BookingCode)
+
+	// Attach payment confirmation history, bank destination accounts, and booked stock summary
+	if confs, cErr := r.ListEventPaymentConfirmations(ctx, "", evID); cErr == nil {
+		out.PaymentConfirmations = confs
+	}
+	if banks, bErr := r.ListPublicTenantBankAccounts(ctx, evTenantID); bErr == nil {
+		out.BankAccounts = banks
+	}
+	if sres, sErr := r.ListEventStockReservations(ctx, evID); sErr == nil {
+		out.StockReservations = sres
+	}
+
 	switch out.ApprovalStatus {
+	case domain.EventApprovalWaitingPayment:
+		out.StatusLabel = "Jadwal Dikonfirmasi — Menunggu Pembayaran (Booking 24 Jam)"
+	case domain.EventApprovalPaymentSubmitted:
+		out.StatusLabel = "Bukti Pembayaran Diterima — Menunggu Verifikasi Keuangan (Timer Di-Pause)"
 	case domain.EventApprovalApproved:
-		out.StatusLabel = "Terkonfirmasi & Jadwal Terkunci"
+		if out.PaymentStatus == "DP_PAID" {
+			out.StatusLabel = "Terkonfirmasi (DP Terverifikasi) — Jadwal & Stok Terkunci"
+		} else if out.PaymentStatus == "PAID" {
+			out.StatusLabel = "Terkonfirmasi & Lunas — Jadwal & Stok Terkunci"
+		} else {
+			out.StatusLabel = "Terkonfirmasi & Jadwal Terkunci"
+		}
 	case domain.EventApprovalRejected:
 		out.StatusLabel = "Jadwal Ditolak / Perlu Penjadwalan Ulang"
 	case domain.EventApprovalCancelled:
@@ -1193,6 +1247,16 @@ func (r *BackofficeRepository) ListEventCalendar(
 			COALESCE(e.dp_amount, 0)::float8,
 			COALESCE(e.paid_amount, 0)::float8,
 			COALESCE(e.payment_notes, ''),
+			e.payment_deadline_at,
+			COALESCE(e.payment_timer_paused, FALSE),
+			e.payment_timer_remaining_sec,
+			e.last_confirmed_at,
+			COALESCE(e.stock_reservation_status, 'NONE'),
+			COALESCE((
+				SELECT COUNT(*)::int
+				FROM public.t_event_payment_confirmation pc
+				WHERE pc.event_id = e.event_id AND pc.verification_status = 'PENDING_FINANCE'
+			), 0),
 			COALESCE(e.referral_sources::text, '[]'),
 			COALESCE(e.data_confirmed, false),
 			COALESCE(e.approval_status, 'APPROVED'),
@@ -1267,6 +1331,8 @@ func (r *BackofficeRepository) ListEventCalendar(
 			&it.VehicleType, &it.VehicleCount, &vehBreakdownRaw,
 			&it.PackageCode, &it.PackageName, &it.PackagePricePerPax, &it.EstimatedPackageTotal,
 			&it.PaymentStatus, &it.DPAmount, &it.PaidAmount, &it.PaymentNotes,
+			&it.PaymentDeadlineAt, &it.PaymentTimerPaused, &it.PaymentTimerRemainingSec,
+			&it.LastConfirmedAt, &it.StockReservationStatus, &it.PendingPaymentCount,
 			&refJSON, &it.DataConfirmed,
 			&it.ApprovalStatus, &it.IsPublicPublished, &it.SourceChannel,
 			&it.IsActive, &it.EventStatus, &it.EventSalesID, &it.PICName, &it.PICType,
@@ -1647,18 +1713,21 @@ func (r *BackofficeRepository) DecideEventBooking(
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var curCat, curDate, curSlot, curStatus string
 		var curTenant *int64
+		var curEstTotal, curPaidAmt float64
 		if err := tx.QueryRow(ctx, `
 			SELECT
 				tenant_id,
 				COALESCE(event_category, 'KUNJUNGAN'),
 				COALESCE(TO_CHAR(event_start_date, 'YYYY-MM-DD'), ''),
 				COALESCE(slot_code, ''),
-				COALESCE(approval_status, 'PENDING_CONFIRMATION')
+				COALESCE(approval_status, 'PENDING_CONFIRMATION'),
+				COALESCE(estimated_package_total, 0)::float8,
+				COALESCE(paid_amount, 0)::float8
 			FROM public.t_event
 			WHERE event_id = $1
 			  AND ($2::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $2)
 			FOR UPDATE
-		`, eventID, tenantFilter).Scan(&curTenant, &curCat, &curDate, &curSlot, &curStatus); err != nil {
+		`, eventID, tenantFilter).Scan(&curTenant, &curCat, &curDate, &curSlot, &curStatus, &curEstTotal, &curPaidAmt); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return domain.ErrNotFound
 			}
@@ -1697,7 +1766,7 @@ func (r *BackofficeRepository) DecideEventBooking(
 					  AND event_category = 'WISATA_QURAN'
 					  AND event_start_date = $2::date
 					  AND UPPER(COALESCE(slot_code, '')) = UPPER($3)
-					  AND approval_status = 'APPROVED'
+					  AND approval_status IN ('APPROVED', 'WAITING_PAYMENT', 'PAYMENT_SUBMITTED')
 					  AND COALESCE(is_active, true) = true
 					  AND event_id <> $4
 					LIMIT 1
@@ -1708,26 +1777,65 @@ func (r *BackofficeRepository) DecideEventBooking(
 					}
 				}
 			}
-			if _, err := tx.Exec(ctx, `
-				UPDATE public.t_event
-				SET approval_status      = 'APPROVED',
-				    is_active            = TRUE,
-				    is_current_event     = TRUE,
-				    event_status         = 'Aktif',
-				    event_closed_at      = NULL,
-				    hold_expires_at      = NULL,
-				    cancel_reason        = NULL,
-				    event_sls_id         = COALESCE($2, event_sls_id),
-				    event_sls_comm_prctg = CASE WHEN $3 > 0 THEN $3 ELSE event_sls_comm_prctg END,
-				    location_name        = COALESCE(NULLIF($4, ''), location_name),
-				    approved_by          = $5,
-				    approved_at          = NOW(),
-				    approval_notes       = NULLIF($6, ''),
-				    updated_by           = $5,
-				    updated_at           = NOW()
-				WHERE event_id = $1
-			`, eventID, picPtr, in.CommPercentage, strings.TrimSpace(in.LocationName), truncateString(actor, 50), strings.TrimSpace(in.Notes)); err != nil {
-				return fmt.Errorf("approve event booking: %w", err)
+			// Jika reservasi memiliki paket berbayar dan belum ada pembayaran terverifikasi:
+			// masuk status WAITING_PAYMENT (booking 24 jam) + SOFT-BOOK stok paket otomatis!
+			requiresPayment := curEstTotal > 0 && curPaidAmt <= 0
+			if requiresPayment {
+				if _, err := tx.Exec(ctx, `
+					UPDATE public.t_event
+					SET approval_status             = 'WAITING_PAYMENT',
+					    is_active                   = TRUE,
+					    is_current_event            = FALSE,
+					    event_status                = 'Menunggu Pembayaran',
+					    event_closed_at             = NULL,
+					    hold_expires_at             = NULL,
+					    payment_deadline_at         = NOW() + INTERVAL '24 hours',
+					    payment_timer_paused        = FALSE,
+					    payment_timer_remaining_sec = NULL,
+					    last_confirmed_at           = NOW(),
+					    cancel_reason               = NULL,
+					    event_sls_id                = COALESCE($2, event_sls_id),
+					    event_sls_comm_prctg        = CASE WHEN $3 > 0 THEN $3 ELSE event_sls_comm_prctg END,
+					    location_name               = COALESCE(NULLIF($4, ''), location_name),
+					    approved_by                 = $5,
+					    approved_at                 = NOW(),
+					    approval_notes              = NULLIF($6, ''),
+					    updated_by                  = $5,
+					    updated_at                  = NOW()
+					WHERE event_id = $1
+				`, eventID, picPtr, in.CommPercentage, strings.TrimSpace(in.LocationName), truncateString(actor, 50), strings.TrimSpace(in.Notes)); err != nil {
+					return fmt.Errorf("approve event to waiting_payment: %w", err)
+				}
+				// Soft-book stok paket (24 jam) sejak WA konfirmasi jadwal dikirim
+				if _, sErr := reserveEventPackageStockTx(ctx, tx, eventID, domain.EventStockResSoftHold, actor, "Soft-Book 24 jam saat konfirmasi jadwal & WA dikirim"); sErr != nil {
+					return fmt.Errorf("soft-book event package stock: %w", sErr)
+				}
+			} else {
+				if _, err := tx.Exec(ctx, `
+					UPDATE public.t_event
+					SET approval_status             = 'APPROVED',
+					    is_active                   = TRUE,
+					    is_current_event            = TRUE,
+					    event_status                = 'Aktif',
+					    event_closed_at             = NULL,
+					    hold_expires_at             = NULL,
+					    payment_deadline_at         = NULL,
+					    payment_timer_paused        = FALSE,
+					    last_confirmed_at           = NOW(),
+					    cancel_reason               = NULL,
+					    event_sls_id                = COALESCE($2, event_sls_id),
+					    event_sls_comm_prctg        = CASE WHEN $3 > 0 THEN $3 ELSE event_sls_comm_prctg END,
+					    location_name               = COALESCE(NULLIF($4, ''), location_name),
+					    approved_by                 = $5,
+					    approved_at                 = NOW(),
+					    approval_notes              = NULLIF($6, ''),
+					    updated_by                  = $5,
+					    updated_at                  = NOW()
+					WHERE event_id = $1
+				`, eventID, picPtr, in.CommPercentage, strings.TrimSpace(in.LocationName), truncateString(actor, 50), strings.TrimSpace(in.Notes)); err != nil {
+					return fmt.Errorf("approve event booking: %w", err)
+				}
+				_, _ = reserveEventPackageStockTx(ctx, tx, eventID, domain.EventStockResHardBooked, actor, "Hard-Book paket saat jadwal disetujui")
 			}
 
 		case "REJECT", "CANCEL":
@@ -1739,21 +1847,28 @@ func (r *BackofficeRepository) DecideEventBooking(
 			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE public.t_event
-				SET approval_status = $2,
-				    is_active       = FALSE,
-				    is_current_event= FALSE,
-				    event_status    = $3,
-				    event_closed_at = NOW(),
-				    hold_expires_at = NULL,
-				    cancel_reason   = NULLIF($4, ''),
-				    approval_notes  = NULLIF($4, ''),
-				    approved_by     = $5,
-				    approved_at     = NOW(),
-				    updated_by      = $5,
-				    updated_at      = NOW()
+				SET approval_status             = $2,
+				    is_active                   = FALSE,
+				    is_current_event            = FALSE,
+				    event_status                = $3,
+				    event_closed_at             = NOW(),
+				    hold_expires_at             = NULL,
+				    payment_deadline_at         = NULL,
+				    payment_timer_paused        = FALSE,
+				    payment_timer_remaining_sec = NULL,
+				    cancel_reason               = NULLIF($4, ''),
+				    approval_notes              = NULLIF($4, ''),
+				    approved_by                 = $5,
+				    approved_at                 = NOW(),
+				    updated_by                  = $5,
+				    updated_at                  = NOW()
 				WHERE event_id = $1
 			`, eventID, nextApproval, nextStatus, strings.TrimSpace(in.Notes), truncateString(actor, 50)); err != nil {
 				return fmt.Errorf("reject/cancel event booking: %w", err)
+			}
+			// Automatically release any soft-booked / hard-booked package stock
+			if relErr := releaseEventPackageStockTx(ctx, tx, eventID, actor, "Stok dilepas karena reservasi "+nextStatus); relErr != nil {
+				return fmt.Errorf("release event package stock: %w", relErr)
 			}
 		}
 
@@ -1799,7 +1914,11 @@ func (r *BackofficeRepository) DecideEventBooking(
 
 	if shouldSendWA && strings.TrimSpace(updated.VisitorPhone) != "" {
 		statusURL := buildPublicReservationStatusURL(r.resolvePublicAppBaseURL(ctx, ""), updated.BookingCode)
-		waStatus, waDetail, waURL, waMsg = r.dispatchEventWhatsApp(ctx, updated, action, statusURL)
+		waAction := action
+		if action == "APPROVE" && updated.ApprovalStatus == domain.EventApprovalWaitingPayment {
+			waAction = "WAITING_PAYMENT"
+		}
+		waStatus, waDetail, waURL, waMsg = r.dispatchEventWhatsApp(ctx, updated, waAction, statusURL)
 		_, _ = r.pool.Exec(ctx, `
 			UPDATE public.t_event
 			SET wa_notified_at = CASE WHEN $2 IN ('SENT_GATEWAY', 'MANUAL_LINK') THEN NOW() ELSE wa_notified_at END,
@@ -1885,6 +2004,69 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 			lines = append(lines, "", "Untuk melihat status konfirmasi Anda, silakan akses tautan pribadi berikut:", statusURL)
 		}
 		lines = append(lines, "", "Mohon simpan tautan ini dan jangan dibagikan kepada pihak lain. Terima kasih.", "— Tim Wisata Qur'an & Event")
+		message = strings.Join(lines, "\n")
+
+	case "WAITING_PAYMENT":
+		deadlineStr := "24 jam sejak pesan ini dikirim"
+		if ev.PaymentDeadlineAt != nil {
+			deadlineStr = ev.PaymentDeadlineAt.In(jakartaLoc()).Format("02 Jan 2006 15:04 WIB")
+		}
+		lines := []string{
+			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
+			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
+			"",
+			"Alhamdulillah, jadwal *Wisata Qur'an / Kunjungan* Anda telah *DIKONFIRMASI* oleh tim kami dan stok paket telah *di-booking sementara selama 24 jam*:",
+			"",
+			fmt.Sprintf("• Kode Booking : *%s*", ev.BookingCode),
+			fmt.Sprintf("• Tanggal      : *%s*", ev.EventStartDate),
+			fmt.Sprintf("• Sesi / Jam   : *%s*", timeInfo),
+			fmt.Sprintf("• Peserta      : *%d orang*", ev.VisitorCount),
+			fmt.Sprintf("• Paket        : *%s*", ev.PackageName),
+			fmt.Sprintf("• Total Tagihan: *Rp %s*", formatRupiahInt(ev.EstimatedPackageTotal)),
+			fmt.Sprintf("• Batas Bayar  : *%s* (otomatis batal jika melewati 24 jam)", deadlineStr),
+			"",
+			"Silakan lakukan pembayaran melalui transfer bank (dapat *Bayar Penuh* maupun *Down Payment / DP*), lalu klik tombol *Konfirmasi Pembayaran* pada tautan berikut:",
+			statusURL,
+			"",
+			"Setelah Anda mengirimkan konfirmasi pembayaran, timer 24 jam akan dijeda sementara hingga Tim Keuangan selesai memverifikasi.",
+			"— Tim Wisata Qur'an & Event",
+		}
+		message = strings.Join(lines, "\n")
+
+	case "PAYMENT_VERIFIED":
+		payLabel := "LUNAS"
+		rem := ev.EstimatedPackageTotal - ev.PaidAmount
+		if rem > 0 {
+			payLabel = fmt.Sprintf("DP TERVERIFIKASI (Sisa Pelunasan: Rp %s)", formatRupiahInt(rem))
+		}
+		lines := []string{
+			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
+			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
+			"",
+			"Alhamdulillah, pembayaran reservasi *Wisata Qur'an* Anda telah *DIVERIFIKASI OLEH KEUANGAN*. Jadwal kunjungan dan stok paket Anda kini *RESMI TERKUNCI*:",
+			"",
+			fmt.Sprintf("• Kode Booking  : *%s*", ev.BookingCode),
+			fmt.Sprintf("• Tanggal & Sesi: *%s* (%s)", ev.EventStartDate, timeInfo),
+			fmt.Sprintf("• Total Dibayar : *Rp %s*", formatRupiahInt(ev.PaidAmount)),
+			fmt.Sprintf("• Status Bayar  : *%s*", payLabel),
+		}
+		if statusURL != "" {
+			lines = append(lines, "", "Lihat status resmi & unduh kalender kunjungan:", statusURL)
+		}
+		lines = append(lines, "", "Mohon hadir 15 menit sebelum sesi dimulai. Terima kasih!", "— Tim Keuangan & Wisata Qur'an")
+		message = strings.Join(lines, "\n")
+
+	case "PAYMENT_REJECTED":
+		lines := []string{
+			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
+			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
+			"",
+			fmt.Sprintf("Mohon maaf, bukti konfirmasi pembayaran untuk kode booking *%s* belum dapat diverifikasi oleh Tim Keuangan.", ev.BookingCode),
+			"Silakan periksa alasan penolakan dan unggah ulang bukti transfer yang sesuai dalam waktu *24 jam* melalui tautan berikut:",
+			statusURL,
+			"",
+			"— Tim Keuangan & Wisata Qur'an",
+		}
 		message = strings.Join(lines, "\n")
 
 	case "APPROVE":

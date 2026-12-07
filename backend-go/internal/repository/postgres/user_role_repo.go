@@ -282,6 +282,26 @@ func isSixDigitPin(pin string) bool {
 }
 
 func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.BackofficeUserRow, error) {
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
+	whereClause := "WHERE u.deleted_at IS NULL"
+	var args []any
+	if tenantFilter != nil {
+		// Multi-tenant isolation (GEMINI.md §2 & §3): non-Developer Admins only see users inside their tenant
+		// and never manage Developer (role_id = 99) accounts.
+		whereClause += ` AND COALESCE(u.role_id, 0) <> 99 AND (
+			u.tenant_id = $1
+			OR EXISTS (
+				SELECT 1 FROM public.t_user_scope sx
+				WHERE BTRIM(sx.user_id::text) = BTRIM(u.user_id::text) AND sx.tenant_id = $1
+			)
+			OR (u.tenant_id IS NULL AND NOT EXISTS (
+				SELECT 1 FROM public.t_user_scope sx2
+				WHERE BTRIM(sx2.user_id::text) = BTRIM(u.user_id::text)
+			))
+		)`
+		args = append(args, *tenantFilter)
+	}
+
 	query := fmt.Sprintf(`
 		WITH scope_agg AS (
 			SELECT
@@ -307,10 +327,40 @@ func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.Backoffi
 			%s,
 			COALESCE(NULLIF(BTRIM(u.user_type), ''), 'EMPLOYEE'),
 			u.employee_nik,
+			u.event_id,
+			ev.kode_event,
+			ev.nama_event,
+			CASE WHEN ev.event_start_date IS NOT NULL THEN TO_CHAR(ev.event_start_date, 'YYYY-MM-DD') ELSE NULL END,
+			CASE WHEN ev.event_end_date IS NOT NULL THEN TO_CHAR(ev.event_end_date, 'YYYY-MM-DD') ELSE NULL END,
+			COALESCE(
+				ev.event_id IS NOT NULL
+				AND COALESCE(ev.is_active, TRUE) = TRUE
+				AND ev.event_closed_at IS NULL
+				AND LOWER(BTRIM(COALESCE(ev.event_status, ''))) NOT IN ('batal','dibatalkan','cancelled','canceled','selesai','closed','nonaktif')
+				AND ev.event_end_date >= (NOW() AT TIME ZONE 'Asia/Jakarta')::date,
+				FALSE
+			),
 			CASE WHEN u.valid_until IS NOT NULL THEN TO_CHAR(u.valid_until AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') ELSE NULL END,
 			u.supervisor_nik,
 			u.external_note,
-			(u.valid_until IS NOT NULL AND COALESCE(u.role_id, 0) <> 99 AND COALESCE(NULLIF(BTRIM(u.user_type), ''), 'EMPLOYEE') <> 'SYSTEM' AND u.valid_until < NOW()),
+			(
+				COALESCE(u.role_id, 0) <> 99
+				AND COALESCE(NULLIF(BTRIM(u.user_type), ''), 'EMPLOYEE') <> 'SYSTEM'
+				AND (
+					(u.valid_until IS NOT NULL AND u.valid_until < NOW())
+					OR (
+						UPPER(COALESCE(u.user_type, '')) = 'OUTSOURCE'
+						AND u.event_id IS NOT NULL
+						AND (
+							ev.event_id IS NULL
+							OR COALESCE(ev.is_active, TRUE) = FALSE
+							OR ev.event_closed_at IS NOT NULL
+							OR LOWER(BTRIM(COALESCE(ev.event_status, ''))) IN ('batal','dibatalkan','cancelled','canceled','selesai','closed','nonaktif')
+							OR ev.event_end_date < (NOW() AT TIME ZONE 'Asia/Jakarta')::date
+						)
+					)
+				)
+			),
 			u.role_id,
 			COALESCE(r.role_name, '-'),
 			u.user_scope_level,
@@ -324,12 +374,13 @@ func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.Backoffi
 			u.last_login_terminal
 		FROM public.t_user u
 		LEFT JOIN public.t_user_role r ON r.role_id = u.role_id
+		LEFT JOIN public.t_event ev ON ev.event_id = u.event_id
 		LEFT JOIN scope_agg sa ON sa.uid_key = BTRIM(u.user_id::text)
-		WHERE u.deleted_at IS NULL
+		%s
 		ORDER BY u.user_name ASC
-	`, sqlInt64Expr("u.user_id"), sqlBoolExpr("u.active"))
+	`, sqlInt64Expr("u.user_id"), sqlBoolExpr("u.active"), whereClause)
 
-	rows, err := r.pool.Query(ctx, query)
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +391,9 @@ func (r *BackofficeRepository) ListUsers(ctx context.Context) ([]domain.Backoffi
 		var u domain.BackofficeUserRow
 		if err := rows.Scan(
 			&u.UserID, &u.UserName, &u.FullName, &u.Email, &u.Phone,
-			&u.Active, &u.UserType, &u.EmployeeNIK, &u.ValidUntil, &u.SupervisorNIK, &u.ExternalNote, &u.IsExpired,
+			&u.Active, &u.UserType, &u.EmployeeNIK,
+			&u.EventID, &u.EventCode, &u.EventName, &u.EventStartDate, &u.EventEndDate, &u.EventIsActive,
+			&u.ValidUntil, &u.SupervisorNIK, &u.ExternalNote, &u.IsExpired,
 			&u.RoleID, &u.RoleName, &u.UserScopeLevel,
 			&u.HasPin, &u.ScopeCount, &u.ScopeSummary,
 			&u.BranchID, &u.OutletID, &u.IsLogin, &u.LastLogin, &u.LastLoginTerminal,
@@ -468,12 +521,64 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 		}
 	}
 
-	// Dual-Track business guardrails
+	// Dual-Track business guardrails + Event / HRIS lifecycle binding
+	var linkedEventID *int64
+	var linkedEventCode, linkedEventName, linkedEventStart, linkedEventEnd *string
+	var linkedEventActive bool
+
 	switch userType {
 	case domain.UserTypeOutsource:
 		employeeNIK = "" // Outsource never binds to HRIS NIK
+		if in.EventID != nil && *in.EventID > 0 {
+			var (
+				evCode, evName, evStart, evEnd, evEndTime, evStatus string
+				evAllDay, evActive, evClosed                        bool
+			)
+			evErr := r.pool.QueryRow(ctx, `
+				SELECT
+					COALESCE(kode_event, ''),
+					COALESCE(nama_event, ''),
+					COALESCE(TO_CHAR(event_start_date, 'YYYY-MM-DD'), ''),
+					COALESCE(TO_CHAR(event_end_date, 'YYYY-MM-DD'), ''),
+					COALESCE(is_all_day, TRUE),
+					COALESCE(TO_CHAR(event_end_time, 'HH24:MI'), ''),
+					COALESCE(is_active, TRUE),
+					(event_closed_at IS NOT NULL),
+					LOWER(BTRIM(COALESCE(event_status, '')))
+				FROM public.t_event
+				WHERE event_id = $1
+				LIMIT 1
+			`, *in.EventID).Scan(&evCode, &evName, &evStart, &evEnd, &evAllDay, &evEndTime, &evActive, &evClosed, &evStatus)
+			if evErr != nil {
+				return nil, fmt.Errorf("%w: event yang dipilih tidak ditemukan (event_id=%d)", domain.ErrInvalidInput, *in.EventID)
+			}
+			statusClosed := evStatus == "batal" || evStatus == "dibatalkan" || evStatus == "cancelled" ||
+				evStatus == "canceled" || evStatus == "selesai" || evStatus == "closed" || evStatus == "nonaktif"
+			if evClosed || !evActive || statusClosed {
+				return nil, fmt.Errorf("%w: event '%s' sudah selesai/ditutup sehingga tidak dapat ditautkan ke akun Outsource", domain.ErrInvalidInput, evName)
+			}
+			effEndTime := ""
+			if !evAllDay {
+				effEndTime = evEndTime
+			}
+			endBound, okEnd := parseWIBBoundary(evEnd, effEndTime, true)
+			if !okEnd {
+				return nil, fmt.Errorf("%w: event '%s' tidak memiliki tanggal berakhir yang valid", domain.ErrInvalidInput, evName)
+			}
+			if in.Active && time.Now().In(loadJakartaLocation()).After(endBound) {
+				return nil, fmt.Errorf("%w: masa berlaku event '%s' sudah berakhir pada %s", domain.ErrInvalidInput, evName, evEnd)
+			}
+			validUntil = &endBound
+			evIDVal := *in.EventID
+			linkedEventID = &evIDVal
+			linkedEventCode = &evCode
+			linkedEventName = &evName
+			linkedEventStart = &evStart
+			linkedEventEnd = &evEnd
+			linkedEventActive = true
+		}
 		if validUntil == nil {
-			return nil, fmt.Errorf("%w: akun OUTSOURCE wajib memiliki tanggal kedaluwarsa (valid_until)", domain.ErrInvalidInput)
+			return nil, fmt.Errorf("%w: akun OUTSOURCE wajib memilih Event aktif atau mengisi tanggal kedaluwarsa (valid_until)", domain.ErrInvalidInput)
 		}
 		if primaryRole != nil && (*primaryRole == domain.RoleIDAdmin || *primaryRole == domain.RoleIDDeveloper) {
 			return nil, fmt.Errorf("%w: akun OUTSOURCE tidak diperbolehkan memegang role Administrator atau Developer", domain.ErrInvalidInput)
@@ -490,8 +595,22 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 		employeeNIK = ""
 		supervisorNIK = ""
 		validUntil = nil
+		linkedEventID = nil
 	case domain.UserTypeEmployee:
 		supervisorNIK = ""
+		linkedEventID = nil
+		if employeeNIK != "" && in.Active && (primaryRole == nil || *primaryRole != domain.RoleIDDeveloper) {
+			var stillEmployee bool
+			if qErr := r.pool.QueryRow(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM public.t_customer
+					WHERE LOWER(BTRIM(kode_customer)) = LOWER($1)
+					  AND UPPER(BTRIM(COALESCE(is_employee::text, 'N'))) IN ('Y', '1', 'TRUE', 'T')
+				)
+			`, employeeNIK).Scan(&stillEmployee); qErr == nil && !stillEmployee {
+				return nil, fmt.Errorf("%w: karyawan dengan NIK %q sudah berstatus Umum / non-aktif di HRIS sehingga akun login tidak dapat diaktifkan", domain.ErrInvalidInput, employeeNIK)
+			}
+		}
 	}
 
 	var savedUserID int64
@@ -525,13 +644,14 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 				    valid_until = $19,
 				    supervisor_nik = NULLIF($20, ''),
 				    external_note = NULLIF($21, ''),
+				    event_id = $22,
 				    updated_by = $16,
 				    updated_at = NOW()
 				WHERE BTRIM(user_id::text) = $1
 			`, uidStr, shortName, fullName, email, phone,
 				hashStr, pin, in.ClearPin, primaryRole, primaryTenant, primaryEntity, primaryBranch, primaryOutlet,
 				scopeLevel, activeFlag, truncateString(actor, 50),
-				userType, employeeNIK, validUntil, supervisorNIK, externalNote)
+				userType, employeeNIK, validUntil, supervisorNIK, externalNote, linkedEventID)
 			if err != nil {
 				return fmt.Errorf("update t_user: %w", err)
 			}
@@ -566,7 +686,7 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 					password, password_hash, pin_code,
 					role_id, tenant_id, entity_id, branch_id, outlet_id,
 					user_scope_level, pameran_id, active, is_login,
-					user_type, employee_nik, valid_until, supervisor_nik, external_note,
+					user_type, employee_nik, valid_until, supervisor_nik, external_note, event_id,
 					created_by, created_at
 				)
 				VALUES (
@@ -575,13 +695,13 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 					$9, $10, $11, $12, $13,
 					$14, (SELECT pameran_id FROM public.t_pameran WHERE `+sqlBoolExpr("is_current_event")+` LIMIT 1),
 					$15, false,
-					$17, NULLIF($18, ''), $19, NULLIF($20, ''), NULLIF($21, ''),
+					$17, NULLIF($18, ''), $19, NULLIF($20, ''), NULLIF($21, ''), $22,
 					$16, NOW()
 				)
 			`, nextIDStr, uname, shortName, fullName, email, phone,
 				hashStr, pin, primaryRole, primaryTenant, primaryEntity, primaryBranch, primaryOutlet,
 				scopeLevel, activeFlag, truncateString(actor, 50),
-				userType, employeeNIK, validUntil, supervisorNIK, externalNote)
+				userType, employeeNIK, validUntil, supervisorNIK, externalNote, linkedEventID)
 			if err != nil {
 				return fmt.Errorf("insert t_user: %w", err)
 			}
@@ -640,6 +760,12 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 		Active:         in.Active,
 		UserType:       userType,
 		EmployeeNIK:    empNIKPtr,
+		EventID:        linkedEventID,
+		EventCode:      linkedEventCode,
+		EventName:      linkedEventName,
+		EventStartDate: linkedEventStart,
+		EventEndDate:   linkedEventEnd,
+		EventIsActive:  linkedEventActive,
 		ValidUntil:     validUntilStr,
 		SupervisorNIK:  supNIKPtr,
 		ExternalNote:   extNotePtr,
@@ -654,8 +780,18 @@ func (r *BackofficeRepository) UpsertUser(ctx context.Context, in domain.Backoff
 // SetUserStatus quickly activates or deactivates a user without touching scopes or credentials.
 func (r *BackofficeRepository) SetUserStatus(ctx context.Context, userID int64, active bool, actor string) error {
 	uidStr := strconv.FormatInt(userID, 10)
-	var uname string
-	if err := r.pool.QueryRow(ctx, `SELECT user_name FROM public.t_user WHERE BTRIM(user_id::text) = $1 LIMIT 1`, uidStr).Scan(&uname); err != nil {
+	var (
+		uname, uType, empNIK string
+		uRoleID              int64
+		evID                 *int64
+	)
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(user_name, ''), COALESCE(UPPER(BTRIM(user_type)), 'EMPLOYEE'),
+		       COALESCE(BTRIM(employee_nik), ''), COALESCE(role_id, 0), event_id
+		FROM public.t_user
+		WHERE BTRIM(user_id::text) = $1
+		LIMIT 1
+	`, uidStr).Scan(&uname, &uType, &empNIK, &uRoleID, &evID); err != nil {
 		if err == pgx.ErrNoRows {
 			return domain.ErrNotFound
 		}
@@ -664,17 +800,65 @@ func (r *BackofficeRepository) SetUserStatus(ctx context.Context, userID int64, 
 	if !active && strings.EqualFold(strings.TrimSpace(uname), "admin") {
 		return fmt.Errorf("%w: user ADMIN tidak boleh dinonaktifkan", domain.ErrForbidden)
 	}
+	if active && uRoleID != domain.RoleIDDeveloper && uType != domain.UserTypeSystem {
+		if uType == domain.UserTypeEmployee && empNIK != "" {
+			var stillEmployee bool
+			if qErr := r.pool.QueryRow(ctx, `
+				SELECT EXISTS(
+					SELECT 1 FROM public.t_customer
+					WHERE LOWER(BTRIM(kode_customer)) = LOWER($1)
+					  AND UPPER(BTRIM(COALESCE(is_employee::text, 'N'))) IN ('Y', '1', 'TRUE', 'T')
+				)
+			`, empNIK).Scan(&stillEmployee); qErr == nil && !stillEmployee {
+				return fmt.Errorf("%w: tidak dapat mengaktifkan akun — karyawan NIK %q sudah berstatus Umum / non-aktif di HRIS", domain.ErrInvalidInput, empNIK)
+			}
+		}
+		if uType == domain.UserTypeOutsource && evID != nil && *evID > 0 {
+			var evName, evEnd, evEndTime, evStatus string
+			var evAllDay, evActive, evClosed bool
+			if evErr := r.pool.QueryRow(ctx, `
+				SELECT COALESCE(nama_event,''), COALESCE(TO_CHAR(event_end_date,'YYYY-MM-DD'),''),
+				       COALESCE(is_all_day,TRUE), COALESCE(TO_CHAR(event_end_time,'HH24:MI'),''),
+				       COALESCE(is_active,TRUE), (event_closed_at IS NOT NULL), LOWER(BTRIM(COALESCE(event_status,'')))
+				FROM public.t_event WHERE event_id = $1 LIMIT 1
+			`, *evID).Scan(&evName, &evEnd, &evAllDay, &evEndTime, &evActive, &evClosed, &evStatus); evErr == nil {
+				statusClosed := evStatus == "batal" || evStatus == "dibatalkan" || evStatus == "cancelled" ||
+					evStatus == "canceled" || evStatus == "selesai" || evStatus == "closed" || evStatus == "nonaktif"
+				effEnd := ""
+				if !evAllDay {
+					effEnd = evEndTime
+				}
+				endBound, okEnd := parseWIBBoundary(evEnd, effEnd, true)
+				if evClosed || !evActive || statusClosed || (okEnd && time.Now().In(loadJakartaLocation()).After(endBound)) {
+					return fmt.Errorf("%w: tidak dapat mengaktifkan akun — event '%s' sudah selesai/ditutup. Ubah ke event aktif yang baru terlebih dahulu", domain.ErrInvalidInput, evName)
+				}
+			}
+		}
+	}
 	flag := "0"
 	if active {
 		flag = "1"
 	}
 	_, err := r.pool.Exec(ctx, `
 		UPDATE public.t_user
-		SET active = $2, updated_by = $3, updated_at = NOW()
+		SET active = $2,
+		    is_login = CASE WHEN $2 = '0' THEN FALSE ELSE is_login END,
+		    updated_by = $3,
+		    updated_at = NOW()
 		WHERE BTRIM(user_id::text) = $1
 	`, uidStr, flag, truncateString(actor, 50))
 	if err != nil {
 		return fmt.Errorf("set user status: %w", err)
+	}
+	if !active {
+		_, _ = r.pool.Exec(ctx, `
+			UPDATE public.t_user_sessions
+			SET status = 'KICKED',
+			    logout_at = NOW(),
+			    revoked_by = $2,
+			    revoke_reason = 'Akun dinonaktifkan oleh Administrator'
+			WHERE user_id = $1 AND status = 'ACTIVE'
+		`, userID, truncateString(actor, 50))
 	}
 	return nil
 }
@@ -846,28 +1030,62 @@ func presetFormsForRole(preset string) []string {
 	switch strings.ToLower(strings.TrimSpace(preset)) {
 	case "gudang":
 		return []string{
-			"frmproduk", "frmprinttagprice", "frmmasterkategori", "frmmastersuplier",
-			"frmpembelian", "frmstokopname", "frmmasterpaket", "frmmasterpaketbundling",
-			"frmreportstok", "frmhistorystok", "frmchangepassword",
+			"frmdashboard", "frmproduk", "frmprinttagprice", "frmmasterkategori", "frmmastersuplier",
+			"frmmasterwarehouse", "frmpembelian", "frmstokopname", "frmscmhub",
+			"frmmasterpaket", "frmmasterpaketbundling",
+			"frmreportstok", "frmhistorystok", "frmreportsuppliersales",
+			"frmsettinghardware", "frmchangepassword",
 		}
 	case "kasir":
 		return []string{
-			"frmpenjualanpameran", "frmsettinghardware", "frmchangepassword",
+			"frmsettinghardware", "frmchangepassword",
 		}
 	case "finance":
 		return []string{
-			"frmdashboard", "frmreportpenjualan", "frmreportprofit", "frmreportstok", "frmhistorystok",
+			"frmdashboard", "frmmasterbank", "frmsettingpayment",
 			"frmpenjualanpameran", "frmpembelian", "frmreturpameran",
-			"frmmasterbank", "frmsettingpayment", "frmchangepassword",
+			"frmreportpenjualan", "frmreportpenjualandetail", "frmreportpenjualantotal",
+			"frmreportpenjualanavg", "frmreportprofit", "frmreporthutang",
+			"frmreportstok", "frmhistorystok", "frmreportsuppliersales",
+			"frmmonitorshifteod", "frmreportkomisipic", "frmpromoanalytics",
+			"frmchangepassword",
+		}
+	case "spv_event":
+		return []string{
+			"frmdashboard", "frmmastermember", "frmmastermembership",
+			"frmmasterpromosinew", "frmmasterevent", "frmmasterpic",
+			"frmeventcalendar", "frmwisataqurancms", "frmeventapprovals", "frmeventscheduleconfig",
+			"frmpromovouchers", "frmpromosimulator", "frmpromoanalytics",
+			"frmreportkomisipic", "frmchangepassword",
+		}
+	case "manager":
+		return []string{
+			"frmdashboard", "frmproduk", "frmprinttagprice", "frmmasterkategori", "frmmastermember",
+			"frmmastermembership", "frmmastersuplier", "frmmasterwiraniaga", "frmmasterbank",
+			"frmsettingpayment", "frmmasterwarehouse",
+			"frmmasterpromosinew", "frmmasterevent", "frmmasterpic",
+			"frmeventcalendar", "frmwisataqurancms", "frmeventapprovals", "frmeventscheduleconfig",
+			"frmpromovouchers", "frmpromosimulator", "frmpromoanalytics",
+			"frmpenjualanpameran", "frmpembelian", "frmreturpameran", "frmstokopname", "frmscmhub",
+			"frmmasterpaket", "frmmasterpaketbundling",
+			"frmreportpenjualan", "frmreportpenjualandetail", "frmreportpenjualantotal",
+			"frmreportpenjualanavg", "frmreportprofit", "frmreporthutang",
+			"frmreportstok", "frmhistorystok", "frmreportsuppliersales",
+			"frmmonitorshifteod", "frmreportkomisipic",
+			"frmsettinghardware", "frmchangepassword",
 		}
 	case "supervisor":
 		return []string{
 			"frmdashboard", "frmproduk", "frmprinttagprice", "frmmasterkategori", "frmmastermember",
-			"frmmastersuplier", "frmmasterwiraniaga", "frmmasterbank", "frmsettingpayment",
-			"frmmasterpromosinew", "frmmasterevent",
-			"frmpenjualanpameran", "frmpembelian", "frmreturpameran", "frmstokopname", "frmmasterpaket", "frmmasterpaketbundling",
+			"frmmastermembership", "frmmastersuplier", "frmmasterwiraniaga", "frmmasterbank", "frmsettingpayment",
+			"frmmasterpromosinew", "frmmasterevent", "frmmasterpic",
+			"frmeventcalendar", "frmeventapprovals",
+			"frmpromovouchers", "frmpromosimulator", "frmpromoanalytics",
+			"frmpenjualanpameran", "frmpembelian", "frmreturpameran", "frmstokopname", "frmscmhub",
+			"frmmasterpaket", "frmmasterpaketbundling",
 			"frmreportpenjualan", "frmreportprofit", "frmreportstok", "frmhistorystok",
-			"frmsettinghardware", "frmsettingcfd", "frmchangepassword",
+			"frmreportsuppliersales", "frmmonitorshifteod", "frmreportkomisipic",
+			"frmsettinghardware", "frmchangepassword",
 		}
 	default:
 		return nil

@@ -96,7 +96,13 @@ export function UsersRbacPage() {
 
   const { data: customersData } = useQuery({
     queryKey: ['bo-hris-employees-lookup'],
-    queryFn: () => backofficeApi.listCustomers(''),
+    queryFn: () => backofficeApi.listActiveEmployees(''),
+    staleTime: 60_000,
+  });
+
+  const { data: eventsData } = useQuery({
+    queryKey: ['bo-active-events-for-users'],
+    queryFn: () => backofficeApi.listEvents(),
     staleTime: 60_000,
   });
 
@@ -104,6 +110,29 @@ export function UsersRbacPage() {
     () => (customersData?.items ?? []).filter((c) => c.is_employee),
     [customersData?.items],
   );
+
+  const activeEvents = useMemo(() => {
+    const todayWIB = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+    const closedStatuses = new Set(['batal', 'dibatalkan', 'cancelled', 'canceled', 'selesai', 'closed', 'nonaktif']);
+    const list = (eventsData?.items ?? []).filter((ev) => {
+      if (editingUser?.event_id && ev.event_id === editingUser.event_id) return true;
+      if (ev.is_active === false || ev.event_closed_at) return false;
+      const st = (ev.event_status ?? '').trim().toLowerCase();
+      if (closedStatuses.has(st)) return false;
+      const endDate = (ev.event_end_date ?? '').slice(0, 10);
+      return !endDate || endDate >= todayWIB;
+    });
+    return [...list].sort((a, b) => {
+      const aStart = (a.event_start_date ?? '').slice(0, 10);
+      const aEnd = (a.event_end_date ?? '').slice(0, 10);
+      const bStart = (b.event_start_date ?? '').slice(0, 10);
+      const bEnd = (b.event_end_date ?? '').slice(0, 10);
+      const aOngoing = aStart <= todayWIB && aEnd >= todayWIB ? 0 : 1;
+      const bOngoing = bStart <= todayWIB && bEnd >= todayWIB ? 0 : 1;
+      if (aOngoing !== bOngoing) return aOngoing - bOngoing;
+      return aStart.localeCompare(bStart);
+    });
+  }, [eventsData?.items, editingUser?.event_id]);
 
   const { data: selectedScopesData, refetch: refetchSelectedScopes } = useQuery({
     queryKey: ['bo-user-scopes', selectedUser?.user_id],
@@ -432,6 +461,7 @@ export function UsersRbacPage() {
           initialScopes={formInitialScopes}
           allUsers={allUsers}
           activeEmployees={activeEmployees}
+          activeEvents={activeEvents}
           manageableRoles={manageableRoles}
           orgData={orgData}
           authUserId={authUser?.user_id}

@@ -452,20 +452,30 @@ func (r *BackofficeRepository) RequestPublicBookingReschedule(
 }
 
 func (r *BackofficeRepository) CheckInEvent(ctx context.Context, eventID int64, actor string) (*domain.EventCalendarItem, error) {
-	tag, err := r.pool.Exec(ctx, `
-		UPDATE public.t_event
-		SET checked_in_at = NOW(),
-		    checked_in_by = $2,
-		    updated_by = $2,
-		    updated_at = NOW()
-		WHERE event_id = $1
-		  AND ($3::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $3)
-	`, eventID, truncateString(actor, 80), domain.EffectiveTenantFilter(ctx))
+	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE public.t_event
+			SET checked_in_at = COALESCE(checked_in_at, NOW()),
+			    checked_in_by = COALESCE(NULLIF(checked_in_by, ''), $2),
+			    updated_by    = $2,
+			    updated_at    = NOW()
+			WHERE event_id = $1
+			  AND ($3::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $3)
+		`, eventID, truncateString(actor, 80), domain.EffectiveTenantFilter(ctx))
+		if err != nil {
+			return fmt.Errorf("check-in event: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		// Fulfill booked package stock (deduct physical qty_fisik & qty_on_hand + log OUT in t_stok_histori)
+		if err := fulfillEventPackageStockTx(ctx, tx, eventID, actor); err != nil {
+			return fmt.Errorf("fulfill event package stock on check-in: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("check-in event: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return nil, domain.ErrNotFound
+		return nil, err
 	}
 	return r.getEventCalendarItemByID(ctx, eventID)
 }

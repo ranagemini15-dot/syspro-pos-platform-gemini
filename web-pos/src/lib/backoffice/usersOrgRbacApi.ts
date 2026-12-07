@@ -207,6 +207,12 @@ export interface BackofficeUserRow {
     active: boolean;
     user_type: UserAccountType;
     employee_nik?: string | null;
+    event_id?: number | null;
+    event_code?: string | null;
+    event_name?: string | null;
+    event_start_date?: string | null;
+    event_end_date?: string | null;
+    event_is_active?: boolean;
     valid_until?: string | null;
     supervisor_nik?: string | null;
     external_note?: string | null;
@@ -257,6 +263,7 @@ export const usersOrgRbacApi = {
         phone?: string;
         user_type?: UserAccountType;
         employee_nik?: string;
+        event_id?: number | null;
         valid_until?: string;
         supervisor_nik?: string;
         external_note?: string;

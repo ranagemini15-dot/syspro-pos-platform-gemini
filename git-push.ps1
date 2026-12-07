@@ -1,4 +1,4 @@
-﻿param(
+param(
     [Alias("m")]
     [string]$Message,
 
@@ -8,6 +8,21 @@
 )
 
 $ErrorActionPreference = "Stop"
+
+function Invoke-NativeStep([string]$StepName, [scriptblock]$Command) {
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $global:LASTEXITCODE = 0
+        & $Command
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+    if ($code -ne 0) {
+        throw "[GAGAL] $StepName gagal (exit $code)."
+    }
+}
 
 $rootDir = if ($PSScriptRoot) { $PSScriptRoot } else { "D:\AntiGravity\syspro-pos-platform-gemini" }
 $goDir = "$rootDir\backend-go"
@@ -62,20 +77,14 @@ if (-not $statusPreview) {
 if (-not $SkipVerify) {
     Write-Host "[1/4] Verifikasi Backend Go (vet, test, build)..." -ForegroundColor Cyan
     Set-Location $goDir
-    go vet ./...
-    if ($LASTEXITCODE -ne 0) { throw "[GAGAL] go vet gagal." }
-
-    go test -count=1 ./...
-    if ($LASTEXITCODE -ne 0) { throw "[GAGAL] go test gagal." }
-
-    go build ./...
-    if ($LASTEXITCODE -ne 0) { throw "[GAGAL] go build gagal." }
+    Invoke-NativeStep "go vet" { go vet ./... }
+    Invoke-NativeStep "go test" { go test -count=1 ./... }
+    Invoke-NativeStep "go build" { go build ./... }
     Write-Host "      -> OK: Backend Go lolos verifikasi" -ForegroundColor Green
 
     Write-Host "[2/4] Verifikasi Frontend Web POS (npm run build)..." -ForegroundColor Cyan
     Set-Location $webDir
-    npm run build
-    if ($LASTEXITCODE -ne 0) { throw "[GAGAL] npm run build gagal." }
+    Invoke-NativeStep "npm run build" { npm run build }
     Write-Host "      -> OK: Frontend lolos npm run build" -ForegroundColor Green
 }
 else {
@@ -126,11 +135,8 @@ if ([string]::IsNullOrWhiteSpace($Message)) {
 }
 
 Write-Host "[4/4] Commit & Push ke origin/$branch..." -ForegroundColor Cyan
-git commit -m $Message
-if ($LASTEXITCODE -ne 0) { throw "[GAGAL] git commit gagal." }
-
-git push -u origin $branch
-if ($LASTEXITCODE -ne 0) { throw "[GAGAL] git push gagal." }
+Invoke-NativeStep "git commit" { git commit -m $Message }
+Invoke-NativeStep "git push" { git push -u origin $branch }
 
 Write-Host "`n[OK] Berhasil commit dan push ke origin/$branch!" -ForegroundColor Green
 git log -n 3 --oneline

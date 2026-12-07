@@ -20,6 +20,7 @@ import {
   Settings2,
   ShieldCheck,
   Tag,
+  Wallet,
   X,
 } from 'lucide-react';
 import { APIError } from '../../lib/api';
@@ -41,6 +42,8 @@ import { buildMonthlyEventScheduleDoc } from '../../components/events/eventPrint
 import { EventBookingApprovalModal } from '../../components/events/EventBookingApprovalModal';
 import { EventRescheduleModal } from '../../components/events/EventRescheduleModal';
 import { EventBlackoutsPanel } from '../../components/events/EventBlackoutsPanel';
+import { EventFinancePaymentQueueTab } from '../../components/events/EventFinancePaymentQueueTab';
+import { EventPackageSKUPicker, type PackageSKUFormRow } from '../../components/events/EventPackageSKUPicker';
 import { WisataQuranCMSTab } from '../../components/events/WisataQuranCMSTab';
 import { VisitorCategoriesManager } from '../../components/events/VisitorCategoriesManager';
 import { SchedulePolicyPanel, WEEKDAY_OPTIONS } from '../../components/events/SchedulePolicyPanel';
@@ -90,12 +93,12 @@ export function EventCalendarPage() {
   const branding = useBrandingStore((s) => s.branding);
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const resolveTabFromParam = (raw: string | null): 'calendar' | 'approvals' | 'slots' | 'cms' => {
-    if (raw === 'approvals' || raw === 'slots' || raw === 'cms') return raw;
+  const resolveTabFromParam = (raw: string | null): 'calendar' | 'approvals' | 'payments' | 'slots' | 'cms' => {
+    if (raw === 'approvals' || raw === 'payments' || raw === 'slots' || raw === 'cms') return raw;
     return 'calendar';
   };
 
-  const [tab, setTabState] = useState<'calendar' | 'approvals' | 'slots' | 'cms'>(() =>
+  const [tab, setTabState] = useState<'calendar' | 'approvals' | 'payments' | 'slots' | 'cms'>(() =>
     resolveTabFromParam(searchParams.get('tab')),
   );
 
@@ -105,7 +108,7 @@ export function EventCalendarPage() {
   }, [searchParams]);
 
   const setTab = useCallback(
-    (next: 'calendar' | 'approvals' | 'slots' | 'cms') => {
+    (next: 'calendar' | 'approvals' | 'payments' | 'slots' | 'cms') => {
       setTabState(next);
       if (next === 'calendar') {
         setSearchParams({}, { replace: true });
@@ -186,8 +189,17 @@ export function EventCalendarPage() {
     package_tier: 'REGULAR' as 'REGULAR' | 'VIP' | 'ALL',
     sort_order: '1',
     is_available: true,
+    kode_paket: '',
+    items: [] as PackageSKUFormRow[],
   });
   const [pkgSaving, setPkgSaving] = useState(false);
+
+  const pendingPaymentsQ = useQuery({
+    queryKey: ['bo-event-payments-pending-badge'],
+    queryFn: () => backofficeApi.listEventPayments({ status: 'PENDING_FINANCE' }),
+    refetchInterval: 30_000,
+  });
+  const pendingFinanceCount = pendingPaymentsQ.data?.count ?? 0;
 
   const calQ = useQuery({
     queryKey: ['bo-event-calendar', month, categoryFilter, statusFilter],
@@ -545,6 +557,11 @@ export function EventCalendarPage() {
         sort_order: Number(pkgForm.sort_order) || 1,
         is_available: pkgForm.is_available,
         is_active: true,
+        kode_paket: pkgForm.kode_paket.trim(),
+        items: pkgForm.items.map((it) => ({
+          kode_produk: it.kode_produk,
+          qty_per_pax: it.qty_per_pax,
+        })),
       });
       setPkgForm({
         package_id: 0,
@@ -555,6 +572,8 @@ export function EventCalendarPage() {
         package_tier: 'REGULAR',
         sort_order: String(packages.length + 1),
         is_available: true,
+        kode_paket: '',
+        items: [],
       });
       setFeedback({ type: 'ok', text: 'Paket Wisata Quran berhasil disimpan.' });
       void packagesQ.refetch();
@@ -760,6 +779,22 @@ export function EventCalendarPage() {
           </button>
           <button
             type="button"
+            onClick={() => setTab('payments')}
+            className={`px-3.5 py-2 rounded-lg font-bold flex items-center gap-1.5 transition ${
+              tab === 'payments'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+            }`}
+          >
+            <Wallet className="h-3.5 w-3.5" /> 3. Verifikasi Pembayaran
+            {pendingFinanceCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">
+                {pendingFinanceCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setTab('slots')}
             className={`px-3.5 py-2 rounded-lg font-bold flex items-center gap-1.5 transition ${
               tab === 'slots'
@@ -767,7 +802,7 @@ export function EventCalendarPage() {
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
             }`}
           >
-            <Settings2 className="h-3.5 w-3.5" /> 3. Sesi, Paket &amp; Hari Tutup
+            <Settings2 className="h-3.5 w-3.5" /> 4. Sesi, Paket &amp; Hari Tutup
           </button>
           <button
             type="button"
@@ -778,7 +813,7 @@ export function EventCalendarPage() {
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
             }`}
           >
-            <Globe2 className="h-3.5 w-3.5" /> 4. CMS Konten LP
+            <Globe2 className="h-3.5 w-3.5" /> 5. CMS Konten LP
           </button>
         </div>
 
@@ -1100,7 +1135,20 @@ export function EventCalendarPage() {
         </div>
       )}
 
-      {/* TAB 3: Operational Days, Slot Templates, Paket (Reguler/VIP) & Blackout */}
+      {/* TAB 3: Finance Payment Verification Queue */}
+      {tab === 'payments' && (
+        <EventFinancePaymentQueueTab
+          onFeedback={handlePanelFeedback}
+          onUpdated={() => {
+            void calQ.refetch();
+            void pendingQ.refetch();
+            void pendingPaymentsQ.refetch();
+            void packagesQ.refetch();
+          }}
+        />
+      )}
+
+      {/* TAB 4: Operational Days, Slot Templates, Paket (Reguler/VIP) & Blackout */}
       {tab === 'slots' && (
         <div className="space-y-6 text-xs">
           <SchedulePolicyPanel onFeedback={handlePanelFeedback} />
@@ -1244,6 +1292,12 @@ export function EventCalendarPage() {
                   </div>
                 </div>
               </div>
+              <EventPackageSKUPicker
+                kodePaket={pkgForm.kode_paket}
+                onKodePaketChange={(val) => setPkgForm((p) => ({ ...p, kode_paket: val }))}
+                items={pkgForm.items}
+                onItemsChange={(rows) => setPkgForm((p) => ({ ...p, items: rows }))}
+              />
               <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
                 <input
                   type="checkbox"
@@ -1354,6 +1408,8 @@ export function EventCalendarPage() {
                     package_tier: 'REGULAR',
                     sort_order: String(packages.length + 1),
                     is_available: true,
+                    kode_paket: '',
+                    items: [],
                   })
                 }
               />
@@ -1427,6 +1483,12 @@ export function EventCalendarPage() {
                   />
                 </div>
               </div>
+              <EventPackageSKUPicker
+                kodePaket={pkgForm.kode_paket}
+                onKodePaketChange={(val) => setPkgForm((p) => ({ ...p, kode_paket: val }))}
+                items={pkgForm.items}
+                onItemsChange={(rows) => setPkgForm((p) => ({ ...p, items: rows }))}
+              />
               <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
                 <input
                   type="checkbox"
@@ -1488,8 +1550,26 @@ export function EventCalendarPage() {
                           {pkg.package_name}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {pkg.price_per_pax > 0 ? `${formatCurrency(pkg.price_per_pax)} / pax` : 'Tanpa biaya paket'}
+                      <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+                        <span>
+                          {pkg.price_per_pax > 0 ? `${formatCurrency(pkg.price_per_pax)} / pax` : 'Tanpa biaya paket'}
+                        </span>
+                        {pkg.available_pax_capacity != null && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              pkg.available_pax_capacity > 0
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-rose-50 text-rose-700 border border-rose-200'
+                            }`}
+                          >
+                            Kapasitas Stok: {pkg.available_pax_capacity} pax
+                          </span>
+                        )}
+                        {(pkg.items?.length ?? 0) > 0 && (
+                          <span className="text-[10px] text-indigo-600 font-semibold">
+                            {pkg.items?.length} SKU terhubung
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -1516,6 +1596,12 @@ export function EventCalendarPage() {
                             package_tier: (pkg.package_tier === 'VIP' || pkg.package_tier === 'ALL' ? pkg.package_tier : 'REGULAR'),
                             sort_order: String(pkg.sort_order),
                             is_available: pkg.is_available,
+                            kode_paket: pkg.kode_paket ?? '',
+                            items: (pkg.items ?? []).map((it) => ({
+                              kode_produk: it.kode_produk,
+                              nama_produk: it.nama_produk,
+                              qty_per_pax: it.qty_per_pax,
+                            })),
                           })
                         }
                         className={`rounded-lg border px-2.5 py-1 font-bold transition ${
@@ -1681,7 +1767,13 @@ export function EventCalendarPage() {
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2.5">
-                <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
+                <EventPackageSKUPicker
+                kodePaket={pkgForm.kode_paket}
+                onKodePaketChange={(val) => setPkgForm((p) => ({ ...p, kode_paket: val }))}
+                items={pkgForm.items}
+                onItemsChange={(rows) => setPkgForm((p) => ({ ...p, items: rows }))}
+              />
+              <label className="inline-flex items-center gap-2 font-bold cursor-pointer">
                   <input type="checkbox" checked={evAllDay} onChange={(e) => setEvAllDay(e.target.checked)} />
                   Sepanjang Hari (All Day)
                 </label>

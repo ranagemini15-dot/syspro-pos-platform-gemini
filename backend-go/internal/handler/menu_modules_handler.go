@@ -198,12 +198,23 @@ func (h *BackofficeHandler) UpsertBranch(c *gin.Context) {
 // --- Migrated Master Data & Operations ---
 
 func (h *BackofficeHandler) ListCustomers(c *gin.Context) {
-	items, err := h.repo.ListCustomers(c.Request.Context(), c.Query("q"), parseIntQuery(c, "limit", 200))
-	if err != nil {
-		handleDomainError(c, err)
-		return
-	}
-	respondOK(c, gin.H{"items": items, "count": len(items)})
+empParam := strings.ToLower(strings.TrimSpace(c.Query("is_employee")))
+onlyEmployees := empParam == "true" || empParam == "1" || empParam == "y"
+defLimit := 200
+if onlyEmployees {
+defLimit = 5000
+}
+items, err := h.repo.ListCustomersFiltered(
+c.Request.Context(),
+c.Query("q"),
+parseIntQuery(c, "limit", defLimit),
+onlyEmployees,
+)
+if err != nil {
+handleDomainError(c, err)
+return
+}
+respondOK(c, gin.H{"items": items, "count": len(items)})
 }
 
 func (h *BackofficeHandler) UpsertCustomer(c *gin.Context) {

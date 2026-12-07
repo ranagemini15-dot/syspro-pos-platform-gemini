@@ -1,7 +1,7 @@
 import { LayoutDashboard, MonitorSmartphone, ShoppingCart } from 'lucide-react';
 import type { BackofficeMenuItem } from '../../../lib/backofficeApi';
 import { extractFormKey } from '../../../lib/menuRegistry';
-import { ROLE_ID_ADMIN, ROLE_ID_CASHIER, ROLE_ID_DEVELOPER } from '../../../lib/roleAccess';
+import { ROLE_ID_ADMIN, ROLE_ID_CASHIER, ROLE_ID_DEVELOPER, ROLE_ID_SUPPLIER } from '../../../lib/roleAccess';
 import type { RoleAccessMode, RoleDefaultLanding } from '../../../types/pos';
 
 export interface PermState {
@@ -44,19 +44,22 @@ export const ADMIN_ONLY_FORMS = new Set([
     'frmmastermenu',
     'frmauditlog',
     'frmdevicesessions',
+    'frmsettingtoko',
     'frmsettingglobal',
     'frmadminsettingkasir',
     'frmmasterterminal',
+    'frmsettingcfd',
     'frmsettingcommunication',
     'frmintegrationhub',
     'frmpaymentgateway',
     'frmdeviceallowlist',
+    'frmdocumentdesigner',
+    'frmreleasecontrol',
+    'frmreportfraudalerts',
     'frmmastertenant',
     'frmmasterentity',
     'frmmasterbranch',
     'frmmasteroutlet',
-    'frmmasterwarehouse',
-    'frmreleasecontrol',
 ]);
 
 export const CASHIER_ALLOWED_BACKOFFICE_FORMS = new Set([
@@ -64,11 +67,79 @@ export const CASHIER_ALLOWED_BACKOFFICE_FORMS = new Set([
     'frmchangepassword',
 ]);
 
+export const ROLE_MENU_PRESET_FORMS: Record<string, { label: string; forms: string[] }> = {
+    supervisor: {
+        label: 'Supervisor Toko',
+        forms: [
+            'frmdashboard', 'frmproduk', 'frmprinttagprice', 'frmmasterkategori', 'frmmastermember',
+            'frmmastermembership', 'frmmastersuplier', 'frmmasterwiraniaga', 'frmmasterbank', 'frmsettingpayment',
+            'frmmasterpromosinew', 'frmmasterevent', 'frmmasterpic', 'frmeventcalendar', 'frmeventapprovals',
+            'frmpromovouchers', 'frmpromosimulator', 'frmpromoanalytics',
+            'frmpenjualanpameran', 'frmpembelian', 'frmreturpameran', 'frmstokopname', 'frmscmhub',
+            'frmmasterpaket', 'frmmasterpaketbundling',
+            'frmreportpenjualan', 'frmreportprofit', 'frmreportstok', 'frmhistorystok',
+            'frmreportsuppliersales', 'frmmonitorshifteod', 'frmreportkomisipic',
+            'frmsettinghardware', 'frmchangepassword',
+        ],
+    },
+    manager: {
+        label: 'Manajer Toko',
+        forms: [
+            'frmdashboard', 'frmproduk', 'frmprinttagprice', 'frmmasterkategori', 'frmmastermember',
+            'frmmastermembership', 'frmmastersuplier', 'frmmasterwiraniaga', 'frmmasterbank',
+            'frmsettingpayment', 'frmmasterwarehouse',
+            'frmmasterpromosinew', 'frmmasterevent', 'frmmasterpic',
+            'frmeventcalendar', 'frmwisataqurancms', 'frmeventapprovals', 'frmeventscheduleconfig',
+            'frmpromovouchers', 'frmpromosimulator', 'frmpromoanalytics',
+            'frmpenjualanpameran', 'frmpembelian', 'frmreturpameran', 'frmstokopname', 'frmscmhub',
+            'frmmasterpaket', 'frmmasterpaketbundling',
+            'frmreportpenjualan', 'frmreportpenjualandetail', 'frmreportpenjualantotal',
+            'frmreportpenjualanavg', 'frmreportprofit', 'frmreporthutang',
+            'frmreportstok', 'frmhistorystok', 'frmreportsuppliersales',
+            'frmmonitorshifteod', 'frmreportkomisipic',
+            'frmsettinghardware', 'frmchangepassword',
+        ],
+    },
+    gudang: {
+        label: 'Staf Gudang / Inventory',
+        forms: [
+            'frmdashboard', 'frmproduk', 'frmprinttagprice', 'frmmasterkategori', 'frmmastersuplier',
+            'frmmasterwarehouse', 'frmpembelian', 'frmstokopname', 'frmscmhub',
+            'frmmasterpaket', 'frmmasterpaketbundling',
+            'frmreportstok', 'frmhistorystok', 'frmreportsuppliersales',
+            'frmsettinghardware', 'frmchangepassword',
+        ],
+    },
+    finance: {
+        label: 'Finance / Akuntan',
+        forms: [
+            'frmdashboard', 'frmmasterbank', 'frmsettingpayment',
+            'frmpenjualanpameran', 'frmpembelian', 'frmreturpameran',
+            'frmreportpenjualan', 'frmreportpenjualandetail', 'frmreportpenjualantotal',
+            'frmreportpenjualanavg', 'frmreportprofit', 'frmreporthutang',
+            'frmreportstok', 'frmhistorystok', 'frmreportsuppliersales',
+            'frmmonitorshifteod', 'frmreportkomisipic', 'frmpromoanalytics',
+            'frmchangepassword',
+        ],
+    },
+    spv_event: {
+        label: 'SPV Acara / Event',
+        forms: [
+            'frmdashboard', 'frmmastermember', 'frmmastermembership',
+            'frmmasterpromosinew', 'frmmasterevent', 'frmmasterpic',
+            'frmeventcalendar', 'frmwisataqurancms', 'frmeventapprovals', 'frmeventscheduleconfig',
+            'frmpromovouchers', 'frmpromosimulator', 'frmpromoanalytics',
+            'frmreportkomisipic', 'frmchangepassword',
+        ],
+    },
+};
+
 export function getMenuRoleRestriction(
     item: Pick<BackofficeMenuItem, 'menu_id' | 'parent_id' | 'menu_url' | 'form_name' | 'web_route'>,
     targetRoleId: number,
-): 'DEV_ONLY' | 'ADMIN_ONLY' | 'CASHIER_BLOCKED' | null {
+): 'DEV_ONLY' | 'ADMIN_ONLY' | 'CASHIER_BLOCKED' | 'SUPPLIER_ISOLATED' | null {
     if (targetRoleId === ROLE_ID_DEVELOPER) return null;
+    if (targetRoleId === ROLE_ID_SUPPLIER) return 'SUPPLIER_ISOLATED';
     const fk = extractFormKey(item.menu_url, item.form_name).toLowerCase();
     if (fk && DEV_ONLY_FORMS.has(fk)) return 'DEV_ONLY';
     if (targetRoleId !== ROLE_ID_ADMIN && fk && ADMIN_ONLY_FORMS.has(fk)) return 'ADMIN_ONLY';
@@ -203,13 +274,33 @@ export const ROLE_TEMPLATES: Array<{
             },
         },
         {
+            id: 'manager',
+            label: 'Manajer Toko',
+            role_name: 'Manajer Toko',
+            description:
+                'Akses penuh operasional toko (Master, Promo/Event, SCM, Shift/EOD & semua Laporan) tanpa ubah pengaturan sistem',
+            access_mode: 'BOTH',
+            default_landing: 'BACKOFFICE',
+            menu_preset: 'manager',
+            flags: {
+                can_cancel_transaction: true,
+                can_edit_transaction: true,
+                can_give_discount: true,
+                can_issue_refund: true,
+                can_manage_inventory: true,
+                can_view_reports: true,
+                can_override_price: true,
+                can_process_membership: true,
+            },
+        },
+        {
             id: 'spv_event',
             label: 'SPV Acara / Event',
             role_name: 'SPV Acara / Event',
-            description: 'Khusus Backoffice — kelola Kalender Event (Wisata Quran, Kunjungan, Bazaar), konfirmasi PIC & kirim WA',
+            description: 'Khusus Backoffice — kelola Kalender Event (Wisata Quran, Kunjungan, Bazaar), Promo/Voucher & Analitik ROI',
             access_mode: 'BACKOFFICE_ONLY',
             default_landing: 'BACKOFFICE',
-            menu_preset: 'supervisor',
+            menu_preset: 'spv_event',
             flags: {
                 can_give_discount: true,
                 can_view_reports: true,

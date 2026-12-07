@@ -7,16 +7,19 @@ import {
   ROLE_ID_ADMIN,
   ROLE_ID_CASHIER,
   ROLE_ID_DEVELOPER,
+  ROLE_ID_SUPPLIER,
   isDeveloperRole,
   resolveRoleAccessMode,
   resolveSessionRoleId,
 } from '../../lib/roleAccess';
+import { extractFormKey } from '../../lib/menuRegistry';
 import { useAuthStore } from '../../store/authStore';
 import { useFormShortcuts } from '../../hooks/useFormShortcuts';
 import { exportToExcel, exportToPDF } from '../../lib/exportUtils';
 import { ExportButtons } from '../../components/common/ExportButtons';
 import type { RoleAccessMode, RoleDefaultLanding, UserRole } from '../../types/pos';
 import {
+  ROLE_MENU_PRESET_FORMS,
   ROLE_TEMPLATES,
   buildMatrixExportConfig,
   emptyRoleForm,
@@ -64,6 +67,7 @@ export function RoleAccessMatrixPage() {
   const isCoreRole =
     selectedRoleId === ROLE_ID_ADMIN ||
     selectedRoleId === ROLE_ID_CASHIER ||
+    selectedRoleId === ROLE_ID_SUPPLIER ||
     selectedRoleId === ROLE_ID_DEVELOPER;
 
   const isAdminOrDevTarget =
@@ -240,6 +244,42 @@ export function RoleAccessMatrixPage() {
       };
     }
     setPerms(next);
+  };
+
+  const applyRolePresetToMatrix = (presetKey: string) => {
+    const spec = ROLE_MENU_PRESET_FORMS[presetKey];
+    if (!spec) return;
+    const allowSet = new Set(spec.forms.map((f) => f.toLowerCase()));
+    const next: Record<number, PermState> = {};
+    for (const m of menus) {
+      if (getMenuRoleRestriction(m, selectedRoleId) !== null) {
+        next[m.menu_id] = { can_view: false, can_add: false, can_edit: false, can_delete: false };
+        continue;
+      }
+      const fk = extractFormKey(m.menu_url, m.form_name).toLowerCase();
+      if (fk && allowSet.has(fk)) {
+        const isReadOnlyReport = fk.startsWith('frmreport') || fk === 'frmdashboard' || fk === 'frmhistorystok';
+        next[m.menu_id] = {
+          can_view: true,
+          can_add: !isReadOnlyReport,
+          can_edit: !isReadOnlyReport,
+          can_delete: false,
+        };
+      } else {
+        next[m.menu_id] = { can_view: false, can_add: false, can_edit: false, can_delete: false };
+      }
+    }
+    for (const m of menus) {
+      if (next[m.menu_id]?.can_view) {
+        enableAncestorsView(next, m.menu_id);
+      }
+    }
+    setPerms(next);
+    setIsDirty(true);
+    setFeedback({
+      type: 'ok',
+      text: `Preset "${spec.label}" diterapkan ke draft matriks. Klik Simpan Matrix (Ctrl+S) untuk menyimpan.`,
+    });
   };
 
   const handleSelectPortalMode = (nextMode: RoleAccessMode) => {
@@ -579,6 +619,7 @@ export function RoleAccessMatrixPage() {
         isMatrixLockedByCashierMode={portalMode === 'CASHIER_ONLY'}
         onEnableBothPortalMode={() => handleSelectPortalMode('BOTH')}
         onApplyBulkPreset={applyBulkPreset}
+        onApplyRolePreset={applyRolePresetToMatrix}
         onCopyFromRole={(srcRoleId) => void handleCopyFromRole(srcRoleId)}
         onToggleRowAll={toggleRowAll}
         onToggleCell={toggleCell}

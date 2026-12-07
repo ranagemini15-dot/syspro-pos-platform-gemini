@@ -325,35 +325,44 @@ func (r *BackofficeRepository) UpsertBranch(ctx context.Context, in domain.Branc
 // --- Customers, Categories, Suppliers, Banks, Payment Methods & Terminals ---
 
 func (r *BackofficeRepository) ListCustomers(ctx context.Context, q string, limit int) ([]domain.Customer, error) {
-	if limit <= 0 {
-		limit = 500
-	} else if limit > 5000 {
-		limit = 5000
-	}
-	like := "%" + strings.TrimSpace(q) + "%"
-	rows, err := r.pool.Query(ctx, `
-		SELECT `+customerSelectColumns+`
-		FROM public.t_customer c
-		LEFT JOIN public.t_customer_membership cm ON cm.customer_id = c.customer_id
-		LEFT JOIN public.t_membership m ON m.membership_id = cm.membership_id
-		WHERE $1 = '' OR c.kode_customer ILIKE $2 OR c.nama_customer ILIKE $2 OR COALESCE(c.telepon_customer, '') ILIKE $2
-		ORDER BY c.nama_customer ASC
-		LIMIT $3
-	`, strings.TrimSpace(q), like, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+return r.ListCustomersFiltered(ctx, q, limit, false)
+}
 
-	out := make([]domain.Customer, 0)
-	for rows.Next() {
-		c, err := scanCustomer(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+func (r *BackofficeRepository) ListCustomersFiltered(ctx context.Context, q string, limit int, onlyEmployees bool) ([]domain.Customer, error) {
+if limit <= 0 {
+if onlyEmployees {
+limit = 5000
+} else {
+limit = 500
+}
+} else if limit > 5000 {
+limit = 5000
+}
+like := "%" + strings.TrimSpace(q) + "%"
+rows, err := r.pool.Query(ctx, `
+SELECT `+customerSelectColumns+`
+FROM public.t_customer c
+LEFT JOIN public.t_customer_membership cm ON cm.customer_id = c.customer_id
+LEFT JOIN public.t_membership m ON m.membership_id = cm.membership_id
+WHERE (NOT $4::boolean OR UPPER(BTRIM(COALESCE(c.is_employee::text, 'N'))) IN ('Y', '1', 'TRUE', 'T'))
+  AND ($1 = '' OR c.kode_customer ILIKE $2 OR c.nama_customer ILIKE $2 OR COALESCE(c.telepon_customer, '') ILIKE $2 OR COALESCE(c.remark, '') ILIKE $2)
+ORDER BY c.nama_customer ASC
+LIMIT $3
+`, strings.TrimSpace(q), like, limit, onlyEmployees)
+if err != nil {
+return nil, err
+}
+defer rows.Close()
+
+out := make([]domain.Customer, 0)
+for rows.Next() {
+c, err := scanCustomer(rows)
+if err != nil {
+return nil, err
+}
+out = append(out, c)
+}
+return out, rows.Err()
 }
 
 func (r *BackofficeRepository) UpsertCustomer(ctx context.Context, in domain.CustomerUpsertInput, actor string) (*domain.Customer, error) {
@@ -376,7 +385,7 @@ func (r *BackofficeRepository) UpsertCustomer(ctx context.Context, in domain.Cus
 				    nama_customer = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL OR UPPER(BTRIM(COALESCE(is_employee, 'N'))) = 'Y' THEN nama_customer ELSE $3 END,
 				    alamat_customer = NULLIF($4, ''),
 				    telepon_customer = NULLIF($5, ''),
-				    is_employee = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL OR UPPER(BTRIM(COALESCE(is_employee, 'N'))) = 'Y' THEN is_employee ELSE $6 END,
+				    is_employee = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL THEN is_employee ELSE $6 END,
 				    is_institution = $7,
 				    is_member = $8,
 				    remark = CASE WHEN NULLIF(BTRIM(COALESCE(sync_source, '')), '') IS NOT NULL OR UPPER(BTRIM(COALESCE(is_employee, 'N'))) = 'Y' THEN remark ELSE NULLIF($9, '') END,

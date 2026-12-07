@@ -132,7 +132,10 @@ export function EventBookingApprovalModal({
 
   const catBadge = categoryBadgeStyle(event.event_category);
   const isPending = event.approval_status === 'PENDING_CONFIRMATION';
+  const isWaitingPayment = event.approval_status === 'WAITING_PAYMENT';
+  const isPaymentSubmitted = event.approval_status === 'PAYMENT_SUBMITTED';
   const isApproved = event.approval_status === 'APPROVED' && event.is_active;
+  const requiresPaymentOnApprove = (event.estimated_package_total || 0) > 0 && (event.paid_amount || 0) <= 0;
 
   const handleCheckIn = async () => {
     setBusy(true);
@@ -204,13 +207,26 @@ export function EventBookingApprovalModal({
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
                   <Hourglass className="h-3 w-3" /> Sedang Dikonfirmasi
                 </span>
+              ) : isWaitingPayment ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-extrabold">
+                  <Clock className="h-3 w-3" /> Menunggu Pembayaran (Booking 24 Jam)
+                </span>
+              ) : isPaymentSubmitted ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500 text-white text-[10px] font-extrabold">
+                  <Wallet className="h-3 w-3" /> Menunggu Verifikasi Keuangan (Timer Di-Pause)
+                </span>
               ) : isApproved ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-extrabold">
-                  <Lock className="h-3 w-3" /> Terkunci &amp; Disetujui SPV
+                  <Lock className="h-3 w-3" /> Terkunci &amp; Terkonfirmasi
                 </span>
               ) : (
                 <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold">
                   {event.approval_status}
+                </span>
+              )}
+              {event.stock_reservation_status && event.stock_reservation_status !== 'NONE' && (
+                <span className="px-2 py-0.5 rounded-full bg-slate-700 text-emerald-300 text-[10px] font-bold">
+                  Stok: {event.stock_reservation_status}
                 </span>
               )}
             </div>
@@ -626,17 +642,17 @@ export function EventBookingApprovalModal({
                 <XCircle className="h-4 w-4" /> Tolak Jadwal
               </button>
             )}
-            {isApproved && (
+            {(isApproved || isWaitingPayment || isPaymentSubmitted) && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void runDecision('CANCEL')}
                 className="inline-flex items-center gap-1 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 px-3.5 py-2 font-bold"
               >
-                <XCircle className="h-4 w-4" /> Batalkan &amp; Buka Slot
+                <XCircle className="h-4 w-4" /> Batalkan &amp; Lepas Stok/Slot
               </button>
             )}
-            {!isApproved && (
+            {!isApproved && !isWaitingPayment && !isPaymentSubmitted && (
               <button
                 type="button"
                 disabled={busy}
@@ -644,7 +660,11 @@ export function EventBookingApprovalModal({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2 font-extrabold shadow-sm"
               >
                 <ShieldCheck className="h-4 w-4" />
-                {busy ? 'Memproses...' : 'Setujui, Kunci Jadwal & Kirim WA'}
+                {busy
+                  ? 'Memproses...'
+                  : requiresPaymentOnApprove
+                    ? 'Konfirmasi Jadwal, Soft-Book Stok (24j) & Kirim WA'
+                    : 'Setujui, Kunci Jadwal & Kirim WA'}
               </button>
             )}
           </div>

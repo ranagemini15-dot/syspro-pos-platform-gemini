@@ -523,6 +523,12 @@ type BackofficeUserRow struct {
 	Active            bool    `json:"active"`
 	UserType          string  `json:"user_type"`
 	EmployeeNIK       *string `json:"employee_nik,omitempty"`
+	EventID           *int64  `json:"event_id,omitempty"`
+	EventCode         *string `json:"event_code,omitempty"`
+	EventName         *string `json:"event_name,omitempty"`
+	EventStartDate    *string `json:"event_start_date,omitempty"`
+	EventEndDate      *string `json:"event_end_date,omitempty"`
+	EventIsActive     bool    `json:"event_is_active"`
 	ValidUntil        *string `json:"valid_until,omitempty"`
 	SupervisorNIK     *string `json:"supervisor_nik,omitempty"`
 	ExternalNote      *string `json:"external_note,omitempty"`
@@ -549,6 +555,7 @@ type BackofficeUserUpsertInput struct {
 	Phone         string           `json:"phone"`
 	UserType      string           `json:"user_type"`
 	EmployeeNIK   string           `json:"employee_nik"`
+	EventID       *int64           `json:"event_id"`
 	ValidUntil    string           `json:"valid_until"`
 	SupervisorNIK string           `json:"supervisor_nik"`
 	ExternalNote  string           `json:"external_note"`

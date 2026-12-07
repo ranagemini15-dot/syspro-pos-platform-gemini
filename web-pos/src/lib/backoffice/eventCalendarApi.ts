@@ -12,7 +12,99 @@ export function resolvePublicMediaUrl(url?: string | null): string {
 }
 
 export type EventCategory = 'WISATA_QURAN' | 'KUNJUNGAN' | 'PAMERAN' | 'BAZAAR' | 'LAINNYA';
-export type EventApprovalStatus = 'PENDING_CONFIRMATION' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+export type EventApprovalStatus =
+  | 'PENDING_CONFIRMATION'
+  | 'WAITING_PAYMENT'
+  | 'PAYMENT_SUBMITTED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CANCELLED';
+
+export interface EventPackageSKUItem {
+  item_id?: number;
+  kode_produk: string;
+  nama_produk?: string;
+  qty_per_pax: number;
+  qty_fisik?: number;
+  qty_booked?: number;
+  qty_available?: number;
+}
+
+export interface EventStockReservationItem {
+  reservation_id: number;
+  event_id: number;
+  booking_code?: string;
+  kode_cabang: string;
+  warehouse_id: number;
+  kode_produk: string;
+  nama_produk?: string;
+  qty_reserved: number;
+  status: 'SOFT_HOLD' | 'HARD_BOOKED' | 'FULFILLED' | 'RELEASED' | string;
+  reserved_at: string;
+  confirmed_at?: string | null;
+  fulfilled_at?: string | null;
+  released_at?: string | null;
+  notes?: string;
+}
+
+export interface PublicBankAccountOption {
+  bank_id: number;
+  bank_code: string;
+  bank_name: string;
+  bank_branch?: string;
+  bank_account_name: string;
+  bank_account_number: string;
+}
+
+export interface EventPaymentConfirmation {
+  confirmation_id: number;
+  tenant_id: number;
+  event_id: number;
+  booking_code: string;
+  payment_type: 'FULL' | 'DP' | 'SETTLEMENT' | string;
+  payment_channel: string;
+  amount: number;
+  destination_bank_id?: number | null;
+  destination_bank?: string;
+  destination_account?: string;
+  sender_bank?: string;
+  sender_name: string;
+  transfer_date: string;
+  reference_no?: string;
+  proof_file_url?: string;
+  payer_notes?: string;
+  verification_status: 'PENDING_FINANCE' | 'VERIFIED' | 'REJECTED' | string;
+  verified_by?: string;
+  verified_at?: string | null;
+  bank_mutation_ref?: string;
+  finance_notes?: string;
+  rejection_reason?: string;
+  submitted_at: string;
+  nama_event?: string;
+  visitor_org_name?: string;
+  visitor_contact_name?: string;
+  visitor_phone?: string;
+  visit_date?: string;
+  slot_code?: string;
+  package_name?: string;
+  visitor_count?: number;
+  estimated_package_total?: number;
+  event_paid_amount?: number;
+  event_payment_status?: string;
+  event_approval_status?: string;
+  stock_reservation_status?: string;
+  payment_deadline_at?: string | null;
+  payment_timer_paused?: boolean;
+}
+
+export interface FinanceVerifyPaymentResult {
+  confirmation: EventPaymentConfirmation;
+  event: EventCalendarItem;
+  wa_status: string;
+  wa_detail: string;
+  wa_url?: string;
+  wa_message?: string;
+}
 
 export interface EventSlotTemplate {
   slot_id: number;
@@ -42,6 +134,11 @@ export interface EventPackageItem {
   is_available: boolean;
   is_active: boolean;
   sort_order: number;
+  kode_paket?: string;
+  default_kode_cabang?: string;
+  default_warehouse_id?: number | null;
+  items?: EventPackageSKUItem[];
+  available_pax_capacity?: number | null;
 }
 
 export type VisitorCategoryGroup = 'PENDIDIKAN' | 'KEAGAMAAN' | 'KOMUNITAS_INSTANSI';
@@ -166,10 +263,16 @@ export interface EventCalendarItem {
   package_name?: string;
   package_price_per_pax: number;
   estimated_package_total: number;
-  payment_status?: 'UNPAID' | 'DP_PAID' | 'PAID' | string;
+  payment_status?: 'UNPAID' | 'WAITING_VERIFICATION' | 'DP_PAID' | 'PAID' | string;
   dp_amount?: number;
   paid_amount?: number;
   payment_notes?: string;
+  payment_deadline_at?: string | null;
+  payment_timer_paused?: boolean;
+  payment_timer_remaining_sec?: number | null;
+  last_confirmed_at?: string | null;
+  stock_reservation_status?: 'NONE' | 'SOFT_HOLD' | 'HARD_BOOKED' | 'FULFILLED' | 'RELEASED' | string;
+  pending_payment_count?: number;
   referral_sources?: string[];
   data_confirmed?: boolean;
   approval_status: EventApprovalStatus | string;
@@ -432,10 +535,16 @@ export interface PublicBookingStatusResult {
   package_name?: string;
   package_price_per_pax: number;
   estimated_package_total: number;
-  payment_status?: 'UNPAID' | 'DP_PAID' | 'PAID' | string;
+  payment_status?: 'UNPAID' | 'WAITING_VERIFICATION' | 'DP_PAID' | 'PAID' | string;
   dp_amount?: number;
   paid_amount?: number;
   payment_notes?: string;
+  payment_deadline_at?: string | null;
+  payment_timer_paused?: boolean;
+  payment_timer_remaining_sec?: number | null;
+  last_confirmed_at?: string | null;
+  stock_reservation_status?: 'NONE' | 'SOFT_HOLD' | 'HARD_BOOKED' | 'FULFILLED' | 'RELEASED' | string;
+  pending_payment_count?: number;
   referral_sources?: string[];
   approval_status: EventApprovalStatus | string;
   status_label: string;
@@ -453,6 +562,9 @@ export interface PublicBookingStatusResult {
   reschedule_request_status?: string;
   checked_in_at?: string | null;
   hold_expires_at?: string | null;
+  payment_confirmations?: EventPaymentConfirmation[];
+  bank_accounts?: PublicBankAccountOption[];
+  stock_reservations?: EventStockReservationItem[];
   status_url?: string;
   wa_status?: 'SENT_GATEWAY' | 'MANUAL_LINK' | 'SKIPPED' | 'FAILED' | string;
   wa_detail?: string;
@@ -572,6 +684,46 @@ export const publicWisataQuranApi = {
       `/api/v1/public/wisata-quran/bookings/${encodeURIComponent(bookingCode.trim())}/reschedule-request`,
       { method: 'POST', body: JSON.stringify(payload) },
     ),
+
+  uploadPaymentProof: async (bookingCode: string, file: File): Promise<{ proof_url: string }> => {
+    const fd = new FormData();
+    fd.append('proof', file);
+    const res = await fetch(
+      `${API_BASE}/api/v1/public/wisata-quran/bookings/${encodeURIComponent(bookingCode.trim())}/payment-proof`,
+      { method: 'POST', body: fd },
+    );
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new APIError(
+        res.status,
+        String(json.error ?? 'UPLOAD_ERROR'),
+        String(json.message ?? `HTTP ${res.status}`),
+      );
+    }
+    return (json.data ?? json) as { proof_url: string };
+  },
+
+  submitPaymentConfirmation: (
+    bookingCode: string,
+    payload: {
+      payment_type: 'FULL' | 'DP' | 'SETTLEMENT';
+      payment_channel?: string;
+      amount: number;
+      destination_bank_id?: number | null;
+      destination_bank?: string;
+      destination_account?: string;
+      sender_bank?: string;
+      sender_name: string;
+      transfer_date?: string;
+      reference_no?: string;
+      proof_file_url?: string;
+      payer_notes?: string;
+    },
+  ) =>
+    publicFetch<EventPaymentConfirmation>(
+      `/api/v1/public/wisata-quran/bookings/${encodeURIComponent(bookingCode.trim())}/payment-confirmations`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
 };
 
 export const eventCalendarApi = {
@@ -689,10 +841,48 @@ export const eventCalendarApi = {
     is_available?: boolean;
     is_active?: boolean;
     sort_order?: number;
+    kode_paket?: string;
+    default_kode_cabang?: string;
+    default_warehouse_id?: number | null;
+    items?: { kode_produk: string; qty_per_pax: number }[];
   }) =>
     boFetch<EventPackageItem>('/api/v1/backoffice/event-calendar/packages', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  listEventPayments: (params?: { status?: string; event_id?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.event_id && params.event_id > 0) qs.set('event_id', String(params.event_id));
+    return boFetch<{ items: EventPaymentConfirmation[]; count: number }>(
+      `/api/v1/backoffice/event-payments?${qs.toString()}`,
+    );
+  },
+
+  verifyEventPayment: (
+    confirmationId: number,
+    payload: {
+      action: 'APPROVE' | 'REJECT';
+      bank_mutation_ref?: string;
+      finance_notes?: string;
+      rejection_reason?: string;
+      send_whatsapp?: boolean;
+    },
+  ) =>
+    boFetch<FinanceVerifyPaymentResult>(`/api/v1/backoffice/event-payments/${confirmationId}/verify`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listEventStockReservations: (eventId: number) =>
+    boFetch<{ items: EventStockReservationItem[]; count: number }>(
+      `/api/v1/backoffice/event-calendar/${eventId}/stock-reservations`,
+    ),
+
+  expireOverdueEvents: () =>
+    boFetch<{ expired_count: number }>('/api/v1/backoffice/event-calendar/expire-overdue', {
+      method: 'POST',
     }),
 
   listVisitorCategories: () =>

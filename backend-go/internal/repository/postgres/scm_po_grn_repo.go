@@ -596,8 +596,8 @@ func (r *BackofficeRepository) ListGoodsReceipts(ctx context.Context, entityID, 
 		LEFT JOIN public.t_event ev ON ev.event_id = g.event_id
 		LEFT JOIN public.t_suplier s ON s.kode_suplier = g.kode_suplier
 		WHERE `+strings.Join(where, " AND ")+`
-		ORDER BY g.created_at DESC, g.grn_id DESC
-		LIMIT 200`, args...)
+		ORDER BY g.grn_date DESC, g.created_at DESC, g.grn_id DESC
+		LIMIT 500`, args...)
 	if err != nil {
 		return nil, err
 	}

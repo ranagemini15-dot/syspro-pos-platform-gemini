@@ -1,6 +1,6 @@
 import { Lock } from 'lucide-react';
 import type { RoleAccessMode, RoleDefaultLanding, UserRole } from '../../../types/pos';
-import { ROLE_ID_CASHIER } from '../../../lib/roleAccess';
+import { ROLE_ID_CASHIER, ROLE_ID_SUPPLIER } from '../../../lib/roleAccess';
 import { PORTAL_MODE_OPTIONS, ROLE_PERMISSION_FIELDS } from './roleAccessHelpers';
 
 interface RolePortalModeCardProps {
@@ -51,12 +51,15 @@ export function RolePortalModeCard({
                     const disabledByAdminLock = isAdminOrDevTarget && opt.mode === 'CASHIER_ONLY';
                     const disabledByCashierLock =
                         activeRole.role_id === ROLE_ID_CASHIER && opt.mode === 'BACKOFFICE_ONLY';
-                    const disabledOpt = disabledByAdminLock || disabledByCashierLock;
-                    const disabledTitle = disabledByAdminLock
-                        ? 'Dikunci untuk Admin (1) & Developer (99) agar tidak terkunci keluar dari halaman Backoffice / Setting Akses'
-                        : disabledByCashierLock
-                          ? 'Role Kasir (2) wajib memiliki akses Layar Kasir POS (/pos)'
-                          : undefined;
+                    const disabledBySupplierLock = activeRole.role_id === ROLE_ID_SUPPLIER;
+                    const disabledOpt = disabledByAdminLock || disabledByCashierLock || disabledBySupplierLock;
+                    const disabledTitle = disabledBySupplierLock
+                        ? 'Role B2B Supplier (10) terkunci ketat ke mode SUPPLIER_ONLY (/supplier)'
+                        : disabledByAdminLock
+                          ? 'Dikunci untuk Admin (1) & Developer (99) agar tidak terkunci keluar dari halaman Backoffice / Setting Akses'
+                          : disabledByCashierLock
+                            ? 'Role Kasir (2) wajib memiliki akses Layar Kasir POS (/pos)'
+                            : undefined;
                     return (
                         <button
                             key={opt.mode}

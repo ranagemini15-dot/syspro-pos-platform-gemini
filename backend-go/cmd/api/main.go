@@ -86,6 +86,23 @@ func main() {
 	schedCtx, schedCancel := context.WithCancel(context.Background())
 	defer schedCancel()
 	go hrisConnector.StartScheduler(schedCtx)
+	// Background worker: auto-cancel WAITING_PAYMENT bookings > 24h (when not paused) & release soft-booked stock
+	go func(ctx context.Context) {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if cnt, err := backofficeRepo.ExpireOverdueEventBookings(ctx); err != nil {
+					logger.Warn("event auto-expire check failed", "error", err)
+				} else if cnt > 0 {
+					logger.Info("auto-expired overdue event bookings & released stock", "count", cnt)
+				}
+			}
+		}
+	}(schedCtx)
 
 	// Wire HTTP handlers & router
 	handler.SetUploadBaseDir(cfg.UploadDir)

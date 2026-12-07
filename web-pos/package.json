@@ -1,7 +1,7 @@
 {
   "name": "syspro-pos-web",
   "private": true,
-  "version": "2.11.6",
+  "version": "2.11.9",
   "type": "module",
   "scripts": {
     "dev": "vite",

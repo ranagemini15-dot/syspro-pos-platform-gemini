@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { CheckSquare, Copy, Lock, Search, ShoppingCart } from 'lucide-react';
+import { CheckSquare, Copy, Lock, Search, ShoppingCart, Sparkles } from 'lucide-react';
 import type { BackofficeMenuItem } from '../../../lib/backofficeApi';
 import type { UserRole } from '../../../types/pos';
 import { LoadingSpinner } from '../../common/LoadingSpinner';
-import { ROLE_ID_CASHIER } from '../../../lib/roleAccess';
-import { getMenuRoleRestriction, type PermState } from './roleAccessHelpers';
+import { ROLE_ID_CASHIER, ROLE_ID_SUPPLIER } from '../../../lib/roleAccess';
+import { getMenuRoleRestriction, ROLE_MENU_PRESET_FORMS, type PermState } from './roleAccessHelpers';
 
 interface RoleMenuTreeMatrixProps {
     activeRole?: UserRole;
@@ -16,6 +16,7 @@ interface RoleMenuTreeMatrixProps {
     isMatrixLockedByCashierMode: boolean;
     onEnableBothPortalMode: () => void;
     onApplyBulkPreset: (mode: 'view' | 'all' | 'none') => void;
+    onApplyRolePreset?: (presetKey: string) => void;
     onCopyFromRole: (sourceRoleId: number) => void;
     onToggleRowAll: (menuId: number, checked: boolean) => void;
     onToggleCell: (menuId: number, field: keyof PermState, val: boolean) => void;
@@ -31,12 +32,16 @@ export function RoleMenuTreeMatrix({
     isMatrixLockedByCashierMode,
     onEnableBothPortalMode,
     onApplyBulkPreset,
+    onApplyRolePreset,
     onCopyFromRole,
     onToggleRowAll,
     onToggleCell,
 }: RoleMenuTreeMatrixProps) {
     const [menuSearch, setMenuSearch] = useState('');
     const [copyFromRoleId, setCopyFromRoleId] = useState<number>(0);
+    const [selectedPreset, setSelectedPreset] = useState<string>('');
+    const isSupplierIsolated = selectedRoleId === ROLE_ID_SUPPLIER;
+    const isMatrixLocked = isMatrixLockedByCashierMode || isSupplierIsolated;
 
     const filteredTree = useMemo(() => {
         const q = menuSearch.trim().toLowerCase();
@@ -51,6 +56,18 @@ export function RoleMenuTreeMatrix({
 
     return (
         <>
+            {isSupplierIsolated && (
+                <div className="rounded-2xl border border-violet-300 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 px-4 py-3 text-xs text-violet-900 dark:text-violet-200 space-y-0.5">
+                    <div className="font-extrabold flex items-center gap-1.5">
+                        <Lock className="h-3.5 w-3.5 text-violet-600" />
+                        Isolasi Ketat Portal B2B Supplier (role_id: 10 — SUPPLIER_ONLY)
+                    </div>
+                    <p className="text-[11px] leading-relaxed">
+                        Role <strong>B2B Supplier Portal</strong> terisolasi penuh ke portal eksternal <code>/supplier</code> dan tidak diperbolehkan mengakses menu Backoffice internal maupun Layar Kasir POS. Pengaturan visibilitas data per supplier dikelola di menu <strong>Data Supplier → Akun Portal B2B</strong>.
+                    </p>
+                </div>
+            )}
+
             {selectedRoleId === ROLE_ID_CASHIER && !isMatrixLockedByCashierMode && (
                 <div className="rounded-2xl border border-sky-200 dark:border-sky-800 bg-sky-50/80 dark:bg-sky-950/35 px-4 py-3 text-xs text-sky-900 dark:text-sky-200 flex flex-wrap items-center justify-between gap-2">
                     <div className="space-y-0.5">
@@ -99,9 +116,40 @@ export function RoleMenuTreeMatrix({
                     />
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
+                    {onApplyRolePreset && !isSupplierIsolated && selectedRoleId !== ROLE_ID_CASHIER && (
+                        <>
+                            <select
+                                value={selectedPreset}
+                                disabled={isMatrixLocked}
+                                onChange={(e) => setSelectedPreset(e.target.value)}
+                                className="rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 px-2.5 py-1.5 text-xs font-semibold disabled:opacity-40"
+                            >
+                                <option value="">Preset Cepat Role...</option>
+                                {Object.entries(ROLE_MENU_PRESET_FORMS).map(([k, v]) => (
+                                    <option key={k} value={k}>
+                                        {v.label} ({v.forms.length} menu)
+                                    </option>
+                                ))}
+                            </select>
+                            <button
+                                type="button"
+                                disabled={isMatrixLocked || !selectedPreset}
+                                onClick={() => {
+                                    if (selectedPreset) {
+                                        onApplyRolePreset(selectedPreset);
+                                        setSelectedPreset('');
+                                    }
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white px-2.5 py-1.5 font-semibold"
+                            >
+                                <Sparkles className="h-3 w-3" /> Terapkan
+                            </button>
+                            <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-700 mx-1" />
+                        </>
+                    )}
                     <button
                         type="button"
-                        disabled={isMatrixLockedByCashierMode}
+                        disabled={isMatrixLocked}
                         onClick={() => onApplyBulkPreset('view')}
                         className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
                     >
@@ -109,7 +157,7 @@ export function RoleMenuTreeMatrix({
                     </button>
                     <button
                         type="button"
-                        disabled={isMatrixLockedByCashierMode}
+                        disabled={isMatrixLocked}
                         onClick={() => onApplyBulkPreset('all')}
                         className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-2.5 py-1.5 font-semibold disabled:opacity-40"
                     >
@@ -117,7 +165,7 @@ export function RoleMenuTreeMatrix({
                     </button>
                     <button
                         type="button"
-                        disabled={isMatrixLockedByCashierMode}
+                        disabled={isMatrixLocked}
                         onClick={() => onApplyBulkPreset('none')}
                         className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 px-2.5 py-1.5 font-semibold disabled:opacity-40"
                     >
@@ -126,7 +174,7 @@ export function RoleMenuTreeMatrix({
                     <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-slate-700 mx-1" />
                     <select
                         value={copyFromRoleId}
-                        disabled={isMatrixLockedByCashierMode}
+                        disabled={isMatrixLocked}
                         onChange={(e) => setCopyFromRoleId(Number(e.target.value))}
                         className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 dark:text-white px-2.5 py-1.5 text-xs disabled:opacity-40"
                     >
@@ -141,7 +189,7 @@ export function RoleMenuTreeMatrix({
                     </select>
                     <button
                         type="button"
-                        disabled={isMatrixLockedByCashierMode || !copyFromRoleId || copyFromRoleId === selectedRoleId}
+                        disabled={isMatrixLocked || !copyFromRoleId || copyFromRoleId === selectedRoleId}
                         onClick={() => onCopyFromRole(copyFromRoleId)}
                         className="inline-flex items-center gap-1 rounded-lg bg-slate-800 dark:bg-slate-700 disabled:opacity-40 text-white px-2.5 py-1.5 font-semibold"
                     >
@@ -152,7 +200,7 @@ export function RoleMenuTreeMatrix({
 
             {/* Tree Matrix Table */}
             <div
-                className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden transition ${isMatrixLockedByCashierMode ? 'opacity-55 pointer-events-none select-none' : ''
+                className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden transition ${isMatrixLocked ? 'opacity-55 pointer-events-none select-none' : ''
                     }`}
             >
                 {isLoading ? (
@@ -232,6 +280,11 @@ export function RoleMenuTreeMatrix({
                                                     {restriction === 'CASHIER_BLOCKED' && (
                                                         <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[9px] font-bold">
                                                             <Lock className="h-2.5 w-2.5" /> Diblokir utk Kasir (2)
+                                                        </span>
+                                                    )}
+                                                    {restriction === 'SUPPLIER_ISOLATED' && (
+                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950/70 text-violet-800 dark:text-violet-300 text-[9px] font-bold">
+                                                            <Lock className="h-2.5 w-2.5" /> Portal Supplier Saja
                                                         </span>
                                                     )}
                                                 </div>

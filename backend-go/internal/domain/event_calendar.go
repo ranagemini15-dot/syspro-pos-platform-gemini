@@ -56,30 +56,39 @@ type EventSlotTemplateUpsertInput struct {
 }
 
 type EventPackageItem struct {
-	PackageID     int64   `json:"package_id"`
-	TenantID      *int64  `json:"tenant_id,omitempty"`
-	EventCategory string  `json:"event_category"`
-	PackageCode   string  `json:"package_code"`
-	PackageName   string  `json:"package_name"`
-	Description   string  `json:"description,omitempty"`
-	PricePerPax   float64 `json:"price_per_pax"`
-	PackageTier   string  `json:"package_tier"` // REGULAR | VIP | ALL
-	IsAvailable   bool    `json:"is_available"`
-	IsActive      bool    `json:"is_active"`
-	SortOrder     int     `json:"sort_order"`
+	PackageID            int64                 `json:"package_id"`
+	TenantID             *int64                `json:"tenant_id,omitempty"`
+	EventCategory        string                `json:"event_category"`
+	PackageCode          string                `json:"package_code"`
+	PackageName          string                `json:"package_name"`
+	Description          string                `json:"description,omitempty"`
+	PricePerPax          float64               `json:"price_per_pax"`
+	PackageTier          string                `json:"package_tier"` // REGULAR | VIP | ALL
+	IsAvailable          bool                  `json:"is_available"`
+	IsActive             bool                  `json:"is_active"`
+	SortOrder            int                   `json:"sort_order"`
+	KodePaket            string                `json:"kode_paket,omitempty"`
+	DefaultKodeCabang    string                `json:"default_kode_cabang,omitempty"`
+	DefaultWarehouseID   *int64                `json:"default_warehouse_id,omitempty"`
+	Items                []EventPackageSKUItem `json:"items,omitempty"`
+	AvailablePaxCapacity *int                  `json:"available_pax_capacity,omitempty"`
 }
 
 type EventPackageUpsertInput struct {
-	PackageID     int64   `json:"package_id"`
-	EventCategory string  `json:"event_category"`
-	PackageCode   string  `json:"package_code"`
-	PackageName   string  `json:"package_name" binding:"required"`
-	Description   string  `json:"description"`
-	PricePerPax   float64 `json:"price_per_pax"`
-	PackageTier   string  `json:"package_tier"`
-	IsAvailable   *bool   `json:"is_available"`
-	IsActive      *bool   `json:"is_active"`
-	SortOrder     int     `json:"sort_order"`
+	PackageID          int64                 `json:"package_id"`
+	EventCategory      string                `json:"event_category"`
+	PackageCode        string                `json:"package_code"`
+	PackageName        string                `json:"package_name" binding:"required"`
+	Description        string                `json:"description"`
+	PricePerPax        float64               `json:"price_per_pax"`
+	PackageTier        string                `json:"package_tier"`
+	IsAvailable        *bool                 `json:"is_available"`
+	IsActive           *bool                 `json:"is_active"`
+	SortOrder          int                   `json:"sort_order"`
+	KodePaket          string                `json:"kode_paket"`
+	DefaultKodeCabang  string                `json:"default_kode_cabang"`
+	DefaultWarehouseID *int64                `json:"default_warehouse_id"`
+	Items              []EventPackageSKUItem `json:"items"`
 }
 
 type VisitorGroupCategory struct {
@@ -153,10 +162,16 @@ type EventCalendarItem struct {
 	PackageName           string     `json:"package_name,omitempty"`
 	PackagePricePerPax    float64    `json:"package_price_per_pax"`
 	EstimatedPackageTotal float64    `json:"estimated_package_total"`
-	PaymentStatus         string     `json:"payment_status"`
-	DPAmount              float64    `json:"dp_amount"`
-	PaidAmount            float64    `json:"paid_amount"`
-	PaymentNotes          string     `json:"payment_notes,omitempty"`
+	PaymentStatus            string     `json:"payment_status"`
+	DPAmount                 float64    `json:"dp_amount"`
+	PaidAmount               float64    `json:"paid_amount"`
+	PaymentNotes             string     `json:"payment_notes,omitempty"`
+	PaymentDeadlineAt        *time.Time `json:"payment_deadline_at,omitempty"`
+	PaymentTimerPaused       bool       `json:"payment_timer_paused"`
+	PaymentTimerRemainingSec *int       `json:"payment_timer_remaining_sec,omitempty"`
+	LastConfirmedAt          *time.Time `json:"last_confirmed_at,omitempty"`
+	StockReservationStatus   string     `json:"stock_reservation_status,omitempty"`
+	PendingPaymentCount      int        `json:"pending_payment_count,omitempty"`
 	ReferralSources       []string   `json:"referral_sources,omitempty"`
 	DataConfirmed         bool       `json:"data_confirmed"`
 	ApprovalStatus       string     `json:"approval_status"`
@@ -318,10 +333,16 @@ type PublicBookingStatusResult struct {
 	PackageName           string     `json:"package_name,omitempty"`
 	PackagePricePerPax    float64    `json:"package_price_per_pax"`
 	EstimatedPackageTotal float64    `json:"estimated_package_total"`
-	PaymentStatus         string     `json:"payment_status"`
-	DPAmount              float64    `json:"dp_amount"`
-	PaidAmount            float64    `json:"paid_amount"`
-	PaymentNotes          string     `json:"payment_notes,omitempty"`
+	PaymentStatus            string     `json:"payment_status"`
+	DPAmount                 float64    `json:"dp_amount"`
+	PaidAmount               float64    `json:"paid_amount"`
+	PaymentNotes             string     `json:"payment_notes,omitempty"`
+	PaymentDeadlineAt        *time.Time `json:"payment_deadline_at,omitempty"`
+	PaymentTimerPaused       bool       `json:"payment_timer_paused"`
+	PaymentTimerRemainingSec *int       `json:"payment_timer_remaining_sec,omitempty"`
+	LastConfirmedAt          *time.Time `json:"last_confirmed_at,omitempty"`
+	StockReservationStatus   string     `json:"stock_reservation_status,omitempty"`
+	PendingPaymentCount      int        `json:"pending_payment_count,omitempty"`
 	ReferralSources       []string   `json:"referral_sources,omitempty"`
 	ApprovalStatus        string     `json:"approval_status"`
 	StatusLabel           string     `json:"status_label"`
@@ -337,9 +358,12 @@ type PublicBookingStatusResult struct {
 	RescheduleRequestedDate string     `json:"reschedule_requested_date,omitempty"`
 	RescheduleRequestedSlot string     `json:"reschedule_requested_slot,omitempty"`
 	RescheduleRequestStatus string     `json:"reschedule_request_status,omitempty"`
-	CheckedInAt             *time.Time `json:"checked_in_at,omitempty"`
-	HoldExpiresAt           *time.Time `json:"hold_expires_at,omitempty"`
-	StatusURL               string     `json:"status_url,omitempty"`
+	CheckedInAt              *time.Time                  `json:"checked_in_at,omitempty"`
+	HoldExpiresAt            *time.Time                  `json:"hold_expires_at,omitempty"`
+	PaymentConfirmations     []EventPaymentConfirmation  `json:"payment_confirmations,omitempty"`
+	BankAccounts             []PublicBankAccountOption   `json:"bank_accounts,omitempty"`
+	StockReservations        []EventStockReservationItem `json:"stock_reservations,omitempty"`
+	StatusURL                string                      `json:"status_url,omitempty"`
 	WhatsAppStatus          string     `json:"wa_status,omitempty"`
 	WhatsAppDetail          string     `json:"wa_detail,omitempty"`
 	WhatsAppURL             string     `json:"wa_url,omitempty"`

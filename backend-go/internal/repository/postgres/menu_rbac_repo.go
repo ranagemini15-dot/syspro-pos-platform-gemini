@@ -69,8 +69,20 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/promos?tab=events"
 	case "frmmasterpic":
 		return "/backoffice/promos?tab=pics"
+	case "frmpromovouchers":
+		return "/backoffice/promos?tab=vouchers"
+	case "frmpromosimulator":
+		return "/backoffice/promos?tab=simulator"
+	case "frmpromoanalytics":
+		return "/backoffice/promos?tab=analytics"
 	case "frmeventcalendar":
 		return "/backoffice/event-calendar"
+	case "frmwisataqurancms":
+		return "/backoffice/event-calendar?tab=cms"
+	case "frmeventapprovals":
+		return "/backoffice/event-calendar?tab=approvals"
+	case "frmeventscheduleconfig":
+		return "/backoffice/event-calendar?tab=slots"
 	case "frmreleasecontrol":
 		return "/backoffice/release-control"
 	case "frmscmhub":
@@ -91,6 +103,10 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/reports/shifts"
 	case "frmreportsuppliersales":
 		return "/backoffice/reports/supplier-sales"
+	case "frmreportkomisipic":
+		return "/backoffice/reports?tab=commissions"
+	case "frmreportfraudalerts":
+		return "/backoffice/reports?tab=fraud"
 	case "frmreportpenjualandetail":
 		return "/backoffice/reports?view=detail"
 	case "frmreportpenjualantotal":
@@ -109,6 +125,8 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/menus"
 	case "frmmasteruser":
 		return "/backoffice/users"
+	case "frmdevicesessions":
+		return "/backoffice/users?tab=sessions"
 	case "frmsettingakses":
 		return "/backoffice/role-access"
 	case "frmsettingtoko":
@@ -117,10 +135,18 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/settings/global"
 	case "frmsettinghardware":
 		return "/backoffice/settings/hardware"
+	case "frmsettingcommunication":
+		return "/backoffice/settings/communication"
 	case "frmsettingcfd":
 		return "/backoffice/settings/cfd"
 	case "frmintegrationhub":
 		return "/backoffice/settings/integrations"
+	case "frmpaymentgateway":
+		return "/backoffice/settings/payment-gateway"
+	case "frmdeviceallowlist":
+		return "/backoffice/settings/device-allowlist"
+	case "frmdocumentdesigner":
+		return "/backoffice/document-designer"
 	case "frmmasterterminal":
 		return "/backoffice/settings/terminal"
 	case "frmadminsettingkasir":
@@ -164,8 +190,11 @@ func isCashierAllowedBackofficeForm(formKey string) bool {
 
 func isAdminBlockedForCashierForm(formKey string) bool {
 	switch strings.ToLower(strings.TrimSpace(formKey)) {
-	case "frmmasteruser", "frmsettingakses", "frmmastermenu", "frmauditlog",
-		"frmsettingglobal", "frmadminsettingkasir", "frmmasterterminal", "frmintegrationhub",
+	case "frmmasteruser", "frmsettingakses", "frmmastermenu", "frmauditlog", "frmdevicesessions",
+		"frmsettingtoko", "frmsettingglobal", "frmadminsettingkasir", "frmmasterterminal",
+		"frmsettingcfd", "frmsettingcommunication", "frmintegrationhub",
+		"frmpaymentgateway", "frmdeviceallowlist", "frmdocumentdesigner",
+		"frmreleasecontrol", "frmreportfraudalerts",
 		"frmbackupdb", "frmrestoredb", "frmsystemlog", "frmentryupdate", "frmqueryconsole",
 		"frmmastertenant", "frmmasterentity", "frmmasterbranch", "frmmasteroutlet":
 		return true
@@ -185,11 +214,14 @@ func strPtrNonEmpty(s string) *string {
 // ListNavigationMenus returns the active t_menu hierarchy filtered by t_role_menu_access
 // and strict numeric role_id isolation (README §3). Reads web_route directly from public.t_menu.
 func (r *BackofficeRepository) ListNavigationMenus(ctx context.Context, roleID int64, isDeveloper bool) ([]domain.BackofficeMenuItem, error) {
+	if roleID == domain.RoleIDSupplier {
+		return []domain.BackofficeMenuItem{}, nil
+	}
 	if !isDeveloper && roleID != domain.RoleIDAdmin {
 		var accessMode string
 		_ = r.pool.QueryRow(ctx, `SELECT COALESCE(access_mode, 'BOTH') FROM public.t_user_role WHERE role_id = $1 LIMIT 1`, roleID).Scan(&accessMode)
 		normMode, _ := domain.NormalizeRolePortalMode(roleID, strings.ToUpper(strings.TrimSpace(accessMode)), "")
-		if normMode == domain.RoleAccessCashierOnly {
+		if normMode == domain.RoleAccessCashierOnly || normMode == domain.RoleAccessSupplierOnly {
 			return []domain.BackofficeMenuItem{}, nil
 		}
 	}
@@ -448,18 +480,21 @@ func (r *BackofficeRepository) UpsertMenu(ctx context.Context, in domain.MenuUps
 func (r *BackofficeRepository) StandardizeMenus(ctx context.Context, actor string) (int, error) {
 	canonicalParentByForm := map[string]int64{
 		"frmproduk": 5, "frmmasterkategori": 5, "frmmasterpaketbundling": 5, "frmmasterpaket": 5,
-		"frmprinttagprice": 5, "frmmastermember": 5, "frmmastersuplier": 5, "frmmasterwiraniaga": 5,
-		"frmmasterbank": 5, "frmsettingpayment": 5,
-		"frmmasterpromosinew": 35, "frmmasterevent": 35, "frmmasterpic": 35, "frmeventcalendar": 35, "frmreleasecontrol": 35,
+		"frmprinttagprice": 5, "frmmastermember": 5, "frmmastermembership": 5,
+		"frmmastersuplier": 5, "frmmasterwiraniaga": 5, "frmmasterbank": 5, "frmsettingpayment": 5,
+		"frmmasterpromosinew": 35, "frmmasterevent": 35, "frmmasterpic": 35, "frmreleasecontrol": 35,
+		"frmeventcalendar": 35, "frmwisataqurancms": 35, "frmeventapprovals": 35, "frmeventscheduleconfig": 35,
+		"frmpromovouchers": 35, "frmpromosimulator": 35, "frmpromoanalytics": 35,
 		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6, "frmscmhub": 6,
 		"frmdashboard": 7, "frmreportpenjualan": 7, "frmreportpenjualandetail": 7,
 		"frmreportpenjualantotal": 7, "frmreportpenjualanavg": 7, "frmreportprofit": 7,
 		"frmreporthutang": 7, "frmreportstok": 7, "frmhistorystok": 7,
-		"frmreportsuppliersales": 7, "frmmonitorshifteod": 7,
+		"frmreportsuppliersales": 7, "frmmonitorshifteod": 7, "frmreportkomisipic": 7, "frmreportfraudalerts": 7,
 		"frmmastertenant": 40, "frmmasterentity": 40, "frmmasterbranch": 40, "frmmasteroutlet": 40, "frmmasterwarehouse": 40,
 		"frmsettingtoko": 8, "frmsettingglobal": 8, "frmadminsettingkasir": 8, "frmmasterterminal": 8,
 		"frmsettingcfd": 8, "frmsettingcommunication": 8, "frmsettinghardware": 8, "frmchangepassword": 8,
-		"frmmasteruser": 9, "frmsettingakses": 9, "frmmastermenu": 9, "frmauditlog": 9,
+		"frmintegrationhub": 8, "frmpaymentgateway": 8, "frmdeviceallowlist": 8, "frmdocumentdesigner": 8,
+		"frmmasteruser": 9, "frmsettingakses": 9, "frmmastermenu": 9, "frmauditlog": 9, "frmdevicesessions": 9,
 		"frmsystemlog": 9, "frmqueryconsole": 9, "frmentryupdate": 9, "frmbackupdb": 9, "frmrestoredb": 9,
 	}
 
@@ -615,37 +650,58 @@ func (r *BackofficeRepository) SaveRoleMenuAccessMatrix(ctx context.Context, rol
 			}
 		}
 
-		var cashierAllowedMenuIDs map[int64]bool
-		if roleID == domain.RoleIDCashier {
-			cashierAllowedMenuIDs = make(map[int64]bool)
-			mRows, mErr := tx.Query(ctx, `
-				SELECT menu_id, parent_id, menu_url, form_name
-				FROM public.t_menu
-			`)
-			if mErr != nil {
-				return fmt.Errorf("load cashier menu whitelist: %w", mErr)
-			}
-			for mRows.Next() {
-				var mid int64
-				var pid *int64
-				var mURL, fName *string
-				if mRows.Scan(&mid, &pid, &mURL, &fName) == nil {
-					fk := ExtractFormKey(mURL, fName)
-					if isCashierAllowedBackofficeForm(fk) {
-						cashierAllowedMenuIDs[mid] = true
-						if pid != nil && *pid > 0 {
-							cashierAllowedMenuIDs[*pid] = true
-						}
+		// Role 10 (B2B Supplier Portal) is strictly hard-isolated from Backoffice menus
+		if roleID == domain.RoleIDSupplier {
+			_, _ = tx.Exec(ctx, `UPDATE public.t_user_role SET access_mode = 'SUPPLIER_ONLY', default_landing = 'SUPPLIER' WHERE role_id = $1`, roleID)
+			_, err := tx.Exec(ctx, `DELETE FROM public.t_role_menu_access WHERE role_id = $1`, roleID)
+			return err
+		}
+
+		// Load menu metadata to enforce server-side Role Isolation (DEV_ONLY / ADMIN_ONLY / CASHIER whitelist)
+		// and automatically grant VIEW on parent folders of any permitted child.
+		type menuMeta struct {
+			parentID *int64
+			formKey  string
+		}
+		metaByID := make(map[int64]menuMeta)
+		cashierAllowedMenuIDs := make(map[int64]bool)
+		mRows, mErr := tx.Query(ctx, `SELECT menu_id, parent_id, menu_url, form_name FROM public.t_menu WHERE is_active = TRUE`)
+		if mErr != nil {
+			return fmt.Errorf("load menu metadata for rbac save: %w", mErr)
+		}
+		for mRows.Next() {
+			var mid int64
+			var pid *int64
+			var mURL, fName *string
+			if mRows.Scan(&mid, &pid, &mURL, &fName) == nil {
+				fk := ExtractFormKey(mURL, fName)
+				metaByID[mid] = menuMeta{parentID: pid, formKey: fk}
+				if roleID == domain.RoleIDCashier && isCashierAllowedBackofficeForm(fk) {
+					cashierAllowedMenuIDs[mid] = true
+					if pid != nil && *pid > 0 {
+						cashierAllowedMenuIDs[*pid] = true
 					}
 				}
 			}
-			mRows.Close()
 		}
+		mRows.Close()
 
 		if _, err := tx.Exec(ctx, `DELETE FROM public.t_role_menu_access WHERE role_id = $1`, roleID); err != nil {
 			return fmt.Errorf("clear t_role_menu_access: %w", err)
 		}
+		neededParents := make(map[int64]bool)
+		insertedIDs := make(map[int64]bool)
 		for _, it := range in.Items {
+			meta, exists := metaByID[it.MenuID]
+			if !exists {
+				continue
+			}
+			if roleID != domain.RoleIDDeveloper && isDeveloperOnlyForm(meta.formKey) {
+				continue
+			}
+			if roleID != domain.RoleIDDeveloper && roleID != domain.RoleIDAdmin && isAdminBlockedForCashierForm(meta.formKey) {
+				continue
+			}
 			if roleID == domain.RoleIDCashier && !cashierAllowedMenuIDs[it.MenuID] {
 				continue
 			}
@@ -656,8 +712,29 @@ func (r *BackofficeRepository) SaveRoleMenuAccessMatrix(ctx context.Context, rol
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO public.t_role_menu_access (role_id, menu_id, can_view, can_add, can_edit, can_delete, created_at, created_by)
 				VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)
+				ON CONFLICT (role_id, menu_id) DO UPDATE
+				SET can_view = EXCLUDED.can_view,
+				    can_add = EXCLUDED.can_add,
+				    can_edit = EXCLUDED.can_edit,
+				    can_delete = EXCLUDED.can_delete
 			`, roleID, it.MenuID, canView, it.CanAdd, it.CanEdit, it.CanDelete, truncateString(actor, 50)); err != nil {
 				return fmt.Errorf("insert t_role_menu_access: %w", err)
+			}
+			insertedIDs[it.MenuID] = true
+			if meta.parentID != nil && *meta.parentID > 0 {
+				neededParents[*meta.parentID] = true
+			}
+		}
+		for pid := range neededParents {
+			if insertedIDs[pid] {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO public.t_role_menu_access (role_id, menu_id, can_view, can_add, can_edit, can_delete, created_at, created_by)
+				VALUES ($1, $2, TRUE, FALSE, FALSE, FALSE, NOW(), $3)
+				ON CONFLICT (role_id, menu_id) DO UPDATE SET can_view = TRUE
+			`, roleID, pid, truncateString(actor, 50)); err != nil {
+				return fmt.Errorf("insert parent t_role_menu_access: %w", err)
 			}
 		}
 		return nil

@@ -3,6 +3,7 @@ import { Dices, Eye, EyeOff, Layers, Plus, Sparkles, Trash2 } from 'lucide-react
 import {
     backofficeApi,
     type BackofficeUserRow,
+    type EventItem,
     type OrgHierarchyResult,
     type UserAccountType,
 } from '../../../lib/backofficeApi';
@@ -28,6 +29,7 @@ interface UserFormSectionProps {
     initialScopes: DraftScopeRow[];
     allUsers: BackofficeUserRow[];
     activeEmployees: Customer[];
+    activeEvents: EventItem[];
     manageableRoles: UserRole[];
     orgData?: OrgHierarchyResult;
     authUserId?: number;
@@ -42,6 +44,7 @@ export function UserFormSection({
     initialScopes,
     allUsers,
     activeEmployees,
+    activeEvents,
     manageableRoles,
     orgData,
     authUserId,
@@ -62,6 +65,7 @@ export function UserFormSection({
         editingUser?.user_type ?? 'EMPLOYEE',
     );
     const [employeeNik, setEmployeeNik] = useState(editingUser?.employee_nik ?? '');
+    const [eventId, setEventId] = useState<number>(editingUser?.event_id ?? 0);
     const [validUntil, setValidUntil] = useState(editingUser?.valid_until ?? '');
     const [supervisorNik, setSupervisorNik] = useState(editingUser?.supervisor_nik ?? '');
     const [externalNote, setExternalNote] = useState(editingUser?.external_note ?? '');
@@ -90,7 +94,17 @@ export function UserFormSection({
         setUserType(next);
         onError(null);
         if (next === 'OUTSOURCE') {
-            if (!validUntil) setValidUntil(defaultOutsourceExpiry());
+            if (eventId === 0 && activeEvents.length > 0) {
+                const firstEv = activeEvents[0];
+                setEventId(firstEv.event_id);
+                const endDate = (firstEv.event_end_date ?? '').slice(0, 10);
+                if (endDate) setValidUntil(endDate);
+                if (!externalNote.trim()) {
+                    setExternalNote(`Event: ${firstEv.nama_event}`.slice(0, 255));
+                }
+            } else if (!validUntil) {
+                setValidUntil(defaultOutsourceExpiry());
+            }
             if (primaryRoleId === ROLE_ID_ADMIN || primaryRoleId === ROLE_ID_DEVELOPER || primaryRoleId === 0) {
                 const cashierRole =
                     manageableRoles.find((r) => r.role_id === ROLE_ID_CASHIER)?.role_id ??
@@ -98,6 +112,22 @@ export function UserFormSection({
                     0;
                 setPrimaryRoleId(cashierRole);
                 setPickRoleId(cashierRole);
+            }
+        } else {
+            setEventId(0);
+        }
+    };
+
+    const handleSelectEvent = (nextEventId: number) => {
+        setEventId(nextEventId);
+        if (nextEventId > 0) {
+            const ev = activeEvents.find((item) => item.event_id === nextEventId);
+            if (ev) {
+                const endDate = (ev.event_end_date ?? '').slice(0, 10);
+                if (endDate) setValidUntil(endDate);
+                if (!externalNote.trim() || externalNote.startsWith('Event: ')) {
+                    setExternalNote(`Event: ${ev.nama_event}`.slice(0, 255));
+                }
             }
         }
     };
@@ -243,8 +273,8 @@ export function UserFormSection({
         }
 
         if (userType === 'OUTSOURCE') {
-            if (!validUntil) {
-                onError('Akun Outsource / Pameran wajib memiliki tanggal kedaluwarsa (Berlaku Sampai).');
+            if (eventId === 0 && !validUntil) {
+                onError('Akun Outsource / Pameran wajib memilih Event aktif atau mengisi tanggal kedaluwarsa.');
                 return;
             }
             if (draftScopes.some((s) => !s.outlet_id)) {
@@ -264,6 +294,7 @@ export function UserFormSection({
                 phone: phone.trim(),
                 user_type: userType,
                 employee_nik: userType === 'EMPLOYEE' ? employeeNik.trim() : '',
+                event_id: userType === 'OUTSOURCE' && eventId > 0 ? eventId : null,
                 valid_until: userType === 'OUTSOURCE' ? validUntil : '',
                 supervisor_nik: userType === 'OUTSOURCE' ? supervisorNik.trim() : '',
                 external_note: externalNote.trim(),
@@ -309,15 +340,18 @@ export function UserFormSection({
                 <UserTrackSelectorCard
                     userType={userType}
                     employeeNik={employeeNik}
+                    eventId={eventId}
                     validUntil={validUntil}
                     supervisorNik={supervisorNik}
                     externalNote={externalNote}
                     callerIsDeveloper={callerIsDeveloper}
                     activeEmployees={activeEmployees}
+                    activeEvents={activeEvents}
                     isNewUser={editingId === 0}
                     onChangeUserType={handleChangeUserType}
                     onSelectEmployee={handleSelectEmployee}
                     onChangeEmployeeNik={setEmployeeNik}
+                    onSelectEvent={handleSelectEvent}
                     onChangeValidUntil={setValidUntil}
                     onChangeSupervisorNik={setSupervisorNik}
                     onChangeExternalNote={setExternalNote}

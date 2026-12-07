@@ -264,14 +264,7 @@ export function App() {
                   </RequireAdminOrDeveloper>
                 }
               />
-              <Route
-                path="warehouses"
-                element={
-                  <RequireAdminOrDeveloper>
-                    <WarehouseManagementPage />
-                  </RequireAdminOrDeveloper>
-                }
-              />
+              <Route path="warehouses" element={<WarehouseManagementPage />} />
 
               <Route path="promos" element={<PromosEventsPage />} />
               <Route path="event-calendar" element={<EventCalendarPage />} />

@@ -155,6 +155,9 @@ func (s *AuthService) Login(ctx context.Context, input LoginInput) (*LoginResult
 	if !user.Active {
 		return nil, domain.ErrUserInactive
 	}
+	if err := s.validateUserLifecycle(ctx, user); err != nil {
+		return nil, err
+	}
 	if user.IsExpired(time.Now()) {
 		return nil, fmt.Errorf("%w: masa berlaku akun pameran/outsource telah berakhir", domain.ErrUserExpired)
 	}
@@ -189,6 +192,9 @@ func (s *AuthService) LoginWithPIN(ctx context.Context, input LoginPINInput) (*L
 
 	for i := range candidates {
 		if verifySecretValue(pin, candidates[i].PinCode) {
+			if err := s.validateUserLifecycle(ctx, &candidates[i]); err != nil {
+				return nil, err
+			}
 			if candidates[i].IsExpired(time.Now()) {
 				return nil, fmt.Errorf("%w: masa berlaku akun pameran/outsource telah berakhir", domain.ErrUserExpired)
 			}
@@ -385,6 +391,9 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (*LoginR
 	if !user.Active {
 		return nil, domain.ErrUserInactive
 	}
+	if err := s.validateUserLifecycle(ctx, user); err != nil {
+		return nil, err
+	}
 	if user.IsExpired(time.Now()) {
 		return nil, fmt.Errorf("%w: masa berlaku akun pameran/outsource telah berakhir", domain.ErrUserExpired)
 	}
@@ -434,9 +443,20 @@ func (s *AuthService) Logout(ctx context.Context, claims *domain.AuthClaims) err
 	return nil
 }
 
-// Heartbeat memperbarui last_seen_at untuk indikator Online/Idle di Backoffice.
+// Heartbeat memperbarui last_seen_at untuk indikator Online/Idle di Backoffice
+// sekaligus memvalidasi lifecycle real-time (karyawan HRIS aktif & masa aktif event outsource).
 func (s *AuthService) Heartbeat(ctx context.Context, claims *domain.AuthClaims, ipAddress string) error {
-	if s.sessionRepo == nil || claims == nil || strings.TrimSpace(claims.SessionID) == "" {
+	if claims == nil {
+		return nil
+	}
+	if claims.UserID > 0 {
+		if v, ok := s.userRepo.(userLifecycleValidator); ok {
+			if err := v.ValidateUserLifecycle(ctx, claims.UserID); err != nil {
+				return err
+			}
+		}
+	}
+	if s.sessionRepo == nil || strings.TrimSpace(claims.SessionID) == "" {
 		return nil
 	}
 	return s.sessionRepo.TouchHeartbeat(ctx, claims.SessionID, ipAddress)
@@ -492,6 +512,9 @@ func (s *AuthService) GetMe(ctx context.Context, userID int64) (*UserProfileResu
 	}
 	if !user.Active {
 		return nil, domain.ErrUserInactive
+	}
+	if err := s.validateUserLifecycle(ctx, user); err != nil {
+		return nil, err
 	}
 	if user.IsExpired(time.Now()) {
 		return nil, fmt.Errorf("%w: masa berlaku akun pameran/outsource telah berakhir", domain.ErrUserExpired)
@@ -693,4 +716,18 @@ func isHexString(s string) bool {
 		}
 	}
 	return len(s) > 0
+}
+
+type userLifecycleValidator interface {
+ValidateUserLifecycle(ctx context.Context, userID int64) error
+}
+
+func (s *AuthService) validateUserLifecycle(ctx context.Context, user *domain.User) error {
+if s == nil || user == nil || s.userRepo == nil {
+return nil
+}
+if v, ok := s.userRepo.(userLifecycleValidator); ok {
+return v.ValidateUserLifecycle(ctx, user.UserID)
+}
+return nil
 }

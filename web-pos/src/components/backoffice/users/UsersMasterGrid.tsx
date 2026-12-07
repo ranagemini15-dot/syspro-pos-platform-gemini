@@ -124,11 +124,24 @@ export function UsersMasterGrid({
                                         NIK: {u.employee_nik}
                                     </span>
                                 )}
-                                {u.valid_until && (
+                                {u.event_name ? (
+                                    <span
+                                        className={`ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold ${
+                                            u.event_is_active
+                                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                                : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                                        }`}
+                                    >
+                                        Event: {u.event_name}
+                                        {u.event_start_date && u.event_end_date
+                                            ? ` (${u.event_start_date} s/d ${u.event_end_date})`
+                                            : ''}
+                                    </span>
+                                ) : u.valid_until ? (
                                     <span className="ml-1.5 font-mono text-[10px] text-amber-700 dark:text-amber-400">
                                         s/d {u.valid_until}
                                     </span>
-                                )}
+                                ) : null}
                             </div>
                             {(u.email || u.phone || u.last_login) && (
                                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">

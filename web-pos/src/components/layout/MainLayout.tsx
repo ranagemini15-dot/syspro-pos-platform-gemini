@@ -46,6 +46,7 @@ import { ROLE_ID_CASHIER, canRoleAccessCashier, isDeveloperRole, resolveSessionR
 import { PORTAL_SWITCH_SHORTCUT, saveLastBackofficeRoute } from '../../lib/portalSwitch';
 import { PWAInstallBanner } from '../PWAInstallBanner';
 import { TenantBrandLogo } from '../common/TenantBrandLogo';
+import { BackofficeRouteGuard } from '../common/BackofficeRouteGuard';
 import { ThemeMenuDropdown } from './ThemeMenuDropdown';
 import { UserMenuDropdown } from './UserMenuDropdown';
 
@@ -996,7 +997,13 @@ return (
               <span>Anda sedang offline — menampilkan data terakhir di perangkat ini.</span>
             </div>
           )}
-          <Outlet />
+          <BackofficeRouteGuard
+            roleId={roleId}
+            roleName={role?.role_name}
+            allowedMenus={resolvedMenuItems}
+          >
+            <Outlet />
+          </BackofficeRouteGuard>
         </main>
       </div>
 

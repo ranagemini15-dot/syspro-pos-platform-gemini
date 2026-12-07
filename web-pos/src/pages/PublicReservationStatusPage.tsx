@@ -234,13 +234,25 @@ export function PublicReservationStatusPage() {
           <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center space-y-4 shadow-sm">
             <XCircle className="h-10 w-10 text-rose-500 mx-auto" />
             <div className="space-y-1">
-              <h1 className="text-lg font-extrabold text-slate-900">Tautan Reservasi Tidak Ditemukan</h1>
+              <h1 className="text-lg font-extrabold text-slate-900">
+                {bookingQ.error?.status && bookingQ.error.status >= 500
+                  ? 'Gangguan Sementara Memuat Status Reservasi'
+                  : 'Tautan Reservasi Tidak Ditemukan'}
+              </h1>
               <p className="text-xs text-slate-600 max-w-md mx-auto">
-                Pastikan Anda membuka tautan lengkap yang dikirimkan melalui WhatsApp resmi tim Wisata Qur&apos;an.
-                Demi privasi pemesan, data reservasi hanya dapat diakses melalui tautan pribadi tersebut.
+                {bookingQ.error?.status && bookingQ.error.status >= 500
+                  ? 'Server sedang memproses pembaruan atau mengalami gangguan sementara. Silakan klik tombol Muat Ulang di bawah beberapa saat lagi.'
+                  : "Pastikan Anda membuka tautan lengkap yang dikirimkan melalui WhatsApp resmi tim Wisata Qur'an. Demi privasi pemesan, data reservasi hanya dapat diakses melalui tautan pribadi tersebut."}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => void bookingQ.refetch()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 px-4 py-2 text-xs font-bold"
+              >
+                <RefreshCw className="h-4 w-4" /> Muat Ulang
+              </button>
               <Link
                 to="/wisata-quran"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-xs font-bold"

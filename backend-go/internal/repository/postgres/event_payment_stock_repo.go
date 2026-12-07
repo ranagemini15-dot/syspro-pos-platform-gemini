@@ -516,7 +516,7 @@ func (r *BackofficeRepository) ListPublicTenantBankAccounts(ctx context.Context,
 			COALESCE(bank_account_number, '')
 		FROM public.t_bank
 		WHERE COALESCE(tenant_id, $1) = $1
-		  AND UPPER(COALESCE(status_aktif, 'Y')) = 'Y'
+		  AND COALESCE(is_active, true) = true
 		  AND NULLIF(BTRIM(COALESCE(bank_account_number, '')), '') IS NOT NULL
 		ORDER BY bank_id ASC
 	`, tenantID)

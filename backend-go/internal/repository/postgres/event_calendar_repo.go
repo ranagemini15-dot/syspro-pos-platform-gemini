@@ -1081,16 +1081,6 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 			COALESCE(e.dp_amount, 0)::float8,
 			COALESCE(e.paid_amount, 0)::float8,
 			COALESCE(e.payment_notes, ''),
-			e.payment_deadline_at,
-			COALESCE(e.payment_timer_paused, FALSE),
-			e.payment_timer_remaining_sec,
-			e.last_confirmed_at,
-			COALESCE(e.stock_reservation_status, 'NONE'),
-			COALESCE((
-				SELECT COUNT(*)::int
-				FROM public.t_event_payment_confirmation pc
-				WHERE pc.event_id = e.event_id AND pc.verification_status = 'PENDING_FINANCE'
-			), 0),
 			COALESCE(e.referral_sources::text, '[]'),
 			COALESCE(e.approval_status, 'PENDING_CONFIRMATION'),
 			COALESCE(c.nama_customer, ''),
@@ -1119,8 +1109,8 @@ func (r *BackofficeRepository) GetPublicBookingStatus(ctx context.Context, booki
 		 AND (st.tenant_id IS NULL OR e.tenant_id IS NULL OR st.tenant_id = e.tenant_id)
 		LEFT JOIN public.t_sales s ON s.sales_id = e.event_sls_id
 		LEFT JOIN public.t_customer c ON c.customer_id = s.customer_id
-		WHERE UPPER(COALESCE(e.booking_code, '')) = $1
-		   OR UPPER(COALESCE(e.kode_event, '')) = $1
+		WHERE UPPER(BTRIM(COALESCE(e.booking_code, ''))) = $1
+		   OR UPPER(BTRIM(COALESCE(e.kode_event, ''))) = $1
 		LIMIT 1
 	`, code).Scan(
 		&evID, &evTenantID,

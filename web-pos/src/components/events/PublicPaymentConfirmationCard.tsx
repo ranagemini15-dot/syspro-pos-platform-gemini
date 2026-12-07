@@ -57,8 +57,13 @@ export function PublicPaymentConfirmationCard({ booking, onUpdated }: PublicPaym
   const isWaitingPayment = booking.approval_status === 'WAITING_PAYMENT';
   const isPaymentSubmitted = booking.approval_status === 'PAYMENT_SUBMITTED';
   const isApprovedDP = booking.approval_status === 'APPROVED' && booking.payment_status === 'DP_PAID' && remainingAmt > 0;
+  const isApprovedUnpaid =
+    booking.approval_status === 'APPROVED' &&
+    booking.payment_status !== 'PAID' &&
+    booking.payment_status !== 'DP_PAID' &&
+    remainingAmt > 0;
   const isPaidFull = booking.payment_status === 'PAID' || (estTotal > 0 && paidAmt >= estTotal);
-  const canSubmitPayment = isWaitingPayment || isPaymentSubmitted || isApprovedDP;
+  const canSubmitPayment = isWaitingPayment || isPaymentSubmitted || isApprovedDP || isApprovedUnpaid;
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [formOpen, setFormOpen] = useState(false);

@@ -1,13 +1,26 @@
-// SYSPro Point of Sales — Network-First Service Worker
-// __SYSPRO_SW_VERSION__ otomatis diisi timestamp unik oleh build-deploy.ps1 saat rilis
+// SYSPro Point of Sales — Enterprise POS Service Worker
+// __SYSPRO_SW_VERSION__ otomatis distempel unik oleh build-deploy.ps1 saat rilis produksi.
 const CACHE_VERSION = '__SYSPRO_SW_VERSION__';
 const CACHE_NAME = CACHE_VERSION.startsWith('__')
-  ? 'syspro-pos-nf-20261205'
+  ? 'syspro-pos-sw-20261208'
   : CACHE_VERSION;
 
+const APP_SHELL_URLS = ['/index.html', '/manifest.webmanifest'];
+
 self.addEventListener('install', (event) => {
-  self.skipWaiting();
-  event.waitUntil(caches.open(CACHE_NAME));
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL_URLS.map((u) =>
+            fetch(u, { cache: 'no-store' })
+              .then((res) => (res && res.ok ? cache.put(u, res) : undefined))
+              .catch(() => undefined),
+          ),
+        ),
+      ),
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -17,7 +30,6 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
-            // Hapus semua cache app versi lama, tetapi pertahankan cache media offline CFD
             if (key !== CACHE_NAME && !key.toLowerCase().includes('cfd')) {
               return caches.delete(key);
             }
@@ -40,11 +52,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-
-  // Lewati origin eksternal (termasuk Local Print Bridge 127.0.0.1:9100)
   if (url.origin !== self.location.origin) return;
 
-  // Jangan pernah cache endpoint API, WebSocket, uploads, atau installer downloads
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws/') ||
@@ -55,7 +64,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigasi HTML (index.html & SPA routes): Network-First dengan bypass HTTP cache
   if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(
       fetch(req, { cache: 'no-store' })
@@ -74,7 +82,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Aset statis same-origin (JS/CSS/ikon/font): Network-First dengan fallback cache saat offline
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(req);
+        if (cached) return cached;
+        const res = await fetch(req);
+        if (res && res.ok && res.type === 'basic') {
+          cache.put(req, res.clone()).catch(() => {});
+        }
+        return res;
+      }),
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(req)
       .then((res) => {

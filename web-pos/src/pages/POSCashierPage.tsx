@@ -35,6 +35,7 @@ import {
 import { CashierQuickCatalogPanel, type PosPaketItem } from '../components/pos/CashierQuickCatalogPanel';
 import { CashierCartTablePanel } from '../components/pos/CashierCartTablePanel';
 import { ComplimentaryItemModal } from '../components/pos/ComplimentaryItemModal';
+import { OfflineQueueConflictModal } from '../components/pos/OfflineQueueConflictModal';
 import { CashierOrderSidebar } from '../components/pos/CashierOrderSidebar';
 import {
   GlobalDiscountModal,
@@ -183,6 +184,14 @@ export function POSCashierPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [offlineStats, setOfflineStats] = useState(() => getOfflineQueueStats());
+  const [showOfflineQueueModal, setShowOfflineQueueModal] = useState(false);
+
+  useEffect(() => {
+    setOfflineStats(getOfflineQueueStats());
+    return subscribeOfflineQueue(() => {
+      setOfflineStats(getOfflineQueueStats());
+    });
+  }, []);
 
   const isDesktop = useIsDesktop();
   const isTablet = useMediaQuery(BREAKPOINTS.md) && !isDesktop;
@@ -1728,6 +1737,48 @@ export function POSCashierPage() {
           onClose={() => setShowMobileMenuSheet(false)}
         />
       )}
+
+      {(!isOnline || offlineStats.total > 0) && (
+        <div className="fixed bottom-12 right-4 z-40">
+          <button
+            type="button"
+            onClick={() => setShowOfflineQueueModal(true)}
+            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-extrabold shadow-lg border transition ${
+              offlineStats.conflict > 0
+                ? 'bg-rose-600 text-white border-rose-500 hover:bg-rose-700 animate-pulse'
+                : !isOnline
+                  ? 'bg-amber-500 text-slate-950 border-amber-400 hover:bg-amber-400'
+                  : 'bg-indigo-600 text-white border-indigo-500 hover:bg-indigo-700'
+            }`}
+          >
+            <span>
+              {offlineStats.conflict > 0
+                ? `${offlineStats.conflict} Konflik Sync Offline`
+                : !isOnline
+                  ? `Mode Offline (${offlineStats.total} antre)`
+                  : `${offlineStats.total} Antrean Offline`}
+            </span>
+            <span className="rounded-full bg-black/20 px-2 py-0.5 text-[10px]">Kelola</span>
+          </button>
+        </div>
+      )}
+
+      <OfflineQueueConflictModal
+        open={showOfflineQueueModal}
+        isOnline={isOnline}
+        onClose={() => setShowOfflineQueueModal(false)}
+        onNotify={(type, text) => setToast({ type, text })}
+        onRequestDiscardAuth={(onAuthorized) => {
+          setPinRequest({
+            title: 'Otorisasi Hapus Antrean Offline',
+            permission: 'can_cancel_transaction',
+            onAuthorized: () => {
+              setPinRequest(null);
+              onAuthorized();
+            },
+          });
+        }}
+      />
 
       <ComplimentaryItemModal
         open={Boolean(complimentaryTarget)}

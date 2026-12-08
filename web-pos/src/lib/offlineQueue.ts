@@ -475,3 +475,47 @@ export function subscribeOfflineQueue(listener: () => void): () => void {
   window.addEventListener('syspro:offline-queue-changed', listener);
   return () => window.removeEventListener('syspro:offline-queue-changed', listener);
 }
+
+export interface SingleRetryResult {
+  ok: boolean;
+  status: 'synced' | 'conflict' | 'retrying' | 'not_found';
+  error?: string;
+}
+
+/**
+ * Mencoba sinkronisasi satu transaksi offline tertentu berdasarkan idempotencyKey.
+ */
+export async function retrySingleOfflineTransaction(
+  idempotencyKey: string,
+): Promise<SingleRetryResult> {
+  await initOfflineQueue();
+  if (syncInFlight) {
+    await syncInFlight;
+  }
+  const queue = await getOfflineQueueAsync();
+  const target = queue.find((q) => q.idempotency_key === idempotencyKey);
+  if (!target) {
+    return { ok: false, status: 'not_found', error: 'Transaksi tidak ditemukan di antrean.' };
+  }
+
+  try {
+    await posApi.createTransaction(target.idempotency_key, target.payload);
+    await removeOfflineTransactionAsync(target.idempotency_key);
+    return { ok: true, status: 'synced' };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Gagal sinkronisasi transaksi offline';
+    const isConflict = isPermanentConflictError(err);
+    await updateQueuedItem({
+      ...target,
+      status: isConflict ? 'conflict' : 'retrying',
+      attempts: (target.attempts ?? 0) + 1,
+      last_error: msg,
+      updated_at: new Date().toISOString(),
+    });
+    return {
+      ok: false,
+      status: isConflict ? 'conflict' : 'retrying',
+      error: msg,
+    };
+  }
+}

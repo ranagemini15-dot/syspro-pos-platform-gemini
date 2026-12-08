@@ -55,3 +55,7 @@ release-pkg/
 build-deploy.ps1
 # Build, archive, local script & env artifacts
 web-pos/.env.local
+
+# Abaikan folder c
+/c/
+**/c/

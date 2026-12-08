@@ -11,6 +11,7 @@ import (
 func (r *BackofficeRepository) GetDashboardSummary(ctx context.Context, startDate, endDate, kodePameran string) (*domain.DashboardSummary, error) {
 	start, end := normalizeDateRange(startDate, endDate)
 	kp := strings.TrimSpace(kodePameran)
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 
 	summary := &domain.DashboardSummary{
 		PaymentBreakdown: []domain.PaymentBreakdown{},
@@ -27,9 +28,10 @@ func (r *BackofficeRepository) GetDashboardSummary(ctx context.Context, startDat
 			COUNT(*) FILTER (WHERE UPPER(COALESCE(status, 'N')) = 'H'),
 			COUNT(*) FILTER (WHERE UPPER(COALESCE(status, 'N')) = 'C')
 		FROM public.t_penjualan_master
-		WHERE COALESCE(tanggal, waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(tanggal, (waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND ($3 = '' OR LOWER(COALESCE(kode_pameran, '')) = LOWER($3))
-	`, start, end, kp).Scan(
+		  AND ($4::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $4::bigint)
+	`, start, end, kp, tenantFilter).Scan(
 		&summary.TotalRevenue,
 		&summary.TotalDiscount,
 		&summary.TransactionCount,
@@ -46,10 +48,11 @@ func (r *BackofficeRepository) GetDashboardSummary(ctx context.Context, startDat
 		FROM public.t_penjualan_detail d
 		INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 		LEFT JOIN public.t_produk pr ON pr.kode_produk = d.kode_produk
-		WHERE COALESCE(m.tanggal, m.waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(m.status, 'N')) = 'N'
 		  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
-	`, start, end, kp).Scan(&summary.TotalCOGS)
+		  AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
+	`, start, end, kp, tenantFilter).Scan(&summary.TotalCOGS)
 	summary.GrossProfit = roundCurrency(summary.TotalRevenue - summary.TotalCOGS)
 	if summary.TotalRevenue > 0 {
 		summary.ProfitMarginPct = roundCurrency((summary.GrossProfit / summary.TotalRevenue) * 100)
@@ -66,13 +69,14 @@ func (r *BackofficeRepository) GetDashboardSummary(ctx context.Context, startDat
 			COALESCE(SUM(p.amount), 0)::float8
 		FROM public.t_payment p
 		INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = p.kode_penjualan
-		WHERE COALESCE(m.tanggal, m.waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(m.status, 'N')) = 'N'
 		  AND LOWER(COALESCE(p.payment_status, 'completed')) <> 'cancelled'
 		  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
+		  AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
 		GROUP BY 1
 		ORDER BY 3 DESC
-	`, start, end, kp)
+	`, start, end, kp, tenantFilter)
 	if err == nil {
 		defer rows.Close()
 		for rows.Next() {
@@ -86,18 +90,19 @@ func (r *BackofficeRepository) GetDashboardSummary(ctx context.Context, startDat
 	// Daily revenue trend for chart
 	if dRows, dErr := r.pool.Query(ctx, `
 		SELECT
-			TO_CHAR(COALESCE(tanggal, waktu::date), 'YYYY-MM-DD') AS d,
+			TO_CHAR(COALESCE(tanggal, (waktu AT TIME ZONE 'Asia/Jakarta')::date), 'YYYY-MM-DD') AS d,
 			COUNT(*),
 			COALESCE(SUM(COALESCE(total, 0)), 0)::float8,
 			COALESCE(SUM(COALESCE(diskon, 0)), 0)::float8,
 			COALESCE(SUM(COALESCE(grand_total, 0)), 0)::float8
 		FROM public.t_penjualan_master
-		WHERE COALESCE(tanggal, waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(tanggal, (waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(status, 'N')) = 'N'
 		  AND ($3 = '' OR LOWER(COALESCE(kode_pameran, '')) = LOWER($3))
+		  AND ($4::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $4::bigint)
 		GROUP BY 1
 		ORDER BY 1 ASC
-	`, start, end, kp); dErr == nil {
+	`, start, end, kp, tenantFilter); dErr == nil {
 		for dRows.Next() {
 			var pt domain.DailySalesPoint
 			if dRows.Scan(&pt.Tanggal, &pt.TxCount, &pt.TotalGross, &pt.TotalDisc, &pt.GrandTotal) == nil {
@@ -118,13 +123,14 @@ func (r *BackofficeRepository) GetDashboardSummary(ctx context.Context, startDat
 		FROM public.t_penjualan_detail d
 		INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 		LEFT JOIN public.t_produk pr ON pr.kode_produk = d.kode_produk
-		WHERE COALESCE(m.tanggal, m.waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(m.status, 'N')) = 'N'
 		  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
+		  AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
 		GROUP BY d.kode_produk
 		ORDER BY 5 DESC, 4 DESC
 		LIMIT 5
-	`, start, end, kp); tErr == nil {
+	`, start, end, kp, tenantFilter); tErr == nil {
 		for tRows.Next() {
 			var tp domain.TopProductRow
 			if tRows.Scan(&tp.KodeProduk, &tp.NamaProduk, &tp.ImageURL, &tp.TotalQty, &tp.TotalSales) == nil {
@@ -338,6 +344,7 @@ func (r *BackofficeRepository) GetPenjualanDetail(ctx context.Context, kodePenju
 func (r *BackofficeRepository) GetSalesReport(ctx context.Context, startDate, endDate, kodePameran string) (*domain.SalesReportResult, error) {
 	start, end := normalizeDateRange(startDate, endDate)
 	kp := strings.TrimSpace(kodePameran)
+	tenantFilter := domain.EffectiveTenantFilter(ctx)
 
 	rep := &domain.SalesReportResult{
 		StartDate:        start,
@@ -355,10 +362,11 @@ func (r *BackofficeRepository) GetSalesReport(ctx context.Context, startDate, en
 			COALESCE(SUM(COALESCE(diskon, 0)), 0)::float8,
 			COALESCE(SUM(COALESCE(grand_total, 0)), 0)::float8
 		FROM public.t_penjualan_master
-		WHERE COALESCE(tanggal, waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(tanggal, (waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(status, 'N')) = 'N'
 		  AND ($3 = '' OR LOWER(COALESCE(kode_pameran, '')) = LOWER($3))
-	`, start, end, kp).Scan(&rep.TransactionCount, &rep.TotalGross, &rep.TotalDiscount, &rep.GrandTotal)
+		  AND ($4::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $4::bigint)
+	`, start, end, kp, tenantFilter).Scan(&rep.TransactionCount, &rep.TotalGross, &rep.TotalDiscount, &rep.GrandTotal)
 	if err != nil {
 		return nil, fmt.Errorf("sales report summary: %w", err)
 	}
@@ -372,10 +380,11 @@ func (r *BackofficeRepository) GetSalesReport(ctx context.Context, startDate, en
 		FROM public.t_penjualan_detail d
 		INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 		LEFT JOIN public.t_produk pr ON pr.kode_produk = d.kode_produk
-		WHERE COALESCE(m.tanggal, m.waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(m.status, 'N')) = 'N'
 		  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
-	`, start, end, kp).Scan(&rep.TotalCOGS)
+		  AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
+	`, start, end, kp, tenantFilter).Scan(&rep.TotalCOGS)
 	rep.GrossProfit = roundCurrency(rep.GrandTotal - rep.TotalCOGS)
 	if rep.GrandTotal > 0 {
 		rep.ProfitMarginPct = roundCurrency((rep.GrossProfit / rep.GrandTotal) * 100)
@@ -384,18 +393,19 @@ func (r *BackofficeRepository) GetSalesReport(ctx context.Context, startDate, en
 	// Daily trend
 	dRows, err := r.pool.Query(ctx, `
 		SELECT
-			TO_CHAR(COALESCE(tanggal, waktu::date), 'YYYY-MM-DD') AS d,
+			TO_CHAR(COALESCE(tanggal, (waktu AT TIME ZONE 'Asia/Jakarta')::date), 'YYYY-MM-DD') AS d,
 			COUNT(*),
 			COALESCE(SUM(COALESCE(total, 0)), 0)::float8,
 			COALESCE(SUM(COALESCE(diskon, 0)), 0)::float8,
 			COALESCE(SUM(COALESCE(grand_total, 0)), 0)::float8
 		FROM public.t_penjualan_master
-		WHERE COALESCE(tanggal, waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(tanggal, (waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(status, 'N')) = 'N'
 		  AND ($3 = '' OR LOWER(COALESCE(kode_pameran, '')) = LOWER($3))
+		  AND ($4::bigint IS NULL OR tenant_id IS NULL OR tenant_id = $4::bigint)
 		GROUP BY 1
 		ORDER BY 1 ASC
-	`, start, end, kp)
+	`, start, end, kp, tenantFilter)
 	if err == nil {
 		defer dRows.Close()
 		for dRows.Next() {
@@ -414,13 +424,14 @@ func (r *BackofficeRepository) GetSalesReport(ctx context.Context, startDate, en
 			COALESCE(SUM(p.amount), 0)::float8
 		FROM public.t_payment p
 		INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = p.kode_penjualan
-		WHERE COALESCE(m.tanggal, m.waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(m.status, 'N')) = 'N'
 		  AND LOWER(COALESCE(p.payment_status, 'completed')) <> 'cancelled'
 		  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
+		  AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
 		GROUP BY 1
 		ORDER BY 3 DESC
-	`, start, end, kp)
+	`, start, end, kp, tenantFilter)
 	if err == nil {
 		defer pRows.Close()
 		for pRows.Next() {
@@ -442,13 +453,14 @@ func (r *BackofficeRepository) GetSalesReport(ctx context.Context, startDate, en
 		FROM public.t_penjualan_detail d
 		INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 		LEFT JOIN public.t_produk pr ON pr.kode_produk = d.kode_produk
-		WHERE COALESCE(m.tanggal, m.waktu::date) BETWEEN $1::date AND $2::date
+		WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(m.status, 'N')) = 'N'
 		  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
+		  AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
 		GROUP BY d.kode_produk
 		ORDER BY 5 DESC, 4 DESC
 		LIMIT 20
-	`, start, end, kp)
+	`, start, end, kp, tenantFilter)
 	if err == nil {
 		defer tRows.Close()
 		for tRows.Next() {
@@ -470,6 +482,16 @@ func (r *BackofficeRepository) GetSupplierSalesReport(
 	queryStr string,
 ) ([]domain.SupplierSalesReportRow, error) {
 	const sqlQuery = `
+		WITH sup_dedup AS (
+			SELECT DISTINCT ON (LOWER(BTRIM(kode_suplier)))
+				LOWER(BTRIM(kode_suplier)) AS sup_key,
+				nama_suplier,
+				kota_suplier,
+				telepon_suplier
+			FROM public.t_suplier
+			WHERE NULLIF(BTRIM(COALESCE(kode_suplier, '')), '') IS NOT NULL
+			ORDER BY LOWER(BTRIM(kode_suplier)), kode_suplier ASC
+		)
 		SELECT
 			COALESCE(NULLIF(BTRIM(p.kode_suplier), ''), 'NON-SUPPLIER') AS kode_suplier,
 			COALESCE(
@@ -483,7 +505,7 @@ func (r *BackofficeRepository) GetSupplierSalesReport(
 			COUNT(DISTINCT p.kode_produk)::int AS jumlah_sku,
 			COALESCE(SUM(pd.jumlah), 0)::float8 AS total_qty,
 			COALESCE(SUM(pd.jumlah * pd.harga), 0)::float8 AS omzet_kotor,
-			COALESCE(SUM(pd.diskon_angka), 0)::float8 AS total_diskon_item,
+			COALESCE(SUM(GREATEST((pd.jumlah * pd.harga) - COALESCE(pd.total, pd.jumlah * pd.harga), 0)), 0)::float8 AS total_diskon_item,
 			COALESCE(SUM(pd.total), 0)::float8 AS omzet_bersih,
 			COALESCE(SUM(pd.jumlah * COALESCE(p.hpp, 0)), 0)::float8 AS total_hpp
 		FROM public.t_penjualan_detail pd
@@ -491,11 +513,11 @@ func (r *BackofficeRepository) GetSupplierSalesReport(
 			ON pm.kode_penjualan = pd.kode_penjualan
 		LEFT JOIN public.t_produk p
 			ON p.kode_produk = pd.kode_produk
-		LEFT JOIN public.t_suplier s
-			ON LOWER(BTRIM(s.kode_suplier)) = LOWER(BTRIM(p.kode_suplier))
-		WHERE COALESCE(pm.status, 'N') = 'N'
-		  AND ($1 = '' OR pm.tanggal >= $1::date)
-		  AND ($2 = '' OR pm.tanggal <= $2::date)
+		LEFT JOIN sup_dedup s
+			ON s.sup_key = LOWER(BTRIM(p.kode_suplier))
+		WHERE UPPER(COALESCE(pm.status, 'N')) = 'N'
+		  AND ($1 = '' OR COALESCE(pm.tanggal, (pm.waktu AT TIME ZONE 'Asia/Jakarta')::date) >= $1::date)
+		  AND ($2 = '' OR COALESCE(pm.tanggal, (pm.waktu AT TIME ZONE 'Asia/Jakarta')::date) <= $2::date)
 		  AND ($3 = '' OR LOWER(COALESCE(pm.kode_pameran, '')) = LOWER($3))
 		  AND (
 			$4 = ''

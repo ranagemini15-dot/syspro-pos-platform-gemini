@@ -1,4 +1,5 @@
-import { ArrowLeft, Edit3, Printer, Save, X } from 'lucide-react';
+import { CrudButton } from '../ui/CrudActions';
+import { StatusBadge, type BadgeTone } from '../ui/StatusBadge';
 
 interface FormActionBarProps {
   title?: string;
@@ -14,11 +15,11 @@ interface FormActionBarProps {
   extra?: React.ReactNode;
 }
 
-const TONE_MAP = {
-  neutral: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  success: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-  warning: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
-  danger: 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300',
+const STATUS_TONE_TO_BADGE: Record<NonNullable<FormActionBarProps['statusTone']>, BadgeTone> = {
+  neutral: 'neutral',
+  success: 'emerald',
+  warning: 'amber',
+  danger: 'rose',
 };
 
 export function FormActionBar({
@@ -38,65 +39,41 @@ export function FormActionBar({
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 shadow-sm">
       <div className="flex items-center gap-3 min-w-0">
         {onBack && (
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
+          <CrudButton variant="secondary" icon="back" onClick={onBack}>
             Kembali
-          </button>
+          </CrudButton>
         )}
         {title && <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">{title}</h2>}
-        {statusLabel && (
-          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${TONE_MAP[statusTone]}`}>
-            {statusLabel}
-          </span>
-        )}
+        {statusLabel && <StatusBadge label={statusLabel} tone={STATUS_TONE_TO_BADGE[statusTone]} />}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         {extra}
         {onPrint && (
-          <button
-            type="button"
-            onClick={onPrint}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
-          >
-            <Printer className="h-3.5 w-3.5" />
+          <CrudButton variant="secondary" icon="print" onClick={onPrint}>
             Cetak
-          </button>
+          </CrudButton>
         )}
         {onEdit && (
-          <button
-            type="button"
-            onClick={onEdit}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3.5 py-1.5 text-xs font-bold"
-          >
-            <Edit3 className="h-3.5 w-3.5" />
-            Edit (F3)
-          </button>
+          <CrudButton variant="warning" icon="edit" shortcut="F3" onClick={onEdit}>
+            Edit
+          </CrudButton>
         )}
         {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
-          >
-            <X className="h-3.5 w-3.5" />
-            Batal (Esc)
-          </button>
+          <CrudButton variant="secondary" icon="cancel" shortcut="Esc" onClick={onCancel}>
+            Batal
+          </CrudButton>
         )}
         {onSave && (
-          <button
-            type="button"
-            disabled={saving}
+          <CrudButton
+            variant="primary"
+            icon="save"
+            loading={saving}
+            loadingText="Menyimpan..."
             onClick={onSave}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white px-4 py-1.5 text-xs font-bold shadow-sm"
           >
-            <Save className="h-3.5 w-3.5" />
-            {saving ? 'Menyimpan...' : saveLabel}
-          </button>
+            {saveLabel}
+          </CrudButton>
         )}
       </div>
     </div>

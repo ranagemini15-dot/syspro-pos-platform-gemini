@@ -1,11 +1,15 @@
 import {
   GRN_SOURCE_META,
   type ASNShipment,
+  type DailyStockLedgerRow,
+  type DailyStockResult,
+  type DailyStockRow,
   type GoodsReceipt,
   type GRNReceiptSource,
   type InventoryRequest,
   type OrgHierarchyResult,
   type PurchaseOrder,
+  type SCMOpname,
   type StockTransfer,
   type SupplierSettlement,
   type SupplierStockSalesProductRow,
@@ -613,5 +617,290 @@ export function buildASNShipmentPrintableDoc(
       { role: 'Penerima (Gudang)', subtitle: asn.warehouse_name || 'Gudang Tujuan', name: asn.grn_no ? `GRN: ${asn.grn_no}` : undefined },
     ],
     footerNote: asn.notes ? `Catatan Pengiriman: ${asn.notes}` : undefined,
+  };
+}
+
+const OPNAME_SCOPE_LABEL: Record<string, string> = {
+  FULL: 'Full Stock Opname (Seluruh SKU Gudang)',
+  CYCLE_FSN: 'Cycle Count per Klasifikasi FSN',
+  CYCLE_CATEGORY: 'Cycle Count per Kategori Produk',
+  CYCLE_SUPPLIER: 'Cycle Count per Supplier',
+  CUSTOM: 'Opname Terpilih (Custom SKU)',
+};
+
+export function buildStockOpnamePrintableDoc(
+  op: SCMOpname,
+  ctx?: SCMPrintContext,
+  opts?: { onlyVariance?: boolean },
+): PrintableDocument {
+  const scopeLabel = OPNAME_SCOPE_LABEL[op.opname_scope] ?? op.opname_scope;
+  const allItems = op.items ?? [];
+  const items = opts?.onlyVariance ? allItems.filter((it) => it.qty_variance !== 0) : allItems;
+  const isBlindLocked = op.blind_count && op.status === 'COUNTING';
+  const filterDesc = [
+    op.filter_classification ? `FSN: ${op.filter_classification}` : '',
+    op.filter_category ? `Kategori: ${op.filter_category}` : '',
+    op.filter_supplier ? `Supplier: ${op.filter_supplier}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return {
+    id: `opn-${op.opname_id}`,
+    templateKey: 'SCM_STOCK_OPNAME',
+    title: 'BERITA ACARA STOCK OPNAME & PENYESUAIAN PERSEDIAAN',
+    subtitle: `${scopeLabel}${filterDesc ? ` (${filterDesc})` : ''}${opts?.onlyVariance ? ' · KHUSUS ITEM SELISIH' : ''}`,
+    docNumber: op.opname_no,
+    docDate: op.opname_date,
+    statusBadge: op.status,
+    pdfFileName: `${op.opname_no}_BeritaAcaraOpname`,
+    preferredPaper: 'A4_LANDSCAPE',
+    qrCode: { value: op.opname_no, label: op.opname_no, caption: 'Audit Opname SCM' },
+    callout:
+      op.status === 'POSTED'
+        ? {
+            tone: 'success',
+            title: 'Stok Sistem Telah Disesuaikan (POSTED)',
+            message: `Hasil opname fisik telah diposting ke saldo gudang & kartu stok oleh ${op.approved_by || 'Admin'} pada ${op.posted_at ? op.posted_at.slice(0, 16).replace('T', ' ') : '-'} WIB.`,
+          }
+        : op.status === 'CANCELLED'
+          ? {
+              tone: 'danger',
+              title: 'Sesi Opname Dibatalkan',
+              message: `Dibatalkan oleh ${op.cancelled_by || 'Admin'}${op.cancel_reason ? ` — Alasan: ${op.cancel_reason}` : ''}.`,
+            }
+          : undefined,
+    letterhead: makeLetterhead(ctx, {
+      entityId: op.entity_id,
+      warehouseId: op.warehouse_id,
+    }),
+    meta: [
+      { label: 'Gudang / Lokasi', value: `${op.warehouse_code} — ${op.warehouse_name} (${op.entity_name || '-'})` },
+      { label: 'Metode / Cakupan', value: `${scopeLabel}${op.blind_count ? ' · Blind Count' : ''}` },
+      { label: 'Progres Hitung', value: `${op.total_counted} / ${op.total_items} SKU (${op.total_matched} cocok)` },
+      { label: 'Dibuat / Dihitung', value: `${op.created_by || '-'} / ${op.counted_by || '-'}` },
+      { label: 'Diajukan Review', value: op.submitted_by || 'Belum diajukan' },
+      { label: 'Disetujui & Posting', value: op.approved_by || 'Belum diposting' },
+    ],
+    columns: [
+      { key: 'no', label: 'No', align: 'center', width: '34px' },
+      { key: 'kode', label: 'Kode SKU', width: '100px' },
+      { key: 'nama', label: 'Nama Produk' },
+      { key: 'fsn', label: 'FSN', align: 'center', width: '74px' },
+      ...(!isBlindLocked ? [{ key: 'sys', label: 'Stok Sistem', align: 'right' as const, width: '70px' }] : []),
+      { key: 'phy', label: 'Stok Fisik', align: 'right', width: '70px' },
+      ...(!isBlindLocked
+        ? [
+            { key: 'var_qty', label: 'Selisih Qty', align: 'right' as const, width: '72px' },
+            { key: 'hpp', label: 'HPP/Unit', align: 'right' as const, width: '88px' },
+            { key: 'var_val', label: 'Nilai Selisih', align: 'right' as const, width: '98px' },
+          ]
+        : []),
+      { key: 'reason', label: 'Alasan / Catatan', width: '125px' },
+    ],
+    rows: items.map((it, idx) => ({
+      no: idx + 1,
+      kode: it.kode_produk,
+      nama: it.nama_produk || it.kode_produk,
+      fsn: it.stock_classification || '-',
+      ...(!isBlindLocked ? { sys: it.qty_system } : {}),
+      phy: it.is_counted ? it.qty_counted : 'Belum',
+      ...(!isBlindLocked
+        ? {
+            var_qty: it.is_counted
+              ? it.qty_variance > 0
+                ? `+${it.qty_variance}`
+                : `${it.qty_variance}`
+              : '-',
+            hpp: formatCurrency(it.unit_cost_hpp),
+            var_val: it.is_counted
+              ? `${it.variance_value > 0 ? '+' : ''}${formatCurrency(it.variance_value)}`
+              : '-',
+          }
+        : {}),
+      reason: it.reason || '—',
+    })),
+    totals: isBlindLocked
+      ? [
+          { label: 'Total SKU Dalam Lembar Hitung', value: `${op.total_items} SKU` },
+          { label: 'Sudah Dihitung Fisik', value: `${op.total_counted} SKU`, bold: true },
+        ]
+      : [
+          { label: 'Total SKU Dihitung / Cocok', value: `${op.total_counted} / ${op.total_items} SKU (${op.total_matched} cocok)` },
+          {
+            label: 'Total Surplus (Lebih Fisik)',
+            value: `+${op.total_surplus_qty.toLocaleString('id-ID')} pcs (+${formatCurrency(op.surplus_value)})`,
+          },
+          {
+            label: 'Total Shortage (Kurang Fisik)',
+            value: `-${op.total_shortage_qty.toLocaleString('id-ID')} pcs (-${formatCurrency(op.shortage_value)})`,
+          },
+          {
+            label: 'Selisih Bersih Valuasi Persediaan (HPP)',
+            value: `${op.variance_value > 0 ? '+' : ''}${formatCurrency(op.variance_value)}`,
+            bold: true,
+          },
+        ],
+    signatures: [
+      { role: 'Tim Penghitung (Counter)', subtitle: op.warehouse_name, name: op.counted_by || op.created_by || undefined },
+      { role: 'Diperiksa (SPV / Audit)', subtitle: 'Verifikasi Selisih', name: op.submitted_by || undefined },
+      { role: 'Disetujui & Posting', subtitle: 'Manager / Finance', name: op.approved_by || undefined },
+    ],
+    footerNote: op.notes ? `Catatan Sesi Opname: ${op.notes}` : undefined,
+  };
+}
+
+/**
+ * Laporan Resmi Posisi Stok Harian (As-Of Date / Time-Travel) — QA Audit Persediaan
+ */
+export function buildDailyStockPrintableDoc(
+  result: DailyStockResult,
+  rows: DailyStockRow[],
+  opts: {
+    entityId?: number;
+    warehouseId?: number;
+    filterLabel?: string;
+    actorName?: string;
+  },
+  ctx?: SCMPrintContext,
+): PrintableDocument {
+  const docNo = `RPT-DSTK-${result.as_of_date.replace(/-/g, '')}`;
+  const totalOpening = rows.reduce((s, r) => s + r.opening_qty, 0);
+  const totalIn = rows.reduce((s, r) => s + r.qty_in, 0);
+  const totalOut = rows.reduce((s, r) => s + r.qty_out, 0);
+  const totalClosing = rows.reduce((s, r) => s + r.closing_qty, 0);
+  const totalValHPP = rows.reduce((s, r) => s + r.valuation_hpp, 0);
+  const totalValRetail = rows.reduce((s, r) => s + r.valuation_retail, 0);
+
+  return {
+    id: `daily-stock-${result.as_of_date}`,
+    templateKey: 'SCM_DAILY_STOCK_REPORT',
+    title: 'LAPORAN POSISI STOK HARIAN (DAILY STOCK POSITION)',
+    subtitle: `Posisi Persediaan Per Tanggal ${result.as_of_date} WIB · ${opts.filterLabel || 'Seluruh Gudang & Entitas'}`,
+    docNumber: docNo,
+    docDate: result.as_of_date,
+    statusBadge: result.has_locked_snapshot ? 'SNAPSHOT TERKUNCI' : 'REVERSE-LEDGER',
+    preferredPaper: 'A4_LANDSCAPE',
+    pdfFileName: `${docNo}_DailyStock`,
+    qrCode: { value: docNo, label: docNo, caption: 'Audit Daily Stock' },
+    callout: result.has_locked_snapshot
+      ? {
+          tone: 'success',
+          title: 'Data Bersumber Dari Arsip Snapshot Terkunci',
+          message: `Posisi stok tanggal ${result.as_of_date} telah dibekukan pada t_scm_daily_stock_snapshot oleh ${result.snapshot_locked_by || 'Admin'} (${result.snapshot_locked_at ? result.snapshot_locked_at.slice(0, 16).replace('T', ' ') : '-'} WIB).`,
+        }
+      : undefined,
+    letterhead: makeLetterhead(ctx, {
+      entityId: opts.entityId && opts.entityId > 0 ? opts.entityId : undefined,
+      warehouseId: opts.warehouseId && opts.warehouseId > 0 ? opts.warehouseId : undefined,
+    }),
+    meta: [
+      { label: 'Tanggal Posisi (As-Of)', value: `${result.as_of_date} (WIB)` },
+      { label: 'Cakupan Filter', value: opts.filterLabel || 'Semua Entitas / Gudang' },
+      { label: 'Sumber Data', value: result.has_locked_snapshot ? 'Snapshot Harian Terkunci' : 'Kalkulasi Reverse-Ledger Akurat' },
+      { label: 'Jumlah SKU Tercetak', value: `${rows.length.toLocaleString('id-ID')} SKU` },
+      { label: 'Total Saldo Akhir', value: `${totalClosing.toLocaleString('id-ID')} pcs` },
+      { label: 'Disiapkan Oleh', value: opts.actorName || 'Admin Inventory / SCM' },
+    ],
+    columns: [
+      { key: 'no', label: 'No', align: 'center', width: '32px' },
+      { key: 'wh', label: 'Gudang', width: '74px' },
+      { key: 'kode', label: 'Kode SKU', width: '98px' },
+      { key: 'nama', label: 'Nama Produk' },
+      { key: 'fsn', label: 'FSN', align: 'center', width: '72px' },
+      { key: 'awal', label: 'Awal', align: 'right', width: '56px' },
+      { key: 'in', label: '+In', align: 'right', width: '48px' },
+      { key: 'out', label: '-Out', align: 'right', width: '50px' },
+      { key: 'akhir', label: 'Stok Akhir', align: 'right', width: '64px' },
+      { key: 'hpp', label: 'HPP/Unit', align: 'right', width: '82px' },
+      { key: 'val', label: 'Valuasi HPP', align: 'right', width: '100px' },
+    ],
+    rows: rows.map((r, idx) => ({
+      no: idx + 1,
+      wh: r.warehouse_code,
+      kode: r.kode_produk,
+      nama: r.nama_produk,
+      fsn: r.stock_classification || 'REGULAR',
+      awal: r.opening_qty,
+      in: r.qty_in,
+      out: r.qty_out,
+      akhir: r.closing_qty,
+      hpp: formatCurrency(r.unit_hpp),
+      val: formatCurrency(r.valuation_hpp),
+    })),
+    totals: [
+      {
+        label: 'Ringkasan Kuantitas (Awal / +Masuk / -Keluar / Akhir)',
+        value: `${totalOpening.toLocaleString('id-ID')} / +${totalIn.toLocaleString('id-ID')} / -${totalOut.toLocaleString('id-ID')} / ${totalClosing.toLocaleString('id-ID')} pcs`,
+      },
+      { label: 'Total Valuasi Harga Jual (Retail)', value: formatCurrency(totalValRetail) },
+      { label: `TOTAL VALUASI PERSEDIAAN (HPP) PER ${result.as_of_date}`, value: formatCurrency(totalValHPP), bold: true },
+    ],
+    signatures: [
+      { role: 'Disiapkan Oleh', subtitle: 'Admin Inventory / SCM', name: opts.actorName || undefined },
+      { role: 'Diperiksa Oleh', subtitle: 'Kepala Gudang / SPV' },
+      { role: 'Disetujui Oleh', subtitle: 'Finance & Accounting' },
+    ],
+  };
+}
+
+/**
+ * Kartu Stok Resmi Per SKU (Drilldown s/d Tanggal As-Of) — QA Inventory Card
+ */
+export function buildDailyStockCardPrintableDoc(
+  row: DailyStockRow,
+  ledger: DailyStockLedgerRow[],
+  asOfDate: string,
+  actorName?: string,
+  ctx?: SCMPrintContext,
+): PrintableDocument {
+  const docNo = `KST-${row.warehouse_code}-${row.kode_produk}-${asOfDate.replace(/-/g, '')}`;
+  const totalIn = ledger.filter((l) => l.jumlah > 0).reduce((s, l) => s + l.jumlah, 0);
+  const totalOut = ledger.filter((l) => l.jumlah < 0).reduce((s, l) => s + Math.abs(l.jumlah), 0);
+
+  return {
+    id: `stock-card-${row.warehouse_id}-${row.kode_produk}-${asOfDate}`,
+    templateKey: 'SCM_STOCK_CARD',
+    title: 'KARTU STOK PERSEDIAAN (BIN CARD / INVENTORY LEDGER)',
+    subtitle: `${row.kode_produk} — ${row.nama_produk} · Riwayat s/d ${asOfDate} WIB`,
+    docNumber: docNo,
+    docDate: asOfDate,
+    statusBadge: row.stock_classification || 'REGULAR',
+    preferredPaper: 'A4_PORTRAIT',
+    pdfFileName: `${docNo}_KartuStok`,
+    qrCode: { value: docNo, label: row.kode_produk, caption: 'Kartu Stok SKU' },
+    letterhead: makeLetterhead(ctx, { warehouseId: row.warehouse_id }),
+    meta: [
+      { label: 'Kode SKU / Barcode', value: `${row.kode_produk}${row.kode_barcode ? ` · BC: ${row.kode_barcode}` : ''}` },
+      { label: 'Nama Produk', value: row.nama_produk },
+      { label: 'Gudang / Lokasi', value: `${row.warehouse_code} — ${row.warehouse_name} (${row.entity_name || '-'})` },
+      { label: 'Kategori / Supplier', value: `${row.category || 'Umum'} · ${row.nama_suplier || row.kode_suplier || '-'}` },
+      { label: `Saldo Akhir (${asOfDate})`, value: `${row.closing_qty.toLocaleString('id-ID')} ${row.satuan} (HPP: ${formatCurrency(row.valuation_hpp)})` },
+      { label: 'Saldo Live Saat Ini', value: `${row.current_qty.toLocaleString('id-ID')} ${row.satuan}` },
+    ],
+    columns: [
+      { key: 'no', label: 'No', align: 'center', width: '34px' },
+      { key: 'tanggal', label: 'Waktu (WIB)', width: '115px' },
+      { key: 'trx', label: 'No. Transaksi', width: '130px' },
+      { key: 'mutasi', label: 'Mutasi Qty', align: 'right', width: '75px' },
+      { key: 'ket', label: 'Keterangan' },
+    ],
+    rows: ledger.map((l, idx) => ({
+      no: idx + 1,
+      tanggal: l.tanggal,
+      trx: l.no_transaksi || '—',
+      mutasi: l.jumlah >= 0 ? `+${l.jumlah}` : `${l.jumlah}`,
+      ket: l.keterangan || '—',
+    })),
+    totals: [
+      { label: 'Total Mutasi Tercatat (+Masuk / -Keluar)', value: `+${totalIn.toLocaleString('id-ID')} / -${totalOut.toLocaleString('id-ID')} ${row.satuan}` },
+      { label: `Saldo Stok Akhir Per ${asOfDate}`, value: `${row.closing_qty.toLocaleString('id-ID')} ${row.satuan}`, bold: true },
+      { label: 'Valuasi Stok (HPP)', value: formatCurrency(row.valuation_hpp), bold: true },
+    ],
+    signatures: [
+      { role: 'Petugas Gudang', subtitle: row.warehouse_name, name: actorName || undefined },
+      { role: 'Diperiksa Oleh', subtitle: 'SPV Inventory / Audit' },
+      { role: 'Disetujui Oleh', subtitle: 'Kepala Toko / Manager' },
+    ],
   };
 }

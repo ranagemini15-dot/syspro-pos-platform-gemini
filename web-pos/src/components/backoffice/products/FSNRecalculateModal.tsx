@@ -1,25 +1,19 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Activity,
-  ArrowRight,
-  CheckCircle2,
-  Eye,
-  Lock,
-  Play,
-  RotateCcw,
-  Save,
-  Sliders,
-  X,
-} from 'lucide-react';
-import {
   backofficeApi,
   type FSNConfig,
   type FSNRecalculateResult,
 } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
 import { formatCurrency } from '../../../lib/format';
-import { getStockClassificationMeta } from '../../../lib/stockClassification';
+import {
+  AppIcon,
+  CrudButton,
+  FeedbackAlert,
+  ModalDialog,
+  StatusBadge,
+} from '../../ui';
 
 const DEFAULT_FSN_CONFIG: FSNConfig = {
   short_window_days: 180,
@@ -150,40 +144,51 @@ export function FSNRecalculateModal({ open, onClose, onApplied }: FSNRecalculate
   const totalSKUs = preview?.total_skus ?? configQ.data?.total_skus ?? 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-5xl max-h-[92vh] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
-              <Activity className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                Pengaturan &amp; Rekalibrasi Klasifikasi FSN Dinamis
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Ubah ambang batas pergerakan stok, jalankan simulasi sebelum menerapkan, dan lindungi SKU yang dikunci manual.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500"
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      title="Pengaturan & Rekalibrasi Klasifikasi FSN Dinamis"
+      subtitle="Ubah ambang batas pergerakan stok, jalankan simulasi sebelum menerapkan, dan lindungi SKU yang dikunci manual."
+      icon="fsn"
+      size="2xl"
+      footer={
+        <div className="w-full flex flex-wrap items-center justify-between gap-2">
+          <CrudButton
+            variant="secondary"
+            icon="save"
+            loading={busy === 'save'}
+            loadingText="Menyimpan..."
+            disabled={busy !== null}
+            onClick={() => void handleSaveConfig()}
           >
-            <X className="h-4 w-4" />
-          </button>
+            Simpan Parameter Saja
+          </CrudButton>
+          <div className="flex flex-wrap items-center gap-2">
+            <CrudButton
+              variant="indigoSoft"
+              icon="view"
+              loading={busy === 'preview'}
+              loadingText="Menghitung..."
+              disabled={busy !== null}
+              onClick={() => void handleSimulate()}
+            >
+              Simulasi (Preview)
+            </CrudButton>
+            <CrudButton
+              variant="primary"
+              icon="success"
+              loading={busy === 'apply'}
+              loadingText="Menerapkan..."
+              disabled={busy !== null}
+              onClick={() => void handleApply()}
+            >
+              Simpan &amp; Terapkan FSN
+            </CrudButton>
+          </div>
         </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+      }
+    >
+      <div className="space-y-4">
           {configQ.isLoading ? (
             <div className="py-10 text-center text-slate-500">Memuat parameter FSN &amp; statistik katalog...</div>
           ) : (
@@ -216,15 +221,12 @@ export function FSNRecalculateModal({ open, onClose, onApplied }: FSNRecalculate
               </div>
 
               {feedback && (
-                <div
-                  className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold border ${
-                    feedback.type === 'ok'
-                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                      : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                  }`}
+                <FeedbackAlert
+                  tone={feedback.type === 'ok' ? 'success' : 'error'}
+                  onDismiss={() => setFeedback(null)}
                 >
                   {feedback.text}
-                </div>
+                </FeedbackAlert>
               )}
 
               {/* Parameter Grid */}
@@ -233,7 +235,7 @@ export function FSNRecalculateModal({ open, onClose, onApplied }: FSNRecalculate
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                      <Sliders className="h-3.5 w-3.5 text-indigo-600" />
+                      <AppIcon name="sliders" size="sm" className="text-indigo-600" />
                       1. Jendela Analisa &amp; Atribut Khusus
                     </span>
                     <button
@@ -241,7 +243,7 @@ export function FSNRecalculateModal({ open, onClose, onApplied }: FSNRecalculate
                       onClick={() => setCfg((prev) => ({ ...DEFAULT_FSN_CONFIG, config_id: prev.config_id }))}
                       className="inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-500 hover:text-indigo-600"
                     >
-                      <RotateCcw className="h-3 w-3" /> Default
+                      <AppIcon name="reset" size="xs" /> Default
                     </button>
                   </div>
 
@@ -469,7 +471,7 @@ export function FSNRecalculateModal({ open, onClose, onApplied }: FSNRecalculate
                     onChange={(e) => setCfg({ ...cfg, respect_manual_lock: e.target.checked })}
                     className="rounded border-slate-300 text-indigo-600"
                   />
-                  <Lock className="h-3.5 w-3.5 text-amber-600" />
+                  <AppIcon name="lock" size="sm" className="text-amber-600" />
                   Hormati Kunci Manual (produk yang diubah manual di Master Produk tidak ditimpa)
                 </label>
                 <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-rose-700 dark:text-rose-300 cursor-pointer">
@@ -509,17 +511,12 @@ export function FSNRecalculateModal({ open, onClose, onApplied }: FSNRecalculate
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70 tabular-nums">
                       {summaryBefore.map((b) => {
-                        const meta = getStockClassificationMeta(b.classification);
                         const after = summaryAfter?.find((x) => x.classification === b.classification);
                         const delta = after ? after.sku_count - b.sku_count : 0;
                         return (
                           <tr key={b.classification} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                             <td className="py-2 px-3">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-bold ${meta.badgeClass}`}
-                              >
-                                {meta.shortLabel}
-                              </span>
+                              <StatusBadge status={b.classification} />
                               {b.locked_count > 0 && (
                                 <span className="ml-1.5 text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
                                   ({b.locked_count} terkunci)
@@ -576,80 +573,33 @@ export function FSNRecalculateModal({ open, onClose, onApplied }: FSNRecalculate
                     Pratinjau SKU yang Berubah ({preview.changes.length} ditampilkan dari {preview.changed_count})
                   </div>
                   <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70">
-                    {preview.changes.map((ch) => {
-                      const oldM = getStockClassificationMeta(ch.old_class);
-                      const newM = getStockClassificationMeta(ch.new_class);
-                      return (
-                        <div
-                          key={ch.kode_produk}
-                          className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
-                        >
-                          <div className="min-w-0">
-                            <span className="font-mono font-bold text-slate-800 dark:text-slate-100 mr-1.5">
-                              {ch.kode_produk}
-                            </span>
-                            <span className="text-slate-600 dark:text-slate-300">{ch.nama_produk}</span>
-                            <span className="ml-2 text-[10px] text-slate-400 tabular-nums">
-                              ({cfg.short_window_days}h: {ch.qty_short_window} pcs / {ch.tx_short_window} nota • {ch.active_months} bln)
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold ${oldM.badgeClass}`}>
-                              {oldM.shortLabel}
-                            </span>
-                            <ArrowRight className="h-3 w-3 text-slate-400" />
-                            <span className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold ${newM.badgeClass}`}>
-                              {newM.shortLabel}
-                            </span>
-                          </div>
+                    {preview.changes.map((ch) => (
+                      <div
+                        key={ch.kode_produk}
+                        className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono font-bold text-slate-800 dark:text-slate-100 mr-1.5">
+                            {ch.kode_produk}
+                          </span>
+                          <span className="text-slate-600 dark:text-slate-300">{ch.nama_produk}</span>
+                          <span className="ml-2 text-[10px] text-slate-400 tabular-nums">
+                            ({cfg.short_window_days}h: {ch.qty_short_window} pcs / {ch.tx_short_window} nota • {ch.active_months} bln)
+                          </span>
                         </div>
-                      );
-                    })}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <StatusBadge status={ch.old_class} />
+                          <AppIcon name="next" size="xs" className="text-slate-400" />
+                          <StatusBadge status={ch.new_class} />
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
             </>
           )}
-        </div>
-
-        {/* Footer Actions */}
-        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={busy !== null}
-            onClick={() => void handleSaveConfig()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {busy === 'save' ? 'Menyimpan...' : 'Simpan Parameter Saja'}
-          </button>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void handleSimulate()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-3.5 py-2 text-xs font-bold text-indigo-700 dark:text-indigo-300 disabled:opacity-50"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              {busy === 'preview' ? 'Menghitung...' : 'Simulasi (Preview)'}
-            </button>
-            <button
-              type="button"
-              disabled={busy !== null}
-              onClick={() => void handleApply()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-xs font-extrabold shadow-xs disabled:opacity-50"
-            >
-              {busy === 'apply' ? (
-                <Play className="h-3.5 w-3.5 animate-pulse" />
-              ) : (
-                <CheckCircle2 className="h-3.5 w-3.5" />
-              )}
-              {busy === 'apply' ? 'Menerapkan...' : 'Simpan & Terapkan FSN'}
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

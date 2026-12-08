@@ -649,8 +649,8 @@ func (r *BackofficeRepository) ListSupplierPortalSales(ctx context.Context, tena
 				COALESCE(p.hpp, 0)::float8 AS unit_hpp,
 				COALESCE(SUM(d.jumlah * COALESCE(p.hpp, 0)), 0)::float8 AS total_hpp,
 				COALESCE(AVG(COALESCE(d.harga, 0)), 0)::float8 AS retail_price,
-				COALESCE(SUM(d.jumlah * COALESCE(d.diskon_angka, 0)), 0)::float8 AS diskon_item,
-				COALESCE(SUM(COALESCE(d.total, d.jumlah * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))), 0)::float8 AS omzet_bersih
+				COALESCE(SUM(GREATEST((d.jumlah * COALESCE(d.harga, 0)) - COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0)), 0)), 0)::float8 AS diskon_item,
+				COALESCE(SUM(COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0))), 0)::float8 AS omzet_bersih
 			FROM public.t_penjualan_detail d
 			JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 			JOIN public.t_produk p ON p.kode_produk = d.kode_produk
@@ -699,8 +699,8 @@ func (r *BackofficeRepository) ListSupplierPortalSales(ctx context.Context, tena
 			COALESCE(p.hpp, 0)::float8,
 			(COALESCE(d.jumlah, 0) * COALESCE(p.hpp, 0))::float8,
 			COALESCE(d.harga, 0)::float8,
-			(COALESCE(d.jumlah, 0) * COALESCE(d.diskon_angka, 0))::float8,
-			COALESCE(d.total, COALESCE(d.jumlah, 0) * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))::float8
+			GREATEST((COALESCE(d.jumlah, 0) * COALESCE(d.harga, 0)) - COALESCE(d.total, COALESCE(d.jumlah, 0) * COALESCE(d.harga, 0)), 0)::float8,
+			COALESCE(d.total, COALESCE(d.jumlah, 0) * COALESCE(d.harga, 0))::float8
 		FROM public.t_penjualan_detail d
 		JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 		JOIN public.t_produk p ON p.kode_produk = d.kode_produk

@@ -1,11 +1,15 @@
 import { lazy, Suspense, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
+import { Eye, Printer, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
 import { backofficeApi, type ReturRow, type ReturnDetailRow } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
 import type { DataGridColumn } from '../../../hooks/useDataGrid';
 import { FormTemplateMasterDetailListNoDetail } from '../../templates/FormTemplateMasterDetailListNoDetail';
 import type { ImportedInventoryRow, InventoryImportParseResult } from '../../../lib/inventoryImportUtils';
+import { useAuthStore } from '../../../store/authStore';
+import { useBrandingStore } from '../../../store/brandingStore';
+import { useDocumentPrintStudio } from '../../../hooks/useDocumentPrintStudio';
+import { buildSalesReturnPrintableDoc, buildSalesReturnRecapPrintableDoc } from '../../../lib/qaPrintDocs';
 
 const InventoryImportModal = lazy(() =>
     import('../../common/InventoryImportModal').then((m) => ({ default: m.InventoryImportModal })),
@@ -13,7 +17,16 @@ const InventoryImportModal = lazy(() =>
 
 export function SalesReturnView() {
     const queryClient = useQueryClient();
+    const branding = useBrandingStore((s) => s.branding);
+    const actorName = useAuthStore((s) => s.user?.user_name || '');
+    const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
     const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+    const { data: org } = useQuery({
+        queryKey: ['bo-org-hierarchy'],
+        queryFn: backofficeApi.orgHierarchy,
+        staleTime: 60_000,
+    });
     const [showImport, setShowImport] = useState(false);
 
     const [showCreateReturn, setShowCreateReturn] = useState(false);
@@ -116,6 +129,31 @@ export function SalesReturnView() {
         }
     };
 
+    const handlePrintSingleReturn = async (ret: ReturRow) => {
+        try {
+            const res = await backofficeApi.getReturnDetails(ret.nomor_retur);
+            openPrintStudio(
+                buildSalesReturnPrintableDoc(ret, res.items ?? [], { org, branding, actorName }),
+                { defaultPaper: 'A4_PORTRAIT' },
+            );
+        } catch (err) {
+            setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal memuat detail cetak retur.' });
+        }
+    };
+
+    const handlePrintReturnSelection = async (picked: ReturRow[]) => {
+        if (picked.length === 1) {
+            await handlePrintSingleReturn(picked[0]);
+            return;
+        }
+        if (picked.length > 1) {
+            openPrintStudio(
+                buildSalesReturnRecapPrintableDoc(picked, { org, branding, actorName }),
+                { defaultPaper: 'A4_LANDSCAPE' },
+            );
+        }
+    };
+
     const handleConfirmImport = async (parsed: InventoryImportParseResult, validRows: ImportedInventoryRow[]) => {
         if (parsed.header.kode_cabang) setRetKodePameran(parsed.header.kode_cabang);
         if (parsed.header.kode_penjualan) setRetInvoiceNo(parsed.header.kode_penjualan);
@@ -155,16 +193,29 @@ export function SalesReturnView() {
             sortable: false,
             filterable: false,
             render: (r) => (
-                <button
-                    type="button"
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        void handleOpenReturnDetail(r.nomor_retur);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-950 px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
-                >
-                    <Eye className="h-3 w-3" /> Item
-                </button>
+                <div className="inline-flex items-center gap-1">
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            void handleOpenReturnDetail(r.nomor_retur);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-950 px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
+                    >
+                        <Eye className="h-3 w-3" /> Item
+                    </button>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            void handlePrintSingleReturn(r);
+                        }}
+                        title="Cetak Bukti Retur Penjualan Resmi (Kop Surat + TTD)"
+                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
+                    >
+                        <Printer className="h-3 w-3" /> Cetak
+                    </button>
+                </div>
             ),
         },
     ];
@@ -179,6 +230,7 @@ export function SalesReturnView() {
                 getRowId={(r) => r.nomor_retur}
                 loading={returnQ.isLoading}
                 onRefresh={() => void returnQ.refetch()}
+                onPrint={(picked) => void handlePrintReturnSelection(picked)}
                 onRowClick={(r) => void handleOpenReturnDetail(r.nomor_retur)}
                 filterSlot={
                     <div className="space-y-2">
@@ -405,13 +457,30 @@ export function SalesReturnView() {
                     <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
                         <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
                             <span className="font-bold text-sm font-mono">Detail Retur: {detailReturnNomor}</span>
-                            <button
-                                type="button"
-                                onClick={() => setDetailReturnNomor(null)}
-                                className="p-1 rounded hover:bg-slate-800"
-                            >
-                                <X className="h-4 w-4" />
-                            </button>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const found = rows.find((x) => x.nomor_retur === detailReturnNomor);
+                                        if (found) {
+                                            openPrintStudio(
+                                                buildSalesReturnPrintableDoc(found, detailReturnItems, { org, branding, actorName }),
+                                                { defaultPaper: 'A4_PORTRAIT' },
+                                            );
+                                        }
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1 text-[11px] font-bold"
+                                >
+                                    <Printer className="h-3.5 w-3.5" /> Cetak Bukti Retur
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setDetailReturnNomor(null)}
+                                    className="p-1 rounded hover:bg-slate-800"
+                                >
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
                         </div>
                         <div className="p-4 max-h-80 overflow-y-auto">
                             {detailLoading ? (
@@ -460,6 +529,7 @@ export function SalesReturnView() {
                     />
                 </Suspense>
             )}
+            {PrintStudioPortal}
         </>
     );
 }

@@ -3,7 +3,7 @@ import type { backofficeApi } from '../../../lib/backofficeApi';
 export type TxRow = Awaited<ReturnType<typeof backofficeApi.listPenjualanPameran>>['items'][number];
 export type DetailRow = Awaited<ReturnType<typeof backofficeApi.getPenjualanDetails>>['items'][number];
 
-export type ReportTab = 'sales' | 'deduksi' | 'commissions' | 'fraud';
+export type ReportTab = 'sales' | 'detail' | 'deduksi' | 'commissions' | 'fraud';
 
 export type DrilldownState =
     | { kind: 'grand_total'; title: string; subtitle: string }

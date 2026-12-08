@@ -268,6 +268,17 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.POST("/scm/settlements/:id/pay", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.MarkSupplierSettlementPaid)
 					bo.POST("/scm/settlements/:id/void", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.VoidSupplierSettlement)
 					bo.POST("/scm/settlements/payment-proof", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UploadSettlementPaymentProof)
+					// Daily Stock Position (As-Of Date / Time-Travel) & Enterprise SCM Stock Opname
+					bo.GET("/scm/daily-stock", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetSCMDailyStock)
+					bo.GET("/scm/daily-stock/ledger", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetSCMDailyStockLedger)
+					bo.POST("/scm/daily-stock/snapshot", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.FreezeSCMDailyStockSnapshot)
+					bo.GET("/scm/opnames", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListSCMOpnames)
+					bo.GET("/scm/opnames/:id", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.GetSCMOpname)
+					bo.POST("/scm/opnames", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.CreateSCMOpname)
+					bo.PUT("/scm/opnames/:id/counts", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.SaveSCMOpnameCounts)
+					bo.POST("/scm/opnames/:id/submit", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.SubmitSCMOpname)
+					bo.POST("/scm/opnames/:id/post", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.PostSCMOpname)
+					bo.POST("/scm/opnames/:id/cancel", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.CancelSCMOpname)
 
 					// Central Release Control (t_org_scope_target) & Outlet Payment/QRIS Channel Control (t_payment_channel_config)
 					bo.GET("/release-scope/catalog", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListReleaseCatalog)
@@ -464,8 +475,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					}
 
 					bo.GET("/reports/sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SalesReport)
+					bo.GET("/reports/sales-detail-grid", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SalesDetailGridReport)
 					bo.GET("/reports/deduksi", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListDeduksiReport)
+					bo.POST("/reports/deduksi/lock", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.LockDeduksiPayrollBatch)
 					bo.GET("/reports/commissions", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListEventCommissions)
+					bo.GET("/reports/event-commissions", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.ListEventCommissions)
 					bo.POST("/reports/commissions/settle", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SettleEventCommission)
 					bo.GET("/reports/stock-intelligence", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.StockIntelligence)
 					bo.GET("/reports/fraud-alerts", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.FraudAlerts)

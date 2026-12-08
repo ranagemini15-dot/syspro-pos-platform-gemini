@@ -294,6 +294,7 @@ export interface SupplierStockSalesRow {
   qty_diterima_grn: number;
   nilai_diterima_grn: number;
   qty_terjual: number;
+  qty_already_settled?: number;
   omzet_kotor: number;
   diskon_item: number;
   omzet_bersih: number;
@@ -316,6 +317,7 @@ export interface SupplierStockSalesProductRow {
   qty_diterima_grn: number;
   nilai_diterima_grn: number;
   qty_terjual: number;
+  qty_already_settled?: number;
   omzet_kotor: number;
   diskon_item: number;
   omzet_bersih: number;
@@ -323,6 +325,163 @@ export interface SupplierStockSalesProductRow {
   total_hpp: number;
   stok_saat_ini: number;
   nilai_stok_saat_ini: number;
+}
+
+// --- DAILY STOCK POSITION (AS-OF DATE / TIME-TRAVEL) ---
+
+export interface DailyStockRow {
+  warehouse_id: number;
+  warehouse_code: string;
+  warehouse_name: string;
+  kode_cabang: string;
+  entity_name: string;
+  kode_produk: string;
+  kode_barcode: string;
+  nama_produk: string;
+  category: string;
+  stock_classification: string;
+  kode_suplier: string;
+  nama_suplier: string;
+  satuan: string;
+  opening_qty: number;
+  qty_in: number;
+  qty_out: number;
+  closing_qty: number;
+  current_qty: number;
+  delta_since_date: number;
+  unit_hpp: number;
+  unit_price: number;
+  valuation_hpp: number;
+  valuation_retail: number;
+  from_snapshot: boolean;
+}
+
+export interface DailyStockSummary {
+  total_skus: number;
+  positive_stock_skus: number;
+  zero_or_negative_skus: number;
+  total_opening_qty: number;
+  total_qty_in: number;
+  total_qty_out: number;
+  total_closing_qty: number;
+  total_current_qty: number;
+  total_valuation_hpp: number;
+  total_valuation_retail: number;
+}
+
+export interface DailyStockResult {
+  as_of_date: string;
+  has_locked_snapshot: boolean;
+  snapshot_locked_at?: string | null;
+  snapshot_locked_by?: string | null;
+  summary: DailyStockSummary;
+  items: DailyStockRow[];
+}
+
+export interface DailyStockLedgerRow {
+  tanggal: string;
+  no_transaksi: string;
+  kode_pameran: string;
+  jumlah: number;
+  keterangan: string;
+}
+
+export interface DailyStockSnapshotResult {
+  as_of_date: string;
+  saved_rows: number;
+  total_qty: number;
+  total_valuation_hpp: number;
+}
+
+// --- ENTERPRISE SCM STOCK OPNAME ---
+
+export type SCMOpnameScope = 'FULL' | 'CYCLE_FSN' | 'CYCLE_CATEGORY' | 'CYCLE_SUPPLIER' | 'CUSTOM';
+export type SCMOpnameStatus = 'COUNTING' | 'SUBMITTED' | 'POSTED' | 'CANCELLED';
+
+export interface SCMOpnameItem {
+  opname_item_id: number;
+  opname_id: number;
+  location_id?: number | null;
+  kode_produk: string;
+  nama_produk: string;
+  kode_barcode: string;
+  category: string;
+  stock_classification: string;
+  kode_suplier: string;
+  satuan: string;
+  batch_no?: string | null;
+  qty_system: number;
+  qty_counted: number;
+  qty_variance: number;
+  unit_cost_hpp: number;
+  variance_value: number;
+  is_counted: boolean;
+  reason?: string | null;
+  counted_by?: string | null;
+  counted_at?: string | null;
+}
+
+export interface SCMOpname {
+  opname_id: number;
+  tenant_id: number;
+  entity_id: number;
+  entity_name: string;
+  branch_id?: number | null;
+  outlet_id?: number | null;
+  warehouse_id: number;
+  warehouse_code: string;
+  warehouse_name: string;
+  kode_cabang: string;
+  opname_no: string;
+  opname_date: string;
+  opname_scope: SCMOpnameScope | string;
+  status: SCMOpnameStatus | string;
+  blind_count: boolean;
+  filter_category?: string | null;
+  filter_classification?: string | null;
+  filter_supplier?: string | null;
+  total_items: number;
+  total_counted: number;
+  total_matched: number;
+  total_surplus_qty: number;
+  total_shortage_qty: number;
+  surplus_value: number;
+  shortage_value: number;
+  variance_value: number;
+  notes?: string | null;
+  created_by?: string | null;
+  counted_by?: string | null;
+  submitted_by?: string | null;
+  submitted_at?: string | null;
+  approved_by?: string | null;
+  posted_at?: string | null;
+  cancelled_by?: string | null;
+  cancelled_at?: string | null;
+  cancel_reason?: string | null;
+  created_at: string;
+  items?: SCMOpnameItem[];
+}
+
+export interface SCMOpnameCreatePayload {
+  warehouse_id: number;
+  opname_date?: string;
+  opname_scope?: SCMOpnameScope | string;
+  blind_count?: boolean;
+  filter_category?: string;
+  filter_classification?: string;
+  filter_supplier?: string;
+  include_zero_stock?: boolean;
+  custom_product_codes?: string[];
+  notes?: string;
+}
+
+export interface SCMOpnameCountLineInput {
+  kode_produk: string;
+  qty_counted?: number;
+  delta?: number;
+  mode?: 'set' | 'increment';
+  is_counted?: boolean;
+  reason?: string;
 }
 
 export const scmApi = {
@@ -562,6 +721,7 @@ export const scmApi = {
     entity_id?: number;
     warehouse_id?: number;
     q?: string;
+    only_unsettled?: boolean;
   }) {
     const qs = new URLSearchParams();
     if (params?.tgl_awal) qs.set('tgl_awal', params.tgl_awal);
@@ -569,6 +729,7 @@ export const scmApi = {
     if (params?.entity_id) qs.set('entity_id', String(params.entity_id));
     if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
     if (params?.q) qs.set('q', params.q);
+    if (params?.only_unsettled) qs.set('only_unsettled', 'true');
     const s = qs.toString() ? `?${qs.toString()}` : '';
     return boFetch<{ items: SupplierStockSalesRow[]; count: number }>(
       `/api/v1/backoffice/scm/supplier-stock-sales${s}`,
@@ -584,6 +745,7 @@ export const scmApi = {
       warehouse_id?: number;
       kode_pameran?: string;
       only_sold?: boolean;
+      only_unsettled?: boolean;
     },
   ) {
     const qs = new URLSearchParams();
@@ -593,6 +755,7 @@ export const scmApi = {
     if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
     if (params?.kode_pameran) qs.set('kode_pameran', params.kode_pameran);
     if (params?.only_sold) qs.set('only_sold', 'true');
+    if (params?.only_unsettled) qs.set('only_unsettled', 'true');
     const s = qs.toString() ? `?${qs.toString()}` : '';
     return boFetch<{ items: SupplierStockSalesProductRow[]; count: number }>(
       `/api/v1/backoffice/scm/supplier-stock-sales/${encodeURIComponent(kodeSuplier)}/details${s}`,
@@ -608,6 +771,7 @@ export const scmApi = {
     kode_suplier?: string;
     kode_supliers?: string[];
     only_sold?: boolean;
+    only_unsettled?: boolean;
   }) {
     const qs = new URLSearchParams();
     if (params?.tgl_awal) qs.set('tgl_awal', params.tgl_awal);
@@ -620,9 +784,106 @@ export const scmApi = {
       qs.set('kode_supliers', params.kode_supliers.join(','));
     }
     if (params?.only_sold === false) qs.set('only_sold', 'false');
+    if (params?.only_unsettled) qs.set('only_unsettled', 'true');
     const s = qs.toString() ? `?${qs.toString()}` : '';
     return boFetch<{ items: SupplierStockSalesProductRow[]; count: number }>(
       `/api/v1/backoffice/scm/supplier-stock-sales/export-items${s}`,
     );
+  },
+
+  // --- DAILY STOCK POSITION (AS-OF DATE / TIME-TRAVEL) ---
+
+  getSCMDailyStock(params?: {
+    as_of_date?: string;
+    entity_id?: number;
+    warehouse_id?: number;
+    kode_suplier?: string;
+    category?: string;
+    classification?: string;
+    q?: string;
+    only_non_zero?: boolean;
+  }) {
+    const qs = new URLSearchParams();
+    if (params?.as_of_date) qs.set('as_of_date', params.as_of_date);
+    if (params?.entity_id) qs.set('entity_id', String(params.entity_id));
+    if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
+    if (params?.kode_suplier) qs.set('kode_suplier', params.kode_suplier);
+    if (params?.category) qs.set('category', params.category);
+    if (params?.classification && params.classification !== 'ALL') qs.set('classification', params.classification);
+    if (params?.q) qs.set('q', params.q);
+    if (params?.only_non_zero) qs.set('only_non_zero', 'true');
+    const s = qs.toString() ? `?${qs.toString()}` : '';
+    return boFetch<DailyStockResult>(`/api/v1/backoffice/scm/daily-stock${s}`);
+  },
+
+  getSCMDailyStockLedger(params: {
+    kode_cabang?: string;
+    kode_produk: string;
+    as_of_date?: string;
+    limit?: number;
+  }) {
+    const qs = new URLSearchParams();
+    if (params.kode_cabang) qs.set('kode_cabang', params.kode_cabang);
+    qs.set('kode_produk', params.kode_produk);
+    if (params.as_of_date) qs.set('as_of_date', params.as_of_date);
+    if (params.limit) qs.set('limit', String(params.limit));
+    return boFetch<{ items: DailyStockLedgerRow[]; count: number }>(
+      `/api/v1/backoffice/scm/daily-stock/ledger?${qs.toString()}`,
+    );
+  },
+
+  freezeSCMDailyStockSnapshot(payload: { as_of_date: string; warehouse_id?: number | null }) {
+    return boFetch<DailyStockSnapshotResult>('/api/v1/backoffice/scm/daily-stock/snapshot', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // --- ENTERPRISE SCM STOCK OPNAME ---
+
+  listSCMOpnames(params?: { status?: string; warehouse_id?: number; q?: string }) {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+    if (params?.warehouse_id) qs.set('warehouse_id', String(params.warehouse_id));
+    if (params?.q) qs.set('q', params.q);
+    const s = qs.toString() ? `?${qs.toString()}` : '';
+    return boFetch<{ items: SCMOpname[]; count: number }>(`/api/v1/backoffice/scm/opnames${s}`);
+  },
+
+  getSCMOpname(opnameId: number) {
+    return boFetch<SCMOpname>(`/api/v1/backoffice/scm/opnames/${opnameId}`);
+  },
+
+  createSCMOpname(payload: SCMOpnameCreatePayload) {
+    return boFetch<SCMOpname>('/api/v1/backoffice/scm/opnames', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  saveSCMOpnameCounts(opnameId: number, items: SCMOpnameCountLineInput[]) {
+    return boFetch<SCMOpname>(`/api/v1/backoffice/scm/opnames/${opnameId}/counts`, {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    });
+  },
+
+  submitSCMOpname(opnameId: number) {
+    return boFetch<SCMOpname>(`/api/v1/backoffice/scm/opnames/${opnameId}/submit`, {
+      method: 'POST',
+    });
+  },
+
+  postSCMOpname(opnameId: number) {
+    return boFetch<SCMOpname>(`/api/v1/backoffice/scm/opnames/${opnameId}/post`, {
+      method: 'POST',
+    });
+  },
+
+  cancelSCMOpname(opnameId: number, reason: string) {
+    return boFetch<SCMOpname>(`/api/v1/backoffice/scm/opnames/${opnameId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
   },
 };

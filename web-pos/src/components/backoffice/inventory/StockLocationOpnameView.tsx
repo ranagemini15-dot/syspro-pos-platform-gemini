@@ -3,11 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClipboardCheck, Sparkles, Upload, X } from 'lucide-react';
 import { backofficeApi, type StockLocationRow } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
-import { formatCurrency } from '../../../lib/format';
 import type { DataGridColumn } from '../../../hooks/useDataGrid';
 import { FormTemplateMasterDetailListNoDetail } from '../../templates/FormTemplateMasterDetailListNoDetail';
-import type { PrintableDocument } from '../../common/PrintDocumentViewer';
 import type { ImportedInventoryRow, InventoryImportParseResult } from '../../../lib/inventoryImportUtils';
+import { useAuthStore } from '../../../store/authStore';
+import { useBrandingStore } from '../../../store/brandingStore';
+import { useDocumentPrintStudio } from '../../../hooks/useDocumentPrintStudio';
+import { buildStockLocationPrintableDoc } from '../../../lib/qaPrintDocs';
 
 const InventoryImportModal = lazy(() =>
     import('../../common/InventoryImportModal').then((m) => ({ default: m.InventoryImportModal })),
@@ -15,15 +17,20 @@ const InventoryImportModal = lazy(() =>
 const StockIntelligencePanel = lazy(() =>
     import('../StockIntelligencePanel').then((m) => ({ default: m.StockIntelligencePanel })),
 );
-const PrintDocumentViewer = lazy(() =>
-    import('../../common/PrintDocumentViewer').then((m) => ({ default: m.PrintDocumentViewer })),
-);
 
 export function StockLocationOpnameView({ view }: { view: 'stok' | 'stok-opname' }) {
     const queryClient = useQueryClient();
+    const branding = useBrandingStore((s) => s.branding);
+    const actorName = useAuthStore((s) => s.user?.user_name || '');
+    const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
     const [stockTab, setStockTab] = useState<'posisi' | 'intelligence'>('posisi');
-    const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
     const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+    const { data: org } = useQuery({
+        queryKey: ['bo-org-hierarchy'],
+        queryFn: backofficeApi.orgHierarchy,
+        staleTime: 60_000,
+    });
 
     const [showImport, setShowImport] = useState(false);
     const [importApplying, setImportApplying] = useState(false);
@@ -312,28 +319,10 @@ export function StockLocationOpnameView({ view }: { view: 'stok' | 'stok-opname'
                     </div>
                 }
                 onPrint={(picked) =>
-                    setPrintDocs([
-                        {
-                            id: 'laporan-stok',
-                            title,
-                            columns: [
-                                { key: 'cabang', label: 'Cabang' },
-                                { key: 'kode', label: 'Kode' },
-                                { key: 'nama', label: 'Nama Produk' },
-                                { key: 'fisik', label: 'Fisik', align: 'right' },
-                                { key: 'tersedia', label: 'Tersedia', align: 'right' },
-                                { key: 'harga', label: 'Harga', align: 'right' },
-                            ],
-                            rows: picked.map((x) => ({
-                                cabang: x.kode_cabang,
-                                kode: x.kode_produk,
-                                nama: x.nama_produk,
-                                fisik: x.qty_fisik,
-                                tersedia: x.qty_available,
-                                harga: formatCurrency(x.harga),
-                            })),
-                        },
-                    ])
+                    openPrintStudio(
+                        buildStockLocationPrintableDoc(picked, view, { org, branding, actorName }),
+                        { defaultPaper: 'A4_LANDSCAPE' },
+                    )
                 }
             />
 
@@ -465,11 +454,7 @@ export function StockLocationOpnameView({ view }: { view: 'stok' | 'stok-opname'
                 </Suspense>
             )}
 
-            {printDocs && (
-                <Suspense fallback={null}>
-                    <PrintDocumentViewer open={true} documents={printDocs} onClose={() => setPrintDocs(null)} />
-                </Suspense>
-            )}
+            {PrintStudioPortal}
         </>
     );
 }

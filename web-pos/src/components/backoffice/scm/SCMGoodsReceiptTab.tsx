@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Camera, Eye, PackageCheck, Plus, Printer, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Camera, Plus, Trash2, Upload } from 'lucide-react';
 import {
   backofficeApi,
   GRN_SOURCE_META,
@@ -15,6 +15,17 @@ import { formatCurrency } from '../../../lib/format';
 import type { ImportedInventoryRow, InventoryImportParseResult } from '../../../lib/inventoryImportUtils';
 import type { PrintableDocument } from '../../common/PrintDocumentViewer';
 import { useBrandingStore } from '../../../store/brandingStore';
+import {
+  ActionIconButton,
+  CrudButton,
+  DataGridTable,
+  FeedbackAlert,
+  FilterToolbar,
+  RowActionGroup,
+  StatusBadge,
+  useDataGrid,
+  type DataGridColumn,
+} from '../../ui';
 import { buildGRNPrintableDoc } from './scmPrintDocs';
 import { SCMScanASNBar } from './SCMScanASNBar';
 
@@ -341,6 +352,112 @@ export function SCMGoodsReceiptTab({
   const locations = locationsRes?.items ?? [];
   const rows = grnRes?.items ?? [];
 
+  const grnColumns = useMemo<DataGridColumn<GoodsReceipt>[]>(
+    () => [
+      {
+        key: 'grn_no',
+        header: 'No. GRN',
+        accessor: (g) => `${g.grn_no} ${g.grn_date}`,
+        render: (g) => (
+          <div>
+            <div className="font-mono font-bold text-slate-900 dark:text-white">{g.grn_no}</div>
+            <div className="text-[10px] text-slate-400">{g.grn_date}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'receipt_source',
+        header: 'Sumber Penerimaan',
+        accessor: (g) => `${g.receipt_source} ${g.event_name ?? ''} ${g.has_discrepancy ? 'selisih' : ''}`,
+        render: (g) => {
+          const sm = GRN_SOURCE_META[g.receipt_source as GRNReceiptSource] ?? {
+            shortLabel: g.receipt_source || 'GRN',
+            badgeClass: 'bg-slate-100 text-slate-700',
+          };
+          return (
+            <div>
+              <div className="flex flex-wrap items-center gap-1">
+                <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${sm.badgeClass}`}>
+                  {sm.shortLabel}
+                </span>
+                {g.has_discrepancy && <StatusBadge tone="rose" icon="warning" label="Selisih" />}
+              </div>
+              {g.event_name && <div className="text-[10px] text-amber-600 mt-0.5">{g.event_name}</div>}
+            </div>
+          );
+        },
+      },
+      {
+        key: 'supplier_name',
+        header: 'Pengirim / Ref.',
+        accessor: (g) =>
+          `${g.source_entity_name || g.supplier_name || 'Internal / Langsung'} ${g.po_no ?? ''} ${g.asn_no ?? ''} ${g.request_no ?? ''} ${g.supplier_doc_no ?? ''}`,
+        render: (g) => (
+          <div>
+            <div className="font-semibold">{g.source_entity_name || g.supplier_name || 'Internal / Langsung'}</div>
+            <div className="text-[10px] font-mono text-slate-400">
+              {[
+                g.po_no && `PO:${g.po_no}`,
+                g.asn_no && `ASN:${g.asn_no}`,
+                g.request_no && `IR:${g.request_no}`,
+                g.supplier_doc_no && `SJ:${g.supplier_doc_no}`,
+              ]
+                .filter(Boolean)
+                .join(' · ') || '—'}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'warehouse_name',
+        header: 'Gudang Penerima',
+        accessor: (g) => `${g.warehouse_name} ${g.entity_name ?? ''}`,
+        render: (g) => (
+          <div>
+            <div className="font-medium">{g.warehouse_name}</div>
+            <div className="text-[10px] text-slate-400">{g.entity_name}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'total_qty',
+        header: 'Total Qty',
+        align: 'right',
+        render: (g) => <span className="font-mono font-bold tabular-nums">{g.total_qty}</span>,
+      },
+      {
+        key: 'total_cost',
+        header: 'Nilai',
+        isMoney: true,
+        align: 'right',
+        render: (g) => <span className="font-bold tabular-nums">{formatCurrency(g.total_cost)}</span>,
+      },
+      {
+        key: '_actions',
+        header: 'Aksi',
+        align: 'right',
+        sortable: false,
+        filterable: false,
+        render: (g) => (
+          <RowActionGroup
+            onView={() => setSelectedGrnId(g.grn_id)}
+            viewTitle="Lihat Detail GRN"
+            onPrint={() => void handlePrintGRN(g.grn_id)}
+            printTitle="Cetak Bukti Penerimaan Barang (Print / PDF)"
+          />
+        ),
+      },
+    ],
+    [org, branding, warehouses],
+  );
+
+  const grnGrid = useDataGrid({
+    rows,
+    columns: grnColumns,
+    getRowId: (g) => g.grn_id,
+    pageSize: 50,
+  });
+
   const handleSubmit = () => {
     const wh = warehouseId || warehouses[0]?.warehouse_id || 0;
     const valid = lines.filter((l) => l.kode_produk.trim() && (l.qty_received > 0 || (l.qty_damaged ?? 0) > 0));
@@ -389,50 +506,49 @@ export function SCMGoodsReceiptTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Cari No. GRN / Request / Surat Jalan / Supplier..."
-          className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs w-72"
-        />
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setErrMsg(null);
-              setShowImport(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/50 px-3.5 py-2 text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
-          >
-            <Upload className="h-3.5 w-3.5" /> Import Excel / XML
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setErrMsg(null);
-              setInfoMsg(null);
-              setWarehouseId((prev) => prev || warehouses[0]?.warehouse_id || 0);
-              setCreating((v) => !v);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 shadow-sm"
-          >
-            {creating ? <X className="h-3.5 w-3.5" /> : <PackageCheck className="h-3.5 w-3.5" />}
-            {creating ? 'Tutup Form GRN' : 'Catat Penerimaan Barang (GRN)'}
-          </button>
-        </div>
-      </div>
+      <FilterToolbar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari No. GRN / Request / Surat Jalan / Supplier..."
+        hasActiveFilter={search !== ''}
+        onResetFilter={() => setSearch('')}
+        actions={
+          <>
+            <CrudButton
+              variant="indigoSoft"
+              icon="upload"
+              onClick={() => {
+                setErrMsg(null);
+                setShowImport(true);
+              }}
+            >
+              Import Excel / XML
+            </CrudButton>
+            <CrudButton
+              variant={creating ? 'secondary' : 'success'}
+              icon={creating ? 'cancel' : 'inventory'}
+              onClick={() => {
+                setErrMsg(null);
+                setInfoMsg(null);
+                setWarehouseId((prev) => prev || warehouses[0]?.warehouse_id || 0);
+                setCreating((v) => !v);
+              }}
+            >
+              {creating ? 'Tutup Form GRN' : 'Catat Penerimaan Barang (GRN)'}
+            </CrudButton>
+          </>
+        }
+      />
 
       {infoMsg && (
-        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+        <FeedbackAlert tone="success" onDismiss={() => setInfoMsg(null)}>
           {infoMsg}
-        </div>
+        </FeedbackAlert>
       )}
       {errMsg && (
-        <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+        <FeedbackAlert tone="error" onDismiss={() => setErrMsg(null)}>
           {errMsg}
-        </div>
+        </FeedbackAlert>
       )}
 
       {creating && (
@@ -928,119 +1044,43 @@ export function SCMGoodsReceiptTab({
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-          <thead className="bg-slate-50 dark:bg-slate-800/70">
-            <tr>
-              <th className="px-3 py-2.5 text-left font-bold">No. GRN</th>
-              <th className="px-3 py-2.5 text-left font-bold">Sumber Penerimaan</th>
-              <th className="px-3 py-2.5 text-left font-bold">Pengirim / Ref.</th>
-              <th className="px-3 py-2.5 text-left font-bold">Gudang Penerima</th>
-              <th className="px-3 py-2.5 text-right font-bold">Total Qty</th>
-              <th className="px-3 py-2.5 text-right font-bold">Nilai</th>
-              <th className="px-3 py-2.5 text-right font-bold">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {isLoading ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">Memuat riwayat GRN...</td>
-              </tr>
-            ) : rows.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-slate-400">Belum ada dokumen GRN.</td>
-              </tr>
-            ) : (
-              rows.map((g: GoodsReceipt) => {
-                const sm = GRN_SOURCE_META[g.receipt_source as GRNReceiptSource] ?? {
-                  shortLabel: g.receipt_source || 'GRN',
-                  badgeClass: 'bg-slate-100 text-slate-700',
-                };
-                return (
-                  <tr key={g.grn_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="px-3 py-2.5">
-                      <div className="font-mono font-bold text-slate-900 dark:text-white">{g.grn_no}</div>
-                      <div className="text-[10px] text-slate-400">{g.grn_date}</div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${sm.badgeClass}`}>
-                          {sm.shortLabel}
-                        </span>
-                        {g.has_discrepancy && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
-                            <AlertTriangle className="h-2.5 w-2.5" /> Selisih
-                          </span>
-                        )}
-                      </div>
-                      {g.event_name && <div className="text-[10px] text-amber-600 mt-0.5">{g.event_name}</div>}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="font-semibold">
-                        {g.source_entity_name || g.supplier_name || 'Internal / Langsung'}
-                      </div>
-                      <div className="text-[10px] font-mono text-slate-400">
-                        {[
-                          g.po_no && `PO:${g.po_no}`,
-                          g.asn_no && `ASN:${g.asn_no}`,
-                          g.request_no && `IR:${g.request_no}`,
-                          g.supplier_doc_no && `SJ:${g.supplier_doc_no}`,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || '—'}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="font-medium">{g.warehouse_name}</div>
-                      <div className="text-[10px] text-slate-400">{g.entity_name}</div>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-bold">{g.total_qty}</td>
-                    <td className="px-3 py-2.5 text-right font-bold tabular-nums">{formatCurrency(g.total_cost)}</td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedGrnId(g.grn_id)}
-                          title="Lihat Detail"
-                          className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handlePrintGRN(g.grn_id)}
-                          title="Cetak Bukti Penerimaan Barang (Print / PDF)"
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
-                        >
-                          <Printer className="h-3 w-3" /> Cetak
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataGridTable
+        rows={grnGrid.visibleRows}
+        exportRows={grnGrid.sortedRows}
+        columns={grnColumns}
+        getRowId={(g) => g.grn_id}
+        loading={isLoading}
+        sortKey={grnGrid.sortKey}
+        sortDir={grnGrid.sortDir}
+        onSort={grnGrid.toggleSort}
+        showInlineFilter
+        columnFilters={grnGrid.columnFilters}
+        onColumnFilterChange={grnGrid.setColumnFilter}
+        activeRowId={selectedGrnId}
+        onRowClick={(g) => setSelectedGrnId(g.grn_id)}
+        hasMore={grnGrid.hasMore}
+        onLoadMore={grnGrid.loadMore}
+        exportTitle="Riwayat Penerimaan Barang (GRN)"
+        exportFileName="scm-goods-receipts"
+        emptyText="Belum ada dokumen GRN."
+      />
 
       {grnDetail && (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="font-bold text-xs">
               Detail GRN: <span className="font-mono text-emerald-600">{grnDetail.grn_no}</span> ({grnDetail.warehouse_name})
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <CrudButton
+                variant="primary"
+                size="xs"
+                icon="print"
                 onClick={() => setPrintDocs([buildGRNPrintableDoc(grnDetail, { org, branding, warehouses })])}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-700"
               >
-                <Printer className="h-3 w-3" /> Cetak Dokumen GRN
-              </button>
-              <button type="button" onClick={() => setSelectedGrnId(null)} className="text-slate-400 hover:text-slate-700">
-                <X className="h-4 w-4" />
-              </button>
+                Cetak Dokumen GRN
+              </CrudButton>
+              <ActionIconButton icon="close" title="Tutup Detail" onClick={() => setSelectedGrnId(null)} />
             </div>
           </div>
           <div className="overflow-x-auto">

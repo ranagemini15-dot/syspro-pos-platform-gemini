@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Award, BarChart3, Briefcase, ShieldAlert } from 'lucide-react';
-import { backofficeApi, type EventCommissionRow } from '../../lib/backofficeApi';
+import { Award, BarChart3, Briefcase, Printer, ShieldAlert, Table2 } from 'lucide-react';
+import { backofficeApi, type EventCommissionRow, type SalesDetailGridRow } from '../../lib/backofficeApi';
 import { APIError, posApi } from '../../lib/api';
 import { formatCurrency } from '../../lib/format';
 import { exportToExcel, exportToPDF } from '../../lib/exportUtils';
 import { useAuthStore } from '../../store/authStore';
+import { useBrandingStore } from '../../store/brandingStore';
+import { useDocumentPrintStudio } from '../../hooks/useDocumentPrintStudio';
+import {
+  buildDeduksiPayrollPrintableDoc,
+  buildPICCommissionPrintableDoc,
+  buildSalesDetailGridPrintableDoc,
+  buildSalesReportPrintableDoc,
+} from '../../lib/qaPrintDocs';
 import { resolveSessionRoleId } from '../../lib/roleAccess';
 import { ExportButtons } from '../../components/common/ExportButtons';
 import { FraudAlertsPanel } from '../../components/backoffice/FraudAlertsPanel';
@@ -18,6 +26,7 @@ import {
   type ReportTab,
 } from '../../components/backoffice/reports/salesReportHelpers';
 import { SalesProfitTab } from '../../components/backoffice/reports/SalesProfitTab';
+import { SalesDetailGridTab } from '../../components/backoffice/reports/SalesDetailGridTab';
 import { DeduksiReportTab } from '../../components/backoffice/reports/DeduksiReportTab';
 import { EventCommissionsTab } from '../../components/backoffice/reports/EventCommissionsTab';
 import { SalesReportDrilldownDrawer } from '../../components/backoffice/reports/SalesReportDrilldownDrawer';
@@ -25,29 +34,51 @@ import { SalesReportDrilldownDrawer } from '../../components/backoffice/reports/
 export function SalesReportPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, role, scopes } = useAuthStore();
+  const branding = useBrandingStore((s) => s.branding);
+  const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
   const sessionRoleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
   const canViewFraud = sessionRoleId === 1 || sessionRoleId === 99;
+  const actorName = user?.user_name || '';
+
+  const { data: org } = useQuery({
+    queryKey: ['bo-org-hierarchy'],
+    queryFn: backofficeApi.orgHierarchy,
+    staleTime: 60_000,
+  });
 
   const [activeTab, setActiveTab] = useState<ReportTab>(() => {
     const paramTab = searchParams.get('tab');
+    const paramView = searchParams.get('view');
     if (paramTab === 'fraud' && canViewFraud) return 'fraud';
+    if (paramTab === 'detail' || paramView === 'detail') return 'detail';
     if (paramTab === 'deduksi' || paramTab === 'commissions') return paramTab;
     return 'sales';
   });
   const [tglAwal, setTglAwal] = useState(monthStartStr());
   const [tglAkhir, setTglAkhir] = useState(todayStr());
   const [kodePameran, setKodePameran] = useState('');
+  const [detailSupplier, setDetailSupplier] = useState('');
+  const [detailEvent, setDetailEvent] = useState('');
+  const [detailPayment, setDetailPayment] = useState('');
+  const [detailIncludeReturns, setDetailIncludeReturns] = useState(true);
   const [commFeedback, setCommFeedback] = useState<string | null>(null);
+  const [deduksiFeedback, setDeduksiFeedback] = useState<string | null>(null);
+  const [lockingDeduksi, setLockingDeduksi] = useState(false);
+  const [onlyUnreportedDeduksi, setOnlyUnreportedDeduksi] = useState(true);
+  const [onlyUnpaidComm, setOnlyUnpaidComm] = useState(true);
   const [commEventFilter, setCommEventFilter] = useState('');
   const [commSalesId, setCommSalesId] = useState<number>(0);
   const [commPicType, setCommPicType] = useState('');
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
 
-  // Sync jika user berpindah dari widget Dashboard (/backoffice/reports?tab=fraud)
+  // Sync jika user berpindah dari widget Dashboard (/backoffice/reports?tab=fraud) atau Sidebar (/backoffice/reports?view=detail)
   useEffect(() => {
     const paramTab = searchParams.get('tab');
+    const paramView = searchParams.get('view');
     if (paramTab === 'fraud' && canViewFraud) {
       setActiveTab('fraud');
+    } else if (paramTab === 'detail' || paramView === 'detail') {
+      setActiveTab('detail');
     } else if (paramTab === 'deduksi' || paramTab === 'commissions' || paramTab === 'sales') {
       setActiveTab(paramTab);
     }
@@ -77,9 +108,38 @@ export function SalesReportPage() {
     enabled: activeTab === 'sales',
   });
 
-  const { data: deduksiData, isFetching: deduksiLoading } = useQuery({
-    queryKey: ['bo-deduksi-report', tglAwal, tglAkhir],
-    queryFn: () => backofficeApi.listDeduksiReport({ tgl_awal: tglAwal, tgl_akhir: tglAkhir }),
+  const { data: detailGridData, isLoading: detailGridLoading } = useQuery({
+    queryKey: [
+      'bo-sales-detail-grid',
+      tglAwal,
+      tglAkhir,
+      kodePameran,
+      detailSupplier,
+      detailEvent,
+      detailPayment,
+      detailIncludeReturns,
+    ],
+    queryFn: () =>
+      backofficeApi.salesDetailGridReport({
+        tgl_awal: tglAwal,
+        tgl_akhir: tglAkhir,
+        kode_pameran: kodePameran || undefined,
+        kode_suplier: detailSupplier || undefined,
+        kode_event: detailEvent || undefined,
+        payment_method: detailPayment || undefined,
+        include_returns: detailIncludeReturns,
+      }),
+    enabled: activeTab === 'detail',
+  });
+
+  const { data: deduksiData, isFetching: deduksiLoading, refetch: refetchDeduksi } = useQuery({
+    queryKey: ['bo-deduksi-report', tglAwal, tglAkhir, onlyUnreportedDeduksi],
+    queryFn: () =>
+      backofficeApi.listDeduksiReport({
+        tgl_awal: tglAwal,
+        tgl_akhir: tglAkhir,
+        only_unreported: onlyUnreportedDeduksi,
+      }),
     enabled: activeTab === 'deduksi',
   });
 
@@ -98,7 +158,7 @@ export function SalesReportPage() {
   });
 
   const { data: commData, isFetching: commLoading, refetch: refetchComm } = useQuery({
-    queryKey: ['bo-event-commissions', tglAwal, tglAkhir, commEventFilter, commSalesId, commPicType],
+    queryKey: ['bo-event-commissions', tglAwal, tglAkhir, commEventFilter, commSalesId, commPicType, onlyUnpaidComm],
     queryFn: () =>
       backofficeApi.listEventCommissions({
         tgl_awal: tglAwal,
@@ -106,6 +166,7 @@ export function SalesReportPage() {
         kode_event: commEventFilter || undefined,
         sales_id: commSalesId > 0 ? commSalesId : undefined,
         pic_type: commPicType || undefined,
+        only_unpaid: onlyUnpaidComm,
       }),
     enabled: activeTab === 'commissions',
   });
@@ -118,11 +179,33 @@ export function SalesReportPage() {
         commission_percentage: row.commission_percentage,
         commission_amount: row.commission_amount,
         is_paid: !row.is_paid,
+        tgl_awal: tglAwal,
+        tgl_akhir: tglAkhir,
       });
-      setCommFeedback(`Status komisi ${row.kode_event} (${row.nama_pic}) diperbarui.`);
+      setCommFeedback(
+        !row.is_paid
+          ? `Komisi ${row.kode_event} (${row.nama_pic}) berhasil dicairkan & dikunci permanen (anti-double payout).`
+          : `Pencairan komisi terakhir ${row.kode_event} (${row.nama_pic}) dibatalkan (VOID).`,
+      );
       void refetchComm();
     } catch (err) {
       setCommFeedback(err instanceof APIError ? err.message : 'Gagal memperbarui status komisi.');
+    }
+  };
+
+  const handleLockDeduksiBatch = async () => {
+    setLockingDeduksi(true);
+    setDeduksiFeedback(null);
+    try {
+      const res = await backofficeApi.lockDeduksiPayrollBatch({ tgl_awal: tglAwal, tgl_akhir: tglAkhir });
+      setDeduksiFeedback(
+        `Batch HRD ${res.batch_no} terkunci (${res.locked_count} faktur · ${formatCurrency(res.total_amount)}) — anti potong gaji ganda aktif.`,
+      );
+      void refetchDeduksi();
+    } catch (err) {
+      setDeduksiFeedback(err instanceof APIError ? err.message : 'Gagal mengunci batch deduksi HRD.');
+    } finally {
+      setLockingDeduksi(false);
     }
   };
 
@@ -152,6 +235,41 @@ export function SalesReportPage() {
         ],
       };
     }
+    if (activeTab === 'detail') {
+      const rows = detailGridData?.items ?? [];
+      return {
+        title: 'LAPORAN PENJUALAN TOKO',
+        subtitle: `Periode ${tglAwal} s/d ${tglAkhir}${kodePameran ? ` • Lokasi ${kodePameran}` : ''}${detailSupplier ? ` • Supplier ${detailSupplier}` : ''}`,
+        fileName: `laporan-penjualan-toko_${tglAwal}_${tglAkhir}`,
+        summaries: detailGridData
+          ? [
+              { label: 'Total Faktur', value: detailGridData.summary.sale_tx_count },
+              { label: 'Total Qty Terjual', value: detailGridData.summary.total_sale_qty },
+              { label: 'Total Bruto', value: formatCurrency(detailGridData.summary.total_gross) },
+              { label: 'Total Diskon', value: formatCurrency(detailGridData.summary.total_discount) },
+              { label: 'Total Net', value: formatCurrency(detailGridData.summary.total_net) },
+            ]
+          : [],
+        rows,
+        columns: [
+          { key: 'nomor_transaksi', header: 'Nomor Transaksi', accessor: (r: SalesDetailGridRow) => (r.row_type === 'RETURN' ? '' : r.nomor_transaksi) },
+          { key: 'tanggal_id', header: 'Tanggal' },
+          { key: 'kode_event', header: 'Kode Event' },
+          { key: 'nama_sales', header: 'Nama Sales' },
+          { key: 'kategori_customer', header: 'Kategori Customer' },
+          { key: 'nama_customer', header: 'Nama Customer' },
+          { key: 'kode_barang', header: 'Kode Barang' },
+          { key: 'nama_barang', header: 'Nama Barang' },
+          { key: 'qty', header: 'Qty', isNumber: true, align: 'right' as const },
+          { key: 'harga', header: 'Harga', isMoney: true, align: 'right' as const },
+          { key: 'diskon_persen', header: 'Diskon %', isNumber: true, align: 'right' as const },
+          { key: 'total', header: 'Total', isMoney: true, align: 'right' as const },
+          { key: 'nama_suplier', header: 'Nama Suplier' },
+          { key: 'payment_type', header: 'Payment Type' },
+        ],
+      };
+    }
+
     if (activeTab === 'deduksi') {
       const rows = deduksiData?.items ?? [];
       return {
@@ -246,14 +364,99 @@ export function SalesReportPage() {
     exportToPDF(cfg as Parameters<typeof exportToPDF>[0]);
   };
 
+  const openDetailGridPrint = (rowsToPrint: SalesDetailGridRow[]) => {
+    const qaCtx = {
+      org,
+      branding,
+      outletCode: kodePameran || undefined,
+      actorName,
+    };
+    const pameranObj = pameranData?.items?.find((p) => p.kode_pameran === kodePameran);
+    const filterParts = [
+      detailSupplier ? `Supplier: ${detailSupplier}` : '',
+      detailEvent ? `Event: ${detailEvent}` : '',
+      detailPayment ? `Payment: ${detailPayment}` : '',
+      !detailIncludeReturns ? 'Tanpa Retur' : '',
+    ].filter(Boolean);
+    openPrintStudio(
+      buildSalesDetailGridPrintableDoc(
+        rowsToPrint,
+        {
+          tglAwal,
+          tglAkhir,
+          lokasiLabel: pameranObj
+            ? `${pameranObj.kode_pameran} — ${pameranObj.nama_pameran}`
+            : kodePameran || 'Semua Lokasi / Outlet',
+          filterLabel: filterParts.join(' · ') || 'Semua Supplier, Event & Payment',
+        },
+        qaCtx,
+      ),
+      { defaultPaper: 'A4_LANDSCAPE' },
+    );
+  };
+
+  const handleOpenOfficialPrint = () => {
+    const qaCtx = {
+      org,
+      branding,
+      outletCode: kodePameran || undefined,
+      actorName,
+    };
+    if (activeTab === 'detail' && (detailGridData?.items?.length ?? 0) > 0) {
+      openDetailGridPrint(detailGridData!.items);
+      return;
+    }
+    if (activeTab === 'sales' && report) {
+      const pameranObj = pameranData?.items?.find((p) => p.kode_pameran === kodePameran);
+      openPrintStudio(
+        buildSalesReportPrintableDoc(
+          report,
+          {
+            tglAwal,
+            tglAkhir,
+            lokasiLabel: pameranObj
+              ? `${pameranObj.kode_pameran} — ${pameranObj.nama_pameran}`
+              : kodePameran || 'Semua Lokasi / Outlet',
+          },
+          qaCtx,
+        ),
+        { defaultPaper: 'A4_PORTRAIT' },
+      );
+      return;
+    }
+    if (activeTab === 'deduksi' && (deduksiData?.items?.length ?? 0) > 0) {
+      openPrintStudio(
+        buildDeduksiPayrollPrintableDoc(deduksiData!.items, { tglAwal, tglAkhir }, qaCtx),
+        { defaultPaper: 'A4_PORTRAIT' },
+      );
+      return;
+    }
+    if (activeTab === 'commissions' && (commData?.items?.length ?? 0) > 0) {
+      const filterParts = [
+        commEventFilter ? `Event: ${commEventFilter}` : '',
+        commPicType ? `Tipe PIC: ${commPicType}` : '',
+      ].filter(Boolean);
+      openPrintStudio(
+        buildPICCommissionPrintableDoc(
+          commData!.items,
+          { tglAwal, tglAkhir, filterSummary: filterParts.join(' · ') || 'Semua Event & PIC' },
+          qaCtx,
+        ),
+        { defaultPaper: 'A4_LANDSCAPE' },
+      );
+    }
+  };
+
   const exportRowCount =
     activeTab === 'sales'
       ? (report?.daily_trend?.length ?? 0)
-      : activeTab === 'deduksi'
-        ? (deduksiData?.items?.length ?? 0)
-        : activeTab === 'commissions'
-          ? (commData?.items?.length ?? 0)
-          : 0;
+      : activeTab === 'detail'
+        ? (detailGridData?.items?.length ?? 0)
+        : activeTab === 'deduksi'
+          ? (deduksiData?.items?.length ?? 0)
+          : activeTab === 'commissions'
+            ? (commData?.items?.length ?? 0)
+            : 0;
 
   const periodSubtitle = `Periode ${tglAwal} s/d ${tglAkhir}${kodePameran ? ` • Lokasi ${kodePameran}` : ' • Semua Lokasi'}`;
 
@@ -267,13 +470,25 @@ export function SalesReportPage() {
           </p>
         </div>
         {activeTab !== 'fraud' && (
-          <ExportButtons
-            onExportExcel={handleExportExcel}
-            onExportPdf={handleExportPdf}
-            disabled={exportRowCount === 0}
-            excelLabel="Export Excel (.xlsx)"
-            pdfLabel="Export PDF"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={exportRowCount === 0}
+              onClick={handleOpenOfficialPrint}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 text-white px-3.5 py-2 text-xs font-bold shadow-xs transition cursor-pointer"
+              title="Terbitkan Dokumen Resmi dengan Kop Surat Organisasi, QR Audit & Blok Tanda Tangan"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Cetak Resmi (Kop + TTD)
+            </button>
+            <ExportButtons
+              onExportExcel={handleExportExcel}
+              onExportPdf={handleExportPdf}
+              disabled={exportRowCount === 0}
+              excelLabel="Export Excel (.xlsx)"
+              pdfLabel="Export PDF"
+            />
+          </div>
         )}
       </div>
 
@@ -288,6 +503,16 @@ export function SalesReportPage() {
             }`}
         >
           <BarChart3 className="h-3.5 w-3.5" /> Penjualan &amp; Profit
+        </button>
+        <button
+          type="button"
+          onClick={() => handleSelectTab('detail')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${activeTab === 'detail'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+            }`}
+        >
+          <Table2 className="h-3.5 w-3.5" /> Laporan Penjualan Toko (Grid)
         </button>
         <button
           type="button"
@@ -399,10 +624,35 @@ export function SalesReportPage() {
             })
           }
         />
+      ) : activeTab === 'detail' ? (
+        <SalesDetailGridTab
+          tglAwal={tglAwal}
+          tglAkhir={tglAkhir}
+          kodePameran={kodePameran}
+          supplierFilter={detailSupplier}
+          eventFilter={detailEvent}
+          paymentFilter={detailPayment}
+          includeReturns={detailIncludeReturns}
+          onChangeSupplierFilter={setDetailSupplier}
+          onChangeEventFilter={setDetailEvent}
+          onChangePaymentFilter={setDetailPayment}
+          onChangeIncludeReturns={setDetailIncludeReturns}
+          items={detailGridData?.items ?? []}
+          isLoading={detailGridLoading}
+          onOpenPrint={openDetailGridPrint}
+          onOpenDrilldown={setDrilldown}
+        />
       ) : activeTab === 'deduksi' ? (
         <DeduksiReportTab
           items={deduksiData?.items ?? []}
           isFetching={deduksiLoading}
+          tglAwal={tglAwal}
+          tglAkhir={tglAkhir}
+          onlyUnreported={onlyUnreportedDeduksi}
+          onChangeOnlyUnreported={setOnlyUnreportedDeduksi}
+          onLockBatch={handleLockDeduksiBatch}
+          lockingBatch={lockingDeduksi}
+          lockFeedback={deduksiFeedback}
           onOpenDrilldown={setDrilldown}
         />
       ) : activeTab === 'commissions' ? (
@@ -416,10 +666,12 @@ export function SalesReportPage() {
           commEventFilter={commEventFilter}
           commSalesId={commSalesId}
           commPicType={commPicType}
+          onlyUnpaid={onlyUnpaidComm}
           commFeedback={commFeedback}
           onChangeEventFilter={setCommEventFilter}
           onChangeSalesId={setCommSalesId}
           onChangePicType={setCommPicType}
+          onChangeOnlyUnpaid={setOnlyUnpaidComm}
           onSettleCommission={(r) => void handleSettleCommission(r)}
           onOpenDrilldown={setDrilldown}
         />
@@ -443,6 +695,7 @@ export function SalesReportPage() {
           onClose={() => setDrilldown(null)}
         />
       )}
+      {PrintStudioPortal}
     </div>
   );
 }

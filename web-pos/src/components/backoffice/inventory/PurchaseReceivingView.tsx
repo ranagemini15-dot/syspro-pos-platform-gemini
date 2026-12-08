@@ -1,13 +1,17 @@
 import { lazy, Suspense, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, PackagePlus, Plus, Trash2, Upload, X } from 'lucide-react';
+import { ArrowRight, PackagePlus, Plus, Printer, Trash2, Upload, X } from 'lucide-react';
 import { backofficeApi, type PembelianRow } from '../../../lib/backofficeApi';
 import { APIError } from '../../../lib/api';
 import { formatCurrency } from '../../../lib/format';
 import type { DataGridColumn } from '../../../hooks/useDataGrid';
 import { FormTemplateMasterDetailListNoDetail } from '../../templates/FormTemplateMasterDetailListNoDetail';
 import type { ImportedInventoryRow, InventoryImportParseResult } from '../../../lib/inventoryImportUtils';
+import { useAuthStore } from '../../../store/authStore';
+import { useBrandingStore } from '../../../store/brandingStore';
+import { useDocumentPrintStudio } from '../../../hooks/useDocumentPrintStudio';
+import { buildPurchaseReceivingPrintableDoc } from '../../../lib/qaPrintDocs';
 
 const InventoryImportModal = lazy(() =>
     import('../../common/InventoryImportModal').then((m) => ({ default: m.InventoryImportModal })),
@@ -26,7 +30,16 @@ interface PurchaseDraftItem {
 export function PurchaseReceivingView() {
     const navigate = useNavigate();
     const queryClient = useQueryClient();
+    const branding = useBrandingStore((s) => s.branding);
+    const actorName = useAuthStore((s) => s.user?.user_name || '');
+    const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
     const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+    const { data: org } = useQuery({
+        queryKey: ['bo-org-hierarchy'],
+        queryFn: backofficeApi.orgHierarchy,
+        staleTime: 60_000,
+    });
     const [showImport, setShowImport] = useState(false);
 
     const [showPurchaseModal, setShowPurchaseModal] = useState(false);
@@ -140,6 +153,29 @@ export function PurchaseReceivingView() {
         { key: 'total_harga', header: 'Total Harga', isMoney: true, align: 'right' },
         { key: 'status', header: 'Status', align: 'center' },
         { key: 'user_entry', header: 'User' },
+        {
+            key: '_print',
+            header: 'Cetak',
+            align: 'center',
+            sortable: false,
+            filterable: false,
+            render: (r) => (
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        openPrintStudio(
+                            buildPurchaseReceivingPrintableDoc([r], { org, branding, actorName }),
+                            { defaultPaper: 'A4_PORTRAIT' },
+                        );
+                    }}
+                    title="Cetak Bukti Penerimaan Pembelian Resmi (Kop Surat + TTD)"
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
+                >
+                    <Printer className="h-3 w-3" /> Cetak
+                </button>
+            ),
+        },
     ];
 
     return (
@@ -152,6 +188,12 @@ export function PurchaseReceivingView() {
                 getRowId={(r) => r.no_faktur_beli}
                 loading={purchaseQ.isLoading}
                 onRefresh={() => void purchaseQ.refetch()}
+                onPrint={(picked) =>
+                    openPrintStudio(
+                        buildPurchaseReceivingPrintableDoc(picked, { org, branding, actorName }),
+                        { defaultPaper: picked.length === 1 ? 'A4_PORTRAIT' : 'A4_LANDSCAPE' },
+                    )
+                }
                 filterSlot={
                     <div className="space-y-2">
                         <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -458,6 +500,7 @@ export function PurchaseReceivingView() {
                     />
                 </Suspense>
             )}
+            {PrintStudioPortal}
         </>
     );
 }

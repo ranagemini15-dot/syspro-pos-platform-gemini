@@ -336,55 +336,58 @@ type StockTransferReceiveItemInput struct {
 
 // SupplierStockSalesFilter filters the consolidated Supplier Stock & Sales report.
 type SupplierStockSalesFilter struct {
-	StartDate    string
-	EndDate      string
-	EntityID     *int64
-	WarehouseID  *int64
-	KodePameran  string
-	KodeSuplier  string
-	KodeSupliers []string
-	Search       string
-	OnlySold     bool
+	StartDate     string
+	EndDate       string
+	EntityID      *int64
+	WarehouseID   *int64
+	KodePameran   string
+	KodeSuplier   string
+	KodeSupliers  []string
+	Search        string
+	OnlySold      bool
+	OnlyUnsettled bool
 }
 
 // SupplierStockSalesRow aggregates Procurement (GRN), POS Sales, and Current Stock per Supplier.
 type SupplierStockSalesRow struct {
-	KodeSuplier      string  `json:"kode_suplier"`
-	NamaSuplier      string  `json:"nama_suplier"`
-	KotaSuplier      string  `json:"kota_suplier,omitempty"`
-	TeleponSuplier   string  `json:"telepon_suplier,omitempty"`
-	TotalSKU         int     `json:"total_sku"`
-	QtyDiterimaGRN   float64 `json:"qty_diterima_grn"`
-	NilaiDiterimaGRN float64 `json:"nilai_diterima_grn"`
-	QtyTerjual       float64 `json:"qty_terjual"`
-	OmzetKotor       float64 `json:"omzet_kotor"`
-	DiskonItem       float64 `json:"diskon_item"`
-	OmzetBersih      float64 `json:"omzet_bersih"`
-	TotalHPP         float64 `json:"total_hpp"`
-	EstimasiMargin   float64 `json:"estimasi_margin"`
-	StokSaatIni      float64 `json:"stok_saat_ini"`
-	NilaiStokSaatIni float64 `json:"nilai_stok_saat_ini"`
-	SellThroughPct   float64 `json:"sell_through_pct"`
+	KodeSuplier       string  `json:"kode_suplier"`
+	NamaSuplier       string  `json:"nama_suplier"`
+	KotaSuplier       string  `json:"kota_suplier,omitempty"`
+	TeleponSuplier    string  `json:"telepon_suplier,omitempty"`
+	TotalSKU          int     `json:"total_sku"`
+	QtyDiterimaGRN    float64 `json:"qty_diterima_grn"`
+	NilaiDiterimaGRN  float64 `json:"nilai_diterima_grn"`
+	QtyTerjual        float64 `json:"qty_terjual"`
+	QtyAlreadySettled float64 `json:"qty_already_settled"`
+	OmzetKotor        float64 `json:"omzet_kotor"`
+	DiskonItem        float64 `json:"diskon_item"`
+	OmzetBersih       float64 `json:"omzet_bersih"`
+	TotalHPP          float64 `json:"total_hpp"`
+	EstimasiMargin    float64 `json:"estimasi_margin"`
+	StokSaatIni       float64 `json:"stok_saat_ini"`
+	NilaiStokSaatIni  float64 `json:"nilai_stok_saat_ini"`
+	SellThroughPct    float64 `json:"sell_through_pct"`
 }
 
 // SupplierStockSalesProductRow breaks down Supplier Stock & Sales per SKU (ERP XML/Excel ready).
 type SupplierStockSalesProductRow struct {
-	KodeSuplier      string  `json:"kode_suplier,omitempty"`
-	NamaSuplier      string  `json:"nama_suplier,omitempty"`
-	StatusPajak      string  `json:"status_pajak"`
-	KodeProduk       string  `json:"kode_produk"`
-	NamaProduk       string  `json:"nama_produk"`
-	KodeBarcode      string  `json:"kode_barcode,omitempty"`
-	HargaJual        float64 `json:"harga_jual"`
-	HPP              float64 `json:"hpp"`
-	QtyDiterimaGRN   float64 `json:"qty_diterima_grn"`
-	NilaiDiterimaGRN float64 `json:"nilai_diterima_grn"`
-	QtyTerjual       float64 `json:"qty_terjual"`
-	OmzetKotor       float64 `json:"omzet_kotor"`
-	DiskonItem       float64 `json:"diskon_item"`
-	OmzetBersih      float64 `json:"omzet_bersih"`
-	DiscAvg          float64 `json:"disc_avg"` // Percentage 0..100 for ERP DataSet import (sod_disc = disc_avg / 100)
-	TotalHPP         float64 `json:"total_hpp"`
-	StokSaatIni      float64 `json:"stok_saat_ini"`
-	NilaiStokSaatIni float64 `json:"nilai_stok_saat_ini"`
+	KodeSuplier       string  `json:"kode_suplier,omitempty"`
+	NamaSuplier       string  `json:"nama_suplier,omitempty"`
+	StatusPajak       string  `json:"status_pajak"`
+	KodeProduk        string  `json:"kode_produk"`
+	NamaProduk        string  `json:"nama_produk"`
+	KodeBarcode       string  `json:"kode_barcode,omitempty"`
+	HargaJual         float64 `json:"harga_jual"`
+	HPP               float64 `json:"hpp"`
+	QtyDiterimaGRN    float64 `json:"qty_diterima_grn"`
+	NilaiDiterimaGRN  float64 `json:"nilai_diterima_grn"`
+	QtyTerjual        float64 `json:"qty_terjual"`
+	QtyAlreadySettled float64 `json:"qty_already_settled"`
+	OmzetKotor        float64 `json:"omzet_kotor"`
+	DiskonItem        float64 `json:"diskon_item"`
+	OmzetBersih       float64 `json:"omzet_bersih"`
+	DiscAvg           float64 `json:"disc_avg"` // Percentage 0..100 for ERP DataSet import (sod_disc = disc_avg / 100)
+	TotalHPP          float64 `json:"total_hpp"`
+	StokSaatIni       float64 `json:"stok_saat_ini"`
+	NilaiStokSaatIni  float64 `json:"nilai_stok_saat_ini"`
 }

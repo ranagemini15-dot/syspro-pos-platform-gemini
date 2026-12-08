@@ -1,4 +1,5 @@
-import { Download, Edit3, Filter, HelpCircle, Plus, Printer, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { AppIcon } from '../ui/AppIcon';
+import { CrudButton } from '../ui/CrudActions';
 import { ExportButtons } from './ExportButtons';
 
 interface GridToolbarProps {
@@ -48,45 +49,40 @@ export function GridToolbar({
     <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 shadow-sm">
       <div className="flex flex-wrap items-center gap-1.5">
         {onAdd && (
-          <button
-            type="button"
-            onClick={onAdd}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-bold shadow-xs"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Tambah (F2)
-          </button>
+          <CrudButton variant="primary" icon="add" shortcut="F2" onClick={onAdd}>
+            Tambah
+          </CrudButton>
         )}
         {onEdit && (
-          <button
-            type="button"
+          <CrudButton
+            variant="warningSoft"
+            icon="edit"
+            shortcut="F3"
             disabled={!canEdit}
             onClick={onEdit}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
           >
-            <Edit3 className="h-3.5 w-3.5" />
-            Edit (F3)
-          </button>
+            Edit
+          </CrudButton>
         )}
         {onDelete && (
-          <button
-            type="button"
+          <CrudButton
+            variant="dangerSoft"
+            icon="delete"
+            shortcut="F4"
             disabled={!canDelete}
             onClick={onDelete}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
           >
-            <Trash2 className="h-3.5 w-3.5" />
-            Hapus (F4)
-          </button>
+            Hapus
+          </CrudButton>
         )}
         {onRefresh && (
           <button
             type="button"
             onClick={onRefresh}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-semibold"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-semibold transition"
             title="Refresh"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <AppIcon name="refresh" size="sm" spin={loading} />
             <span className="hidden md:inline">Refresh</span>
           </button>
         )}
@@ -94,50 +90,41 @@ export function GridToolbar({
           <button
             type="button"
             onClick={onToggleFilter}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold ${
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
               showInlineFilter
                 ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
             }`}
           >
-            <Filter className="h-3.5 w-3.5" />
+            <AppIcon name="filter" size="sm" />
             <span className="hidden md:inline">Filter</span>
           </button>
         )}
-        {(onExportExcel || onExportPdf) ? (
+        {onExportExcel || onExportPdf ? (
           <ExportButtons
             onExportExcel={onExportExcel}
             onExportPdf={onExportPdf}
             disabled={exportDisabled}
           />
         ) : onExport ? (
-          <button
-            type="button"
-            onClick={onExport}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-semibold"
-          >
-            <Download className="h-3.5 w-3.5" />
+          <CrudButton variant="secondary" icon="export" onClick={onExport}>
             <span className="hidden md:inline">Export</span>
-          </button>
+          </CrudButton>
         ) : null}
         {onPrint && (
-          <button
-            type="button"
-            onClick={onPrint}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-semibold"
-          >
-            <Printer className="h-3.5 w-3.5" />
+          <CrudButton variant="secondary" icon="print" onClick={onPrint}>
             <span className="hidden md:inline">Cetak</span>
-          </button>
+          </CrudButton>
         )}
         {onHelp && (
           <button
             type="button"
             onClick={onHelp}
             title="Panduan Modul"
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 px-2.5 py-1.5 text-xs font-semibold"
+            aria-label="Panduan Modul"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 px-2.5 py-1.5 text-xs font-semibold transition"
           >
-            <HelpCircle className="h-3.5 w-3.5" />
+            <AppIcon name="help" size="sm" />
           </button>
         )}
       </div>
@@ -145,7 +132,11 @@ export function GridToolbar({
       <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         {onSearchChange && (
           <div className="relative flex-1 sm:flex-none">
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <AppIcon
+              name="search"
+              size="sm"
+              className="text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            />
             <input
               type="text"
               value={searchQuery ?? ''}

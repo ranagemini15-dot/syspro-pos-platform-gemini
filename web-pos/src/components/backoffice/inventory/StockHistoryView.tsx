@@ -1,16 +1,22 @@
-import { lazy, Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { backofficeApi, type StockHistoryRow } from '../../../lib/backofficeApi';
 import type { DataGridColumn } from '../../../hooks/useDataGrid';
 import { FormTemplateMasterDetailListNoDetail } from '../../templates/FormTemplateMasterDetailListNoDetail';
-import type { PrintableDocument } from '../../common/PrintDocumentViewer';
-
-const PrintDocumentViewer = lazy(() =>
-    import('../../common/PrintDocumentViewer').then((m) => ({ default: m.PrintDocumentViewer })),
-);
+import { useAuthStore } from '../../../store/authStore';
+import { useBrandingStore } from '../../../store/brandingStore';
+import { useDocumentPrintStudio } from '../../../hooks/useDocumentPrintStudio';
+import { buildStockHistoryLedgerPrintableDoc } from '../../../lib/qaPrintDocs';
 
 export function StockHistoryView() {
-    const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
+    const branding = useBrandingStore((s) => s.branding);
+    const actorName = useAuthStore((s) => s.user?.user_name || '');
+    const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
+
+    const { data: org } = useQuery({
+        queryKey: ['bo-org-hierarchy'],
+        queryFn: backofficeApi.orgHierarchy,
+        staleTime: 60_000,
+    });
 
     const historyQ = useQuery({
         queryKey: ['bo-stock-history'],
@@ -62,34 +68,13 @@ export function StockHistoryView() {
                 loading={historyQ.isLoading}
                 onRefresh={() => void historyQ.refetch()}
                 onPrint={(picked) =>
-                    setPrintDocs([
-                        {
-                            id: 'history-stok',
-                            title: 'Laporan History Mutasi Stok',
-                            columns: [
-                                { key: 'tanggal', label: 'Tanggal' },
-                                { key: 'no_transaksi', label: 'No. Transaksi' },
-                                { key: 'kode_produk', label: 'Produk' },
-                                { key: 'jumlah', label: 'Qty', align: 'right' },
-                                { key: 'keterangan', label: 'Keterangan' },
-                            ],
-                            rows: picked.map((x) => ({
-                                tanggal: x.tanggal,
-                                no_transaksi: x.no_transaksi,
-                                kode_produk: `${x.kode_produk} - ${x.nama_produk}`,
-                                jumlah: x.jumlah,
-                                keterangan: x.keterangan,
-                            })),
-                        },
-                    ])
+                    openPrintStudio(
+                        buildStockHistoryLedgerPrintableDoc(picked, { org, branding, actorName }),
+                        { defaultPaper: 'A4_LANDSCAPE' },
+                    )
                 }
             />
-
-            {printDocs && (
-                <Suspense fallback={null}>
-                    <PrintDocumentViewer open={true} documents={printDocs} onClose={() => setPrintDocs(null)} />
-                </Suspense>
-            )}
+            {PrintStudioPortal}
         </>
     );
 }

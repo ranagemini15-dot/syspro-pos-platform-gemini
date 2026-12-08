@@ -8,6 +8,8 @@ import { formatCurrency, formatDateTime } from '../../lib/format';
 import { exportToExcel } from '../../lib/exportUtils';
 import { printReceipt } from '../../lib/printBridge';
 import { useAuthStore } from '../../store/authStore';
+import { useBrandingStore } from '../../store/brandingStore';
+import { resolveDocumentLetterhead } from '../../lib/documentPrintStandard';
 import { useExternalFilter } from '../../hooks/useExternalFilter';
 import type { DataGridColumn } from '../../hooks/useDataGrid';
 import { SupervisorPinModal } from '../../components/SupervisorPinModal';
@@ -28,6 +30,14 @@ const todayStr = () => new Date().toISOString().slice(0, 10);
 export function PenjualanPameranPage() {
   const navigate = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
+  const actorName = useAuthStore((s) => s.user?.user_name || '');
+  const branding = useBrandingStore((s) => s.branding);
+
+  const { data: org } = useQuery({
+    queryKey: ['bo-org-hierarchy'],
+    queryFn: backofficeApi.orgHierarchy,
+    staleTime: 60_000,
+  });
 
   const ext = useExternalFilter({
     startDate: todayStr(),
@@ -102,10 +112,14 @@ export function PenjualanPameranPage() {
         {
           id: selectedTx.kode_penjualan,
           templateKey: 'POS_SALES_INVOICE',
-          title: 'Faktur Penjualan Pameran',
+          title: 'FAKTUR PENJUALAN RESMI',
           subtitle: selectedTx.nama_pameran || 'SYSPro Point of Sales',
           docNumber: selectedTx.kode_penjualan,
           docDate: formatDateTime(selectedTx.waktu),
+          statusBadge: selectedTx.status === 'C' ? 'VOID / BATAL' : 'LUNAS / SAH',
+          pdfFileName: `${selectedTx.kode_penjualan}_FakturPenjualan`,
+          qrCode: { value: selectedTx.kode_penjualan, label: selectedTx.kode_penjualan, caption: 'Faktur POS Resmi' },
+          letterhead: resolveDocumentLetterhead(org, branding, { outletCode: selectedTx.kode_pameran }),
           meta: [
             { label: 'Pelanggan', value: selectedTx.cust_name || 'Umum' },
             { label: 'Event', value: selectedTx.nama_event || '-' },
@@ -138,6 +152,11 @@ export function PenjualanPameranPage() {
             { label: 'Bayar', value: formatCurrency(selectedTx.uang) },
             { label: 'Kembalian', value: formatCurrency(selectedTx.kembalian) },
           ],
+          signatures: [
+            { role: 'Kasir / Penjual', subtitle: selectedTx.nama_pameran || 'Outlet', name: selectedTx.user_entry || undefined },
+            { role: 'Pembeli / Pelanggan', subtitle: selectedTx.cust_name || 'Umum' },
+            { role: 'Mengetahui', subtitle: 'Kepala Toko / SPV' },
+          ],
           footerNote: 'Dicetak menggunakan PrintDocumentViewer standar SYSPro POS.',
         },
       ]);
@@ -146,11 +165,25 @@ export function PenjualanPameranPage() {
 
     const items = masterData?.items ?? [];
     if (items.length === 0) return;
+    const docNo = `RPT-TRX-${ext.filter.startDate.replace(/-/g, '')}-${ext.filter.endDate.replace(/-/g, '')}`;
     setPrintDocs([
       {
         id: 'rekap-penjualan',
-        title: 'Rekap Penjualan Pameran',
+        title: 'REKAPITULASI TRANSAKSI PENJUALAN',
         subtitle: `Periode ${ext.filter.startDate} s/d ${ext.filter.endDate}`,
+        docNumber: docNo,
+        docDate: todayStr(),
+        statusBadge: 'SALES RECAP',
+        preferredPaper: 'A4_LANDSCAPE',
+        pdfFileName: `${docNo}_RekapPenjualan`,
+        qrCode: { value: docNo, label: docNo, caption: 'Audit Transaksi' },
+        letterhead: resolveDocumentLetterhead(org, branding, { outletCode: ext.filter.extra.kode_pameran || undefined }),
+        meta: [
+          { label: 'Periode', value: `${ext.filter.startDate} s/d ${ext.filter.endDate}` },
+          { label: 'Lokasi / Pameran', value: ext.filter.extra.kode_pameran || 'Semua Lokasi' },
+          { label: 'Total Faktur', value: String(masterData?.total_count ?? items.length) },
+          { label: 'Disiapkan Oleh', value: actorName || 'Admin Backoffice' },
+        ],
         columns: [
           { key: 'kode', label: 'Faktur' },
           { key: 'waktu', label: 'Waktu' },
@@ -171,6 +204,11 @@ export function PenjualanPameranPage() {
           { label: 'Jumlah Faktur', value: String(masterData?.total_count ?? items.length) },
           { label: 'Total Diskon', value: formatCurrency(masterData?.sum_diskon ?? 0) },
           { label: 'Total Grand Total', value: formatCurrency(masterData?.sum_grand_total ?? 0), bold: true },
+        ],
+        signatures: [
+          { role: 'Disiapkan Oleh', subtitle: 'Kasir / Admin', name: actorName || undefined },
+          { role: 'Diperiksa Oleh', subtitle: 'SPV Operasional' },
+          { role: 'Disetujui Oleh', subtitle: 'Finance / Manager' },
         ],
       },
     ]);

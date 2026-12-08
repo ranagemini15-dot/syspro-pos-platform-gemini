@@ -1,17 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
-  Ban,
-  CheckCircle2,
-  Eye,
   FileCheck2,
   Lock,
-  Printer,
   ShieldCheck,
   Upload,
-  Wallet,
-  X,
 } from 'lucide-react';
 import {
   backofficeApi,
@@ -22,6 +16,17 @@ import {
 import { formatCurrency } from '../../../lib/format';
 import { useBrandingStore } from '../../../store/brandingStore';
 import { useDocumentPrintStudio } from '../../../hooks/useDocumentPrintStudio';
+import {
+  ConfirmDialog,
+  CrudButton,
+  DataGridTable,
+  FeedbackAlert,
+  ModalDialog,
+  RowActionGroup,
+  StatusBadge,
+  useDataGrid,
+  type DataGridColumn,
+} from '../../ui';
 import { buildSupplierSettlementPrintableDoc } from './scmPrintDocs';
 
 function isoDaysAgo(days: number): string {
@@ -62,13 +67,6 @@ function prevMonthRange(): { start: string; end: string } {
   return { start: fmt(first), end: fmt(last) };
 }
 
-const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  CLOSED: { label: 'CLOSED (Menunggu Konfirmasi/Bayar)', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' },
-  SUPPLIER_CONFIRMED: { label: 'DISETUJUI SUPPLIER', cls: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300' },
-  PAID: { label: 'LUNAS (PAID)', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' },
-  VOIDED: { label: 'VOID (Dibatalkan)', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' },
-};
-
 export function SCMSupplierSettlementTab() {
   const qc = useQueryClient();
   const branding = useBrandingStore((s) => s.branding);
@@ -88,6 +86,9 @@ export function SCMSupplierSettlementTab() {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [detailSt, setDetailSt] = useState<SupplierSettlement | null>(null);
   const [payModalSt, setPayModalSt] = useState<SupplierSettlement | null>(null);
+  const [confirmClosingOpen, setConfirmClosingOpen] = useState(false);
+  const [voidModalSt, setVoidModalSt] = useState<SupplierSettlement | null>(null);
+  const [voidReason, setVoidReason] = useState('');
   const [payMethod, setPayMethod] = useState('TRANSFER_BANK');
   const [payRef, setPayRef] = useState('');
   const [payProofUrl, setPayProofUrl] = useState('');
@@ -212,21 +213,133 @@ export function SCMSupplierSettlementTab() {
     (preview?.unsettled_hpp ?? 0) === 0 &&
     (preview?.unsettled_retail_net ?? 0) > 0;
 
+  const stlColumns = useMemo<DataGridColumn<SupplierSettlement>[]>(
+    () => [
+      {
+        key: 'settlement_no',
+        header: 'No. Closing',
+        accessor: (st) => `${st.settlement_no} ${st.closed_by ?? ''}`,
+        render: (st) => (
+          <div>
+            <div className="font-mono font-bold text-slate-900 dark:text-white">{st.settlement_no}</div>
+            <div className="text-[10px] text-slate-400">Oleh: {st.closed_by || 'Admin'}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'supplier_name',
+        header: 'Supplier',
+        accessor: (st) => `${st.supplier_name} ${st.kode_suplier}`,
+        render: (st) => (
+          <div>
+            <div className="font-bold">{st.supplier_name}</div>
+            <div className="font-mono text-[10px] text-slate-400">{st.kode_suplier}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'period_start',
+        header: 'Periode',
+        accessor: (st) => `${st.period_start} s/d ${st.period_end}`,
+        render: (st) => (
+          <span className="font-mono text-[11px] whitespace-nowrap">
+            {st.period_start} s/d {st.period_end}
+          </span>
+        ),
+      },
+      {
+        key: 'total_qty_sold',
+        header: 'Qty Terkunci',
+        align: 'right',
+        render: (st) => (
+          <div className="tabular-nums">
+            <div className="font-bold">{st.total_qty_sold.toLocaleString('id-ID')} pcs</div>
+            <div className="text-[10px] font-normal text-slate-400">{st.total_transactions} faktur</div>
+          </div>
+        ),
+      },
+      {
+        key: 'net_payable_amount',
+        header: 'Net Dibayarkan',
+        isMoney: true,
+        align: 'right',
+        render: (st) => (
+          <div className="tabular-nums">
+            <div className="font-extrabold text-indigo-700 dark:text-indigo-400">
+              {formatCurrency(st.net_payable_amount)}
+            </div>
+            {st.payment_ref && <div className="text-[10px] font-mono text-emerald-600">Ref: {st.payment_ref}</div>}
+          </div>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        align: 'center',
+        render: (st) => <StatusBadge status={st.status} dot />,
+      },
+      {
+        key: '_actions',
+        header: 'Aksi',
+        align: 'right',
+        sortable: false,
+        filterable: false,
+        render: (st) => (
+          <RowActionGroup
+            onView={() => void handleOpenDetail(st.settlement_id, false)}
+            viewTitle="Detail SKU & Faktur Terkunci"
+            onPrint={() => void handleOpenDetail(st.settlement_id, true)}
+            printTitle="Cetak PDF Berita Acara Closing"
+            extra={
+              (st.status === 'CLOSED' || st.status === 'SUPPLIER_CONFIRMED') ? (
+                <CrudButton
+                  variant="success"
+                  size="xs"
+                  icon="finance"
+                  onClick={() => {
+                    setPayModalSt(st);
+                    setPayMethod('TRANSFER_BANK');
+                    setPayRef('');
+                    setPayProofUrl('');
+                    setPayNotes('');
+                  }}
+                >
+                  Bayar
+                </CrudButton>
+              ) : undefined
+            }
+            onDelete={
+              st.status === 'CLOSED' || st.status === 'SUPPLIER_CONFIRMED'
+                ? () => {
+                    setVoidModalSt(st);
+                    setVoidReason('');
+                  }
+                : undefined
+            }
+            deleteTitle="Void Closing (Buka Kunci Transaksi)"
+          />
+        ),
+      },
+    ],
+    [org, branding],
+  );
+
+  const stlGrid = useDataGrid({
+    rows,
+    columns: stlColumns,
+    getRowId: (st) => st.settlement_id,
+    pageSize: 50,
+  });
+
   return (
     <div className="space-y-5 text-xs">
       {feedback && (
-        <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 font-semibold ${
-            feedback.type === 'ok'
-              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
-          }`}
+        <FeedbackAlert
+          tone={feedback.type === 'ok' ? 'success' : 'error'}
+          onDismiss={() => setFeedback(null)}
         >
-          <span>{feedback.text}</span>
-          <button type="button" onClick={() => setFeedback(null)}>
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+          {feedback.text}
+        </FeedbackAlert>
       )}
 
       {/* PANEL 1: TUTUP BUKU / CLOSING ANTI-DOUBLE REPORTING */}
@@ -611,32 +724,16 @@ export function SCMSupplierSettlementTab() {
                 </div>
 
                 <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={createMut.isPending}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `Kunci & Closing ${preview.unsettled_qty} pcs (${formatCurrency(netAfterDed)}) untuk ${preview.supplier_name} periode ${periodStart} s/d ${periodEnd}? Transaksi yang dikunci tidak akan terlaporkan lagi di periode berikutnya.`,
-                        )
-                      ) {
-                        createMut.mutate({
-                          kode_suplier: kodeSuplier,
-                          period_start: periodStart,
-                          period_end: periodEnd,
-                          calc_basis: calcBasis,
-                          margin_pct: calcBasis === 'OMZET_MARGIN' ? marginPct : 0,
-                          deduction_amount: deductionAmount,
-                          deduction_note: deductionNote.trim() || undefined,
-                          notes: notes.trim() || undefined,
-                        });
-                      }
-                    }}
-                    className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2.5 font-extrabold shadow-sm"
+                  <CrudButton
+                    variant="primary"
+                    size="md"
+                    icon="lock"
+                    loading={createMut.isPending}
+                    loadingText="Mengunci & Membuat Berita Acara..."
+                    onClick={() => setConfirmClosingOpen(true)}
                   >
-                    <Lock className="h-4 w-4" />
-                    {createMut.isPending ? 'Mengunci & Membuat Berita Acara...' : 'Tutup Buku & Terbitkan Berita Acara (Closing)'}
-                  </button>
+                    Tutup Buku &amp; Terbitkan Berita Acara (Closing)
+                  </CrudButton>
                 </div>
               </>
             )}
@@ -673,249 +770,247 @@ export function SCMSupplierSettlementTab() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase text-slate-500">
-                <th className="py-2.5 px-2">No. Closing</th>
-                <th className="py-2.5 px-2">Supplier</th>
-                <th className="py-2.5 px-2">Periode</th>
-                <th className="py-2.5 px-2 text-right">Qty Terkunci</th>
-                <th className="py-2.5 px-2 text-right">Net Dibayarkan</th>
-                <th className="py-2.5 px-2 text-center">Status</th>
-                <th className="py-2.5 px-2 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
-                    Belum ada Berita Acara Closing penjualan supplier.
-                  </td>
-                </tr>
-              ) : (
-                rows.map((st) => {
-                  const badge = STATUS_BADGE[st.status] ?? { label: st.status, cls: 'bg-slate-100 text-slate-700' };
-                  return (
-                    <tr key={st.settlement_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                      <td className="py-2.5 px-2">
-                        <div className="font-mono font-bold text-slate-900 dark:text-white">{st.settlement_no}</div>
-                        <div className="text-[10px] text-slate-400">Oleh: {st.closed_by || 'Admin'}</div>
-                      </td>
-                      <td className="py-2.5 px-2">
-                        <div className="font-bold">{st.supplier_name}</div>
-                        <div className="font-mono text-[10px] text-slate-400">{st.kode_suplier}</div>
-                      </td>
-                      <td className="py-2.5 px-2 font-mono text-[11px] whitespace-nowrap">
-                        {st.period_start} s/d {st.period_end}
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-bold tabular-nums">
-                        {st.total_qty_sold.toLocaleString('id-ID')} pcs
-                        <div className="text-[10px] font-normal text-slate-400">{st.total_transactions} faktur</div>
-                      </td>
-                      <td className="py-2.5 px-2 text-right font-extrabold text-indigo-700 dark:text-indigo-400 tabular-nums">
-                        {formatCurrency(st.net_payable_amount)}
-                        {st.payment_ref && (
-                          <div className="text-[10px] font-mono text-emerald-600">Ref: {st.payment_ref}</div>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-2 text-center">
-                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
-                          {badge.label}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => void handleOpenDetail(st.settlement_id, false)}
-                            title="Detail SKU & Faktur Terkunci"
-                            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleOpenDetail(st.settlement_id, true)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
-                          >
-                            <Printer className="h-3 w-3" /> PDF
-                          </button>
-                          {(st.status === 'CLOSED' || st.status === 'SUPPLIER_CONFIRMED') && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPayModalSt(st);
-                                  setPayMethod('TRANSFER_BANK');
-                                  setPayRef('');
-                                  setPayProofUrl('');
-                                  setPayNotes('');
-                                }}
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white"
-                              >
-                                <Wallet className="h-3 w-3" /> Bayar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const reason = window.prompt(
-                                    `Alasan membatalkan (VOID) closing ${st.settlement_no}? Transaksi di dalamnya akan dibuka kembali:`,
-                                  );
-                                  if (reason && reason.trim()) {
-                                    voidMut.mutate({ id: st.settlement_id, reason: reason.trim() });
-                                  }
-                                }}
-                                title="Void Closing (Buka Kunci Transaksi)"
-                                className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                              >
-                                <Ban className="h-3.5 w-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataGridTable
+          rows={stlGrid.visibleRows}
+          exportRows={stlGrid.sortedRows}
+          columns={stlColumns}
+          getRowId={(st) => st.settlement_id}
+          loading={listQ.isLoading}
+          sortKey={stlGrid.sortKey}
+          sortDir={stlGrid.sortDir}
+          onSort={stlGrid.toggleSort}
+          showInlineFilter
+          columnFilters={stlGrid.columnFilters}
+          onColumnFilterChange={stlGrid.setColumnFilter}
+          activeRowId={detailSt?.settlement_id ?? null}
+          onRowClick={(st) => void handleOpenDetail(st.settlement_id, false)}
+          hasMore={stlGrid.hasMore}
+          onLoadMore={stlGrid.loadMore}
+          exportTitle="Riwayat Berita Acara Closing & Pembayaran Supplier"
+          exportFileName="scm-supplier-settlements"
+          emptyText="Belum ada Berita Acara Closing penjualan supplier."
+        />
       </div>
 
+      {/* KONFIRMASI CLOSING (pengganti window.confirm) */}
+      <ConfirmDialog
+        open={confirmClosingOpen && Boolean(preview)}
+        onClose={() => setConfirmClosingOpen(false)}
+        onConfirm={() => {
+          setConfirmClosingOpen(false);
+          createMut.mutate({
+            kode_suplier: kodeSuplier,
+            period_start: periodStart,
+            period_end: periodEnd,
+            calc_basis: calcBasis,
+            margin_pct: calcBasis === 'OMZET_MARGIN' ? marginPct : 0,
+            deduction_amount: deductionAmount,
+            deduction_note: deductionNote.trim() || undefined,
+            notes: notes.trim() || undefined,
+          });
+        }}
+        title="Kunci & Terbitkan Berita Acara Closing?"
+        message={
+          preview ? (
+            <>
+              Anda akan mengunci <b>{preview.unsettled_qty} pcs</b> (Net{' '}
+              <b>{formatCurrency(netAfterDed)}</b>) untuk supplier <b>{preview.supplier_name}</b> periode{' '}
+              <span className="font-mono">{periodStart}</span> s/d <span className="font-mono">{periodEnd}</span>.
+              Transaksi yang dikunci tidak akan terlaporkan dua kali pada periode berikutnya.
+            </>
+          ) : null
+        }
+        confirmLabel="Ya, Kunci & Closing"
+        tone="primary"
+        loading={createMut.isPending}
+      />
+
+      {/* MODAL VOID CLOSING (pengganti window.prompt) */}
+      <ModalDialog
+        open={Boolean(voidModalSt)}
+        onClose={() => setVoidModalSt(null)}
+        title={voidModalSt ? `Batalkan (VOID) Closing ${voidModalSt.settlement_no}` : 'Void Closing'}
+        subtitle="Seluruh transaksi penjualan di dalam Berita Acara ini akan dibuka kembali kuncinya agar dapat di-closing ulang."
+        icon="warning"
+        iconTone="rose"
+        size="sm"
+        footer={
+          <>
+            <CrudButton variant="secondary" icon="cancel" onClick={() => setVoidModalSt(null)}>
+              Batal
+            </CrudButton>
+            <CrudButton
+              variant="danger"
+              icon="delete"
+              loading={voidMut.isPending}
+              disabled={!voidReason.trim()}
+              onClick={() => {
+                if (!voidModalSt || !voidReason.trim()) return;
+                voidMut.mutate(
+                  { id: voidModalSt.settlement_id, reason: voidReason.trim() },
+                  { onSuccess: () => setVoidModalSt(null) },
+                );
+              }}
+            >
+              Konfirmasi VOID
+            </CrudButton>
+          </>
+        }
+      >
+        <div className="space-y-2">
+          <label className="block font-bold text-slate-700 dark:text-slate-200">
+            Alasan Pembatalan (Wajib diisi) *
+          </label>
+          <textarea
+            rows={3}
+            value={voidReason}
+            onChange={(e) => setVoidReason(e.target.value)}
+            placeholder="Mis. Koreksi potongan retur / penyesuaian margin periode..."
+            autoFocus
+            className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs"
+          />
+        </div>
+      </ModalDialog>
+
       {/* MODAL BAYAR / PAID + UPLOAD BUKTI TRANSFER */}
-      {payModalSt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div>
-                <h3 className="text-sm font-extrabold">Catat Pembayaran — {payModalSt.settlement_no}</h3>
-                <p className="text-[11px] text-slate-500">
-                  {payModalSt.supplier_name} • Net: <b>{formatCurrency(payModalSt.net_payable_amount)}</b>
-                </p>
-              </div>
-              <button type="button" onClick={() => setPayModalSt(null)} className="p-1 text-slate-400">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="block text-[11px] font-bold mb-1">Metode Pembayaran</label>
-                <select
-                  value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+      <ModalDialog
+        open={Boolean(payModalSt)}
+        onClose={() => setPayModalSt(null)}
+        title={payModalSt ? `Catat Pembayaran — ${payModalSt.settlement_no}` : 'Catat Pembayaran'}
+        subtitle={
+          payModalSt
+            ? `${payModalSt.supplier_name} • Net Dibayarkan: ${formatCurrency(payModalSt.net_payable_amount)}`
+            : undefined
+        }
+        icon="finance"
+        iconTone="emerald"
+        size="md"
+        footer={
+          <>
+            <CrudButton variant="secondary" icon="cancel" onClick={() => setPayModalSt(null)}>
+              Batal
+            </CrudButton>
+            <CrudButton
+              variant="success"
+              icon="success"
+              loading={payMut.isPending}
+              loadingText="Menyimpan..."
+              disabled={!payRef.trim()}
+              onClick={() => {
+                if (!payModalSt) return;
+                payMut.mutate({
+                  id: payModalSt.settlement_id,
+                  payload: {
+                    payment_method: payMethod,
+                    payment_ref: payRef.trim(),
+                    payment_proof_url: payProofUrl || undefined,
+                    notes: payNotes.trim() || undefined,
+                  },
+                });
+              }}
+            >
+              Konfirmasi Lunas (PAID)
+            </CrudButton>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="block text-[11px] font-bold mb-1">Metode Pembayaran</label>
+            <select
+              value={payMethod}
+              onChange={(e) => setPayMethod(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            >
+              <option value="TRANSFER_BANK">Transfer Bank</option>
+              <option value="GIRO">Bilyet Giro / Cek</option>
+              <option value="TUNAI">Tunai</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold mb-1">No. Referensi Transfer / Bukti Bank *</label>
+            <input
+              type="text"
+              value={payRef}
+              onChange={(e) => setPayRef(e.target.value)}
+              placeholder="Mis. TRF-BSI-20261206-0091"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold mb-1">Upload Bukti Transfer (JPG/PNG/PDF, opsional)</label>
+            <div className="flex items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 px-3 py-2 font-bold">
+                <Upload className="h-3.5 w-3.5" />
+                {uploadingProof ? 'Mengunggah...' : payProofUrl ? 'Ganti File Bukti' : 'Pilih File Bukti'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  className="hidden"
+                  disabled={uploadingProof}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleUploadProof(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {payProofUrl && (
+                <a
+                  href={resolvePublicMediaUrl(payProofUrl)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-bold text-emerald-600 hover:underline"
                 >
-                  <option value="TRANSFER_BANK">Transfer Bank</option>
-                  <option value="GIRO">Bilyet Giro / Cek</option>
-                  <option value="TUNAI">Tunai</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">No. Referensi Transfer / Bukti Bank *</label>
-                <input
-                  type="text"
-                  value={payRef}
-                  onChange={(e) => setPayRef(e.target.value)}
-                  placeholder="Mis. TRF-BSI-20261206-0091"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">Upload Bukti Transfer (JPG/PNG/PDF, opsional)</label>
-                <div className="flex items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 cursor-pointer rounded-xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 px-3 py-2 font-bold">
-                    <Upload className="h-3.5 w-3.5" />
-                    {uploadingProof ? 'Mengunggah...' : payProofUrl ? 'Ganti File Bukti' : 'Pilih File Bukti'}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,application/pdf"
-                      className="hidden"
-                      disabled={uploadingProof}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void handleUploadProof(f);
-                        e.target.value = '';
-                      }}
-                    />
-                  </label>
-                  {payProofUrl && (
-                    <a
-                      href={resolvePublicMediaUrl(payProofUrl)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-bold text-emerald-600 hover:underline"
-                    >
-                      Lihat Bukti Terunggah
-                    </a>
-                  )}
-                </div>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">Catatan Pembayaran</label>
-                <input
-                  type="text"
-                  value={payNotes}
-                  onChange={(e) => setPayNotes(e.target.value)}
-                  placeholder="Opsional"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPayModalSt(null)}
-                className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-bold"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={payMut.isPending || !payRef.trim()}
-                onClick={() =>
-                  payMut.mutate({
-                    id: payModalSt.settlement_id,
-                    payload: {
-                      payment_method: payMethod,
-                      payment_ref: payRef.trim(),
-                      payment_proof_url: payProofUrl || undefined,
-                      notes: payNotes.trim() || undefined,
-                    },
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2 font-bold"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {payMut.isPending ? 'Menyimpan...' : 'Konfirmasi Lunas (PAID)'}
-              </button>
+                  Lihat Bukti Terunggah
+                </a>
+              )}
             </div>
           </div>
+          <div>
+            <label className="block text-[11px] font-bold mb-1">Catatan Pembayaran</label>
+            <input
+              type="text"
+              value={payNotes}
+              onChange={(e) => setPayNotes(e.target.value)}
+              placeholder="Opsional"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+            />
+          </div>
         </div>
-      )}
+      </ModalDialog>
 
       {/* DETAIL MODAL */}
-      {detailSt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-              <div>
-                <h3 className="text-sm font-extrabold">
-                  Berita Acara Closing — {detailSt.settlement_no} ({detailSt.supplier_name})
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Periode: {detailSt.period_start} s/d {detailSt.period_end} • {detailSt.total_transactions} faktur •{' '}
-                  {detailSt.total_qty_sold} pcs • Net: <b>{formatCurrency(detailSt.net_payable_amount)}</b>
-                </p>
-              </div>
-              <button type="button" onClick={() => setDetailSt(null)} className="p-1 text-slate-400">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
+      <ModalDialog
+        open={Boolean(detailSt)}
+        onClose={() => setDetailSt(null)}
+        title={detailSt ? `Berita Acara Closing — ${detailSt.settlement_no} (${detailSt.supplier_name})` : 'Detail Closing'}
+        subtitle={
+          detailSt
+            ? `Periode: ${detailSt.period_start} s/d ${detailSt.period_end} • ${detailSt.total_transactions} faktur • ${detailSt.total_qty_sold} pcs • Net: ${formatCurrency(detailSt.net_payable_amount)}`
+            : undefined
+        }
+        icon="finance"
+        size="xl"
+        footer={
+          detailSt ? (
+            <>
+              <CrudButton variant="secondary" icon="cancel" onClick={() => setDetailSt(null)}>
+                Tutup
+              </CrudButton>
+              <CrudButton
+                variant="primary"
+                icon="print"
+                onClick={() => openPrintStudio(buildSupplierSettlementPrintableDoc(detailSt, { org, branding }))}
+              >
+                Cetak PDF Berita Acara
+              </CrudButton>
+            </>
+          ) : null
+        }
+      >
+        {detailSt && (
+          <div className="space-y-4">
             {detailSt.payment_proof_url && (
               <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2.5 flex items-center justify-between">
                 <span className="font-semibold text-emerald-800 dark:text-emerald-300">
@@ -959,26 +1054,9 @@ export function SCMSupplierSettlementTab() {
                 </tbody>
               </table>
             </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDetailSt(null)}
-                className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-bold"
-              >
-                Tutup
-              </button>
-              <button
-                type="button"
-                onClick={() => openPrintStudio(buildSupplierSettlementPrintableDoc(detailSt, { org, branding }))}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 font-bold"
-              >
-                <Printer className="h-3.5 w-3.5" /> Cetak PDF Berita Acara
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalDialog>
 
       {PrintStudioPortal}
     </div>

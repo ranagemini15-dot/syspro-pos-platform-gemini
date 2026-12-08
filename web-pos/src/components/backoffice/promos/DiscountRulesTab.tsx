@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Clock, Copy, Globe2, Layers, Monitor, Plus, ShieldCheck } from 'lucide-react';
+import { Clock, Globe2, Layers, Monitor, Plus, ShieldCheck } from 'lucide-react';
 import {
     backofficeApi,
     type DiscountRuleItem,
@@ -15,6 +15,7 @@ import {
     editModeSubmitButtonClass,
 } from '../../common/EditModeBanner';
 import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
+import { RowActionGroup, StatusBadge } from '../../ui';
 import { dateOnly, formatRuleValue, timeHHMM } from './promoHelpers';
 import { OmnichannelPublishBox } from './OmnichannelPublishBox';
 import {
@@ -622,6 +623,13 @@ export function DiscountRulesTab({
                 },
             },
             {
+                key: 'is_active',
+                header: 'Status',
+                align: 'center',
+                accessor: (r) => (r.is_active !== false ? 'Aktif' : 'Non-Aktif'),
+                render: (r) => <StatusBadge status={r.is_active !== false} dot />,
+            },
+            {
                 key: '_actions',
                 header: 'Aksi',
                 align: 'right',
@@ -630,43 +638,24 @@ export function DiscountRulesTab({
                 render: (r) => {
                     const active = r.is_active !== false;
                     return (
-                        <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            <button
-                                type="button"
-                                onClick={() => handleEditRule(r)}
-                                className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                            >
-                                Edit
-                            </button>
-                            <button
-                                type="button"
-                                title="Duplikat aturan diskon ini sebagai aturan baru"
-                                onClick={() => {
-                                    handleEditRule(r);
-                                    setRuleForm((prev) => ({
-                                        ...prev,
-                                        discount_id: 0,
-                                        discount_name: `${r.discount_name} (Salinan)`,
-                                        discount_code: '',
-                                    }));
-                                    onFeedback(null, `Menyalin "${r.discount_name}" — ubah sesuai kebutuhan lalu klik Simpan.`);
-                                }}
-                                className="inline-flex items-center gap-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-2 py-1 text-[10px] font-bold hover:bg-indigo-100"
-                            >
-                                <Copy className="h-2.5 w-2.5" /> Duplikat
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => void handleToggleRule(r)}
-                                className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                                    active
-                                        ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                        : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                                }`}
-                            >
-                                {active ? 'Aktif' : 'Nonaktif'}
-                            </button>
-                        </div>
+                        <RowActionGroup
+                            onDuplicate={() => {
+                                handleEditRule(r);
+                                setRuleForm((prev) => ({
+                                    ...prev,
+                                    discount_id: 0,
+                                    discount_name: `${r.discount_name} (Salinan)`,
+                                    discount_code: '',
+                                }));
+                                onFeedback(null, `Menyalin "${r.discount_name}" — ubah sesuai kebutuhan lalu klik Simpan.`);
+                            }}
+                            duplicateTitle="Duplikat aturan diskon ini sebagai aturan baru"
+                            onEdit={() => handleEditRule(r)}
+                            editTitle="Edit Aturan Diskon"
+                            onToggleActive={() => void handleToggleRule(r)}
+                            isActive={active}
+                            toggleTitle={active ? 'Nonaktifkan Aturan' : 'Aktifkan Aturan'}
+                        />
                     );
                 },
             },

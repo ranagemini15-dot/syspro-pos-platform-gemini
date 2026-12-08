@@ -57,35 +57,52 @@ type DeduksiReportRow struct {
 	GrandTotal    float64 `json:"grand_total"`
 	Keterangan    string  `json:"keterangan"`
 	UserEntry     string  `json:"user_entry"`
+	ReportedBatch string  `json:"reported_batch,omitempty"`
+	ReportedAt    string  `json:"reported_at,omitempty"`
+}
+
+type LockDeduksiPayrollInput struct {
+	StartDate string `json:"tgl_awal" binding:"required"`
+	EndDate   string `json:"tgl_akhir" binding:"required"`
+}
+
+type LockDeduksiPayrollResult struct {
+	BatchNo     string  `json:"batch_no"`
+	LockedCount int64   `json:"locked_count"`
+	TotalAmount float64 `json:"total_amount"`
 }
 
 // --- Paket B: Komisi PIC Event ---
 
 type EventCommissionRow struct {
-	EventID          int64   `json:"event_id"`
-	KodeEvent        string  `json:"kode_event"`
-	NamaEvent        string  `json:"nama_event"`
-	EventStartDate   string  `json:"event_start_date"`
-	EventEndDate     string  `json:"event_end_date"`
-	IsAllDay         bool    `json:"is_all_day"`
-	EventStartTime   string  `json:"event_start_time"`
-	EventEndTime     string  `json:"event_end_time"`
-	SesiJam          string  `json:"sesi_jam"`
-	EventStatus      string  `json:"event_status"`
-	IsActive         bool    `json:"is_active"`
-	SalesID          int64   `json:"sales_id"`
-	NamaPIC          string  `json:"nama_pic"`
-	KodeCustomer     string  `json:"kode_customer"`
-	PICType             string  `json:"pic_type"`
-	OriginSupplierCode  string  `json:"origin_supplier_code,omitempty"`
-	TxCount             int64   `json:"tx_count"`
-	TotalOmzet          float64 `json:"total_omzet"`
-	OwnSupplierOmzet    float64 `json:"own_supplier_omzet"`
-	CommissionableOmzet float64 `json:"commissionable_omzet"`
-	CommPercentage      float64 `json:"commission_percentage"`
-	CommissionAmount float64 `json:"commission_amount"`
-	IsPaid           bool    `json:"is_paid"`
-	PaidDate         string  `json:"paid_date"`
+	EventID               int64   `json:"event_id"`
+	KodeEvent             string  `json:"kode_event"`
+	NamaEvent             string  `json:"nama_event"`
+	EventStartDate        string  `json:"event_start_date"`
+	EventEndDate          string  `json:"event_end_date"`
+	IsAllDay              bool    `json:"is_all_day"`
+	EventStartTime        string  `json:"event_start_time"`
+	EventEndTime          string  `json:"event_end_time"`
+	SesiJam               string  `json:"sesi_jam"`
+	EventStatus           string  `json:"event_status"`
+	IsActive              bool    `json:"is_active"`
+	SalesID               int64   `json:"sales_id"`
+	NamaPIC               string  `json:"nama_pic"`
+	KodeCustomer          string  `json:"kode_customer"`
+	PICType               string  `json:"pic_type"`
+	OriginSupplierCode    string  `json:"origin_supplier_code,omitempty"`
+	TxCount               int64   `json:"tx_count"`
+	TotalOmzet            float64 `json:"total_omzet"`
+	OwnSupplierOmzet      float64 `json:"own_supplier_omzet"`
+	CommissionableOmzet   float64 `json:"commissionable_omzet"`
+	CommPercentage        float64 `json:"commission_percentage"`
+	CommissionAmount      float64 `json:"commission_amount"`
+	AlreadyPaidTxCount    int64   `json:"already_paid_tx_count"`
+	AlreadyPaidOmzet      float64 `json:"already_paid_omzet"`
+	AlreadyPaidCommission float64 `json:"already_paid_commission"`
+	SettlementNo          string  `json:"settlement_no,omitempty"`
+	IsPaid                bool    `json:"is_paid"`
+	PaidDate              string  `json:"paid_date"`
 }
 
 type SettleCommissionInput struct {
@@ -94,6 +111,9 @@ type SettleCommissionInput struct {
 	CommissionPercentage float64 `json:"commission_percentage"`
 	CommissionAmount     float64 `json:"commission_amount"`
 	IsPaid               bool    `json:"is_paid"`
+	StartDate            string  `json:"tgl_awal,omitempty"`
+	EndDate              string  `json:"tgl_akhir,omitempty"`
+	Notes                string  `json:"notes,omitempty"`
 }
 
 // --- Paket C: Smart CFD Signage (t_cfd_ads, t_cfd_ticker, t_broadcast_msg) ---

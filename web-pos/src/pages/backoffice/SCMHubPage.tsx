@@ -1,7 +1,16 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowRightLeft, BarChart3, ClipboardList, FileCheck2, FilePlus2, PackageCheck } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  BarChart3,
+  CalendarClock,
+  ClipboardCheck,
+  ClipboardList,
+  FileCheck2,
+  FilePlus2,
+  PackageCheck,
+} from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { SCMInventoryRequestTab } from '../../components/backoffice/scm/SCMInventoryRequestTab';
 import { SCMPurchaseOrderTab } from '../../components/backoffice/scm/SCMPurchaseOrderTab';
@@ -9,8 +18,18 @@ import { SCMGoodsReceiptTab } from '../../components/backoffice/scm/SCMGoodsRece
 import { SCMTransferTab } from '../../components/backoffice/scm/SCMTransferTab';
 import { SCMSupplierStockSalesTab } from '../../components/backoffice/scm/SCMSupplierStockSalesTab';
 import { SCMSupplierSettlementTab } from '../../components/backoffice/scm/SCMSupplierSettlementTab';
+import { SCMDailyStockTab } from '../../components/backoffice/scm/SCMDailyStockTab';
+import { SCMStockOpnameTab } from '../../components/backoffice/scm/SCMStockOpnameTab';
 
-type SCMTabId = 'ir' | 'po' | 'grn' | 'transfer' | 'supplier-report' | 'supplier-closing';
+type SCMTabId =
+  | 'ir'
+  | 'po'
+  | 'grn'
+  | 'transfer'
+  | 'supplier-report'
+  | 'supplier-closing'
+  | 'daily-stock'
+  | 'opname';
 
 export function SCMHubPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -45,17 +64,19 @@ export function SCMHubPage() {
     { id: 'transfer', label: '4. Transfer Antar Gudang / PT', icon: <ArrowRightLeft className="h-4 w-4" /> },
     { id: 'supplier-report', label: '5. Laporan Penjualan & Stok Supplier', icon: <BarChart3 className="h-4 w-4" /> },
     { id: 'supplier-closing', label: '6. Closing & Pembayaran Supplier', icon: <FileCheck2 className="h-4 w-4" /> },
+    { id: 'daily-stock', label: '7. Daily Stock (Posisi Harian)', icon: <CalendarClock className="h-4 w-4" /> },
+    { id: 'opname', label: '8. Stock Opname (Full / Cycle)', icon: <ClipboardCheck className="h-4 w-4" /> },
   ];
 
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-          Supply Chain Management (IR / PO → GRN → Transfer Antar Gudang &amp; PT)
+          Supply Chain Management (IR / PO → GRN → Transfer → Daily Stock &amp; Opname)
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          Mendukung permintaan stok toko &amp; support pameran (Inventory Request), Purchase Order, penerimaan GRN multi-sumber
-          (termasuk drop langsung internal Group, import Excel/XML, &amp; cetak dokumen), mutasi antar gudang/PT, dan laporan ke supplier.
+          Mendukung Inventory Request, Purchase Order, penerimaan GRN multi-sumber, mutasi antar gudang/PT, laporan &amp;
+          closing supplier, posisi stok historis harian (As-Of Date), serta Stock Opname (Full / Cycle / Blind Count).
         </p>
       </div>
 
@@ -120,6 +141,10 @@ export function SCMHubPage() {
       )}
 
       {activeTab === 'supplier-closing' && <SCMSupplierSettlementTab />}
+
+      {activeTab === 'daily-stock' && <SCMDailyStockTab entities={entities} warehouses={warehouses} />}
+
+      {activeTab === 'opname' && <SCMStockOpnameTab warehouses={warehouses} />}
     </div>
   );
 }

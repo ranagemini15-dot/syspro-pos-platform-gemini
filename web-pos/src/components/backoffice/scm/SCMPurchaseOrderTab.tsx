@@ -1,10 +1,21 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Eye, PackageCheck, Plus, Printer, Trash2, X, XCircle } from 'lucide-react';
 import { backofficeApi, type PurchaseOrder, type WarehouseItem } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import type { PrintableDocument } from '../../common/PrintDocumentViewer';
 import { useBrandingStore } from '../../../store/brandingStore';
+import {
+  ActionIconButton,
+  ConfirmDialog,
+  CrudButton,
+  DataGridTable,
+  FeedbackAlert,
+  FilterToolbar,
+  RowActionGroup,
+  StatusBadge,
+  useDataGrid,
+  type DataGridColumn,
+} from '../../ui';
 import { buildPurchaseOrderPrintableDoc } from './scmPrintDocs';
 
 const PrintDocumentViewer = lazy(() =>
@@ -22,20 +33,13 @@ interface DraftLine {
   unit_cost: number;
 }
 
-const STATUS_BADGE: Record<string, string> = {
-  DRAFT: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  APPROVED: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
-  PARTIAL_RECEIVED: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
-  RECEIVED: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
-  CANCELLED: 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300',
-};
-
 export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchaseOrderTabProps) {
   const qc = useQueryClient();
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [selectedPoId, setSelectedPoId] = useState<number | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<PurchaseOrder | null>(null);
   const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const branding = useBrandingStore((s) => s.branding);
@@ -106,6 +110,140 @@ export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchas
   const products = productsRes?.items ?? [];
   const rows = poRes?.items ?? [];
 
+  const poColumns = useMemo<DataGridColumn<PurchaseOrder>[]>(
+    () => [
+      {
+        key: 'po_no',
+        header: 'No. PO',
+        render: (po) => <span className="font-mono font-bold text-slate-900 dark:text-white">{po.po_no}</span>,
+      },
+      {
+        key: 'po_date',
+        header: 'Tanggal',
+        render: (po) => <span className="text-slate-600 dark:text-slate-300 whitespace-nowrap">{po.po_date}</span>,
+      },
+      {
+        key: 'supplier_name',
+        header: 'Supplier',
+        accessor: (po) => `${po.supplier_name} ${po.kode_suplier}`,
+        render: (po) => (
+          <div>
+            <div className="font-semibold text-slate-800 dark:text-slate-100">{po.supplier_name}</div>
+            <div className="text-[10px] font-mono text-slate-400">{po.kode_suplier}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'warehouse_name',
+        header: 'Entitas / Gudang',
+        accessor: (po) => `${po.warehouse_name} ${po.entity_name ?? ''}`,
+        render: (po) => (
+          <div>
+            <div className="font-medium text-slate-800 dark:text-slate-200">{po.warehouse_name}</div>
+            <div className="text-[10px] text-slate-400">{po.entity_name}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'total_received',
+        header: 'Progress Terima',
+        align: 'right',
+        accessor: (po) => `${po.total_received ?? 0} / ${po.total_ordered ?? 0}`,
+        render: (po) => (
+          <span className="font-mono font-semibold tabular-nums">
+            {po.total_received ?? 0} / {po.total_ordered ?? 0}
+          </span>
+        ),
+      },
+      {
+        key: 'grand_total',
+        header: 'Grand Total',
+        isMoney: true,
+        align: 'right',
+        render: (po) => <span className="font-bold tabular-nums">{formatCurrency(po.grand_total)}</span>,
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        align: 'center',
+        render: (po) => (
+          <div className="flex flex-col items-center gap-1">
+            <StatusBadge status={po.status} dot />
+            {po.status !== 'DRAFT' && (
+              <StatusBadge
+                tone={
+                  po.supplier_ack_status === 'ACKNOWLEDGED'
+                    ? 'emerald'
+                    : po.supplier_ack_status === 'PARTIAL_ACK'
+                      ? 'sky'
+                      : po.supplier_ack_status === 'REJECTED'
+                        ? 'rose'
+                        : 'amber'
+                }
+                label={
+                  po.supplier_ack_status === 'ACKNOWLEDGED'
+                    ? `Supplier OK${po.supplier_eta_date ? ` · ETA ${po.supplier_eta_date}` : ''}`
+                    : po.supplier_ack_status === 'PARTIAL_ACK'
+                      ? 'Supplier Parsial'
+                      : po.supplier_ack_status === 'REJECTED'
+                        ? 'Ditolak Supplier'
+                        : 'Menunggu Konfirmasi'
+                }
+              />
+            )}
+          </div>
+        ),
+      },
+      {
+        key: '_actions',
+        header: 'Aksi',
+        align: 'right',
+        sortable: false,
+        filterable: false,
+        render: (po) => (
+          <RowActionGroup
+            onView={() => setSelectedPoId(po.po_id)}
+            viewTitle="Lihat Detail PO"
+            onPrint={() => void handlePrintPO(po.po_id)}
+            printTitle="Cetak / Export PDF Purchase Order untuk dikirim ke Supplier"
+            extra={
+              <>
+                {po.status === 'DRAFT' && (
+                  <ActionIconButton
+                    icon="success"
+                    tone="emerald"
+                    title="Approve PO"
+                    onClick={() => statusMut.mutate({ id: po.po_id, st: 'APPROVED' })}
+                  />
+                )}
+                {(po.status === 'APPROVED' || po.status === 'PARTIAL_RECEIVED') && (
+                  <CrudButton
+                    variant="success"
+                    size="xs"
+                    icon="inventory"
+                    onClick={() => onStartGRNFromPO(po.po_id)}
+                  >
+                    Terima GRN
+                  </CrudButton>
+                )}
+              </>
+            }
+            onDelete={po.status === 'DRAFT' ? () => setCancelTarget(po) : undefined}
+            deleteTitle="Batalkan PO"
+          />
+        ),
+      },
+    ],
+    [onStartGRNFromPO, org, branding, warehouses],
+  );
+
+  const poGrid = useDataGrid({
+    rows,
+    columns: poColumns,
+    getRowId: (po) => po.po_id,
+    pageSize: 50,
+  });
+
   const handleSubmit = () => {
     const wh = warehouseId || warehouses[0]?.warehouse_id || 0;
     const validLines = lines.filter((l) => l.kode_produk.trim() && l.qty_ordered > 0);
@@ -125,47 +263,47 @@ export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchas
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari No. PO / Supplier..."
-            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs w-56"
-          />
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs"
+      <FilterToolbar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari No. PO / Supplier..."
+        hasActiveFilter={search !== '' || statusFilter !== 'ALL'}
+        onResetFilter={() => {
+          setSearch('');
+          setStatusFilter('ALL');
+        }}
+        actions={
+          <CrudButton
+            variant={creating ? 'secondary' : 'primary'}
+            icon={creating ? 'cancel' : 'add'}
+            onClick={() => {
+              setErrMsg(null);
+              setWarehouseId((prev) => prev || warehouses[0]?.warehouse_id || 0);
+              setCreating((v) => !v);
+            }}
           >
-            <option value="ALL">Semua Status</option>
-            <option value="DRAFT">Draft</option>
-            <option value="APPROVED">Approved (Siap Terima)</option>
-            <option value="PARTIAL_RECEIVED">Diterima Sebagian</option>
-            <option value="RECEIVED">Selesai Diterima</option>
-            <option value="CANCELLED">Dibatalkan</option>
-          </select>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setErrMsg(null);
-            setWarehouseId((prev) => prev || warehouses[0]?.warehouse_id || 0);
-            setCreating((v) => !v);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 shadow-sm"
+            {creating ? 'Tutup Form PO' : 'Buat Purchase Order (PO)'}
+          </CrudButton>
+        }
+      >
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
         >
-          {creating ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-          {creating ? 'Tutup Form PO' : 'Buat Purchase Order (PO)'}
-        </button>
-      </div>
+          <option value="ALL">Semua Status</option>
+          <option value="DRAFT">Draft</option>
+          <option value="APPROVED">Approved (Siap Terima)</option>
+          <option value="PARTIAL_RECEIVED">Diterima Sebagian</option>
+          <option value="RECEIVED">Selesai Diterima</option>
+          <option value="CANCELLED">Dibatalkan</option>
+        </select>
+      </FilterToolbar>
 
       {errMsg && (
-        <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+        <FeedbackAlert tone="error" onDismiss={() => setErrMsg(null)}>
           {errMsg}
-        </div>
+        </FeedbackAlert>
       )}
 
       {creating && (
@@ -225,13 +363,14 @@ export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchas
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700 dark:text-slate-200">Item Barang Dipesan</span>
-              <button
-                type="button"
+              <CrudButton
+                variant="indigoSoft"
+                size="xs"
+                icon="add"
                 onClick={() => setLines([...lines, { kode_produk: '', qty_ordered: 1, unit_cost: 0 }])}
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-300 dark:border-indigo-700 px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
               >
-                <Plus className="h-3 w-3" /> Tambah Baris
-              </button>
+                Tambah Baris
+              </CrudButton>
             </div>
             {lines.map((ln, idx) => (
               <div key={idx} className="grid grid-cols-12 gap-2 items-center">
@@ -277,14 +416,15 @@ export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchas
                   placeholder="Harga Beli (HPP)"
                   className="col-span-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs text-right"
                 />
-                <button
-                  type="button"
-                  onClick={() => setLines(lines.filter((_, i) => i !== idx))}
-                  disabled={lines.length === 1}
-                  className="col-span-1 flex justify-center rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-30"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="col-span-1 flex justify-center">
+                  <ActionIconButton
+                    icon="delete"
+                    tone="rose"
+                    title="Hapus Baris"
+                    disabled={lines.length === 1}
+                    onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                  />
+                </div>
               </div>
             ))}
           </div>
@@ -303,162 +443,57 @@ export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchas
               <span className="text-xs font-extrabold text-slate-800 dark:text-white">
                 Estimasi Total: {formatCurrency(lines.reduce((a, b) => a + b.qty_ordered * b.unit_cost, 0))}
               </span>
-              <button
-                type="button"
-                disabled={createMut.isPending}
+              <CrudButton
+                variant="primary"
+                icon="save"
+                loading={createMut.isPending}
+                loadingText="Menyimpan..."
                 onClick={handleSubmit}
-                className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50"
               >
-                {createMut.isPending ? 'Menyimpan...' : 'Simpan Purchase Order'}
-              </button>
+                Simpan Purchase Order
+              </CrudButton>
             </div>
           </div>
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-          <thead className="bg-slate-50 dark:bg-slate-800/70">
-            <tr>
-              <th className="px-3 py-2.5 text-left font-bold">No. PO</th>
-              <th className="px-3 py-2.5 text-left font-bold">Tanggal</th>
-              <th className="px-3 py-2.5 text-left font-bold">Supplier</th>
-              <th className="px-3 py-2.5 text-left font-bold">Entitas / Gudang</th>
-              <th className="px-3 py-2.5 text-right font-bold">Progress Terima</th>
-              <th className="px-3 py-2.5 text-right font-bold">Grand Total</th>
-              <th className="px-3 py-2.5 text-center font-bold">Status</th>
-              <th className="px-3 py-2.5 text-right font-bold">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {isLoading ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-slate-400">Memuat Purchase Order...</td>
-              </tr>
-            ) : rows.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                  Belum ada Purchase Order. Klik &ldquo;Buat Purchase Order (PO)&rdquo; untuk memulai pengadaan ke supplier.
-                </td>
-              </tr>
-            ) : (
-              rows.map((po: PurchaseOrder) => (
-                <tr key={po.po_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                  <td className="px-3 py-2.5 font-mono font-bold text-slate-900 dark:text-white">{po.po_no}</td>
-                  <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{po.po_date}</td>
-                  <td className="px-3 py-2.5">
-                    <div className="font-semibold text-slate-800 dark:text-slate-100">{po.supplier_name}</div>
-                    <div className="text-[10px] font-mono text-slate-400">{po.kode_suplier}</div>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="font-medium text-slate-800 dark:text-slate-200">{po.warehouse_name}</div>
-                    <div className="text-[10px] text-slate-400">{po.entity_name}</div>
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-mono">
-                    {po.total_received ?? 0} / {po.total_ordered ?? 0}
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-bold tabular-nums">{formatCurrency(po.grand_total)}</td>
-                  <td className="px-3 py-2.5 text-center">
-                    <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_BADGE[po.status] ?? 'bg-slate-100'}`}>
-                      {po.status}
-                    </span>
-                    {po.status !== 'DRAFT' && (
-                      <div className="mt-1">
-                        <span
-                          className={`inline-flex rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
-                            po.supplier_ack_status === 'ACKNOWLEDGED'
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                              : po.supplier_ack_status === 'PARTIAL_ACK'
-                                ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
-                                : po.supplier_ack_status === 'REJECTED'
-                                  ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
-                                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
-                          }`}
-                        >
-                          {po.supplier_ack_status === 'ACKNOWLEDGED'
-                            ? `Supplier OK${po.supplier_eta_date ? ` · ETA ${po.supplier_eta_date}` : ''}`
-                            : po.supplier_ack_status === 'PARTIAL_ACK'
-                              ? 'Supplier Parsial'
-                              : po.supplier_ack_status === 'REJECTED'
-                                ? 'Ditolak Supplier'
-                                : 'Menunggu Konfirmasi Supplier'}
-                        </span>
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPoId(po.po_id)}
-                        title="Lihat Detail"
-                        className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handlePrintPO(po.po_id)}
-                        title="Cetak / Export PDF Purchase Order untuk dikirim ke Supplier"
-                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
-                      >
-                        <Printer className="h-3 w-3" /> Cetak PO
-                      </button>
-                      {po.status === 'DRAFT' && (
-                        <button
-                          type="button"
-                          onClick={() => statusMut.mutate({ id: po.po_id, st: 'APPROVED' })}
-                          title="Approve PO"
-                          className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {(po.status === 'APPROVED' || po.status === 'PARTIAL_RECEIVED') && (
-                        <button
-                          type="button"
-                          onClick={() => onStartGRNFromPO(po.po_id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
-                        >
-                          <PackageCheck className="h-3 w-3" /> Terima GRN
-                        </button>
-                      )}
-                      {po.status === 'DRAFT' && (
-                        <button
-                          type="button"
-                          onClick={() => statusMut.mutate({ id: po.po_id, st: 'CANCELLED' })}
-                          title="Batalkan PO"
-                          className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataGridTable
+        rows={poGrid.visibleRows}
+        exportRows={poGrid.sortedRows}
+        columns={poColumns}
+        getRowId={(po) => po.po_id}
+        loading={isLoading}
+        sortKey={poGrid.sortKey}
+        sortDir={poGrid.sortDir}
+        onSort={poGrid.toggleSort}
+        showInlineFilter
+        columnFilters={poGrid.columnFilters}
+        onColumnFilterChange={poGrid.setColumnFilter}
+        activeRowId={selectedPoId}
+        onRowClick={(po) => setSelectedPoId(po.po_id)}
+        hasMore={poGrid.hasMore}
+        onLoadMore={poGrid.loadMore}
+        exportTitle="Daftar Purchase Order (PO)"
+        exportFileName="scm-purchase-orders"
+        emptyText='Belum ada Purchase Order. Klik "Buat Purchase Order (PO)" untuk memulai pengadaan ke supplier.'
+      />
 
       {poDetail && (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="font-bold text-xs text-slate-900 dark:text-white">
               Detail Item PO: <span className="font-mono text-indigo-600">{poDetail.po_no}</span> — {poDetail.supplier_name}
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <CrudButton
+                variant="primary"
+                size="xs"
+                icon="print"
                 onClick={() => setPrintDocs([buildPurchaseOrderPrintableDoc(poDetail, { org, branding, warehouses })])}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-700"
               >
-                <Printer className="h-3 w-3" /> Cetak / PDF Purchase Order
-              </button>
-              <button type="button" onClick={() => setSelectedPoId(null)} className="text-slate-400 hover:text-slate-700">
-                <X className="h-4 w-4" />
-              </button>
+                Cetak / PDF Purchase Order
+              </CrudButton>
+              <ActionIconButton icon="close" title="Tutup Detail" onClick={() => setSelectedPoId(null)} />
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -487,6 +522,26 @@ export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchas
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={() => {
+          if (!cancelTarget) return;
+          statusMut.mutate({ id: cancelTarget.po_id, st: 'CANCELLED' });
+          setCancelTarget(null);
+        }}
+        title="Batalkan Purchase Order?"
+        message={
+          cancelTarget ? (
+            <>
+              Purchase Order <b className="font-mono">{cancelTarget.po_no}</b> ke supplier <b>{cancelTarget.supplier_name}</b> akan dibatalkan.
+            </>
+          ) : null
+        }
+        confirmLabel="Ya, Batalkan PO"
+        tone="danger"
+      />
 
       {printDocs && (
         <Suspense fallback={null}>

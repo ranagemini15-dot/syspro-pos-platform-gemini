@@ -274,12 +274,14 @@ func (h *BackofficeHandler) ReceiveStockTransfer(c *gin.Context) {
 // --- Consolidated Supplier Stock & Sales Report ---
 
 func (h *BackofficeHandler) ListSupplierStockSalesReport(c *gin.Context) {
+	onlyUnsettled := strings.EqualFold(strings.TrimSpace(c.Query("only_unsettled")), "true") || strings.TrimSpace(c.Query("only_unsettled")) == "1"
 	items, err := h.repo.ListSupplierStockSalesReport(c.Request.Context(), domain.SupplierStockSalesFilter{
-		StartDate:   c.Query("tgl_awal"),
-		EndDate:     c.Query("tgl_akhir"),
-		EntityID:    parseOptionalInt64Query(c, "entity_id"),
-		WarehouseID: parseOptionalInt64Query(c, "warehouse_id"),
-		Search:      c.Query("q"),
+		StartDate:     c.Query("tgl_awal"),
+		EndDate:       c.Query("tgl_akhir"),
+		EntityID:      parseOptionalInt64Query(c, "entity_id"),
+		WarehouseID:   parseOptionalInt64Query(c, "warehouse_id"),
+		Search:        c.Query("q"),
+		OnlyUnsettled: onlyUnsettled,
 	})
 	if err != nil {
 		handleDomainError(c, err)
@@ -291,13 +293,15 @@ func (h *BackofficeHandler) ListSupplierStockSalesReport(c *gin.Context) {
 func (h *BackofficeHandler) GetSupplierStockSalesDetails(c *gin.Context) {
 	sup := strings.TrimSpace(c.Param("kode_suplier"))
 	onlySold := strings.EqualFold(strings.TrimSpace(c.Query("only_sold")), "true") || strings.TrimSpace(c.Query("only_sold")) == "1"
+	onlyUnsettled := strings.EqualFold(strings.TrimSpace(c.Query("only_unsettled")), "true") || strings.TrimSpace(c.Query("only_unsettled")) == "1"
 	items, err := h.repo.GetSupplierStockSalesDetails(c.Request.Context(), sup, domain.SupplierStockSalesFilter{
-		StartDate:   c.Query("tgl_awal"),
-		EndDate:     c.Query("tgl_akhir"),
-		EntityID:    parseOptionalInt64Query(c, "entity_id"),
-		WarehouseID: parseOptionalInt64Query(c, "warehouse_id"),
-		KodePameran: c.Query("kode_pameran"),
-		OnlySold:    onlySold,
+		StartDate:     c.Query("tgl_awal"),
+		EndDate:       c.Query("tgl_akhir"),
+		EntityID:      parseOptionalInt64Query(c, "entity_id"),
+		WarehouseID:   parseOptionalInt64Query(c, "warehouse_id"),
+		KodePameran:   c.Query("kode_pameran"),
+		OnlySold:      onlySold,
+		OnlyUnsettled: onlyUnsettled,
 	})
 	if err != nil {
 		handleDomainError(c, err)
@@ -308,6 +312,7 @@ func (h *BackofficeHandler) GetSupplierStockSalesDetails(c *gin.Context) {
 
 func (h *BackofficeHandler) ExportSupplierStockSalesItems(c *gin.Context) {
 	onlySold := !strings.EqualFold(strings.TrimSpace(c.Query("only_sold")), "false")
+	onlyUnsettled := strings.EqualFold(strings.TrimSpace(c.Query("only_unsettled")), "true") || strings.TrimSpace(c.Query("only_unsettled")) == "1"
 	var multiSups []string
 	if raw := strings.TrimSpace(c.Query("kode_supliers")); raw != "" {
 		for _, part := range strings.Split(raw, ",") {
@@ -317,13 +322,14 @@ func (h *BackofficeHandler) ExportSupplierStockSalesItems(c *gin.Context) {
 		}
 	}
 	items, err := h.repo.GetSupplierStockSalesDetails(c.Request.Context(), c.Query("kode_suplier"), domain.SupplierStockSalesFilter{
-		StartDate:    c.Query("tgl_awal"),
-		EndDate:      c.Query("tgl_akhir"),
-		EntityID:     parseOptionalInt64Query(c, "entity_id"),
-		WarehouseID:  parseOptionalInt64Query(c, "warehouse_id"),
-		KodePameran:  c.Query("kode_pameran"),
-		KodeSupliers: multiSups,
-		OnlySold:     onlySold,
+		StartDate:     c.Query("tgl_awal"),
+		EndDate:       c.Query("tgl_akhir"),
+		EntityID:      parseOptionalInt64Query(c, "entity_id"),
+		WarehouseID:   parseOptionalInt64Query(c, "warehouse_id"),
+		KodePameran:   c.Query("kode_pameran"),
+		KodeSupliers:  multiSups,
+		OnlySold:      onlySold,
+		OnlyUnsettled: onlyUnsettled,
 	})
 	if err != nil {
 		handleDomainError(c, err)

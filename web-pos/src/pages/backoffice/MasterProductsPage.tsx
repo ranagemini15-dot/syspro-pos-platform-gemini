@@ -1,18 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Activity,
-  Barcode,
   Building2,
   Check,
   ImagePlus,
   Lock,
-  Pencil,
   RotateCcw,
   Search,
   Sparkles,
-  ToggleLeft,
-  ToggleRight,
   X,
 } from 'lucide-react';
 import { backofficeApi, type SuplierRow } from '../../lib/backofficeApi';
@@ -32,6 +27,14 @@ import {
   getStockClassificationMeta,
   normalizeStockClassification,
 } from '../../lib/stockClassification';
+import {
+  ActionIconButton,
+  CrudButton,
+  FeedbackAlert,
+  ModalDialog,
+  RowActionGroup,
+  StatusBadge,
+} from '../../components/ui';
 import { FSNRecalculateModal } from '../../components/backoffice/products/FSNRecalculateModal';
 
 type ProductWithSupplier = Product & {
@@ -60,6 +63,8 @@ export function MasterProductsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [classificationFilter, setClassificationFilter] = useState('');
   const [fsnModalOpen, setFsnModalOpen] = useState(false);
+  const [labelPrintTarget, setLabelPrintTarget] = useState<Product | null>(null);
+  const [labelPrintQty, setLabelPrintQty] = useState('2');
   const [mode, setMode] = useState<'list' | 'form'>('list');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -280,10 +285,17 @@ export function MasterProductsPage() {
     }
   };
 
-  const handlePrintTsplLabel = async (p: Product) => {
-    const qtyRaw = window.prompt(`Jumlah label barcode TSPL (2 kolom 33x15mm) untuk "${p.nama_produk}":`, '2');
-    const qty = Math.max(1, Number(qtyRaw) || 0);
-    if (!qtyRaw || qty <= 0) return;
+  const handlePrintTsplLabel = (p: Product) => {
+    setLabelPrintTarget(p);
+    setLabelPrintQty('2');
+  };
+
+  const confirmPrintTsplLabel = async () => {
+    if (!labelPrintTarget) return;
+    const qty = Math.max(1, Number(labelPrintQty) || 0);
+    if (qty <= 0) return;
+    const p = labelPrintTarget;
+    setLabelPrintTarget(null);
 
     const res = await printBarcodeLabels([
       {
@@ -372,17 +384,15 @@ export function MasterProductsPage() {
       render: (p) => {
         const meta = getStockClassificationMeta(p.stock_classification);
         return (
-          <span
+          <StatusBadge
+            status={normalizeStockClassification(p.stock_classification)}
+            trailingIcon={p.classification_locked ? 'lock' : undefined}
             title={
               p.classification_locked
                 ? `${meta.description} (Terkunci manual — tidak ditimpa saat rekalibrasi FSN)`
                 : meta.description
             }
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${meta.badgeClass}`}
-          >
-            {meta.shortLabel}
-            {p.classification_locked && <Lock className="h-2.5 w-2.5 opacity-80" />}
-          </span>
+          />
         );
       },
     },
@@ -421,16 +431,7 @@ export function MasterProductsPage() {
       key: 'status_aktif',
       header: 'Status',
       align: 'center',
-      render: (p) => (
-        <span
-          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${p.status_aktif === 'Y'
-              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-              : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-            }`}
-        >
-          {p.status_aktif === 'Y' ? 'Aktif' : 'Non-Aktif'}
-        </span>
-      ),
+      render: (p) => <StatusBadge status={p.status_aktif} dot />,
     },
     {
       key: '_actions',
@@ -439,36 +440,21 @@ export function MasterProductsPage() {
       sortable: false,
       filterable: false,
       render: (p) => (
-        <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => void handlePrintTsplLabel(p)}
-            title="Cetak Label Barcode TSPL (2 Kolom 33x15mm)"
-            className="p-1.5 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-950 text-amber-700 dark:text-amber-400"
-          >
-            <Barcode className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => openEdit(p)}
-            className="p-1.5 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-950 text-indigo-700 dark:text-indigo-400"
-            title="Edit Produk"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleToggle(p)}
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600"
-            title="Aktif/Nonaktifkan"
-          >
-            {p.status_aktif === 'Y' ? (
-              <ToggleRight className="h-4 w-4 text-emerald-600" />
-            ) : (
-              <ToggleLeft className="h-4 w-4 text-slate-400" />
-            )}
-          </button>
-        </div>
+        <RowActionGroup
+          extra={
+            <ActionIconButton
+              icon="barcode"
+              tone="amber"
+              title="Cetak Label Barcode TSPL (2 Kolom 33x15mm)"
+              onClick={() => handlePrintTsplLabel(p)}
+            />
+          }
+          onEdit={() => openEdit(p)}
+          editTitle="Edit Produk"
+          onToggleActive={() => void handleToggle(p)}
+          isActive={p.status_aktif === 'Y'}
+          toggleTitle={p.status_aktif === 'Y' ? 'Nonaktifkan Produk' : 'Aktifkan Produk'}
+        />
       ),
     },
   ];
@@ -520,15 +506,14 @@ export function MasterProductsPage() {
         ]}
         toolbarRightSlot={
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
+            <CrudButton
+              variant="indigoSoft"
+              icon="fsn"
               onClick={() => setFsnModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 px-3 py-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-300 transition"
               title="Atur parameter & hitung ulang klasifikasi FSN secara dinamis"
             >
-              <Activity className="h-3.5 w-3.5" />
               Rekalibrasi FSN
-            </button>
+            </CrudButton>
             <select
               value={classificationFilter}
               onChange={(e) => setClassificationFilter(e.target.value)}
@@ -555,14 +540,12 @@ export function MasterProductsPage() {
         }
         feedbackBanner={
           feedback && (
-            <div
-              className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${feedback.type === 'ok'
-                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                  : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                }`}
+            <FeedbackAlert
+              tone={feedback.type === 'ok' ? 'success' : 'error'}
+              onDismiss={() => setFeedback(null)}
             >
               {feedback.text}
-            </div>
+            </FeedbackAlert>
           )
         }
         renderReport={() => (
@@ -846,6 +829,57 @@ export function MasterProductsPage() {
           </div>
         )}
       />
+
+      {/* Modal Cetak Label Barcode TSPL (pengganti window.prompt) */}
+      <ModalDialog
+        open={Boolean(labelPrintTarget)}
+        onClose={() => setLabelPrintTarget(null)}
+        title="Cetak Label Barcode TSPL"
+        subtitle="2 Kolom 33×15 mm (203 DPI) melalui Local Print Bridge"
+        icon="barcode"
+        iconTone="amber"
+        size="sm"
+        footer={
+          <>
+            <CrudButton variant="secondary" icon="cancel" onClick={() => setLabelPrintTarget(null)}>
+              Batal
+            </CrudButton>
+            <CrudButton variant="primary" icon="print" onClick={() => void confirmPrintTsplLabel()}>
+              Cetak Label
+            </CrudButton>
+          </>
+        }
+      >
+        {labelPrintTarget && (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3">
+              <div className="font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-400">
+                {labelPrintTarget.kode_barcode || labelPrintTarget.kode_produk}
+              </div>
+              <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                {labelPrintTarget.nama_produk}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                Harga: {formatCurrency(labelPrintTarget.harga)}
+              </div>
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                Jumlah Label yang Dicetak
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={labelPrintQty}
+                onChange={(e) => setLabelPrintQty(e.target.value)}
+                autoFocus
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-bold text-right tabular-nums"
+              />
+            </div>
+          </div>
+        )}
+      </ModalDialog>
 
       {/* Modal Rekalibrasi & Parameter FSN Dinamis */}
       <FSNRecalculateModal

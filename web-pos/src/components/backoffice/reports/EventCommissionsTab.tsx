@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
-import { CheckCircle2, ChevronRight, Clock } from 'lucide-react';
+import { ChevronRight, Clock } from 'lucide-react';
 import type { EventCommissionRow, EventItem } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { DataGridTable } from '../../common/DataGridTable';
 import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
+import { FeedbackAlert, FilterToolbar, StatCard, StatCardGrid, StatusBadge } from '../../ui';
 import type { DrilldownState } from './salesReportHelpers';
 
 interface PicOption {
@@ -22,10 +23,12 @@ interface EventCommissionsTabProps {
     commEventFilter: string;
     commSalesId: number;
     commPicType: string;
+    onlyUnpaid: boolean;
     commFeedback: string | null;
     onChangeEventFilter: (val: string) => void;
     onChangeSalesId: (val: number) => void;
     onChangePicType: (val: string) => void;
+    onChangeOnlyUnpaid: (val: boolean) => void;
     onSettleCommission: (row: EventCommissionRow) => void;
     onOpenDrilldown: (next: DrilldownState) => void;
 }
@@ -53,10 +56,12 @@ export function EventCommissionsTab({
     commEventFilter,
     commSalesId,
     commPicType,
+    onlyUnpaid,
     commFeedback,
     onChangeEventFilter,
     onChangeSalesId,
     onChangePicType,
+    onChangeOnlyUnpaid,
     onSettleCommission,
     onOpenDrilldown,
 }: EventCommissionsTabProps) {
@@ -190,9 +195,20 @@ export function EventCommissionsTab({
                 isMoney: true,
                 align: 'right',
                 render: (r) => (
-                    <span className="font-extrabold text-indigo-700 dark:text-indigo-400 tabular-nums">
-                        {formatCurrency(r.commission_amount)}
-                    </span>
+                    <div className="text-right tabular-nums">
+                        <div className="font-extrabold text-indigo-700 dark:text-indigo-400">
+                            {formatCurrency(r.commission_amount)}
+                        </div>
+                        {(r.already_paid_tx_count ?? 0) > 0 && (
+                            <div
+                                className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                                title="Komisi dari faktur yang sudah pernah dicairkan sebelumnya — terkunci anti-double payout"
+                            >
+                                Sudah cair: {formatCurrency(r.already_paid_commission ?? 0)} ({r.already_paid_tx_count} trx)
+                                {r.settlement_no ? ` · ${r.settlement_no}` : ''}
+                            </div>
+                        )}
+                    </div>
                 ),
             },
             {
@@ -202,21 +218,12 @@ export function EventCommissionsTab({
                 accessor: (r) => (r.is_paid ? 'Lunas' : 'Belum Bayar'),
                 render: (r) =>
                     r.sales_id > 0 ? (
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                onSettleCommission(r);
-                            }}
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                                r.is_paid
-                                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 hover:bg-emerald-100'
-                            }`}
-                        >
-                            <CheckCircle2 className="h-3 w-3" />
-                            {r.is_paid ? 'Lunas' : 'Tandai Lunas'}
-                        </button>
+                        <StatusBadge
+                            status={r.is_paid ? 'PAID' : 'UNPAID'}
+                            label={r.is_paid ? (r.settlement_no ? `Lunas · ${r.settlement_no}` : 'Lunas') : 'Cairkan & Kunci'}
+                            icon={r.is_paid ? 'lock' : 'success'}
+                            onClick={() => onSettleCommission(r)}
+                        />
                     ) : (
                         <span className="text-[10px] text-slate-400">-</span>
                     ),
@@ -235,11 +242,18 @@ export function EventCommissionsTab({
     return (
         <div className="space-y-3">
             {/* Filter Khusus Tab Komisi: Per Event & Per PIC */}
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm flex flex-wrap items-center gap-2.5">
+            <FilterToolbar
+                hasActiveFilter={commEventFilter !== '' || commSalesId > 0 || commPicType !== ''}
+                onResetFilter={() => {
+                    onChangeEventFilter('');
+                    onChangeSalesId(0);
+                    onChangePicType('');
+                }}
+            >
                 <select
                     value={commEventFilter}
                     onChange={(e) => onChangeEventFilter(e.target.value)}
-                    className="flex-1 min-w-[210px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-semibold"
+                    className="flex-1 min-w-[210px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 font-semibold"
                 >
                     <option value="">Semua Event</option>
                     {eventsOptions.map((ev) => {
@@ -259,7 +273,7 @@ export function EventCommissionsTab({
                 <select
                     value={commSalesId}
                     onChange={(e) => onChangeSalesId(Number(e.target.value) || 0)}
-                    className="flex-1 min-w-[200px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-semibold"
+                    className="flex-1 min-w-[200px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 font-semibold"
                 >
                     <option value={0}>Semua PIC Event</option>
                     {picsOptions.map((pic) => (
@@ -272,7 +286,7 @@ export function EventCommissionsTab({
                 <select
                     value={commPicType}
                     onChange={(e) => onChangePicType(e.target.value)}
-                    className="min-w-[180px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-800 dark:text-slate-100 font-semibold"
+                    className="min-w-[180px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 font-semibold"
                 >
                     <option value="">Semua Tipe PIC</option>
                     <option value="KARYAWAN">Karyawan (Internal)</option>
@@ -282,79 +296,60 @@ export function EventCommissionsTab({
                     <option value="OUTSOURCE_EO">Outsource / EO</option>
                 </select>
 
-                {(commEventFilter !== '' || commSalesId > 0 || commPicType !== '') && (
-                    <button
-                        type="button"
-                        onClick={() => {
-                            onChangeEventFilter('');
-                            onChangeSalesId(0);
-                            onChangePicType('');
-                        }}
-                        className="rounded-xl border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                    >
-                        Reset Filter
-                    </button>
-                )}
-            </div>
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 cursor-pointer select-none">
+                    <input
+                        type="checkbox"
+                        checked={onlyUnpaid}
+                        onChange={(e) => onChangeOnlyUnpaid(e.target.checked)}
+                        className="rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    Hanya Belum Dibayar (Anti-Double)
+                </label>
+            </FilterToolbar>
 
-            {commFeedback && (
-                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-4 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                    {commFeedback}
-                </div>
-            )}
+            {commFeedback && <FeedbackAlert tone="success">{commFeedback}</FeedbackAlert>}
 
             {/* KPI Ringkasan Pemisahan Omzet Asal PIC vs Omzet Lintas Supplier (Dasar Komisi) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 shadow-xs">
-                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Total Omzet Event</div>
-                    <div className="mt-1 text-lg font-extrabold text-slate-900 dark:text-white tabular-nums">
-                        {formatCurrency(items.reduce((s, r) => s + r.total_omzet, 0))}
-                    </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                        {items.reduce((s, r) => s + r.tx_count, 0)} transaksi • {items.length} baris event/PIC
-                    </div>
-                </div>
-                <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900/60 p-3.5 shadow-xs">
-                    <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
-                        Omzet Asal Sendiri (Non-Komisi)
-                    </div>
-                    <div className="mt-1 text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
-                        {formatCurrency(items.reduce((s, r) => s + (r.own_supplier_omzet ?? 0), 0))}
-                    </div>
-                    <div className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 mt-0.5">
-                        Produk dari supplier asal PIC (Komisi Rp 0)
-                    </div>
-                </div>
-                <div className="rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-900/60 p-3.5 shadow-xs">
-                    <div className="text-[11px] font-semibold text-sky-800 dark:text-sky-300">
-                        Omzet Lintas Supplier (Dasar Komisi)
-                    </div>
-                    <div className="mt-1 text-lg font-extrabold text-sky-700 dark:text-sky-300 tabular-nums">
-                        {formatCurrency(items.reduce((s, r) => s + (r.commissionable_omzet ?? 0), 0))}
-                    </div>
-                    <div className="text-[10px] text-sky-700/80 dark:text-sky-400/80 mt-0.5">
-                        Produk di luar supplier asal PIC (dihitung komisi %)
-                    </div>
-                </div>
-                <div className="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 p-3.5 shadow-xs">
-                    <div className="text-[11px] font-semibold text-indigo-800 dark:text-indigo-300">Total Komisi PIC</div>
-                    <div className="mt-1 text-lg font-extrabold text-indigo-700 dark:text-indigo-300 tabular-nums">
-                        {formatCurrency(items.reduce((s, r) => s + r.commission_amount, 0))}
-                    </div>
-                    <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">
-                        Belum Bayar:{' '}
-                        {formatCurrency(items.filter((r) => !r.is_paid).reduce((s, r) => s + r.commission_amount, 0))}
-                    </div>
-                </div>
-            </div>
+            <StatCardGrid cols={4}>
+                <StatCard
+                    label="Total Omzet Event"
+                    value={formatCurrency(items.reduce((s, r) => s + r.total_omzet, 0))}
+                    subtitle={`${items.reduce((s, r) => s + r.tx_count, 0)} transaksi • ${items.length} baris event/PIC`}
+                    icon="report"
+                />
+                <StatCard
+                    tone="emerald"
+                    label="Omzet Asal Sendiri (Non-Komisi)"
+                    value={formatCurrency(items.reduce((s, r) => s + (r.own_supplier_omzet ?? 0), 0))}
+                    subtitle="Produk dari supplier asal PIC (Komisi Rp 0)"
+                    icon="supplier"
+                />
+                <StatCard
+                    tone="sky"
+                    label="Omzet Lintas Supplier (Dasar Komisi)"
+                    value={formatCurrency(items.reduce((s, r) => s + (r.commissionable_omzet ?? 0), 0))}
+                    subtitle="Produk di luar supplier asal PIC (dihitung komisi %)"
+                    icon="pic"
+                />
+                <StatCard
+                    tone="indigo"
+                    label="Total Komisi PIC"
+                    value={formatCurrency(items.reduce((s, r) => s + r.commission_amount, 0))}
+                    subtitle={
+                        <span className="font-bold text-rose-600 dark:text-rose-400">
+                            Belum Bayar:{' '}
+                            {formatCurrency(items.filter((r) => !r.is_paid).reduce((s, r) => s + r.commission_amount, 0))}
+                        </span>
+                    }
+                    icon="finance"
+                />
+            </StatCardGrid>
 
-            <div className="rounded-2xl px-4 py-2.5 bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
-                <span>
-                    <b>Aturan Komisi Lintas-Supplier:</b> Penjualan barang dari <b>supplier asal PIC</b> (mis. Sales{' '}
-                    <b>SMA</b> jual <b>SMA</b>) tercatat sebagai <b>Omzet Sendiri (Komisi Rp 0)</b>; penjualan barang{' '}
-                    <b>supplier lain</b> (mis. Sales <b>SMA</b> jual <b>SDI</b>) mendapat komisi. Klik baris event untuk drilldown faktur.
-                </span>
-            </div>
+            <FeedbackAlert tone="warning" title="Aturan Komisi Lintas-Supplier">
+                Penjualan barang dari <b>supplier asal PIC</b> (mis. Sales <b>SMA</b> jual <b>SMA</b>) tercatat sebagai{' '}
+                <b>Omzet Sendiri (Komisi Rp 0)</b>; penjualan barang <b>supplier lain</b> (mis. Sales <b>SMA</b> jual{' '}
+                <b>SDI</b>) mendapat komisi. Klik baris event untuk drilldown faktur.
+            </FeedbackAlert>
 
             <DataGridTable
                 rows={grid.visibleRows}

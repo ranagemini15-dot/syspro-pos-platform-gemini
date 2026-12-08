@@ -596,17 +596,18 @@ func (r *BackofficeRepository) ListSupplierStockSalesReport(ctx context.Context,
 		),
 		sales_agg AS (
 			SELECT ps.kode_suplier,
-			       COALESCE(SUM(d.jumlah), 0)::float8 AS qty_sold,
-			       COALESCE(SUM(d.jumlah * COALESCE(d.harga, 0)), 0)::float8 AS omzet_kotor,
-			       COALESCE(SUM(d.jumlah * COALESCE(d.diskon_angka, 0)), 0)::float8 AS diskon_item,
-			       COALESCE(SUM(COALESCE(d.total, d.jumlah * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))), 0)::float8 AS omzet_bersih,
-			       COALESCE(SUM(d.jumlah * COALESCE(ps.hpp, 0)), 0)::float8 AS total_hpp
+			       COALESCE(SUM(d.jumlah) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS qty_sold,
+			       COALESCE(SUM(d.jumlah) FILTER (WHERE d.supplier_settlement_id IS NOT NULL), 0)::float8 AS qty_already_settled,
+			       COALESCE(SUM(d.jumlah * COALESCE(d.harga, 0)) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS omzet_kotor,
+			       COALESCE(SUM(GREATEST((d.jumlah * COALESCE(d.harga, 0)) - COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0)), 0)) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS diskon_item,
+			       COALESCE(SUM(COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0))) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS omzet_bersih,
+			       COALESCE(SUM(d.jumlah * COALESCE(ps.hpp, 0)) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS total_hpp
 			FROM public.t_penjualan_detail d
 			JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 			JOIN prod_scope ps ON ps.kode_produk = d.kode_produk
-			WHERE m.tanggal BETWEEN $4::date AND $5::date
-			  AND COALESCE(m.status, 'N') = 'N'
-			  AND ($1::bigint IS NULL OR m.tenant_id = $1::bigint)
+			WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $4::date AND $5::date
+			  AND UPPER(COALESCE(m.status, 'N')) = 'N'
+			  AND ($1::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $1::bigint)
 			  AND ($2::bigint IS NULL OR m.entity_id = $2::bigint)
 			  AND ($3::bigint IS NULL OR m.warehouse_id = $3::bigint)
 			GROUP BY 1
@@ -642,6 +643,7 @@ func (r *BackofficeRepository) ListSupplierStockSalesReport(ctx context.Context,
 			COALESCE(ga.qty_grn, 0)::float8,
 			COALESCE(ga.val_grn, 0)::float8,
 			COALESCE(sa.qty_sold, 0)::float8,
+			COALESCE(sa.qty_already_settled, 0)::float8,
 			COALESCE(sa.omzet_kotor, 0)::float8,
 			COALESCE(sa.diskon_item, 0)::float8,
 			COALESCE(sa.omzet_bersih, 0)::float8,
@@ -657,7 +659,7 @@ func (r *BackofficeRepository) ListSupplierStockSalesReport(ctx context.Context,
 		WHERE ($6 = '' OR a.kode_suplier ILIKE '%' || $6 || '%' OR COALESCE(s.nama_suplier, '') ILIKE '%' || $6 || '%')
 		ORDER BY COALESCE(sa.omzet_bersih, 0) DESC, COALESCE(st.val_stock, 0) DESC, a.kode_suplier ASC`
 
-	rows, err := r.pool.Query(ctx, query, tenantArg, entityArg, whArg, startDate, endDate, searchArg)
+	rows, err := r.pool.Query(ctx, query, tenantArg, entityArg, whArg, startDate, endDate, searchArg, f.OnlyUnsettled)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +671,7 @@ func (r *BackofficeRepository) ListSupplierStockSalesReport(ctx context.Context,
 		if err := rows.Scan(
 			&rRow.KodeSuplier, &rRow.NamaSuplier, &rRow.KotaSuplier, &rRow.TeleponSuplier,
 			&rRow.TotalSKU, &rRow.QtyDiterimaGRN, &rRow.NilaiDiterimaGRN,
-			&rRow.QtyTerjual, &rRow.OmzetKotor, &rRow.DiskonItem, &rRow.OmzetBersih, &rRow.TotalHPP,
+			&rRow.QtyTerjual, &rRow.QtyAlreadySettled, &rRow.OmzetKotor, &rRow.DiskonItem, &rRow.OmzetBersih, &rRow.TotalHPP,
 			&rRow.StokSaatIni, &rRow.NilaiStokSaatIni,
 		); err != nil {
 			return nil, err
@@ -755,15 +757,16 @@ func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context,
 		),
 		sales_p AS (
 			SELECT d.kode_produk,
-			       COALESCE(SUM(d.jumlah), 0)::float8 AS qty_sold,
-			       COALESCE(SUM(d.jumlah * COALESCE(d.harga, 0)), 0)::float8 AS omzet_kotor,
-			       COALESCE(SUM(d.jumlah * COALESCE(d.diskon_angka, 0)), 0)::float8 AS diskon_item,
-			       COALESCE(SUM(COALESCE(d.total, d.jumlah * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))), 0)::float8 AS omzet_bersih
+			       COALESCE(SUM(d.jumlah) FILTER (WHERE $9::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS qty_sold,
+			       COALESCE(SUM(d.jumlah) FILTER (WHERE d.supplier_settlement_id IS NOT NULL), 0)::float8 AS qty_already_settled,
+			       COALESCE(SUM(d.jumlah * COALESCE(d.harga, 0)) FILTER (WHERE $9::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS omzet_kotor,
+			       COALESCE(SUM(GREATEST((d.jumlah * COALESCE(d.harga, 0)) - COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0)), 0)) FILTER (WHERE $9::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS diskon_item,
+			       COALESCE(SUM(COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0))) FILTER (WHERE $9::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS omzet_bersih
 			FROM public.t_penjualan_detail d
 			JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
-			WHERE m.tanggal BETWEEN $5::date AND $6::date
-			  AND COALESCE(m.status, 'N') = 'N'
-			  AND ($2::bigint IS NULL OR m.tenant_id = $2::bigint)
+			WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $5::date AND $6::date
+			  AND UPPER(COALESCE(m.status, 'N')) = 'N'
+			  AND ($2::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $2::bigint)
 			  AND ($3::bigint IS NULL OR m.entity_id = $3::bigint)
 			  AND ($4::bigint IS NULL OR m.warehouse_id = $4::bigint)
 			  AND ($7 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($7))
@@ -783,6 +786,7 @@ func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context,
 			p.kode_produk, p.nama_produk, p.kode_barcode, p.harga_jual, p.hpp,
 			COALESCE(g.qty_grn, 0)::float8, COALESCE(g.val_grn, 0)::float8,
 			COALESCE(s.qty_sold, 0)::float8,
+			COALESCE(s.qty_already_settled, 0)::float8,
 			COALESCE(s.omzet_kotor, 0)::float8,
 			COALESCE(s.diskon_item, 0)::float8,
 			COALESCE(s.omzet_bersih, 0)::float8,
@@ -796,7 +800,7 @@ func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context,
 		WHERE ($8 = FALSE OR COALESCE(s.qty_sold, 0) > 0)
 		ORDER BY p.status_pajak ASC, COALESCE(s.omzet_bersih, 0) DESC, p.kode_produk ASC`
 
-	rows, err := r.pool.Query(ctx, query, multiSups, tenantArg, entityArg, whArg, startDate, endDate, pameranArg, f.OnlySold)
+	rows, err := r.pool.Query(ctx, query, multiSups, tenantArg, entityArg, whArg, startDate, endDate, pameranArg, f.OnlySold, f.OnlyUnsettled)
 	if err != nil {
 		return nil, err
 	}
@@ -809,7 +813,7 @@ func (r *BackofficeRepository) GetSupplierStockSalesDetails(ctx context.Context,
 			&rRow.KodeSuplier, &rRow.NamaSuplier, &rRow.StatusPajak,
 			&rRow.KodeProduk, &rRow.NamaProduk, &rRow.KodeBarcode, &rRow.HargaJual, &rRow.HPP,
 			&rRow.QtyDiterimaGRN, &rRow.NilaiDiterimaGRN,
-			&rRow.QtyTerjual, &rRow.OmzetKotor, &rRow.DiskonItem, &rRow.OmzetBersih, &rRow.TotalHPP,
+			&rRow.QtyTerjual, &rRow.QtyAlreadySettled, &rRow.OmzetKotor, &rRow.DiskonItem, &rRow.OmzetBersih, &rRow.TotalHPP,
 			&rRow.StokSaatIni, &rRow.NilaiStokSaatIni,
 		); err != nil {
 			return nil, err

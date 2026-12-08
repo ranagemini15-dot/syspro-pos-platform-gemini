@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Briefcase, Building2, Pencil, Phone, Plus, Search, Users } from 'lucide-react';
+import { Briefcase, Building2, Phone, Plus, Search, Users } from 'lucide-react';
 import {
     backofficeApi,
     type PICPayoutMethod,
@@ -15,6 +15,7 @@ import {
     editModeSubmitButtonClass,
 } from '../../common/EditModeBanner';
 import { type DataGridColumn, useDataGrid } from '../../../hooks/useDataGrid';
+import { RowActionGroup, StatusBadge } from '../../ui';
 import type { Customer } from '../../../types/pos';
 
 interface MasterPICsTabProps {
@@ -274,22 +275,7 @@ export function MasterPICsTab({
                 header: 'Status',
                 align: 'center',
                 accessor: (p) => (p.is_active ? 'Aktif' : 'Non-Aktif'),
-                render: (p) => (
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            void handleToggleStatus(p);
-                        }}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            p.is_active
-                                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
-                                : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-                        }`}
-                    >
-                        {p.is_active ? 'Aktif' : 'Non-Aktif'}
-                    </button>
-                ),
+                render: (p) => <StatusBadge status={p.is_active} dot />,
             },
             {
                 key: '_actions',
@@ -298,17 +284,13 @@ export function MasterPICsTab({
                 sortable: false,
                 filterable: false,
                 render: (p) => (
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            handleEdit(p);
-                        }}
-                        title="Edit PIC"
-                        className="p-1.5 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-950 text-indigo-700 dark:text-indigo-400"
-                    >
-                        <Pencil className="h-3.5 w-3.5" />
-                    </button>
+                    <RowActionGroup
+                        onEdit={() => handleEdit(p)}
+                        editTitle="Edit PIC"
+                        onToggleActive={() => void handleToggleStatus(p)}
+                        isActive={p.is_active}
+                        toggleTitle={p.is_active ? 'Nonaktifkan PIC' : 'Aktifkan PIC'}
+                    />
                 ),
             },
         ],

@@ -103,6 +103,48 @@ export interface SalesReportResult {
     }>;
 }
 
+export interface SalesDetailGridRow {
+    row_type: 'SALE' | 'RETURN' | string;
+    nomor_transaksi: string;
+    tanggal: string;
+    tanggal_id: string;
+    kode_event: string;
+    event_code_raw?: string;
+    nama_sales: string;
+    kategori_customer: string;
+    nama_customer: string;
+    kode_barang: string;
+    nama_barang: string;
+    qty: number;
+    harga: number;
+    diskon_persen: number;
+    total: number;
+    kode_suplier?: string;
+    nama_suplier: string;
+    payment_type: string;
+    kode_pameran?: string;
+    seq: number;
+}
+
+export interface SalesDetailGridSummary {
+    total_rows: number;
+    sale_row_count: number;
+    return_row_count: number;
+    sale_tx_count: number;
+    total_sale_qty: number;
+    total_return_qty: number;
+    total_gross: number;
+    total_discount: number;
+    total_net: number;
+}
+
+export interface SalesDetailGridResult {
+    start_date: string;
+    end_date: string;
+    summary: SalesDetailGridSummary;
+    items: SalesDetailGridRow[];
+}
+
 export interface DeduksiReportRow {
     kode_penjualan: string;
     tanggal: string;
@@ -114,6 +156,14 @@ export interface DeduksiReportRow {
     grand_total: number;
     keterangan: string;
     user_entry: string;
+    reported_batch?: string;
+    reported_at?: string;
+}
+
+export interface LockDeduksiPayrollResult {
+    batch_no: string;
+    locked_count: number;
+    total_amount: number;
 }
 
 export interface EventCommissionRow {
@@ -139,6 +189,10 @@ export interface EventCommissionRow {
     commissionable_omzet: number;
     commission_percentage: number;
     commission_amount: number;
+    already_paid_tx_count?: number;
+    already_paid_omzet?: number;
+    already_paid_commission?: number;
+    settlement_no?: string;
     is_paid: boolean;
     paid_date: string;
 }
@@ -307,14 +361,43 @@ export const salesReportApi = {
         return boFetch<SalesReportResult>(`/api/v1/backoffice/reports/sales?${qs.toString()}`);
     },
 
-    listDeduksiReport: (params: { tgl_awal?: string; tgl_akhir?: string }) => {
+    salesDetailGridReport: (params: {
+        tgl_awal?: string;
+        tgl_akhir?: string;
+        kode_pameran?: string;
+        kode_suplier?: string;
+        kode_event?: string;
+        payment_method?: string;
+        q?: string;
+        include_returns?: boolean;
+    }) => {
         const qs = new URLSearchParams();
         if (params.tgl_awal) qs.set('tgl_awal', params.tgl_awal);
         if (params.tgl_akhir) qs.set('tgl_akhir', params.tgl_akhir);
+        if (params.kode_pameran) qs.set('kode_pameran', params.kode_pameran);
+        if (params.kode_suplier) qs.set('kode_suplier', params.kode_suplier);
+        if (params.kode_event) qs.set('kode_event', params.kode_event);
+        if (params.payment_method) qs.set('payment_method', params.payment_method);
+        if (params.q) qs.set('q', params.q);
+        if (params.include_returns === false) qs.set('include_returns', 'false');
+        return boFetch<SalesDetailGridResult>(`/api/v1/backoffice/reports/sales-detail-grid?${qs.toString()}`);
+    },
+
+    listDeduksiReport: (params: { tgl_awal?: string; tgl_akhir?: string; only_unreported?: boolean }) => {
+        const qs = new URLSearchParams();
+        if (params.tgl_awal) qs.set('tgl_awal', params.tgl_awal);
+        if (params.tgl_akhir) qs.set('tgl_akhir', params.tgl_akhir);
+        if (params.only_unreported) qs.set('only_unreported', 'true');
         return boFetch<{ items: DeduksiReportRow[]; count: number }>(
             `/api/v1/backoffice/reports/deduksi?${qs.toString()}`,
         );
     },
+
+    lockDeduksiPayrollBatch: (payload: { tgl_awal: string; tgl_akhir: string }) =>
+        boFetch<LockDeduksiPayrollResult>('/api/v1/backoffice/reports/deduksi/lock', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
 
     listEventCommissions: (params: {
         tgl_awal?: string;
@@ -322,6 +405,7 @@ export const salesReportApi = {
         kode_event?: string;
         sales_id?: number;
         pic_type?: string;
+        only_unpaid?: boolean;
     }) => {
         const qs = new URLSearchParams();
         if (params.tgl_awal) qs.set('tgl_awal', params.tgl_awal);
@@ -329,8 +413,9 @@ export const salesReportApi = {
         if (params.kode_event) qs.set('kode_event', params.kode_event);
         if (params.sales_id && params.sales_id > 0) qs.set('sales_id', String(params.sales_id));
         if (params.pic_type) qs.set('pic_type', params.pic_type);
+        if (params.only_unpaid) qs.set('only_unpaid', 'true');
         return boFetch<{ items: EventCommissionRow[]; count: number }>(
-            `/api/v1/backoffice/reports/event-commissions?${qs.toString()}`,
+            `/api/v1/backoffice/reports/commissions?${qs.toString()}`,
         );
     },
 
@@ -340,6 +425,9 @@ export const salesReportApi = {
         commission_percentage: number;
         commission_amount: number;
         is_paid: boolean;
+        tgl_awal?: string;
+        tgl_akhir?: string;
+        notes?: string;
     }) =>
         boFetch<{ status: string }>('/api/v1/backoffice/reports/commissions/settle', {
             method: 'POST',

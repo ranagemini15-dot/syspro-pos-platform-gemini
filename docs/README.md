@@ -14,6 +14,8 @@ Seluruh dokumentasi proyek diklasifikasikan ke dalam **3 kategori utama** agar m
   Dokumentasi lengkap implementasi sinkronisasi otomatis HRIS (`emp_mstr` → `t_customer`), manajemen pengguna *Dual-Track* (`EMPLOYEE` / `OUTSOURCE` / `SYSTEM` di `t_user`), standarisasi skema & CRUD Master PIC Event / Pembawa Rombongan (`t_sales`), serta rekap migrasi `000020`–`000024`.
 * **[`event-calendar-wisata-quran-cms-and-promo-architecture.md`](01-architecture/event-calendar-wisata-quran-cms-and-promo-architecture.md)**
   Kompilasi lengkap arsitektur **Kalender Event & Promosi Terpadu**, **Landing Page Publik Wisata Qur'an (`/wisata-quran`)**, **CMS Konten LP**, publikasi promo `t_promotion` (BOGO/Diskon/Voucher), *Reschedule* 2 arah, *Blackout Dates*, hari operasional & sesi malam dinamis, serta mode **Reservasi VIP** (migrasi `000043`–`000046`).
+* **[`ui-design-system-and-audit.md`](01-architecture/ui-design-system-and-audit.md)**
+  Audit menyeluruh 24 dokumen Markdown & 87 file UI Backoffice serta standar resmi **SYSPro UI Design System** (`web-pos/src/components/ui/`): katalog ikon semantik (`AppIcon`), kontrol CRUD & aksi baris (`CrudButton`, `RowActionGroup`, `ConfirmDialog`), `StatusBadge`, `FeedbackAlert`, `StatCard`, `ModalDialog`, `FilterToolbar`, `DataGridTable`, dan peta jalan migrasi bertahap.
 
 ---
 

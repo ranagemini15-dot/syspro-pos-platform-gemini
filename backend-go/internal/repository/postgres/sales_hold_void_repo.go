@@ -244,7 +244,11 @@ func (r *SalesRepository) VoidSale(ctx context.Context, params domain.VoidSalePa
 			UPDATE public.t_penjualan_master
 			SET status = $2,
 			    payment_status = $3,
-			    is_paid = false
+			    is_paid = false,
+			    pic_commission_status = CASE
+			        WHEN pic_commission_settlement_id IS NULL THEN 'VOIDED'
+			        ELSE pic_commission_status
+			    END
 			WHERE kode_penjualan = $1
 		`, master.KodePenjualan, domain.SaleStatusVoid, domain.SalePaymentStatusVoid); err != nil {
 			return fmt.Errorf("void t_penjualan_master: %w", err)

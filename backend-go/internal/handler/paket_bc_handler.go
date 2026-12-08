@@ -68,12 +68,33 @@ func (h *BackofficeHandler) DeletePaketBundling(c *gin.Context) {
 // --- Paket B: Rekap Potong Gaji HRD (Deduksi) & Komisi PIC Event ---
 
 func (h *BackofficeHandler) ListDeduksiReport(c *gin.Context) {
-	items, err := h.repo.ListDeduksiPayrollReport(c.Request.Context(), c.Query("tgl_awal"), c.Query("tgl_akhir"))
+	onlyUnreported := strings.EqualFold(strings.TrimSpace(c.Query("only_unreported")), "true") || strings.TrimSpace(c.Query("only_unreported")) == "1"
+	items, err := h.repo.ListDeduksiPayrollReport(c.Request.Context(), c.Query("tgl_awal"), c.Query("tgl_akhir"), onlyUnreported)
 	if err != nil {
 		handleDomainError(c, err)
 		return
 	}
 	respondOK(c, gin.H{"items": items, "count": len(items)})
+}
+
+func (h *BackofficeHandler) LockDeduksiPayrollBatch(c *gin.Context) {
+	claims, _ := middleware.GetAuthClaims(c)
+	actor := "admin"
+	if claims != nil {
+		actor = claims.UserName
+	}
+	var req domain.LockDeduksiPayrollInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+		return
+	}
+	res, err := h.repo.LockDeduksiPayrollBatch(c.Request.Context(), req.StartDate, req.EndDate, actor)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	h.repo.RecordAuditLog(c.Request.Context(), actor, "LOCK_DEDUKSI_BATCH", "t_penjualan_master", res.BatchNo, nil, res, c.ClientIP(), "Kunci batch pelaporan potong gaji HRD (anti-double)")
+	respondOK(c, res)
 }
 
 func (h *BackofficeHandler) ListEventCommissions(c *gin.Context) {
@@ -83,6 +104,7 @@ func (h *BackofficeHandler) ListEventCommissions(c *gin.Context) {
 			salesID = parsed
 		}
 	}
+	onlyUnpaid := strings.EqualFold(strings.TrimSpace(c.Query("only_unpaid")), "true") || strings.TrimSpace(c.Query("only_unpaid")) == "1"
 
 	items, err := h.repo.ListEventCommissions(
 		c.Request.Context(),
@@ -91,6 +113,7 @@ func (h *BackofficeHandler) ListEventCommissions(c *gin.Context) {
 		c.Query("kode_event"),
 		salesID,
 		c.Query("pic_type"),
+		onlyUnpaid,
 	)
 	if err != nil {
 		handleDomainError(c, err)

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Eye, FileCode2, Printer, Search, X } from 'lucide-react';
+import { FileCode2 } from 'lucide-react';
 import {
   backofficeApi,
   type OrgEntityOption,
@@ -13,6 +13,18 @@ import { downloadERPSalesXml } from '../../../lib/erpSalesXmlExport';
 import { resolveDocumentLetterhead } from '../../../lib/documentPrintStandard';
 import { useBrandingStore } from '../../../store/brandingStore';
 import type { PrintableDocument } from '../../common/PrintDocumentViewer';
+import {
+  ActionIconButton,
+  CrudButton,
+  DataGridTable,
+  FeedbackAlert,
+  FilterToolbar,
+  RowActionGroup,
+  StatCard,
+  StatCardGrid,
+  useDataGrid,
+  type DataGridColumn,
+} from '../../ui';
 import { buildSupplierSalesHardcopyDocs } from './scmPrintDocs';
 
 const PrintDocumentViewer = lazy(() =>
@@ -36,6 +48,7 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
   const [entityId, setEntityId] = useState<number>(0);
   const [warehouseId, setWarehouseId] = useState<number>(0);
   const [search, setSearch] = useState('');
+  const [onlyUnsettled, setOnlyUnsettled] = useState(true);
   const [selectedSup, setSelectedSup] = useState<SupplierStockSalesRow | null>(null);
   const [checkedSuppliers, setCheckedSuppliers] = useState<Set<string>>(new Set());
   const [exportingXml, setExportingXml] = useState(false);
@@ -51,7 +64,7 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ['bo-scm-supplier-stock-sales', tglAwal, tglAkhir, entityId, warehouseId, search],
+    queryKey: ['bo-scm-supplier-stock-sales', tglAwal, tglAkhir, entityId, warehouseId, search, onlyUnsettled],
     queryFn: () =>
       backofficeApi.listSupplierStockSales({
         tgl_awal: tglAwal,
@@ -59,17 +72,19 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
         entity_id: entityId > 0 ? entityId : undefined,
         warehouse_id: warehouseId > 0 ? warehouseId : undefined,
         q: search,
+        only_unsettled: onlyUnsettled,
       }),
   });
 
   const { data: detailData, isFetching: detailLoading } = useQuery({
-    queryKey: ['bo-scm-supplier-stock-sales-detail', selectedSup?.kode_suplier, tglAwal, tglAkhir, entityId, warehouseId],
+    queryKey: ['bo-scm-supplier-stock-sales-detail', selectedSup?.kode_suplier, tglAwal, tglAkhir, entityId, warehouseId, onlyUnsettled],
     queryFn: () =>
       backofficeApi.getSupplierStockSalesDetails(selectedSup!.kode_suplier, {
         tgl_awal: tglAwal,
         tgl_akhir: tglAkhir,
         entity_id: entityId > 0 ? entityId : undefined,
         warehouse_id: warehouseId > 0 ? warehouseId : undefined,
+        only_unsettled: onlyUnsettled,
       }),
     enabled: Boolean(selectedSup),
   });
@@ -94,6 +109,121 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
       return next;
     });
   };
+
+  const supColumns = useMemo<DataGridColumn<SupplierStockSalesRow>[]>(
+    () => [
+      {
+        key: 'nama_suplier',
+        header: 'Supplier',
+        accessor: (r) => `${r.nama_suplier} ${r.kode_suplier} ${r.kota_suplier ?? ''}`,
+        render: (r) => (
+          <div>
+            <div className="font-bold text-slate-900 dark:text-white">{r.nama_suplier}</div>
+            <div className="text-[10px] font-mono text-slate-400">
+              {r.kode_suplier}{r.kota_suplier ? ` · ${r.kota_suplier}` : ''}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'total_sku',
+        header: 'SKU',
+        align: 'right',
+        render: (r) => <span className="font-mono tabular-nums">{r.total_sku}</span>,
+      },
+      {
+        key: 'qty_diterima_grn',
+        header: 'Masuk (GRN)',
+        align: 'right',
+        render: (r) => <span className="font-mono text-indigo-600 font-semibold tabular-nums">{r.qty_diterima_grn}</span>,
+      },
+      {
+        key: 'qty_terjual',
+        header: 'Terjual (POS)',
+        align: 'right',
+        render: (r) => (
+          <div className="text-right tabular-nums">
+            <div className="font-mono text-emerald-600 font-bold">{r.qty_terjual}</div>
+            {(r.qty_already_settled ?? 0) > 0 && (
+              <div
+                className="text-[9.5px] font-semibold text-amber-600 dark:text-amber-400"
+                title="Qty penjualan pada periode ini yang sudah pernah dikunci di Tab 6 Closing Supplier"
+              >
+                Terkunci: {r.qty_already_settled} pcs
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'stok_saat_ini',
+        header: 'Sisa Stok',
+        align: 'right',
+        render: (r) => <span className="font-mono text-amber-600 font-bold tabular-nums">{r.stok_saat_ini}</span>,
+      },
+      {
+        key: 'sell_through_pct',
+        header: 'Sell-Through',
+        align: 'right',
+        render: (r) => <span className="font-mono tabular-nums">{r.sell_through_pct.toFixed(1)}%</span>,
+      },
+      {
+        key: 'omzet_bersih',
+        header: 'Omzet Bersih',
+        isMoney: true,
+        align: 'right',
+        render: (r) => <span className="font-bold tabular-nums">{formatCurrency(r.omzet_bersih)}</span>,
+      },
+      {
+        key: 'total_hpp',
+        header: 'HPP Terjual',
+        isMoney: true,
+        align: 'right',
+        render: (r) => <span className="tabular-nums text-slate-600 dark:text-slate-300">{formatCurrency(r.total_hpp)}</span>,
+      },
+      {
+        key: 'nilai_stok_saat_ini',
+        header: 'Valuasi Stok',
+        isMoney: true,
+        align: 'right',
+        render: (r) => <span className="font-semibold tabular-nums text-sky-600">{formatCurrency(r.nilai_stok_saat_ini)}</span>,
+      },
+      {
+        key: '_actions',
+        header: 'Aksi',
+        align: 'right',
+        sortable: false,
+        filterable: false,
+        render: (r) => (
+          <RowActionGroup
+            extra={
+              <button
+                type="button"
+                onClick={() => void handleExportERPXml([r.kode_suplier], r.kode_suplier)}
+                disabled={exportingXml}
+                title="Export XML Detail ERP khusus supplier ini"
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-2 py-1 text-[10.5px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 disabled:opacity-40"
+              >
+                <FileCode2 className="h-3 w-3" /> XML
+              </button>
+            }
+            onPrint={() => void handlePrintHardcopy([r.kode_suplier])}
+            printTitle="Cetak Hardcopy Laporan Supplier ini"
+            onView={() => setSelectedSup(r)}
+            viewTitle="Lihat Rincian Detail SKU"
+          />
+        ),
+      },
+    ],
+    [exportingXml, printingHardcopy, tglAwal, tglAkhir, entityId, warehouseId],
+  );
+
+  const supGrid = useDataGrid({
+    rows,
+    columns: supColumns,
+    getRowId: (r) => r.kode_suplier,
+    pageSize: 50,
+  });
 
   const totals = useMemo(
     () =>
@@ -162,6 +292,7 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
         warehouse_id: warehouseId > 0 ? warehouseId : undefined,
         kode_supliers: codes.length > 0 ? codes : undefined,
         only_sold: true,
+        only_unsettled: onlyUnsettled,
       });
       const items = res.items ?? [];
       if (items.length === 0) {
@@ -193,6 +324,7 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
         warehouse_id: warehouseId > 0 ? warehouseId : undefined,
         kode_supliers: codes.length > 0 ? codes : undefined,
         only_sold: false,
+        only_unsettled: onlyUnsettled,
       });
       const items = (res.items ?? []).filter((it) => it.qty_terjual > 0 || it.qty_diterima_grn > 0 || it.stok_saat_ini > 0);
       if (items.length === 0) {
@@ -215,7 +347,54 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
+      <FilterToolbar
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Cari supplier..."
+        hasActiveFilter={entityId > 0 || warehouseId > 0 || search !== ''}
+        onResetFilter={() => {
+          setEntityId(0);
+          setWarehouseId(0);
+          setSearch('');
+        }}
+        actions={
+          <>
+            <CrudButton
+              variant="primary"
+              size="sm"
+              icon="export"
+              loading={exportingXml}
+              loadingText="Menyiapkan..."
+              disabled={rows.length === 0}
+              title="Export Detail SKU format XML .NET DataSet (status_pajak, kode_barang, qty_all, disc_avg)"
+              onClick={() => void handleExportERPXml()}
+            >
+              {selectedCodes.length > 0 ? `XML Detail (${selectedCodes.length})` : 'Export XML Detail'}
+            </CrudButton>
+            <CrudButton
+              variant="secondary"
+              size="sm"
+              icon="print"
+              loading={printingHardcopy}
+              loadingText="Menyiapkan..."
+              disabled={rows.length === 0}
+              title="Cetak Hardcopy / PDF Laporan Penjualan & Stok per Supplier (1 dokumen per supplier)"
+              onClick={() => void handlePrintHardcopy()}
+            >
+              {selectedCodes.length > 0 ? `Hardcopy (${selectedCodes.length})` : 'Cetak Hardcopy'}
+            </CrudButton>
+            <CrudButton
+              variant="success"
+              size="sm"
+              icon="exportExcel"
+              disabled={rows.length === 0}
+              onClick={handleExportExcel}
+            >
+              Excel
+            </CrudButton>
+          </>
+        }
+      >
         <div className="flex items-center gap-1.5 text-xs">
           <span className="font-bold text-slate-500">Periode:</span>
           <input
@@ -232,7 +411,6 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
           />
         </div>
-
         <select
           value={entityId}
           onChange={(e) => setEntityId(Number(e.target.value) || 0)}
@@ -245,7 +423,6 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
             </option>
           ))}
         </select>
-
         <select
           value={warehouseId}
           onChange={(e) => setWarehouseId(Number(e.target.value) || 0)}
@@ -258,57 +435,19 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
             </option>
           ))}
         </select>
-
-        <div className="relative">
-          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+        <label
+          title="Kecualikan penjualan yang sudah di-Closing & dikunci pada Tab 6 agar tidak terlaporkan 2x ke Supplier"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 cursor-pointer select-none"
+        >
           <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari supplier..."
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 pl-8 pr-3 py-1.5 text-xs w-44"
+            type="checkbox"
+            checked={onlyUnsettled}
+            onChange={(e) => setOnlyUnsettled(e.target.checked)}
+            className="rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500"
           />
-        </div>
-
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleExportERPXml()}
-            disabled={exportingXml || rows.length === 0}
-            title="Export Detail SKU format XML .NET DataSet (status_pajak, kode_barang, qty_all, disc_avg)"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-40"
-          >
-            <FileCode2 className="h-3.5 w-3.5" />
-            {exportingXml
-              ? 'Menyiapkan...'
-              : selectedCodes.length > 0
-                ? `Export XML Detail (${selectedCodes.length} Supplier)`
-                : 'Export XML Detail (Semua)'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handlePrintHardcopy()}
-            disabled={printingHardcopy || rows.length === 0}
-            title="Cetak Hardcopy / PDF Laporan Penjualan & Stok per Supplier (1 dokumen per supplier)"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 dark:bg-slate-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-900 disabled:opacity-40"
-          >
-            <Printer className="h-3.5 w-3.5" />
-            {printingHardcopy
-              ? 'Menyiapkan...'
-              : selectedCodes.length > 0
-                ? `Cetak Hardcopy (${selectedCodes.length} Supplier)`
-                : 'Cetak Hardcopy'}
-          </button>
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            disabled={rows.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
-          >
-            <Download className="h-3.5 w-3.5" /> Excel
-          </button>
-        </div>
-      </div>
+          Hanya Belum Di-Closing (Anti-Double)
+        </label>
+      </FilterToolbar>
 
       {selectedCodes.length > 0 && (
         <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -316,174 +455,60 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
             {selectedCodes.length} Supplier dicentang siap diserahkan (File XML Detail ERP + Hardcopy Print)
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleExportERPXml(selectedCodes)}
-              disabled={exportingXml}
-              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-700"
-            >
-              <FileCode2 className="h-3 w-3" /> Unduh XML Detail
-            </button>
-            <button
-              type="button"
-              onClick={() => void handlePrintHardcopy(selectedCodes)}
-              disabled={printingHardcopy}
-              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 dark:bg-slate-700 px-3 py-1 text-[11px] font-bold text-white hover:bg-slate-800"
-            >
-              <Printer className="h-3 w-3" /> Cetak Hardcopy ({selectedCodes.length} Dok)
-            </button>
-            <button
-              type="button"
-              onClick={() => setCheckedSuppliers(new Set())}
-              className="rounded-lg border border-indigo-300 dark:border-indigo-700 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300"
-            >
+            <CrudButton variant="primary" size="xs" icon="export" loading={exportingXml} onClick={() => void handleExportERPXml(selectedCodes)}>
+              Unduh XML Detail
+            </CrudButton>
+            <CrudButton variant="secondary" size="xs" icon="print" loading={printingHardcopy} onClick={() => void handlePrintHardcopy(selectedCodes)}>
+              Cetak Hardcopy ({selectedCodes.length} Dok)
+            </CrudButton>
+            <CrudButton variant="indigoSoft" size="xs" icon="reset" onClick={() => setCheckedSuppliers(new Set())}>
               Reset Pilihan
-            </button>
+            </CrudButton>
           </div>
         </div>
       )}
 
       {notice && (
-        <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 px-4 py-2 text-xs font-medium text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
-          <span>{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="text-indigo-500 hover:text-indigo-700">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <FeedbackAlert tone="info" onDismiss={() => setNotice(null)}>
+          {notice}
+        </FeedbackAlert>
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-          <div className="text-[11px] text-slate-500">Masuk GRN (Periode)</div>
-          <div className="text-lg font-extrabold text-indigo-600">{totals.grnQty.toLocaleString('id-ID')} pcs</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-          <div className="text-[11px] text-slate-500">Terjual POS (Periode)</div>
-          <div className="text-lg font-extrabold text-emerald-600">{totals.soldQty.toLocaleString('id-ID')} pcs</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-          <div className="text-[11px] text-slate-500">Omzet Bersih</div>
-          <div className="text-lg font-extrabold text-slate-900 dark:text-white">{formatCurrency(totals.omzet)}</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-          <div className="text-[11px] text-slate-500">Sisa Stok Saat Ini</div>
-          <div className="text-lg font-extrabold text-amber-600">{totals.stockQty.toLocaleString('id-ID')} pcs</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-          <div className="text-[11px] text-slate-500">Valuasi Sisa Stok (HPP)</div>
-          <div className="text-lg font-extrabold text-sky-600">{formatCurrency(totals.stockVal)}</div>
-        </div>
-      </div>
+      <StatCardGrid cols={5}>
+        <StatCard tone="indigo" label="Masuk GRN (Periode)" value={`${totals.grnQty.toLocaleString('id-ID')} pcs`} />
+        <StatCard tone="emerald" label="Terjual POS (Periode)" value={`${totals.soldQty.toLocaleString('id-ID')} pcs`} />
+        <StatCard tone="neutral" label="Omzet Bersih" value={formatCurrency(totals.omzet)} />
+        <StatCard tone="amber" label="Sisa Stok Saat Ini" value={`${totals.stockQty.toLocaleString('id-ID')} pcs`} />
+        <StatCard tone="sky" label="Valuasi Sisa Stok (HPP)" value={formatCurrency(totals.stockVal)} />
+      </StatCardGrid>
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-          <thead className="bg-slate-50 dark:bg-slate-800/70">
-            <tr>
-              <th className="px-3 py-2.5 text-center w-10">
-                <input
-                  type="checkbox"
-                  checked={allChecked}
-                  onChange={(e) => toggleAll(e.target.checked)}
-                  title="Pilih Semua Supplier"
-                  className="h-4 w-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
-                />
-              </th>
-              <th className="px-3 py-2.5 text-left font-bold">Supplier</th>
-              <th className="px-3 py-2.5 text-right font-bold">SKU</th>
-              <th className="px-3 py-2.5 text-right font-bold">Masuk (GRN)</th>
-              <th className="px-3 py-2.5 text-right font-bold">Terjual (POS)</th>
-              <th className="px-3 py-2.5 text-right font-bold">Sisa Stok</th>
-              <th className="px-3 py-2.5 text-right font-bold">Sell-Through</th>
-              <th className="px-3 py-2.5 text-right font-bold">Omzet Bersih</th>
-              <th className="px-3 py-2.5 text-right font-bold">HPP Terjual</th>
-              <th className="px-3 py-2.5 text-right font-bold">Valuasi Stok</th>
-              <th className="px-3 py-2.5 text-right font-bold">Aksi</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {isLoading ? (
-              <tr>
-                <td colSpan={11} className="px-4 py-8 text-center text-slate-400">Menghitung konsolidasi supplier...</td>
-              </tr>
-            ) : rows.length === 0 ? (
-              <tr>
-                <td colSpan={11} className="px-4 py-8 text-center text-slate-400">Tidak ada data supplier untuk filter ini.</td>
-              </tr>
-            ) : (
-              rows.map((r) => {
-                const isChecked = checkedSuppliers.has(r.kode_suplier);
-                return (
-                  <tr
-                    key={r.kode_suplier}
-                    className={
-                      isChecked
-                        ? 'bg-indigo-50/50 dark:bg-indigo-950/25'
-                        : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
-                    }
-                  >
-                    <td className="px-3 py-2.5 text-center">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleOne(r.kode_suplier)}
-                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
-                      />
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="font-bold text-slate-900 dark:text-white">{r.nama_suplier}</div>
-                      <div className="text-[10px] font-mono text-slate-400">
-                        {r.kode_suplier}{r.kota_suplier ? ` · ${r.kota_suplier}` : ''}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono">{r.total_sku}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-indigo-600 font-semibold">{r.qty_diterima_grn}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-emerald-600 font-bold">{r.qty_terjual}</td>
-                    <td className="px-3 py-2.5 text-right font-mono text-amber-600 font-bold">{r.stok_saat_ini}</td>
-                    <td className="px-3 py-2.5 text-right font-mono">{r.sell_through_pct.toFixed(1)}%</td>
-                    <td className="px-3 py-2.5 text-right font-bold tabular-nums">{formatCurrency(r.omzet_bersih)}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-600 dark:text-slate-300">
-                      {formatCurrency(r.total_hpp)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-sky-600">
-                      {formatCurrency(r.nilai_stok_saat_ini)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void handleExportERPXml([r.kode_suplier], r.kode_suplier)}
-                          disabled={exportingXml}
-                          title="Export XML Detail ERP khusus supplier ini"
-                          className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 px-2 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100"
-                        >
-                          <FileCode2 className="h-3 w-3" /> XML
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handlePrintHardcopy([r.kode_suplier])}
-                          disabled={printingHardcopy}
-                          title="Cetak Hardcopy Laporan Supplier ini"
-                          className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-200"
-                        >
-                          <Printer className="h-3 w-3" /> Print
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedSup(r)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-bold hover:bg-indigo-100 hover:text-indigo-700"
-                        >
-                          <Eye className="h-3 w-3" /> SKU
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataGridTable
+        rows={supGrid.visibleRows}
+        exportRows={supGrid.sortedRows}
+        columns={supColumns}
+        getRowId={(r) => r.kode_suplier}
+        loading={isLoading}
+        sortKey={supGrid.sortKey}
+        sortDir={supGrid.sortDir}
+        onSort={supGrid.toggleSort}
+        showInlineFilter
+        columnFilters={supGrid.columnFilters}
+        onColumnFilterChange={supGrid.setColumnFilter}
+        selectable
+        selectedIds={checkedSuppliers}
+        onToggleSelectRow={(id) => toggleOne(String(id))}
+        onToggleSelectAll={() => toggleAll(!allChecked)}
+        activeRowId={selectedSup?.kode_suplier ?? null}
+        onRowClick={(r) => setSelectedSup(r)}
+        hasMore={supGrid.hasMore}
+        onLoadMore={supGrid.loadMore}
+        exportTitle="Laporan Penjualan & Posisi Stok per Supplier (SCM)"
+        exportSubtitle={`Periode ${tglAwal} s/d ${tglAkhir} · ${lokasiLabel}`}
+        exportFileName={`Laporan_Penjualan_Stok_Supplier_${tglAwal}_sd_${tglAkhir}`}
+        hideFooterExport
+        emptyText="Tidak ada data supplier untuk filter ini."
+      />
 
       {selectedSup && (
         <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900 bg-white dark:bg-slate-900 p-4 space-y-3">
@@ -497,25 +522,25 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
+              <CrudButton
+                variant="primary"
+                size="xs"
+                icon="export"
+                loading={exportingXml}
                 onClick={() => void handleExportERPXml([selectedSup.kode_suplier], selectedSup.kode_suplier)}
-                disabled={exportingXml}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-700"
               >
-                <FileCode2 className="h-3 w-3" /> Export XML Detail
-              </button>
-              <button
-                type="button"
+                Export XML Detail
+              </CrudButton>
+              <CrudButton
+                variant="secondary"
+                size="xs"
+                icon="print"
+                loading={printingHardcopy}
                 onClick={() => void handlePrintHardcopy([selectedSup.kode_suplier])}
-                disabled={printingHardcopy}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-1 text-[11px] font-bold text-white hover:bg-slate-900"
               >
-                <Printer className="h-3 w-3" /> Cetak Hardcopy
-              </button>
-              <button type="button" onClick={() => setSelectedSup(null)} className="rounded-lg p-1 text-slate-400 hover:text-slate-700">
-                <X className="h-4 w-4" />
-              </button>
+                Cetak Hardcopy
+              </CrudButton>
+              <ActionIconButton icon="close" title="Tutup Detail SKU" onClick={() => setSelectedSup(null)} />
             </div>
           </div>
 

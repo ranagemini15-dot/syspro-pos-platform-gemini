@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { BarChart3, ChevronRight, CreditCard, Percent, Receipt, ShoppingBag, TrendingUp } from 'lucide-react';
 import type { SalesReportResult } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
@@ -30,6 +30,68 @@ export function SalesProfitTab({
         () => Math.max(1, (report?.payment_breakdown ?? []).reduce((s, p) => s + p.total_amount, 0)),
         [report?.payment_breakdown],
     );
+
+    const [giftReasonFilter, setGiftReasonFilter] = useState<string>('');
+    const [giftSourceFilter, setGiftSourceFilter] = useState<'ALL' | 'POS_COMPLIMENTARY' | 'SCM_GOODS_ISSUE'>('ALL');
+    const [giftBearerFilter, setGiftBearerFilter] = useState<'ALL' | 'INTERNAL' | 'SUPPLIER'>('ALL');
+
+    const giftRows = useMemo(() => report?.non_sales_issues ?? [], [report?.non_sales_issues]);
+
+    const giftReasonBreakdown = useMemo(() => {
+        const map = new Map<string, { reason: string; qty: number; hppInternal: number; hppSupplier: number; count: number }>();
+        for (const r of giftRows) {
+            const key = (r.issue_type || 'LAINNYA').toUpperCase();
+            const cur = map.get(key) ?? { reason: key, qty: 0, hppInternal: 0, hppSupplier: 0, count: 0 };
+            cur.qty += r.qty;
+            cur.count += 1;
+            if ((r.cost_bearer || 'INTERNAL').toUpperCase() === 'SUPPLIER') {
+                cur.hppSupplier += r.total_hpp;
+            } else {
+                cur.hppInternal += r.total_hpp;
+            }
+            map.set(key, cur);
+        }
+        return Array.from(map.values()).sort((a, b) => (b.hppInternal + b.hppSupplier) - (a.hppInternal + a.hppSupplier));
+    }, [giftRows]);
+
+    const filteredGiftRows = useMemo(() => {
+        return giftRows.filter((r) => {
+            const src = r.source || (r.no_issue?.startsWith('PJL-') ? 'POS_COMPLIMENTARY' : 'SCM_GOODS_ISSUE');
+            if (giftSourceFilter !== 'ALL' && src !== giftSourceFilter) return false;
+            if (giftBearerFilter !== 'ALL' && (r.cost_bearer || 'INTERNAL').toUpperCase() !== giftBearerFilter) return false;
+            if (giftReasonFilter && (r.issue_type || 'LAINNYA').toUpperCase() !== giftReasonFilter) return false;
+            return true;
+        });
+    }, [giftRows, giftSourceFilter, giftBearerFilter, giftReasonFilter]);
+
+    const giftTotals = useMemo(() => {
+        let qty = 0;
+        let retailRef = 0;
+        let hppInternal = 0;
+        let hppSupplier = 0;
+        let posQty = 0;
+        let scmQty = 0;
+        for (const r of filteredGiftRows) {
+            qty += r.qty;
+            retailRef += r.qty * (r.harga_retail_ref ?? 0);
+            if ((r.cost_bearer || 'INTERNAL').toUpperCase() === 'SUPPLIER') {
+                hppSupplier += r.total_hpp;
+            } else {
+                hppInternal += r.total_hpp;
+            }
+            const src = r.source || (r.no_issue?.startsWith('PJL-') ? 'POS_COMPLIMENTARY' : 'SCM_GOODS_ISSUE');
+            if (src === 'POS_COMPLIMENTARY') posQty += r.qty;
+            else scmQty += r.qty;
+        }
+        return { qty, retailRef, hppInternal, hppSupplier, hppAll: hppInternal + hppSupplier, posQty, scmQty };
+    }, [filteredGiftRows]);
+
+    const giftPctOfRevenue = useMemo(() => {
+        const rev = report?.grand_total ?? 0;
+        const promoCost = report?.promo_gift_cost ?? giftTotals.hppInternal;
+        if (rev <= 0 || promoCost <= 0) return 0;
+        return Math.round((promoCost / rev) * 10000) / 100;
+    }, [report?.grand_total, report?.promo_gift_cost, giftTotals.hppInternal]);
 
     type DailyRow = NonNullable<SalesReportResult['daily_trend']>[number];
     type TopProductRow = NonNullable<SalesReportResult['top_products']>[number];
@@ -383,6 +445,226 @@ export function SalesProfitTab({
                     />
                 </div>
             </div>
+
+            {/* Unified Gift & Non-Sales Ledger (Hadiah Kasir POS + Goods Issue SCM) */}
+            {(giftRows.length > 0 || (report?.promo_gift_cost ?? 0) > 0 || (report?.complimentary_qty ?? 0) > 0) && (
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-900/60 shadow-sm overflow-hidden">
+                    <div className="px-4 py-3 bg-purple-50/80 dark:bg-purple-950/30 border-b border-purple-200 dark:border-purple-900/60 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 className="text-xs font-extrabold text-purple-900 dark:text-purple-200 uppercase tracking-wide">
+                                Rincian Hadiah Kasir &amp; Pengeluaran Non-Penjualan (Reason Code &amp; Beban Promosi)
+                            </h3>
+                            <p className="text-[11px] text-purple-700/80 dark:text-purple-300/80">
+                                Menggabungkan Hadiah Kasir (Complimentary) dan Goods Issue SCM secara terpisah dari Omzet &amp; Gross Margin % penjualan reguler.
+                            </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold tabular-nums">
+                            <span className="rounded-lg bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-800 px-2.5 py-1 text-purple-800 dark:text-purple-200">
+                                Total Qty Hadiah: {(report?.complimentary_qty ?? 0) + (report?.goods_issue_qty ?? 0) > 0
+                                    ? (report?.complimentary_qty ?? 0) + (report?.goods_issue_qty ?? 0)
+                                    : giftTotals.qty} pcs
+                            </span>
+                            <span className="rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-2.5 py-1 text-amber-800 dark:text-amber-200">
+                                Beban Toko (HPP INTERNAL): {formatCurrency(report?.promo_gift_cost ?? giftTotals.hppInternal)}
+                                {giftPctOfRevenue > 0 ? ` (${giftPctOfRevenue}% Omzet)` : ''}
+                            </span>
+                            {(report?.complimentary_qty ?? giftTotals.posQty) > 0 && (
+                                <span className="rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 px-2.5 py-1 text-indigo-700 dark:text-indigo-300">
+                                    Kasir POS: {report?.complimentary_qty ?? giftTotals.posQty} pcs
+                                </span>
+                            )}
+                            {(report?.goods_issue_qty ?? giftTotals.scmQty) > 0 && (
+                                <span className="rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 text-emerald-700 dark:text-emerald-300">
+                                    SCM Goods Issue: {report?.goods_issue_qty ?? giftTotals.scmQty} pcs
+                                </span>
+                            )}
+                        </div>
+                    </div>
+
+                    {giftRows.length > 0 && (
+                        <div className="px-4 py-2.5 bg-slate-50/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 space-y-2">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
+                                <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">Rekap Reason Code:</span>
+                                <button
+                                    type="button"
+                                    onClick={() => setGiftReasonFilter('')}
+                                    className={`rounded-full px-2.5 py-0.5 font-bold transition ${
+                                        giftReasonFilter === ''
+                                            ? 'bg-purple-600 text-white'
+                                            : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-purple-50'
+                                    }`}
+                                >
+                                    Semua ({giftRows.length})
+                                </button>
+                                {giftReasonBreakdown.map((rb) => {
+                                    const active = giftReasonFilter === rb.reason;
+                                    return (
+                                        <button
+                                            key={rb.reason}
+                                            type="button"
+                                            onClick={() => setGiftReasonFilter(active ? '' : rb.reason)}
+                                            className={`rounded-full px-2.5 py-0.5 font-bold transition ${
+                                                active
+                                                    ? 'bg-purple-600 text-white shadow-xs'
+                                                    : 'bg-white dark:bg-slate-900 border border-purple-200 dark:border-purple-800 text-purple-800 dark:text-purple-200 hover:bg-purple-50 dark:hover:bg-purple-950/40'
+                                            }`}
+                                        >
+                                            {rb.reason}: {rb.qty} pcs · HPP {formatCurrency(rb.hppInternal + rb.hppSupplier)}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[10px] font-bold uppercase text-slate-500">Sumber:</span>
+                                    {([
+                                        ['ALL', 'Semua Sumber'],
+                                        ['POS_COMPLIMENTARY', 'Kasir POS (PJL)'],
+                                        ['SCM_GOODS_ISSUE', 'SCM Goods Issue (ISS)'],
+                                    ] as const).map(([val, lbl]) => (
+                                        <button
+                                            key={val}
+                                            type="button"
+                                            onClick={() => setGiftSourceFilter(val)}
+                                            className={`rounded-lg px-2 py-0.5 font-bold transition ${
+                                                giftSourceFilter === val
+                                                    ? 'bg-indigo-600 text-white'
+                                                    : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                            }`}
+                                        >
+                                            {lbl}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[10px] font-bold uppercase text-slate-500">Beban HPP:</span>
+                                    {([
+                                        ['ALL', 'Semua'],
+                                        ['INTERNAL', 'INTERNAL (Toko)'],
+                                        ['SUPPLIER', 'SUPPLIER'],
+                                    ] as const).map(([val, lbl]) => (
+                                        <button
+                                            key={val}
+                                            type="button"
+                                            onClick={() => setGiftBearerFilter(val)}
+                                            className={`rounded-lg px-2 py-0.5 font-bold transition ${
+                                                giftBearerFilter === val
+                                                    ? 'bg-amber-600 text-white'
+                                                    : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                            }`}
+                                        >
+                                            {lbl}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {filteredGiftRows.length > 0 && (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-xs tabular-nums">
+                                <thead className="bg-slate-50 dark:bg-slate-800/70 text-[11px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                                    <tr>
+                                        <th className="py-2.5 pl-4 text-left">Tanggal</th>
+                                        <th className="py-2.5 text-left">Sumber &amp; No. Dokumen</th>
+                                        <th className="py-2.5 text-left">Reason Code</th>
+                                        <th className="py-2.5 text-left">Beban</th>
+                                        <th className="py-2.5 text-left">Penerima / Kasir &amp; SPV</th>
+                                        <th className="py-2.5 text-left">Produk</th>
+                                        <th className="py-2.5 text-right">Qty Hadiah</th>
+                                        <th className="py-2.5 text-right">Nilai Retail Ref</th>
+                                        <th className="py-2.5 pr-4 text-right">Beban HPP</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                    {filteredGiftRows.map((row, idx) => {
+                                        const isPos =
+                                            (row.source || (row.no_issue?.startsWith('PJL-') ? 'POS_COMPLIMENTARY' : 'SCM_GOODS_ISSUE')) ===
+                                            'POS_COMPLIMENTARY';
+                                        const lineRetail = row.qty * (row.harga_retail_ref ?? 0);
+                                        return (
+                                            <tr key={`${row.no_issue}-${row.kode_produk}-${idx}`} className="hover:bg-purple-50/40 dark:hover:bg-purple-950/20">
+                                                <td className="py-2 pl-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">{row.tanggal}</td>
+                                                <td className="py-2 whitespace-nowrap">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span
+                                                            className={`inline-flex rounded px-1.5 py-0.5 text-[9px] font-extrabold ${
+                                                                isPos
+                                                                    ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300'
+                                                                    : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                                            }`}
+                                                        >
+                                                            {isPos ? 'POS' : 'SCM'}
+                                                        </span>
+                                                        <span className="font-mono font-bold text-slate-800 dark:text-slate-100">
+                                                            {row.no_issue}
+                                                        </span>
+                                                    </div>
+                                                    <div className="text-[10px] text-slate-400">{row.kode_pameran}</div>
+                                                </td>
+                                                <td className="py-2 whitespace-nowrap">
+                                                    <span className="inline-flex items-center rounded-full bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-200 px-2.5 py-0.5 text-[10px] font-extrabold">
+                                                        {row.issue_type}
+                                                    </span>
+                                                </td>
+                                                <td className="py-2 whitespace-nowrap">
+                                                    <span
+                                                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                                            row.cost_bearer === 'SUPPLIER'
+                                                                ? 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                                                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                                        }`}
+                                                    >
+                                                        {row.cost_bearer}
+                                                    </span>
+                                                </td>
+                                                <td className="py-2">
+                                                    <div className="font-semibold text-slate-800 dark:text-slate-100">{row.recipient_name}</div>
+                                                    <div className="text-[10px] text-slate-400">
+                                                        {row.cost_center}
+                                                        {row.approved_by ? ` · SPV: ${row.approved_by}` : ''}
+                                                    </div>
+                                                </td>
+                                                <td className="py-2">
+                                                    <div className="font-semibold text-slate-800 dark:text-slate-100">{row.nama_produk}</div>
+                                                    <div className="font-mono text-[10px] text-slate-400">{row.kode_produk}</div>
+                                                </td>
+                                                <td className="py-2 text-right font-extrabold text-purple-700 dark:text-purple-300">
+                                                    {row.qty} pcs
+                                                </td>
+                                                <td className="py-2 text-right text-slate-500">
+                                                    {formatCurrency(lineRetail)}
+                                                </td>
+                                                <td className="py-2 pr-4 text-right font-bold text-slate-900 dark:text-white">
+                                                    {formatCurrency(row.total_hpp)}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                                <tfoot className="bg-purple-50/70 dark:bg-purple-950/30 border-t-2 border-purple-200 dark:border-purple-800 font-extrabold text-xs">
+                                    <tr>
+                                        <td colSpan={6} className="py-2.5 pl-4 text-right text-purple-900 dark:text-purple-200">
+                                            TOTAL ({filteredGiftRows.length} baris · Omzet POS Rp 0 · INTERNAL: {formatCurrency(giftTotals.hppInternal)} · SUPPLIER: {formatCurrency(giftTotals.hppSupplier)})
+                                        </td>
+                                        <td className="py-2.5 text-right text-purple-800 dark:text-purple-200">
+                                            {giftTotals.qty} pcs
+                                        </td>
+                                        <td className="py-2.5 text-right text-slate-600 dark:text-slate-300">
+                                            {formatCurrency(giftTotals.retailRef)}
+                                        </td>
+                                        <td className="py-2.5 pr-4 text-right text-purple-800 dark:text-purple-200">
+                                            {formatCurrency(giftTotals.hppAll)}
+                                        </td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    )}
+                </div>
+            )}
         </>
     );
 }

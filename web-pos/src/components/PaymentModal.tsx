@@ -342,15 +342,22 @@ export function PaymentModal({
                 effGatewayIntent.payment_method === selectedMethodKey &&
                 Math.abs(effGatewayIntent.amount - qrisAmount) <= 1,
         );
-        if (!splitMode && isCurrentMethodGateway && !effGatewayPaid) {
+        if (effectiveGrandTotal > 0 && (!splitMode && isCurrentMethodGateway && !effGatewayPaid)) {
             setError('Metode ini menggunakan Payment Gateway. Buat tagihan dan tunggu status terverifikasi LUNAS (PAID) terlebih dahulu.');
             return;
         }
 
-        const paymentLegs: SalePaymentInput[] = splitMode
-            ? splitLegs.map((l) => ({ payment_method: l.method, amount: l.amount }))
-            : [{ payment_method: selectedMethodKey, amount: effectiveGrandTotal }];
-        const primaryMethod = splitMode ? splitLegs[0]?.method ?? 'cash' : selectedMethodKey;
+        const isZeroComplimentary = effectiveGrandTotal <= 0;
+        const paymentLegs: SalePaymentInput[] = isZeroComplimentary
+            ? [{ payment_method: 'cash', amount: 0 }]
+            : splitMode
+                ? splitLegs.map((l) => ({ payment_method: l.method, amount: l.amount }))
+                : [{ payment_method: selectedMethodKey, amount: effectiveGrandTotal }];
+        const primaryMethod = isZeroComplimentary
+            ? 'cash'
+            : splitMode
+                ? splitLegs[0]?.method ?? 'cash'
+                : selectedMethodKey;
         const primaryMeta = activeMethods.find((m) => m.method_key === primaryMethod);
 
         const effCustomer = usesDeduksi && selectedEmployee ? selectedEmployee : customer;
@@ -419,6 +426,11 @@ export function PaymentModal({
                 qty: l.qty,
                 override_price: l.override_price,
                 manual_discount_percent: l.manual_discount_percent,
+                is_complimentary: l.is_complimentary,
+                complimentary_reason: l.complimentary_reason,
+                cost_bearer: l.cost_bearer,
+                complimentary_approved_by: l.complimentary_approved_by,
+                complimentary_note: l.complimentary_note,
             })),
             payments: paymentLegs,
         };
@@ -562,6 +574,11 @@ export function PaymentModal({
                         harga_net: it.harga_net,
                         seq: it.seq,
                         payment_method: primaryMethod,
+                        is_complimentary: it.is_complimentary,
+                        complimentary_reason: it.complimentary_reason,
+                        cost_bearer: it.cost_bearer,
+                        complimentary_approved_by: it.complimentary_approved_by,
+                        complimentary_note: it.complimentary_note,
                     })),
                     payments: paymentLegs,
                     applied_discounts: fallbackAppliedDiscounts,

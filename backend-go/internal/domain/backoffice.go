@@ -6,8 +6,9 @@ type DashboardSummary struct {
 	TotalRevenue       float64            `json:"total_revenue"`
 	TotalDiscount      float64            `json:"total_discount"`
 	TotalCOGS          float64            `json:"total_cogs"`
-	GrossProfit        float64            `json:"gross_profit"`
-	ProfitMarginPct    float64            `json:"profit_margin_pct"`
+GrossProfit        float64            `json:"gross_profit"`
+ProfitMarginPct    float64            `json:"profit_margin_pct"`
+PromoGiftCost      float64            `json:"promo_gift_cost"`
 	TransactionCount   int64              `json:"transaction_count"`
 	HeldCount          int64              `json:"held_count"`
 	VoidCount          int64              `json:"void_count"`
@@ -51,6 +52,8 @@ type PenjualanPameranRow struct {
 	UserEntry       string    `json:"user_entry"`
 	Waktu           time.Time `json:"waktu"`
 	PaymentStatus   string    `json:"payment_status"`
+	ComplimentaryQty     float64 `json:"complimentary_qty"`
+	ComplimentaryReasons string  `json:"complimentary_reasons"`
 }
 
 type PenjualanPameranFilter struct {
@@ -612,10 +615,15 @@ type SalesReportResult struct {
 	TotalCOGS        float64            `json:"total_cogs"`
 	GrossProfit      float64            `json:"gross_profit"`
 	ProfitMarginPct  float64            `json:"profit_margin_pct"`
-	AvgBasketSize    float64            `json:"avg_basket_size"`
-	DailyTrend       []DailySalesPoint  `json:"daily_trend"`
-	PaymentBreakdown []PaymentBreakdown `json:"payment_breakdown"`
-	TopProducts      []TopProductRow    `json:"top_products"`
+AvgBasketSize    float64                  `json:"avg_basket_size"`
+PromoGiftCost    float64                  `json:"promo_gift_cost"`
+ComplimentaryQty float64                  `json:"complimentary_qty"`
+GoodsIssueCost   float64                  `json:"goods_issue_cost"`
+GoodsIssueQty    float64                  `json:"goods_issue_qty"`
+DailyTrend       []DailySalesPoint        `json:"daily_trend"`
+PaymentBreakdown []PaymentBreakdown       `json:"payment_breakdown"`
+TopProducts      []TopProductRow          `json:"top_products"`
+NonSalesIssues   []GoodsIssueSalesGridRow `json:"non_sales_issues,omitempty"`
 }
 
 // --- Dynamic Menu (t_menu), frmMasterMenu, frmSettingAkses, & Migrated Backoffice Modules ---

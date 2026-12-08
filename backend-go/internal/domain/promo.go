@@ -105,6 +105,11 @@ type CartItemInput struct {
 	ManualDiscountPercent *float64 `json:"manual_discount_percent,omitempty"`
 	IsPromoBonus          bool     `json:"is_promo_bonus"`
 	IsSplitLine           bool     `json:"is_split_line,omitempty"`
+IsComplimentary         bool   `json:"is_complimentary,omitempty"`
+ComplimentaryReason     string `json:"complimentary_reason,omitempty"`
+CostBearer              string `json:"cost_bearer,omitempty"`
+ComplimentaryApprovedBy string `json:"complimentary_approved_by,omitempty"`
+ComplimentaryNote       string `json:"complimentary_note,omitempty"`
 }
 
 // RepriceCartInput carries the full cart context for deterministic order-independent repricing.
@@ -144,6 +149,12 @@ type PricedCartItem struct {
 	PromotionID    *int64  `json:"promotion_id,omitempty"`
 	DiscountRuleID *int64  `json:"discount_rule_id,omitempty"`
 	EventID        *int64  `json:"event_id,omitempty"`
+IsComplimentary         bool    `json:"is_complimentary,omitempty"`
+ComplimentaryReason     string  `json:"complimentary_reason,omitempty"`
+CostBearer              string  `json:"cost_bearer,omitempty"`
+ComplimentaryApprovedBy string  `json:"complimentary_approved_by,omitempty"`
+ComplimentaryNote       string  `json:"complimentary_note,omitempty"`
+HPPSnapshot             float64 `json:"hpp_snapshot,omitempty"`
 }
 
 // AppliedDiscountLog records each item-level or invoice-level discount applied during repricing

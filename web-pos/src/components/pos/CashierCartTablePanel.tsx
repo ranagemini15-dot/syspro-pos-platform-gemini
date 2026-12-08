@@ -94,6 +94,16 @@ interface CashierCartTablePanelProps {
     onRemoveItem: (kodeProduk: string) => void;
     onRequestPriceOverride: (kodeProduk: string, currentPrice: number) => void;
     onRequestManualDiscount: (kodeProduk: string, currentPct: number) => void;
+    onRequestComplimentary?: (item: CartDisplayItem) => void;
+    onRequestBulkComplimentary?: (summary: {
+        itemCount: number;
+        totalQty: number;
+        totalRetailRef: number;
+        allComplimentary: boolean;
+        sampleReason?: string;
+        sampleCostBearer?: string;
+        sampleNote?: string;
+    }) => void;
     onOpenCameraScanner: () => void;
     onOpenMobileCatalog: () => void;
     activeEvents: POSEventOption[];
@@ -134,6 +144,8 @@ export function CashierCartTablePanel({
     onRemoveItem,
     onRequestPriceOverride,
     onRequestManualDiscount,
+    onRequestComplimentary,
+    onRequestBulkComplimentary,
     onOpenCameraScanner,
     onOpenMobileCatalog,
     activeEvents,
@@ -164,9 +176,43 @@ export function CashierCartTablePanel({
                         </span>
                     )}
                 </div>
-                {isRepricing && (
-                    <span className="text-indigo-600 dark:text-indigo-400 animate-pulse">Menghitung promo &amp; harga...</span>
-                )}
+                <div className="flex items-center gap-2">
+                    {isRepricing && (
+                        <span className="text-indigo-600 dark:text-indigo-400 animate-pulse">Menghitung promo &amp; harga...</span>
+                    )}
+                    {onRequestBulkComplimentary && displayItems.some((it) => !it.is_promo_bonus) && (() => {
+                        const nonBonus = displayItems.filter((it) => !it.is_promo_bonus);
+                        const allComp = nonBonus.length > 0 && nonBonus.every((it) => Boolean(it.is_complimentary));
+                        const sumQty = nonBonus.reduce((acc, it) => acc + it.qty, 0);
+                        const sumRetail = nonBonus.reduce((acc, it) => acc + it.harga * it.qty, 0);
+                        const firstComp = nonBonus.find((it) => it.is_complimentary);
+                        return (
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    onRequestBulkComplimentary({
+                                        itemCount: nonBonus.length,
+                                        totalQty: sumQty,
+                                        totalRetailRef: sumRetail,
+                                        allComplimentary: allComp,
+                                        sampleReason: firstComp?.complimentary_reason,
+                                        sampleCostBearer: firstComp?.cost_bearer,
+                                        sampleNote: firstComp?.complimentary_note,
+                                    })
+                                }
+                                title="Tandai seluruh item di keranjang sebagai Hadiah (Complimentary) cukup dengan 1x PIN Supervisor"
+                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                                    allComp
+                                        ? 'bg-purple-600 text-white hover:bg-purple-700 shadow-xs'
+                                        : 'border border-purple-300 dark:border-purple-700 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-950/70'
+                                }`}
+                            >
+                                <Gift className="h-3.5 w-3.5" />
+                                <span>{allComp ? 'Semua Hadiah (Ubah/Batal)' : 'Semua Hadiah (1x PIN)'}</span>
+                            </button>
+                        );
+                    })()}
+                </div>
             </div>
 
             <div className="flex-1 overflow-y-auto">
@@ -426,6 +472,15 @@ export function CashierCartTablePanel({
                                             <td className="py-3 text-right">
                                                 {item.is_promo_bonus ? (
                                                     <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Rp 0</span>
+                                                ) : item.is_complimentary ? (
+                                                    <div className="inline-flex flex-col items-end tabular-nums">
+                                                        <span className="text-[10px] line-through text-slate-400">
+                                                            {formatCurrency(item.harga)}
+                                                        </span>
+                                                        <span className="text-purple-700 dark:text-purple-300 font-extrabold">
+                                                            Rp 0
+                                                        </span>
+                                                    </div>
                                                 ) : (
                                                     <button
                                                         type="button"
@@ -440,11 +495,25 @@ export function CashierCartTablePanel({
                                             <td className="py-3 text-right">
                                                 {item.is_promo_bonus ? (
                                                     <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">100%</span>
+                                                ) : item.is_complimentary ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onRequestComplimentary?.(item)}
+                                                        title="Klik untuk ubah atau batalkan status Hadiah (Complimentary)"
+                                                        className="inline-flex flex-col items-end gap-0.5 text-right"
+                                                    >
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-200 px-2 py-0.5 text-[10px] font-extrabold">
+                                                            <Gift className="h-3 w-3" /> HADIAH
+                                                        </span>
+                                                        <span className="text-[9px] font-semibold text-purple-600 dark:text-purple-400">
+                                                            {item.complimentary_reason || 'FREE_GIFT'} | {item.cost_bearer || 'INTERNAL'}
+                                                        </span>
+                                                    </button>
                                                 ) : (
                                                     <button
                                                         type="button"
                                                         onClick={() => onRequestManualDiscount(item.kode_produk, item.diskon_persen)}
-                                                        title="Klik untuk ubah diskon manual item (butuh izin / PIN Supervisor)"
+                                                        title="Klik untuk ubah diskon manual item (0-99%; untuk hadiah gunakan ikon Gift)"
                                                         className="inline-flex flex-col items-end text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                                                     >
                                                         <span>
@@ -462,28 +531,57 @@ export function CashierCartTablePanel({
                                                     </button>
                                                 )}
                                             </td>
-                                            <td className="py-3 text-right font-bold">{formatCurrency(item.total)}</td>
+                                            <td className="py-3 text-right font-bold">
+                                                {item.is_complimentary ? (
+                                                    <span className="text-purple-700 dark:text-purple-300">{formatCurrency(0)}</span>
+                                                ) : (
+                                                    formatCurrency(item.total)
+                                                )}
+                                            </td>
                                             <td className="py-3 pr-4 text-right">
                                                 {!item.is_promo_bonus && (
-                                                    <button
-                                                        type="button"
-                                                        title={
-                                                            item.is_split_line
-                                                                ? `Hapus baris split ini (-${item.qty} pcs)`
-                                                                : 'Hapus item dari keranjang'
-                                                        }
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            if (item.is_split_line) {
-                                                                onAdjustQty(item.kode_produk, -item.qty, item.nama_produk);
-                                                            } else {
-                                                                onRemoveItem(item.kode_produk);
+                                                    <div className="inline-flex items-center gap-1">
+                                                        {onRequestComplimentary && (
+                                                            <button
+                                                                type="button"
+                                                                title={
+                                                                    item.is_complimentary
+                                                                        ? `Ubah / Batalkan Hadiah (${item.complimentary_reason || 'FREE_GIFT'} | ${item.cost_bearer || 'INTERNAL'})`
+                                                                        : 'Tandai Sebagai Hadiah (Complimentary / Free Gift - PIN Supervisor)'
+                                                                }
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    onRequestComplimentary(item);
+                                                                }}
+                                                                className={`p-1.5 rounded-lg transition ${
+                                                                    item.is_complimentary
+                                                                        ? 'text-purple-700 bg-purple-100 dark:text-purple-200 dark:bg-purple-950/70'
+                                                                        : 'text-slate-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/50'
+                                                                }`}
+                                                            >
+                                                                <Gift className="h-4 w-4" />
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            title={
+                                                                item.is_split_line
+                                                                    ? `Hapus baris split ini (-${item.qty} pcs)`
+                                                                    : 'Hapus item dari keranjang'
                                                             }
-                                                        }}
-                                                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                                                    >
-                                                        <Trash2 className="h-4 w-4" />
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                if (item.is_split_line) {
+                                                                    onAdjustQty(item.kode_produk, -item.qty, item.nama_produk);
+                                                                } else {
+                                                                    onRemoveItem(item.kode_produk);
+                                                                }
+                                                            }}
+                                                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                                                        >
+                                                            <Trash2 className="h-4 w-4" />
                                                     </button>
+                                                    </div>
                                                 )}
                                             </td>
                                         </tr>

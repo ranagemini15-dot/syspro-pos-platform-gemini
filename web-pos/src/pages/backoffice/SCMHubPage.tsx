@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FileCheck2,
   FilePlus2,
+  Gift,
   PackageCheck,
 } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
@@ -20,6 +21,7 @@ import { SCMSupplierStockSalesTab } from '../../components/backoffice/scm/SCMSup
 import { SCMSupplierSettlementTab } from '../../components/backoffice/scm/SCMSupplierSettlementTab';
 import { SCMDailyStockTab } from '../../components/backoffice/scm/SCMDailyStockTab';
 import { SCMStockOpnameTab } from '../../components/backoffice/scm/SCMStockOpnameTab';
+import { SCMGoodsIssueTab } from '../../components/backoffice/scm/SCMGoodsIssueTab';
 
 type SCMTabId =
   | 'ir'
@@ -29,7 +31,8 @@ type SCMTabId =
   | 'supplier-report'
   | 'supplier-closing'
   | 'daily-stock'
-  | 'opname';
+  | 'opname'
+  | 'goods-issue';
 
 export function SCMHubPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -66,6 +69,7 @@ export function SCMHubPage() {
     { id: 'supplier-closing', label: '6. Closing & Pembayaran Supplier', icon: <FileCheck2 className="h-4 w-4" /> },
     { id: 'daily-stock', label: '7. Daily Stock (Posisi Harian)', icon: <CalendarClock className="h-4 w-4" /> },
     { id: 'opname', label: '8. Stock Opname (Full / Cycle)', icon: <ClipboardCheck className="h-4 w-4" /> },
+    { id: 'goods-issue', label: '9. Pengeluaran Non-Penjualan (Hadiah/Sponsor)', icon: <Gift className="h-4 w-4" /> },
   ];
 
   return (
@@ -145,6 +149,8 @@ export function SCMHubPage() {
       {activeTab === 'daily-stock' && <SCMDailyStockTab entities={entities} warehouses={warehouses} />}
 
       {activeTab === 'opname' && <SCMStockOpnameTab warehouses={warehouses} />}
+
+      {activeTab === 'goods-issue' && <SCMGoodsIssueTab warehouses={warehouses} org={org} />}
     </div>
   );
 }

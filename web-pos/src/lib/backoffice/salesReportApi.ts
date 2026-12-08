@@ -1,5 +1,6 @@
 import type { SaleDetail } from '../../types/pos';
 import { boFetch } from './client';
+import type { GoodsIssueSalesGridRow } from './goodsIssueApi';
 import type { StockLocationRow } from './inventoryMasterApi';
 
 export interface DashboardSummary {
@@ -8,6 +9,7 @@ export interface DashboardSummary {
     total_cogs?: number;
     gross_profit?: number;
     profit_margin_pct?: number;
+    promo_gift_cost?: number;
     transaction_count: number;
     held_count: number;
     void_count: number;
@@ -60,6 +62,8 @@ export interface PenjualanPameranRow {
     user_entry: string;
     waktu: string;
     payment_status: string;
+    complimentary_qty?: number;
+    complimentary_reasons?: string;
 }
 
 export interface PenjualanPameranListResult {
@@ -82,6 +86,11 @@ export interface SalesReportResult {
     gross_profit?: number;
     profit_margin_pct?: number;
     avg_basket_size: number;
+    promo_gift_cost?: number;
+    complimentary_qty?: number;
+    goods_issue_cost?: number;
+    goods_issue_qty?: number;
+    non_sales_issues?: GoodsIssueSalesGridRow[];
     daily_trend: Array<{
         tanggal: string;
         tx_count: number;

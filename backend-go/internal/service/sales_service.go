@@ -104,7 +104,7 @@ func (s *SalesService) CreateFinalSale(
 
 	// Tolak leg pembayaran bernilai <= 0 sebelum kalkulasi uang berjalan
 	for i, leg := range input.Payments {
-		if leg.Amount <= 0 || math.IsNaN(leg.Amount) || math.IsInf(leg.Amount, 0) {
+		if leg.Amount < 0 || math.IsNaN(leg.Amount) || math.IsInf(leg.Amount, 0) {
 			return nil, fmt.Errorf("%w: nominal metode pembayaran ke-%d harus lebih besar dari 0", domain.ErrInvalidInput, i+1)
 		}
 	}
@@ -126,6 +126,23 @@ func (s *SalesService) CreateFinalSale(
 	}
 	if len(priced.Items) == 0 {
 		return nil, domain.ErrEmptyCart
+	}
+
+	for i := range priced.Items {
+		if !priced.Items[i].IsComplimentary {
+			continue
+		}
+		if strings.TrimSpace(priced.Items[i].ComplimentaryApprovedBy) == "" {
+			if actor.IsAdminOrDeveloper() {
+				priced.Items[i].ComplimentaryApprovedBy = actor.UserName
+			} else {
+				return nil, fmt.Errorf(
+					"%w: item hadiah %s wajib menyertakan otorisasi PIN Supervisor (complimentary_approved_by)",
+					domain.ErrForbidden,
+					priced.Items[i].KodeProduk,
+				)
+			}
+		}
 	}
 
 	// Optional Member Loyalty Redeem (1 Point = Rp 100 + Cashback Balance)
@@ -221,8 +238,26 @@ func (s *SalesService) CreateFinalSale(
 		roundingAmount = rDiff
 		finalGrandTotal = roundMoney(exactTotal + rDiff)
 	}
-	priced.RoundingAmount = roundingAmount
-	priced.GrandTotal = finalGrandTotal
+priced.RoundingAmount = roundingAmount
+priced.GrandTotal = finalGrandTotal
+
+// Validasi nominal > 0 hanya berlaku untuk transaksi berbayar (Grand Total > 0).
+// Untuk transaksi 100% Hadiah/Complimentary (Grand Total == Rp 0), pembayaran Rp 0 sah.
+if finalGrandTotal > 0 {
+for i, leg := range paymentsForSave {
+if leg.Amount <= 0 {
+return nil, fmt.Errorf("%w: nominal metode pembayaran ke-%d harus lebih besar dari 0", domain.ErrInvalidInput, i+1)
+}
+}
+} else {
+input.Uang = 0
+if len(paymentsForSave) > 1 {
+paymentsForSave = paymentsForSave[:1]
+}
+if len(paymentsForSave) == 1 {
+paymentsForSave[0].Amount = 0
+}
+}
 
 	// Hitung total pembayaran aktual SEBELUM normalisasi leg tunai agar kurang bayar tidak pernah lolos.
 	totalPaid := input.Uang

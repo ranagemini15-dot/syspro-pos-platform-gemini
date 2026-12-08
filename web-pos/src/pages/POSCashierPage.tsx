@@ -34,6 +34,7 @@ import {
 } from '../components/pos/CashierBottomBars';
 import { CashierQuickCatalogPanel, type PosPaketItem } from '../components/pos/CashierQuickCatalogPanel';
 import { CashierCartTablePanel } from '../components/pos/CashierCartTablePanel';
+import { ComplimentaryItemModal } from '../components/pos/ComplimentaryItemModal';
 import { CashierOrderSidebar } from '../components/pos/CashierOrderSidebar';
 import {
   GlobalDiscountModal,
@@ -135,6 +136,8 @@ export function POSCashierPage() {
     removeItem,
     setOverridePrice,
     setManualDiscount,
+    setComplimentary,
+    setAllComplimentary,
     setCustomer,
     setIsEmployee,
     setEmployeeDiscountPercent,
@@ -157,6 +160,18 @@ export function POSCashierPage() {
 
   const [scanInput, setScanInput] = useState('');
   const [toast, setToast] = useState<{ type: 'info' | 'error' | 'success'; text: string } | null>(null);
+  const [complimentaryTarget, setComplimentaryTarget] = useState<{
+    kode_produk: string;
+    nama_produk: string;
+    qty: number;
+    harga: number;
+    is_complimentary?: boolean;
+    complimentary_reason?: string;
+    cost_bearer?: string;
+    is_bulk?: boolean;
+    item_count?: number;
+    complimentary_note?: string;
+  } | null>(null);
   const [muted, setMuted] = useState(false);
   const [showQuickCatalog, setShowQuickCatalog] = useState(false);
   const [catalogTab, setCatalogTab] = useState<'produk' | 'paket'>('produk');
@@ -744,7 +759,7 @@ export function POSCashierPage() {
   };
 
   const logPosSecurityEvent = useCallback(
-    (eventCategory: 'CASH_DRAWER_NO_SALE' | 'PRICE_OVERRIDE' | 'MANUAL_DISCOUNT', description: string) => {
+    (eventCategory: 'CASH_DRAWER_NO_SALE' | 'PRICE_OVERRIDE' | 'MANUAL_DISCOUNT' | 'COMPLIMENTARY_GIFT', description: string) => {
       const token = useAuthStore.getState().accessToken;
       if (!token) return;
       const base = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -900,10 +915,17 @@ export function POSCashierPage() {
 
   const handleRequestManualDiscount = (kodeProduk: string, currentPct: number) => {
     const promptDisc = () => {
-      const raw = window.prompt('Masukkan diskon manual item (0 - 100%):', String(currentPct));
+      const raw = window.prompt('Masukkan diskon manual item (0 - 99%). Untuk Hadiah / Gratis gunakan ikon Hadiah (Gift):', String(currentPct));
       if (raw === null) return;
       const num = Number(raw);
-      if (Number.isFinite(num) && num >= 0 && num <= 100) {
+      if (Number.isFinite(num) && num >= 100) {
+        setToast({
+          type: 'error',
+          text: 'Diskon manual 100% dinonaktifkan (Standar Enterprise). Klik ikon Hadiah (Gift) pada baris item untuk menandai [HADIAH / FREE GIFT] ber-PIN Supervisor.',
+        });
+        return;
+      }
+      if (Number.isFinite(num) && num >= 0 && num < 100) {
         setManualDiscount(kodeProduk, num);
         if (num > 0) {
           logPosSecurityEvent(
@@ -1373,6 +1395,32 @@ export function POSCashierPage() {
               onAdjustQty={tryAdjustQtyWithStockCheck}
               onRemoveItem={removeItem}
               onRequestPriceOverride={handleRequestPriceOverride}
+              onRequestBulkComplimentary={(summary) =>
+              setComplimentaryTarget({
+                kode_produk: 'ALL',
+                nama_produk: 'Seluruh Item di Keranjang',
+                qty: summary.totalQty,
+                harga: summary.totalRetailRef,
+                is_complimentary: summary.allComplimentary,
+                complimentary_reason: summary.sampleReason,
+                cost_bearer: summary.sampleCostBearer,
+                complimentary_note: summary.sampleNote,
+                is_bulk: true,
+                item_count: summary.itemCount,
+              })
+            }
+              onRequestComplimentary={(item) =>
+              setComplimentaryTarget({
+                kode_produk: item.kode_produk,
+                nama_produk: item.nama_produk,
+                qty: item.qty,
+                harga: item.harga,
+                is_complimentary: item.is_complimentary,
+                complimentary_reason: item.complimentary_reason,
+                cost_bearer: item.cost_bearer,
+                complimentary_note: item.complimentary_note,
+              })
+            }
               onRequestManualDiscount={handleRequestManualDiscount}
               onOpenCameraScanner={() => setShowCameraScanner(true)}
               onOpenMobileCatalog={() => setMobileTab('katalog')}
@@ -1681,8 +1729,57 @@ export function POSCashierPage() {
         />
       )}
 
+      <ComplimentaryItemModal
+        open={Boolean(complimentaryTarget)}
+        kodeProduk={complimentaryTarget?.kode_produk ?? ''}
+        namaProduk={complimentaryTarget?.nama_produk ?? ''}
+        qty={complimentaryTarget?.qty ?? 1}
+        hargaUnit={complimentaryTarget?.harga ?? 0}
+        isBulk={Boolean(complimentaryTarget?.is_bulk)}
+        bulkItemCount={complimentaryTarget?.item_count ?? 0}
+        initialIsComplimentary={complimentaryTarget?.is_complimentary}
+        initialReason={complimentaryTarget?.complimentary_reason}
+        initialCostBearer={complimentaryTarget?.cost_bearer}
+        initialNote={complimentaryTarget?.complimentary_note}
+        onClose={() => setComplimentaryTarget(null)}
+        onApply={(payload) => {
+          if (!complimentaryTarget) return;
+          if (complimentaryTarget.is_bulk) {
+            setAllComplimentary(payload);
+            logPosSecurityEvent(
+              'COMPLIMENTARY_GIFT',
+              `Hadiah kasir MASSAL (${complimentaryTarget.item_count ?? 0} baris / ${complimentaryTarget.qty} pcs | ${payload.complimentary_reason} | ${payload.cost_bearer}) disetujui oleh ${payload.complimentary_approved_by}`,
+            );
+            setToast({
+              type: 'success',
+              text: `Seluruh ${complimentaryTarget.item_count ?? 0} baris di keranjang ditandai [HADIAH / FREE GIFT] (${payload.complimentary_reason} | ${payload.cost_bearer}).`,
+            });
+          } else {
+            setComplimentary(complimentaryTarget.kode_produk, payload);
+            logPosSecurityEvent(
+              'COMPLIMENTARY_GIFT',
+              `Hadiah kasir ${complimentaryTarget.kode_produk} (${payload.complimentary_reason} | ${payload.cost_bearer}) disetujui oleh ${payload.complimentary_approved_by}`,
+            );
+            setToast({
+              type: 'success',
+              text: `${complimentaryTarget.nama_produk} ditandai [HADIAH / FREE GIFT] (${payload.complimentary_reason} | ${payload.cost_bearer}).`,
+            });
+          }
+        }}
+        onRemoveComplimentary={() => {
+          if (!complimentaryTarget) return;
+          if (complimentaryTarget.is_bulk) {
+            setAllComplimentary(null);
+            setToast({ type: 'info', text: 'Status hadiah pada seluruh keranjang dibatalkan.' });
+          } else {
+            setComplimentary(complimentaryTarget.kode_produk, null);
+            setToast({ type: 'info', text: `Status hadiah pada ${complimentaryTarget.nama_produk} dibatalkan.` });
+          }
+        }}
+      />
+
       {stockWarning && (
-        <StockWarningModal
+      <StockWarningModal
           warning={stockWarning}
           onCancel={() => setStockWarning(null)}
           onAdjustToAvailable={() => {

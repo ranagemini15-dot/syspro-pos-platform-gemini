@@ -76,21 +76,23 @@ func (r *BackofficeRepository) GetStockIntelligence(
 			SELECT
 				d.kode_produk,
 				COALESCE(SUM(COALESCE(d.jumlah, 0)), 0)::float8 AS sold_qty
-			FROM public.t_penjualan_detail d
-			INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
-			WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
-			  AND COALESCE(m.tanggal, m.waktu::date) >= (CURRENT_DATE - ($2::int * INTERVAL '1 day'))::date
+FROM public.t_penjualan_detail d
+INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
+WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
+  AND COALESCE(d.is_complimentary, FALSE) = FALSE
+  AND COALESCE(m.tanggal, m.waktu::date) >= (CURRENT_DATE - ($2::int * INTERVAL '1 day'))::date
 			  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
 			GROUP BY d.kode_produk
 		),
-		last_sales AS (
-			SELECT
-				d.kode_produk,
-				MAX(COALESCE(m.tanggal, m.waktu::date)) AS last_sold_date
-			FROM public.t_penjualan_detail d
-			INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
-			WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
-			  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
+last_sales AS (
+SELECT
+d.kode_produk,
+MAX(COALESCE(m.tanggal, m.waktu::date)) AS last_sold_date
+FROM public.t_penjualan_detail d
+INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
+WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
+  AND COALESCE(d.is_complimentary, FALSE) = FALSE
+  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
 			GROUP BY d.kode_produk
 		)
 		SELECT

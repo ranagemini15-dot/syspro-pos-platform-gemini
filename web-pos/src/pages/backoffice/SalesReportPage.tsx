@@ -219,6 +219,8 @@ export function SalesReportPage() {
         summaries: report
           ? [
             { label: 'Total Transaksi', value: report.transaction_count ?? 0 },
+            { label: 'Qty Hadiah & Non-Penjualan', value: (report.complimentary_qty ?? 0) + (report.goods_issue_qty ?? 0) },
+            { label: 'Beban HPP Hadiah (INTERNAL)', value: formatCurrency(report.promo_gift_cost ?? 0) },
             { label: 'Total Gross', value: formatCurrency(report.total_gross ?? 0) },
             { label: 'Total Diskon', value: formatCurrency(report.total_discount ?? 0) },
             { label: 'Grand Total', value: formatCurrency(report.grand_total ?? 0) },

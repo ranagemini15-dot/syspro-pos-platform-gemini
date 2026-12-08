@@ -247,7 +247,11 @@ func buildGraphicLines(req receiptJob) []gfxLine {
 			for _, ln := range wrapTextLines(nm, width) {
 				lines = append(lines, gfxLine{Text: ln})
 			}
-			leftLine := fmt.Sprintf("%.0f x %s%s", qty, formatIDRInt(harga), discTag)
+leftLine := fmt.Sprintf("%.0f x %s%s", qty, formatIDRInt(harga), discTag)
+if isComp, _ := it["is_complimentary"].(bool); isComp {
+leftLine = fmt.Sprintf("%.0f x [HADIAH / FREE GIFT]", qty)
+total = 0
+}
 			lines = append(lines, gfxLine{Text: strings.TrimSuffix(padLR(leftLine, formatIDRInt(total), width), "\n")})
 		}
 		lines = append(lines, gfxLine{Text: sep})

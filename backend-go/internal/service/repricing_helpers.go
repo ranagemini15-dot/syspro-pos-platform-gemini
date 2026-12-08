@@ -160,6 +160,12 @@ func clampPct(v float64) float64 {
 func int64Ref(v int64) *int64 { return &v }
 
 func buildCartMergeKey(it domain.CartItemInput) string {
+if it.IsComplimentary {
+return "COMP|" + strings.ToUpper(it.KodeProduk) + "|" +
+strings.ToUpper(strings.TrimSpace(it.ComplimentaryReason)) + "|" +
+strings.ToUpper(strings.TrimSpace(it.CostBearer)) + "|" +
+strings.TrimSpace(it.ComplimentaryApprovedBy)
+}
 	ov := "nil"
 	if it.OverridePrice != nil {
 		ov = fmt.Sprintf("%.2f", *it.OverridePrice)

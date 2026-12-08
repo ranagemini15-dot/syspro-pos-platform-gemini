@@ -134,38 +134,91 @@ func (r *BackofficeRepository) PreviewSupplierSettlement(ctx context.Context, ko
 		  AND d.supplier_settlement_id IS NOT NULL
 	`, supCode, tenantID, sd, ed).Scan(&prev.AlreadySettledQty, &prev.AlreadySettledHPP)
 
-	// Count distinct unsettled invoices
-	_ = r.pool.QueryRow(ctx, `
-		SELECT COUNT(DISTINCT m.kode_penjualan)::int
-		FROM public.t_penjualan_detail d
-		JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
-		JOIN public.t_produk p ON p.kode_produk = d.kode_produk
-		WHERE UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER($1)
-		  AND ($2::bigint <= 0 OR m.tenant_id IS NULL OR m.tenant_id = $2::bigint)
-		  AND m.tanggal BETWEEN $3::date AND $4::date
-		  AND COALESCE(m.status, 'N') = 'N'
-		  AND d.supplier_settlement_id IS NULL
-	`, supCode, tenantID, sd, ed).Scan(&prev.UnsettledTxCount)
+// Count distinct unsettled invoices (exclude hadiah beban SUPPLIER + hitung dokumen Goods Issue beban INTERNAL)
+_ = r.pool.QueryRow(ctx, `
+SELECT (
+(
+SELECT COUNT(DISTINCT m.kode_penjualan)::int
+FROM public.t_penjualan_detail d
+JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
+JOIN public.t_produk p ON p.kode_produk = d.kode_produk
+WHERE UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER($1)
+  AND ($2::bigint <= 0 OR m.tenant_id IS NULL OR m.tenant_id = $2::bigint)
+  AND m.tanggal BETWEEN $3::date AND $4::date
+  AND COALESCE(m.status, 'N') = 'N'
+  AND d.supplier_settlement_id IS NULL
+  AND (COALESCE(d.is_complimentary, FALSE) = FALSE OR UPPER(COALESCE(d.cost_bearer, 'INTERNAL')) = 'INTERNAL')
+)
++
+(
+SELECT COUNT(DISTINCT gm.issue_id)::int
+FROM public.t_goods_issue_detail gd
+JOIN public.t_goods_issue_master gm ON gm.issue_id = gd.issue_id
+LEFT JOIN public.t_produk p ON LOWER(BTRIM(p.kode_produk)) = LOWER(BTRIM(gd.kode_produk))
+WHERE UPPER(BTRIM(COALESCE(gd.kode_suplier, p.kode_suplier, ''))) = UPPER($1)
+  AND ($2::bigint <= 0 OR gm.tenant_id = $2::bigint)
+  AND (gm.tanggal AT TIME ZONE 'Asia/Jakarta')::date BETWEEN $3::date AND $4::date
+  AND gm.status = 'APPROVED'
+  AND UPPER(gm.cost_bearer) = 'INTERNAL'
+  AND gd.supplier_settlement_id IS NULL
+)
+)::int
+`, supCode, tenantID, sd, ed).Scan(&prev.UnsettledTxCount)
 
-	rows, err := r.pool.Query(ctx, `
-		SELECT
-			p.kode_produk,
-			COALESCE(p.nama_produk, p.kode_produk),
-			COALESCE(SUM(d.jumlah), 0)::float8,
-			COALESCE(p.hpp, 0)::float8,
-			COALESCE(SUM(d.jumlah * COALESCE(p.hpp, 0)), 0)::float8,
-			COALESCE(SUM(COALESCE(d.total, d.jumlah * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))), 0)::float8
-		FROM public.t_penjualan_detail d
-		JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
-		JOIN public.t_produk p ON p.kode_produk = d.kode_produk
-		WHERE UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER($1)
-		  AND ($2::bigint <= 0 OR m.tenant_id IS NULL OR m.tenant_id = $2::bigint)
-		  AND m.tanggal BETWEEN $3::date AND $4::date
-		  AND COALESCE(m.status, 'N') = 'N'
-		  AND d.supplier_settlement_id IS NULL
-		GROUP BY p.kode_produk, p.nama_produk, p.hpp
-		ORDER BY SUM(d.jumlah * COALESCE(p.hpp, 0)) DESC, p.kode_produk ASC
-	`, supCode, tenantID, sd, ed)
+rows, err := r.pool.Query(ctx, `
+WITH unsettled_src AS (
+-- Sumber 1: Penjualan POS reguler + Hadiah Kasir beban INTERNAL (hadiah beban SUPPLIER dikecualikan)
+SELECT
+p.kode_produk,
+COALESCE(p.nama_produk, p.kode_produk) AS nama_produk,
+COALESCE(d.jumlah, 0)::float8 AS qty,
+COALESCE(NULLIF(d.hpp_snapshot, 0), p.hpp, 0)::float8 AS unit_hpp,
+(COALESCE(d.jumlah, 0) * COALESCE(NULLIF(d.hpp_snapshot, 0), p.hpp, 0))::float8 AS line_hpp,
+CASE
+WHEN COALESCE(d.is_complimentary, FALSE) = TRUE THEN 0::float8
+ELSE COALESCE(d.total, d.jumlah * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))::float8
+END AS retail_net
+FROM public.t_penjualan_detail d
+JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
+JOIN public.t_produk p ON p.kode_produk = d.kode_produk
+WHERE UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER($1)
+  AND ($2::bigint <= 0 OR m.tenant_id IS NULL OR m.tenant_id = $2::bigint)
+  AND m.tanggal BETWEEN $3::date AND $4::date
+  AND COALESCE(m.status, 'N') = 'N'
+  AND d.supplier_settlement_id IS NULL
+  AND (COALESCE(d.is_complimentary, FALSE) = FALSE OR UPPER(COALESCE(d.cost_bearer, 'INTERNAL')) = 'INTERNAL')
+
+UNION ALL
+
+-- Sumber 2: Pengeluaran Non-Penjualan / Goods Issue (APPROVED) dengan Cost Bearer = INTERNAL
+SELECT
+gd.kode_produk,
+COALESCE(NULLIF(BTRIM(gd.nama_produk), ''), p.nama_produk, gd.kode_produk) AS nama_produk,
+COALESCE(gd.qty, 0)::float8 AS qty,
+COALESCE(NULLIF(gd.hpp_unit, 0), p.hpp, 0)::float8 AS unit_hpp,
+COALESCE(NULLIF(gd.total_hpp, 0), gd.qty * COALESCE(p.hpp, 0))::float8 AS line_hpp,
+0::float8 AS retail_net
+FROM public.t_goods_issue_detail gd
+JOIN public.t_goods_issue_master gm ON gm.issue_id = gd.issue_id
+LEFT JOIN public.t_produk p ON LOWER(BTRIM(p.kode_produk)) = LOWER(BTRIM(gd.kode_produk))
+WHERE UPPER(BTRIM(COALESCE(gd.kode_suplier, p.kode_suplier, ''))) = UPPER($1)
+  AND ($2::bigint <= 0 OR gm.tenant_id = $2::bigint)
+  AND (gm.tanggal AT TIME ZONE 'Asia/Jakarta')::date BETWEEN $3::date AND $4::date
+  AND gm.status = 'APPROVED'
+  AND UPPER(gm.cost_bearer) = 'INTERNAL'
+  AND gd.supplier_settlement_id IS NULL
+)
+SELECT
+kode_produk,
+MAX(nama_produk) AS nama_produk,
+COALESCE(SUM(qty), 0)::float8 AS qty_sold,
+CASE WHEN COALESCE(SUM(qty), 0) > 0 THEN COALESCE(SUM(line_hpp) / SUM(qty), 0)::float8 ELSE MAX(unit_hpp)::float8 END AS unit_hpp,
+COALESCE(SUM(line_hpp), 0)::float8 AS total_hpp,
+COALESCE(SUM(retail_net), 0)::float8 AS retail_net
+FROM unsettled_src
+GROUP BY kode_produk
+ORDER BY SUM(line_hpp) DESC, kode_produk ASC
+`, supCode, tenantID, sd, ed)
 	if err != nil {
 		return nil, fmt.Errorf("preview supplier settlement: %w", err)
 	}

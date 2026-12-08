@@ -148,10 +148,16 @@ func (r *SalesRepository) loadSaleDetails(ctx context.Context, exec queryExecuto
 			COALESCE(d.pameran_id, ''),
 			COALESCE(d.payment_method, 'cash'),
 			d.device_id,
-			COALESCE(d.tax_amount, 0)::float8,
-			COALESCE(d.service_charge, 0)::float8,
-			COALESCE(d.created_at, NOW())
-		FROM public.t_penjualan_detail d
+COALESCE(d.tax_amount, 0)::float8,
+COALESCE(d.service_charge, 0)::float8,
+COALESCE(d.is_complimentary, FALSE),
+d.complimentary_reason,
+d.cost_bearer,
+d.complimentary_approved_by,
+d.complimentary_note,
+COALESCE(d.hpp_snapshot, 0)::float8,
+COALESCE(d.created_at, NOW())
+FROM public.t_penjualan_detail d
 		LEFT JOIN public.t_produk p ON p.kode_produk = d.kode_produk
 		WHERE d.kode_penjualan = $1
 		ORDER BY COALESCE(d.seq, 0) ASC, d.kode_produk ASC
@@ -181,10 +187,16 @@ func (r *SalesRepository) loadSaleDetails(ctx context.Context, exec queryExecuto
 			&d.PameranID,
 			&d.PaymentMethod,
 			&d.DeviceID,
-			&d.TaxAmount,
-			&d.ServiceCharge,
-			&d.CreatedAt,
-		); err != nil {
+&d.TaxAmount,
+&d.ServiceCharge,
+&d.IsComplimentary,
+&d.ComplimentaryReason,
+&d.CostBearer,
+&d.ComplimentaryApprovedBy,
+&d.ComplimentaryNote,
+&d.HPPSnapshot,
+&d.CreatedAt,
+); err != nil {
 			return nil, fmt.Errorf("scan sale detail: %w", err)
 		}
 		items = append(items, d)

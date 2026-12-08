@@ -282,7 +282,58 @@ func (e *RepricingEngine) Reprice(ctx context.Context, input domain.RepriceCartI
 	}
 
 	for _, rawItem := range baseItems {
-		prod := productsMap[rawItem.KodeProduk]
+prod := productsMap[rawItem.KodeProduk]
+
+// Guardrail Enterprise: blokir celah diskon manual 100% (wajib gunakan Jalur Complimentary / Free Gift)
+if !rawItem.IsComplimentary && !rawItem.IsPromoBonus &&
+rawItem.ManualDiscountPercent != nil && *rawItem.ManualDiscountPercent >= 100 {
+return nil, fmt.Errorf(
+"%w: diskon manual 100%% dinonaktifkan (USE_COMPLIMENTARY_FLOW) - gunakan fitur Tandai Sebagai Hadiah (Complimentary) ber-PIN Supervisor",
+domain.ErrInvalidInput,
+)
+}
+
+// Jalur 1: Complimentary / Free Gift / GWP (Rp 0, terpisah dari omzet & diskon reguler)
+if rawItem.IsComplimentary {
+if !domain.IsValidComplimentaryReason(rawItem.ComplimentaryReason) {
+return nil, fmt.Errorf("%w: kode alasan hadiah (complimentary_reason) tidak valid untuk SKU %s", domain.ErrInvalidInput, rawItem.KodeProduk)
+}
+if !domain.IsValidCostBearer(rawItem.CostBearer) {
+return nil, fmt.Errorf("%w: penanggung beban (cost_bearer: INTERNAL/SUPPLIER) wajib dipilih untuk SKU %s", domain.ErrInvalidInput, rawItem.KodeProduk)
+}
+reasonCode := strings.ToUpper(strings.TrimSpace(rawItem.ComplimentaryReason))
+bearerCode := strings.ToUpper(strings.TrimSpace(rawItem.CostBearer))
+pricedItems = append(pricedItems, domain.PricedCartItem{
+KodeProduk:              prod.KodeProduk,
+KodeBarcode:             prod.KodeBarcode,
+NamaProduk:              prod.NamaProduk,
+Satuan:                  prod.Satuan,
+Qty:                     rawItem.Qty,
+Harga:                   prod.Harga,
+DiskonPersen:            0,
+DiskonAngka:             0,
+HargaNet:                0,
+Total:                   0,
+TaxAmount:               0,
+ServiceCharge:           0,
+IsPromoBonus:            false,
+IsComplimentary:         true,
+ComplimentaryReason:     reasonCode,
+CostBearer:              bearerCode,
+ComplimentaryApprovedBy: strings.TrimSpace(rawItem.ComplimentaryApprovedBy),
+ComplimentaryNote:       strings.TrimSpace(rawItem.ComplimentaryNote),
+HPPSnapshot:             prod.HPP,
+PromoLabel:              domain.ComplimentaryReceiptLabel,
+DiscountSource:          domain.DiscountSourceComplimentary,
+})
+alerts = append(alerts, domain.CartAlert{
+Type:       "APPLIED",
+Title:      "Hadiah / Complimentary",
+KodeProduk: prod.KodeProduk,
+Message:    fmt.Sprintf("%s x%.0f ditandai [HADIAH / FREE GIFT] (%s | Beban: %s).", prod.NamaProduk, rawItem.Qty, reasonCode, bearerCode),
+})
+continue
+}
 		unitPrice := prod.Harga
 		if rawItem.OverridePrice != nil && *rawItem.OverridePrice >= 0 {
 			unitPrice = *rawItem.OverridePrice
@@ -343,7 +394,7 @@ func (e *RepricingEngine) Reprice(ctx context.Context, input domain.RepriceCartI
 			}
 
 			// 5c. Explicit manual discount override (authorized at cashier).
-			if seg.raw.ManualDiscountPercent != nil && *seg.raw.ManualDiscountPercent > 0 && *seg.raw.ManualDiscountPercent <= 100 {
+			if seg.raw.ManualDiscountPercent != nil && *seg.raw.ManualDiscountPercent > 0 && *seg.raw.ManualDiscountPercent < 100 {
 				amt := roundMoney(lineGross * (*seg.raw.ManualDiscountPercent / 100.0))
 				best = pickBestDiscount(best, discountCandidate{
 					amount:      amt,

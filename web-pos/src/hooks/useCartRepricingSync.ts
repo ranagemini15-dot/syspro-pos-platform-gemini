@@ -8,6 +8,11 @@ interface RepriceSyncLine {
     qty: number;
     override_price?: number;
     manual_discount_percent?: number;
+    is_complimentary?: boolean;
+    complimentary_reason?: string;
+    cost_bearer?: 'INTERNAL' | 'SUPPLIER' | string;
+    complimentary_approved_by?: string;
+    complimentary_note?: string;
 }
 
 interface UseCartRepricingSyncParams {
@@ -90,6 +95,11 @@ export function useCartRepricingSync({
                             qty: l.qty,
                             override_price: l.override_price,
                             manual_discount_percent: l.manual_discount_percent,
+                            is_complimentary: l.is_complimentary,
+                            complimentary_reason: l.complimentary_reason,
+                            cost_bearer: l.cost_bearer,
+                            complimentary_approved_by: l.complimentary_approved_by,
+                            complimentary_note: l.complimentary_note,
                         })),
                     },
                     controller.signal,

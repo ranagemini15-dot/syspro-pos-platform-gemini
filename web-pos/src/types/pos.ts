@@ -403,6 +403,11 @@ export interface CartItemInput {
   manual_discount_percent?: number;
   is_promo_bonus?: boolean;
   is_split_line?: boolean;
+  is_complimentary?: boolean;
+  complimentary_reason?: string;
+  cost_bearer?: 'INTERNAL' | 'SUPPLIER' | string;
+  complimentary_approved_by?: string;
+  complimentary_note?: string;
 }
 
 export interface PricedCartItem {
@@ -426,6 +431,12 @@ export interface PricedCartItem {
   promotion_id?: number | null;
   discount_rule_id?: number | null;
   event_id?: number | null;
+  is_complimentary?: boolean;
+  complimentary_reason?: string;
+  cost_bearer?: 'INTERNAL' | 'SUPPLIER' | string;
+  complimentary_approved_by?: string;
+  complimentary_note?: string;
+  hpp_snapshot?: number;
 }
 
 export interface CartAlert {
@@ -515,6 +526,12 @@ export interface SaleDetail {
   harga_net: number;
   seq: number;
   payment_method: string;
+  is_complimentary?: boolean;
+  complimentary_reason?: string | null;
+  cost_bearer?: string | null;
+  complimentary_approved_by?: string | null;
+  complimentary_note?: string | null;
+  hpp_snapshot?: number;
 }
 
 export interface SaleTransaction {

@@ -138,6 +138,8 @@ export function FraudAlertsPanel({
                 return 'Override Harga';
             case 'MANUAL_DISCOUNT':
                 return 'Diskon Manual';
+            case 'COMPLIMENTARY_GIFT':
+                return 'Hadiah Kasir (Complimentary)';
             default:
                 return cat;
         }

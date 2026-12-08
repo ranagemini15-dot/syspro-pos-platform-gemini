@@ -28,6 +28,7 @@ type RouterDeps struct {
 	IntegrationHandler       *IntegrationHandler
 	PaymentGatewayHandler    *PaymentGatewayHandler
 	TerminalAllowlistHandler *TerminalAllowlistHandler
+GoodsIssueHandler        *GoodsIssueHandler
 	DisplayWSHandler         *DisplayWSHandler
 }
 
@@ -487,6 +488,15 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/reports/supplier-sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesReport)
 					bo.GET("/reports/supplier-sales/:kode_suplier/details", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesDetails)
 
+if deps.GoodsIssueHandler != nil {
+bo.GET("/goods-issues", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.List)
+bo.POST("/goods-issues", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.CreateDraft)
+bo.GET("/goods-issues/sales-grid", middleware.RequirePermission("can_view_reports"), deps.GoodsIssueHandler.SalesGridNonSales)
+bo.GET("/goods-issues/:id", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.GetByID)
+bo.POST("/goods-issues/:id/approve", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.Approve)
+bo.POST("/goods-issues/:id/void", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.Void)
+}
+
 					if deps.IntegrationHandler != nil {
 						bo.GET("/integrations/clients", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.ListClients)
 						bo.POST("/integrations/clients", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.CreateClient)
@@ -497,6 +507,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 						bo.POST("/integrations/hris-config/test", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.TestHRISConnection)
 						bo.POST("/integrations/hris-config/sync-now", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.RunHRISSyncNow)
 					}
+
 				}
 
 				// Dedicated Hard-Isolated B2B Supplier Portal endpoints (/api/v1/supplier/*, role_id = 10)

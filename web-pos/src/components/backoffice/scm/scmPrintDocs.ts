@@ -4,6 +4,7 @@ import {
   type DailyStockLedgerRow,
   type DailyStockResult,
   type DailyStockRow,
+  type GoodsIssue,
   type GoodsReceipt,
   type GRNReceiptSource,
   type InventoryRequest,
@@ -902,5 +903,100 @@ export function buildDailyStockCardPrintableDoc(
       { role: 'Diperiksa Oleh', subtitle: 'SPV Inventory / Audit' },
       { role: 'Disetujui Oleh', subtitle: 'Kepala Toko / Manager' },
     ],
+  };
+}
+const GI_TYPE_LABEL: Record<string, string> = {
+  SPONSORSHIP: 'Sponsorship / Dukungan Mitra',
+  HADIAH_EVENT: 'Hadiah Event / Doorprize',
+  SAMPLE_DISPLAY: 'Sample / Display Toko',
+  WAKAF_CSR: 'Wakaf / CSR / Sosial',
+  KONSUMSI_INTERNAL: 'Konsumsi / Operasional Internal',
+};
+
+export function buildGoodsIssuePrintableDoc(
+  doc: GoodsIssue,
+  ctx?: SCMPrintContext,
+): PrintableDocument {
+  const typeLabel = GI_TYPE_LABEL[doc.issue_type] ?? doc.issue_type;
+  const bearerLabel =
+    doc.cost_bearer === 'SUPPLIER'
+      ? 'SUPPLIER (Dukungan Promo Supplier - Tidak Ditagihkan Saat Closing)'
+      : 'INTERNAL (Ditanggung Toko / Beban Promosi Marketing)';
+  const items = doc.items ?? [];
+  const docDateShort = doc.tanggal ? doc.tanggal.slice(0, 10) : '';
+
+  return {
+    id: `gi-${doc.issue_id}`,
+    templateKey: 'SCM_GOODS_ISSUE',
+    title: 'BERITA ACARA SERAH TERIMA BARANG (NON-PENJUALAN)',
+    subtitle: `${typeLabel} • Penanggung Beban: ${doc.cost_bearer}`,
+    docNumber: doc.no_issue,
+    docDate: docDateShort,
+    statusBadge: doc.status,
+    pdfFileName: `${doc.no_issue}_BeritaAcara_GoodsIssue`,
+    qrCode: { value: doc.no_issue, label: doc.no_issue, caption: 'Ref. Goods Issue Digital' },
+    letterhead: makeLetterhead(ctx, {
+      warehouseId: doc.warehouse_id ?? undefined,
+      outletCode: doc.kode_pameran,
+    }),
+    callout:
+      doc.status === 'VOIDED'
+        ? {
+            tone: 'danger',
+            title: 'DOKUMEN DIBATALKAN (VOIDED)',
+            message: doc.void_reason
+              ? `Alasan Pembatalan: ${doc.void_reason} (oleh ${doc.voided_by || 'SPV'})`
+              : 'Dokumen ini telah dibatalkan dan mutasi stok telah dikembalikan.',
+          }
+        : undefined,
+    meta: [
+      { label: 'Jenis Pengeluaran', value: typeLabel },
+      { label: 'Penanggung Beban (Cost Bearer)', value: bearerLabel },
+      {
+        label: 'Penerima / Lembaga',
+        value: [doc.recipient_name, doc.recipient_org].filter(Boolean).join(' — '),
+      },
+      {
+        label: 'Cost Center / Event',
+        value: [doc.cost_center, doc.event_code].filter(Boolean).join(' · '),
+      },
+      { label: 'Lokasi / Gudang Asal', value: doc.kode_pameran || doc.kode_cabang },
+      { label: 'Disetujui Oleh (SPV/Manager)', value: doc.approved_by || 'Menunggu Persetujuan (DRAFT)' },
+    ],
+    columns: [
+      { key: 'no', label: 'No', align: 'center', width: '36px' },
+      { key: 'kode', label: 'Kode SKU', width: '110px' },
+      { key: 'nama', label: 'Nama Barang' },
+      { key: 'uom', label: 'Sat', align: 'center', width: '50px' },
+      { key: 'qty', label: 'Qty', align: 'right', width: '64px' },
+      { key: 'hpp_unit', label: 'HPP Satuan', align: 'right', width: '95px' },
+      { key: 'total_hpp', label: 'Total Beban HPP', align: 'right', width: '110px' },
+    ],
+    rows: items.map((it, idx) => ({
+      no: idx + 1,
+      kode: it.kode_produk,
+      nama: it.item_note ? `${it.nama_produk} (${it.item_note})` : it.nama_produk,
+      uom: it.satuan || 'PCS',
+      qty: it.qty,
+      hpp_unit: formatCurrency(it.hpp_unit),
+      total_hpp: formatCurrency(it.total_hpp),
+    })),
+    totals: [
+      { label: 'Total Kuantitas Diserahkan', value: `${doc.total_qty} pcs` },
+      { label: 'Nilai Referensi Retail (Non-Omzet)', value: formatCurrency(doc.total_retail_ref) },
+      { label: 'Total Beban HPP (Promosi / CSR / Sponsor)', value: formatCurrency(doc.total_hpp), bold: true },
+    ],
+    signatures: [
+      { role: 'Diserahkan Oleh', subtitle: 'Gudang / Admin SCM', name: doc.created_by || undefined },
+      { role: 'Disetujui Oleh', subtitle: 'Supervisor / Manager', name: doc.approved_by || undefined },
+      {
+        role: 'Diterima Oleh',
+        subtitle: doc.recipient_org || 'Penerima Barang',
+        name: doc.recipient_name || undefined,
+      },
+    ],
+    footerNote: doc.notes
+      ? `Catatan Pengeluaran: ${doc.notes} — Dokumen ini merupakan bukti sah pengeluaran barang non-penjualan (Omzet POS Rp 0).`
+      : 'Dokumen ini merupakan bukti sah pengeluaran barang non-penjualan (Omzet POS Rp 0) dan tercatat pada Kartu Stok.',
   };
 }

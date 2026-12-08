@@ -57,6 +57,25 @@ interface CartState {
   removeItem: (kodeProduk: string) => void;
   setOverridePrice: (kodeProduk: string, price: number) => void;
   setManualDiscount: (kodeProduk: string, percent: number) => void;
+  setComplimentary: (
+    kodeProduk: string,
+    payload: {
+      is_complimentary: boolean;
+      complimentary_reason: string;
+      cost_bearer: 'INTERNAL' | 'SUPPLIER';
+      complimentary_approved_by: string;
+      complimentary_note?: string;
+    } | null,
+  ) => void;
+  setAllComplimentary: (
+    payload: {
+      is_complimentary: boolean;
+      complimentary_reason: string;
+      cost_bearer: 'INTERNAL' | 'SUPPLIER';
+      complimentary_approved_by: string;
+      complimentary_note?: string;
+    } | null,
+  ) => void;
   setCustomer: (customer: Customer | null) => void;
   setIsEmployee: (val: boolean) => void;
   setEmployeeDiscountPercent: (pct: number) => void;
@@ -160,8 +179,72 @@ export const useCartStore = create<CartState>()(
       setManualDiscount: (kodeProduk, percent) =>
         set((state) => ({
           lines: state.lines.map((l) =>
-            l.kode_produk === kodeProduk ? { ...l, manual_discount_percent: percent } : l,
+            l.kode_produk === kodeProduk
+              ? {
+                  ...l,
+                  manual_discount_percent: percent,
+                  is_complimentary: false,
+                  complimentary_reason: undefined,
+                  cost_bearer: undefined,
+                  complimentary_approved_by: undefined,
+                  complimentary_note: undefined,
+                }
+              : l,
           ),
+        })),
+
+      setComplimentary: (kodeProduk, payload) =>
+        set((state) => ({
+          lines: state.lines.map((l) => {
+            if (l.kode_produk !== kodeProduk || l.is_promo_bonus) return l;
+            if (!payload || !payload.is_complimentary) {
+              return {
+                ...l,
+                is_complimentary: false,
+                complimentary_reason: undefined,
+                cost_bearer: undefined,
+                complimentary_approved_by: undefined,
+                complimentary_note: undefined,
+              };
+            }
+            return {
+              ...l,
+              override_price: undefined,
+              manual_discount_percent: undefined,
+              is_complimentary: true,
+              complimentary_reason: payload.complimentary_reason,
+              cost_bearer: payload.cost_bearer,
+              complimentary_approved_by: payload.complimentary_approved_by,
+              complimentary_note: payload.complimentary_note,
+            };
+          }),
+        })),
+
+      setAllComplimentary: (payload) =>
+        set((state) => ({
+          lines: state.lines.map((l) => {
+            if (l.is_promo_bonus) return l;
+            if (!payload || !payload.is_complimentary) {
+              return {
+                ...l,
+                is_complimentary: false,
+                complimentary_reason: undefined,
+                cost_bearer: undefined,
+                complimentary_approved_by: undefined,
+                complimentary_note: undefined,
+              };
+            }
+            return {
+              ...l,
+              override_price: undefined,
+              manual_discount_percent: undefined,
+              is_complimentary: true,
+              complimentary_reason: payload.complimentary_reason,
+              cost_bearer: payload.cost_bearer,
+              complimentary_approved_by: payload.complimentary_approved_by,
+              complimentary_note: payload.complimentary_note,
+            };
+          }),
         })),
 
       setCustomer: (customer) =>

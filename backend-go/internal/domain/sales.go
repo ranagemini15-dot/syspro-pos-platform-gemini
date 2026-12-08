@@ -81,6 +81,12 @@ type SaleDetail struct {
 	DeviceID      *string   `json:"device_id,omitempty"`
 	TaxAmount     float64   `json:"tax_amount"`
 	ServiceCharge float64   `json:"service_charge"`
+IsComplimentary         bool    `json:"is_complimentary,omitempty"`
+ComplimentaryReason     *string `json:"complimentary_reason,omitempty"`
+CostBearer              *string `json:"cost_bearer,omitempty"`
+ComplimentaryApprovedBy *string `json:"complimentary_approved_by,omitempty"`
+ComplimentaryNote       *string `json:"complimentary_note,omitempty"`
+HPPSnapshot             float64 `json:"hpp_snapshot,omitempty"`
 	CreatedAt     time.Time `json:"created_at"`
 }
 

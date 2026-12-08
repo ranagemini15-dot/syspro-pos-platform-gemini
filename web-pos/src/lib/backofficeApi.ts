@@ -14,6 +14,7 @@ import { releaseControlApi } from './backoffice/releaseControlApi';
 import { eventCalendarApi } from './backoffice/eventCalendarApi';
 import { supplierPortalApi } from './backoffice/supplierPortalApi';
 import { documentTemplateApi } from './backoffice/documentTemplateApi';
+import { goodsIssueApi } from './backoffice/goodsIssueApi';
 
 export * from './backoffice/salesReportApi';
 export * from './backoffice/inventoryMasterApi';
@@ -29,6 +30,7 @@ export * from './backoffice/releaseControlApi';
 export * from './backoffice/eventCalendarApi';
 export * from './backoffice/supplierPortalApi';
 export * from './backoffice/documentTemplateApi';
+export * from './backoffice/goodsIssueApi';
 
 export const backofficeApi = {
   ...shiftEodApi,
@@ -46,4 +48,5 @@ export const backofficeApi = {
   ...eventCalendarApi,
   ...supplierPortalApi,
   ...documentTemplateApi,
+  ...goodsIssueApi,
 };

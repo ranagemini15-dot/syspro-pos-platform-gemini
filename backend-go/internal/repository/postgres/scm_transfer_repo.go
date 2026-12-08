@@ -594,14 +594,14 @@ func (r *BackofficeRepository) ListSupplierStockSalesReport(ctx context.Context,
 			  AND ($3::bigint IS NULL OR g.warehouse_id = $3::bigint)
 			GROUP BY 1
 		),
-		sales_agg AS (
-			SELECT ps.kode_suplier,
-			       COALESCE(SUM(d.jumlah) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS qty_sold,
-			       COALESCE(SUM(d.jumlah) FILTER (WHERE d.supplier_settlement_id IS NOT NULL), 0)::float8 AS qty_already_settled,
-			       COALESCE(SUM(d.jumlah * COALESCE(d.harga, 0)) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS omzet_kotor,
-			       COALESCE(SUM(GREATEST((d.jumlah * COALESCE(d.harga, 0)) - COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0)), 0)) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS diskon_item,
-			       COALESCE(SUM(COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0))) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS omzet_bersih,
-			       COALESCE(SUM(d.jumlah * COALESCE(ps.hpp, 0)) FILTER (WHERE $7::boolean = FALSE OR d.supplier_settlement_id IS NULL), 0)::float8 AS total_hpp
+sales_agg AS (
+SELECT ps.kode_suplier,
+       COALESCE(SUM(d.jumlah) FILTER (WHERE ($7::boolean = FALSE OR d.supplier_settlement_id IS NULL) AND (COALESCE(d.is_complimentary, FALSE) = FALSE OR UPPER(COALESCE(d.cost_bearer, 'INTERNAL')) = 'INTERNAL')), 0)::float8 AS qty_sold,
+       COALESCE(SUM(d.jumlah) FILTER (WHERE d.supplier_settlement_id IS NOT NULL), 0)::float8 AS qty_already_settled,
+       COALESCE(SUM(d.jumlah * COALESCE(d.harga, 0)) FILTER (WHERE ($7::boolean = FALSE OR d.supplier_settlement_id IS NULL) AND COALESCE(d.is_complimentary, FALSE) = FALSE), 0)::float8 AS omzet_kotor,
+       COALESCE(SUM(GREATEST((d.jumlah * COALESCE(d.harga, 0)) - COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0)), 0)) FILTER (WHERE ($7::boolean = FALSE OR d.supplier_settlement_id IS NULL) AND COALESCE(d.is_complimentary, FALSE) = FALSE), 0)::float8 AS diskon_item,
+       COALESCE(SUM(COALESCE(d.total, d.jumlah * COALESCE(d.harga, 0))) FILTER (WHERE ($7::boolean = FALSE OR d.supplier_settlement_id IS NULL) AND COALESCE(d.is_complimentary, FALSE) = FALSE), 0)::float8 AS omzet_bersih,
+       COALESCE(SUM(d.jumlah * COALESCE(NULLIF(d.hpp_snapshot, 0), ps.hpp, 0)) FILTER (WHERE ($7::boolean = FALSE OR d.supplier_settlement_id IS NULL) AND (COALESCE(d.is_complimentary, FALSE) = FALSE OR UPPER(COALESCE(d.cost_bearer, 'INTERNAL')) = 'INTERNAL')), 0)::float8 AS total_hpp
 			FROM public.t_penjualan_detail d
 			JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 			JOIN prod_scope ps ON ps.kode_produk = d.kode_produk

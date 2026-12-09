@@ -13,6 +13,7 @@ import {
 import { useAuthStore } from '../../store/authStore';
 import { formatCurrency } from '../../lib/format';
 import { ProductImage } from '../common/ProductImage';
+import { FsnCornerBadge } from '../common/FsnBadge';
 import type { Product } from '../../types/pos';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -27,6 +28,7 @@ export interface PromoCatalogItem {
     promo_badge: string;
     qty_available?: number | null;
     category?: string | null;
+  stock_classification?: string;
     rawProduct?: Product;
 }
 
@@ -64,6 +66,7 @@ async function fetchPromoCatalog(kodeCabang: string): Promise<PromoCatalogItem[]
             (p.diskon > 0 ? `DISKON ${Math.round(p.diskon)}%` : 'PROMO'),
         qty_available: p.qty_available,
         category: p.category,
+    stock_classification: p.stock_classification,
         rawProduct: p,
     }));
 }
@@ -164,17 +167,20 @@ export function PromoCatalogStrip({
                                                 : 'border-slate-700/80 bg-slate-950/75 hover:border-amber-400/60 hover:bg-slate-900'
                                             }`}
                                     >
-                                        {item.image_url ? (
-                                            <ProductImage
-                                                src={item.image_url}
-                                                alt={item.nama_produk}
-                                                className="w-10 h-10 rounded-lg object-cover border border-slate-700 shrink-0"
-                                            />
-                                        ) : (
-                                            <div className="w-10 h-10 rounded-lg bg-indigo-950/80 border border-indigo-800/60 flex items-center justify-center text-indigo-300 shrink-0">
-                                                <Tag className="h-4 w-4" />
-                                            </div>
-                                        )}
+                                        <div className="relative shrink-0">
+                      {item.image_url ? (
+                        <ProductImage
+                          src={item.image_url}
+                          alt={item.nama_produk}
+                          className="w-10 h-10 rounded-lg object-cover border border-slate-700 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-indigo-950/80 border border-indigo-800/60 flex items-center justify-center text-indigo-300 shrink-0">
+                          <Tag className="h-4 w-4" />
+                        </div>
+                      )}
+                      <FsnCornerBadge source={item.rawProduct ?? item} size="sm" className="absolute -top-1 -left-1" />
+                    </div>
 
                                         <div className="min-w-0 flex-1">
                                             <div className="text-xs font-bold text-slate-100 truncate group-hover:text-amber-200 transition">
@@ -276,17 +282,20 @@ export function PromoCatalogStrip({
                                                     : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
                                                 }`}
                                         >
-                                            {item.image_url ? (
-                                                <ProductImage
-                                                    src={item.image_url}
-                                                    alt={item.nama_produk}
-                                                    className="w-12 h-12 rounded-lg object-cover border border-slate-700 shrink-0"
-                                                />
-                                            ) : (
-                                                <div className="w-12 h-12 rounded-lg bg-indigo-950/80 border border-indigo-800/60 flex items-center justify-center text-indigo-300 shrink-0">
-                                                    <Tag className="h-5 w-5" />
-                                                </div>
-                                            )}
+                                            <div className="relative shrink-0">
+                      {item.image_url ? (
+                        <ProductImage
+                          src={item.image_url}
+                          alt={item.nama_produk}
+                          className="w-12 h-12 rounded-lg object-cover border border-slate-700 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-12 h-12 rounded-lg bg-indigo-950/80 border border-indigo-800/60 flex items-center justify-center text-indigo-300 shrink-0">
+                          <Tag className="h-5 w-5" />
+                        </div>
+                      )}
+                      <FsnCornerBadge source={item.rawProduct ?? item} size="sm" className="absolute -top-1 -left-1" />
+                    </div>
 
                                             <div className="min-w-0 flex-1">
                                                 <div className="text-xs font-bold text-white truncate">{item.nama_produk}</div>

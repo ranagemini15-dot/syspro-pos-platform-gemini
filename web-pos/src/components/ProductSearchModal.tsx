@@ -3,6 +3,7 @@ import { Package, Search, X } from 'lucide-react';
 import { posApi } from '../lib/api';
 import { formatCurrency } from '../lib/format';
 import { ProductImage } from './common/ProductImage';
+import { FsnCornerBadge, FsnLegendStrip } from './common/FsnBadge';
 import type { Product } from '../types/pos';
 
 interface ProductSearchModalProps {
@@ -66,6 +67,7 @@ export function ProductSearchModal({ kodeCabang, onSelect, onClose }: ProductSea
           </div>
         </div>
 
+        <div className="px-5 py-1.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40"><FsnLegendStrip compact /></div>
         <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
           {loading ? (
             <div className="p-8 text-center text-sm text-slate-400">Mencari katalog produk...</div>
@@ -83,11 +85,14 @@ export function ProductSearchModal({ kodeCabang, onSelect, onClose }: ProductSea
                 className="w-full px-5 py-3 text-left hover:bg-indigo-50/70 dark:hover:bg-slate-800/80 transition flex items-center justify-between gap-4"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <ProductImage
-                    src={prod.image_url}
-                    alt={prod.nama_produk}
-                    className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
-                  />
+                  <div className="relative shrink-0">
+                    <ProductImage
+                      src={prod.image_url}
+                      alt={prod.nama_produk}
+                      className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                    <FsnCornerBadge source={prod} size="sm" className="absolute -top-1 -left-1" />
+                  </div>
                   <div className="min-w-0">
                     <div className="font-medium text-slate-900 dark:text-white truncate flex items-center gap-2">
                       <span className="truncate">{prod.nama_produk}</span>

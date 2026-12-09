@@ -415,6 +415,7 @@ export interface PricedCartItem {
   kode_produk: string;
   kode_barcode?: string | null;
   nama_produk: string;
+  stock_classification?: string;
   satuan?: string | null;
   qty: number;
   harga: number;

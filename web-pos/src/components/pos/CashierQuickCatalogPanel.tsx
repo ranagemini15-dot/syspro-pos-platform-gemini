@@ -2,6 +2,7 @@ import { Camera, Minus, Plus, Search, Sparkles } from 'lucide-react';
 import { posApi } from '../../lib/api';
 import { formatCurrency } from '../../lib/format';
 import { ProductImage } from '../common/ProductImage';
+import { FsnCornerBadge, FsnLegendStrip } from '../common/FsnBadge';
 import { getPromoBadgeClass } from './posEventHelpers';
 import type { Product } from '../../types/pos';
 
@@ -62,7 +63,8 @@ export function CashierQuickCatalogPanel({
     return (
         <section className="w-full md:w-[44%] lg:w-80 xl:w-96 bg-white dark:bg-slate-900 md:border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 overflow-hidden">
             <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
-                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-[11px] font-bold">
+                <div className="mb-2"><FsnLegendStrip compact /></div>
+                            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-[11px] font-bold">
                     <button
                         type="button"
                         onClick={() => onChangeCatalogTab('produk')}
@@ -254,17 +256,20 @@ export function CashierQuickCatalogPanel({
                                                 alt={p.nama_produk}
                                                 className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
                                             />
-                                            {p.promo_badge ? (
-                                                <span
-                                                    className={`absolute top-1.5 left-1.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md shadow-xs ${getPromoBadgeClass(p.promo_badge)}`}
-                                                >
-                                                    {p.promo_badge}
-                                                </span>
-                                            ) : p.diskon > 0 ? (
-                                                <span className="absolute top-1.5 left-1.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md bg-emerald-600 text-white shadow-xs">
-                                                    -{p.diskon}%
-                                                </span>
-                                            ) : null}
+                                            <div className="absolute top-1.5 left-1.5 flex items-center gap-1 max-w-[68%]">
+                                                <FsnCornerBadge source={p} size="md" className="shrink-0" />
+                                                {p.promo_badge ? (
+                                                    <span
+                                                        className={`truncate text-[9px] font-extrabold px-1.5 py-0.5 rounded-md shadow-xs ${getPromoBadgeClass(p.promo_badge)}`}
+                                                    >
+                                                        {p.promo_badge}
+                                                    </span>
+                                                ) : p.diskon > 0 ? (
+                                                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-md bg-emerald-600 text-white shadow-xs shrink-0">
+                                                        -{p.diskon}%
+                                                    </span>
+                                                ) : null}
+                                            </div>
                                             {stockQty !== null && (
                                                 <span
                                                     className={`absolute top-1.5 right-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded-md shadow-xs tabular-nums ${stockTone}`}

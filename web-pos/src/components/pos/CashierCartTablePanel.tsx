@@ -14,6 +14,7 @@ import {
     X,
 } from 'lucide-react';
 import { formatCurrency } from '../../lib/format';
+import { FsnInlineBadge } from '../common/FsnBadge';
 import { PromoCatalogStrip, type PromoCatalogItem } from './PromoCatalogStrip';
 import { dateSlice, formatEventTimeSlot, getEventTimeStatus } from './posEventHelpers';
 import type { AppliedDiscountLog, POSEventOption, RepriceCartResult } from '../../types/pos';
@@ -256,6 +257,7 @@ export function CashierCartTablePanel({
                                         <div className="flex items-start justify-between gap-2">
                                             <div className="min-w-0">
                                                 <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                                                    {!item.is_promo_bonus && <FsnInlineBadge source={item} />}
                                                     <span>{item.nama_produk}</span>
                                                     {item.is_promo_bonus && (
                                                         <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">
@@ -393,6 +395,7 @@ export function CashierCartTablePanel({
                                             <td className="py-3 pl-4 text-xs text-slate-400 font-mono">{item.seq}</td>
                                             <td className="py-3 pr-2">
                                                 <div className="font-semibold flex items-center gap-1.5 flex-wrap">
+                                                    {!item.is_promo_bonus && <FsnInlineBadge source={item} />}
                                                     <span>{item.nama_produk}</span>
                                                     {item.is_promo_bonus && (
                                                         <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">

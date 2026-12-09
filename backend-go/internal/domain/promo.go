@@ -140,6 +140,7 @@ type PricedCartItem struct {
 	KodeProduk     string  `json:"kode_produk"`
 	KodeBarcode    *string `json:"kode_barcode,omitempty"`
 	NamaProduk     string  `json:"nama_produk"`
+	StockClassification     string  `json:"stock_classification,omitempty"`
 	Satuan         *string `json:"satuan,omitempty"`
 	Qty            float64 `json:"qty"`
 	Harga          float64 `json:"harga"`

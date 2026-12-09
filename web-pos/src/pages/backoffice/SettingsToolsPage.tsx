@@ -1,3 +1,4 @@
+import { saveCachedCashierPolicy } from '../../lib/cashierPolicyCache';
 import { StoreIdentityAndReceiptPanel } from '../../components/backoffice/StoreIdentityAndReceiptPanel';
 import { saveCachedReceiptTemplate, saveCachedStoreBranding } from '../../lib/receiptTemplate';
 import { RowActionButtons } from '../../components/common/RowActionButtons';
@@ -566,6 +567,7 @@ export function SettingsToolsPage() {
       try {
         const saved = await backofficeApi.savePOSSettings(cfg);
         setCfgDraft(saved);
+        saveCachedCashierPolicy(saved);
         if (saved.receipt_template) saveCachedReceiptTemplate(saved.receipt_template);
         saveCachedStoreBranding(saved);
         void posSettingsQ.refetch();

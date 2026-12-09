@@ -332,6 +332,7 @@ export function POSCashierPage() {
     refetchOnWindowFocus: true,
   });
   const allowManualDiscount = posPolicyCfg?.allow_manual_discount !== false;
+  const requireShiftOpen = Boolean(posPolicyCfg?.require_shift_open);
   const maxCashierDiscountPct = Math.max(
     0,
     Math.min(100, Number(posPolicyCfg?.max_cashier_discount_pct ?? 100)),
@@ -519,7 +520,7 @@ export function POSCashierPage() {
   const subtotalAfterItemDiscount = Math.max(0, (priced?.subtotal ?? 0) - (priced?.item_discount_total ?? 0));
   const hasTwoStageCompounding = (priced?.item_discount_total ?? 0) > 0 && (priced?.cart_discount_total ?? 0) > 0;
 
-  const mustOpenSession = Boolean(sessionInfo?.must_open_session);
+  const mustOpenSession = Boolean(sessionInfo?.must_open_session || (requireShiftOpen && sessionInfo && !sessionInfo.has_active_session));
   const anyModalOpen =
     mustOpenSession ||
     sessionModalMode !== null ||
@@ -1182,6 +1183,11 @@ export function POSCashierPage() {
   );
 
   const handleOpenCheckout = () => {
+    if (mustOpenSession) {
+      showToast('error', 'Wajib membuka Shift Kasir terlebih dahulu sebelum menyelesaikan transaksi.');
+      setSessionModalMode('open');
+      return;
+    }
     if (!priced || priced.items.length === 0 || isRepricing) return;
     if (isEventMode && !eventCode) {
       showToast('error', 'Mode Event aktif — pilih Event penjualan terlebih dahulu.');

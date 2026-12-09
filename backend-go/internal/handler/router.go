@@ -188,7 +188,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 				if deps.SalesHandler != nil {
 					txGroup := pos.Group("/transactions")
 					{
-						txGroup.POST("", posDeviceGuard, middleware.Idempotency(idempStore, true), deps.SalesHandler.CreateTransaction)
+						txGroup.POST("", enforceCashierCheckoutPolicies(deps.BackofficeHandler), enforceManualDiscountPolicy(deps.BackofficeHandler, true), posDeviceGuard, middleware.Idempotency(idempStore, true), deps.SalesHandler.CreateTransaction)
 						txGroup.POST("/hold", posDeviceGuard, deps.SalesHandler.HoldTransaction)
 						txGroup.GET("/hold", deps.SalesHandler.ListHeldTransactions)
 						txGroup.POST("/:id/void", deps.SalesHandler.VoidTransaction)

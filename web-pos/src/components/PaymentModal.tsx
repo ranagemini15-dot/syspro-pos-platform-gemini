@@ -1,3 +1,4 @@
+import { getCachedCashierPolicy } from '../lib/cashierPolicyCache';
 import { encodeMasterBankNameForSale } from '../lib/receiptPaymentLabel';
 import type { PaymentContextInput } from '../types/pos';
 import { PaymentGatewayPanel } from './payment/PaymentGatewayPanel';
@@ -646,9 +647,16 @@ export function PaymentModal({
             const hasCashLeg = splitMode
                 ? splitLegs.some((l) => l.method === 'cash')
                 : selectedMethodKey === 'cash';
-            const shouldOpenDrawer = hasCashLeg && hw?.is_auto_open_drawer !== false;
+            const cashierPolicy = getCachedCashierPolicy();
+            const shouldOpenDrawer =
+                hasCashLeg &&
+                cashierPolicy.auto_kick_drawer !== false &&
+                hw?.is_auto_open_drawer !== false;
+            const shouldAutoPrint =
+                cashierPolicy.auto_print_receipt !== false &&
+                hw?.is_auto_print !== false;
 
-            if (hw?.is_auto_print !== false) {
+            if (shouldAutoPrint) {
         setPrintMessage('Mengirim struk ke printer lokal...');
         const _prnHint = hw?.printer_name?.trim()
           ? ` (Printer: ${hw.printer_name.trim()})`

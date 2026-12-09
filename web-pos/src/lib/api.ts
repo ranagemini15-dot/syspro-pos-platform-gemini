@@ -1,3 +1,4 @@
+import { saveCachedCashierPolicy } from './cashierPolicyCache';
 import { saveCachedReceiptTemplate, saveCachedStoreBranding, type ReceiptTemplateConfig } from './receiptTemplate';
 import { getOrCreateDeviceId, setSessionRevokedNotice } from './deviceIdentity';
 import { isPublicNoAuthPath } from './publicRoutes';
@@ -518,6 +519,7 @@ export const posApi = {
     if (res?.receipt_template) {
       saveCachedReceiptTemplate(res.receipt_template);
       saveCachedStoreBranding(res);
+      saveCachedCashierPolicy(res);
     }
     return res;
   },

@@ -42,6 +42,8 @@ type receiptJob struct {
 	PayrollTenor      int
 	Receipt           map[string]any
 	RenderedLines     []renderedLine
+	QRURL             string
+	OriginURL         string
 }
 
 func corsMiddleware(next http.HandlerFunc) http.HandlerFunc {
@@ -135,7 +137,17 @@ func parseReceiptJob(body map[string]any) receiptJob {
 	if tenor == 0 {
 		tenor = pickInt(receiptMap, 0, "payroll_tenor", "payrollTenor")
 	}
+	qrURL := pickString(body, "qr_url", "qrUrl")
+	if qrURL == "" {
+		qrURL = pickString(receiptMap, "qr_url", "qrUrl")
+	}
+	originURL := pickString(body, "origin_url", "originUrl")
+	if originURL == "" {
+		originURL = pickString(receiptMap, "origin_url", "originUrl")
+	}
 	return receiptJob{
+		QRURL:             qrURL,
+		OriginURL:         originURL,
 		PrinterName:       pickString(body, "printer_name", "printerName"),
 		PaperSize:         pickString(body, "paper_size", "paperSize"),
 		PrintMode:         pickInt(body, 1, "print_mode", "printMode"),
@@ -781,6 +793,12 @@ func buildEscPosReceiptBytes(req receiptJob) []byte {
 			buf.WriteString(sanitizeEscPosText(ln.Text) + "\n")
 		}
 		buf.Write([]byte{0x1b, 0x45, 0x00, 0x1b, 0x61, 0x00})
+
+		if !isDotMatrix {
+			if qrRaster := buildReceiptQREscPosBytes(req); len(qrRaster) > 0 {
+				buf.Write(qrRaster)
+			}
+		}
 
 		if feed > 0 {
 			buf.WriteString(strings.Repeat("\n", feed))

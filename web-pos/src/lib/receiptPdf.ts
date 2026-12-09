@@ -1,3 +1,11 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  getCachedReceiptTemplate,
+  normalizeReceiptTemplate,
+  type ReceiptTemplateConfig,
+} from './receiptTemplate';
 import type { ReceiptPayload } from '../types/pos';
 import { useAuthStore } from '../store/authStore';
 import {
@@ -20,6 +28,8 @@ export interface ReceiptPdfOptions {
     payrollPeriod?: string;
     payrollTenor?: number;
     logoUrl?: string;
+  qrUrl?: string;
+  template?: Partial<ReceiptTemplateConfig> | null;
 }
 
 function toAbsoluteAssetUrl(url: string): string {
@@ -195,6 +205,41 @@ function buildSingleImagePdf(
 /**
  * Meng-generate File PDF struk thermal 1:1 (logo full-width + teks persis seperti hasil printout printer).
  */
+async function renderQrImageForCanvas(
+  qrText: string,
+  sizePx: number,
+): Promise<HTMLImageElement | null> {
+  const payload = (qrText ?? '').trim();
+  if (!payload) return null;
+  try {
+    let svg = renderToStaticMarkup(
+      createElement(QRCodeSVG, {
+        value: payload,
+        size: sizePx,
+        level: 'M',
+        bgColor: '#ffffff',
+        fgColor: '#000000',
+      }),
+    );
+    if (!svg.includes('xmlns=')) {
+      svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    try {
+      return await new Promise<HTMLImageElement | null>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    return null;
+  }
+}
 export async function generateReceiptPdfFile(
     receipt: ReceiptPayload,
     options: ReceiptPdfOptions = {},
@@ -264,7 +309,25 @@ export async function generateReceiptPdfFile(
 
     const hasCopyTop = lines.length > 0 && lines[0].text.trim().startsWith('*** COPY ');
     const copyTopExtra = hasCopyTop ? 10 : 0;
-    const canvasH = padTop + logoDrawH + logoGap + copyTopExtra + lines.length * lineH + padBottom;
+  const activeTpl = options.template
+    ? normalizeReceiptTemplate(options.template)
+    : getCachedReceiptTemplate();
+  const appOrigin = (
+    (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : API_BASE) || ''
+  ).replace(/\/$/, '');
+  const resolvedQrUrl =
+    (options.qrUrl ?? '').trim() ||
+    (activeTpl.show_ereceipt_qr && effectiveReceipt.kode_penjualan
+      ? `${appOrigin}/e-receipt/${encodeURIComponent(effectiveReceipt.kode_penjualan)}`
+      : '');
+  const qrDrawSize = Math.min(380, Math.round(contentW * 0.52));
+  const qrImg = resolvedQrUrl ? await renderQrImageForCanvas(resolvedQrUrl, qrDrawSize) : null;
+  const qrGapTop = qrImg ? 18 : 0;
+  const qrGapBottom = qrImg ? 12 : 0;
+  const qrBlockH = qrImg ? qrGapTop + qrDrawSize + qrGapBottom : 0;
+
+  const canvasH =
+    padTop + logoDrawH + logoGap + copyTopExtra + lines.length * lineH + qrBlockH + padBottom;
 
     const canvas = document.createElement('canvas');
     canvas.width = canvasW;
@@ -307,6 +370,19 @@ export async function generateReceiptPdfFile(
         y += lineH;
     }
 
+  if (qrImg && qrDrawSize > 0) {
+    y += qrGapTop;
+    const qrPad = Math.max(10, Math.round(qrDrawSize * 0.06));
+    const innerSize = qrDrawSize - qrPad * 2;
+    const qx = Math.round((canvasW - qrDrawSize) / 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(qx, y, qrDrawSize, qrDrawSize);
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(qrImg, qx + qrPad, y + qrPad, innerSize, innerSize);
+    ctx.imageSmoothingEnabled = prevSmooth;
+    y += qrDrawSize + qrGapBottom;
+  }
     const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.93);
     const jpegBytes = dataUrlToUint8Array(jpegDataUrl);
     const pdfBytes = buildSingleImagePdf(jpegBytes, canvasW, canvasH, paperMM);

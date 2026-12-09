@@ -324,7 +324,19 @@ export async function printReceipt(
     payrollTenor: options.payrollTenor ?? 0,
   });
 
+  const activeTpl = getCachedReceiptTemplate();
+  const appOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin.replace(/\/$/, '')
+      : API_BASE;
+  const qrUrl =
+    activeTpl.show_ereceipt_qr && effectiveReceipt.kode_penjualan
+      ? `${appOrigin}/e-receipt/${encodeURIComponent(effectiveReceipt.kode_penjualan)}`
+      : '';
+
   const bodyObj = {
+    qr_url: qrUrl,
+    origin_url: appOrigin,
     receipt: effectiveReceipt,
     rendered_lines: renderedLines,
     open_drawer: Boolean(options.openDrawer),

@@ -18,7 +18,7 @@ import (
 
 const (
 	createNoWindow     = 0x08000000
-	printBridgeVersion = "2.8-1to1"
+	printBridgeVersion = "2.9-qr"
 )
 
 var (
@@ -247,11 +247,11 @@ func buildGraphicLines(req receiptJob) []gfxLine {
 			for _, ln := range wrapTextLines(nm, width) {
 				lines = append(lines, gfxLine{Text: ln})
 			}
-leftLine := fmt.Sprintf("%.0f x %s%s", qty, formatIDRInt(harga), discTag)
-if isComp, _ := it["is_complimentary"].(bool); isComp {
-leftLine = fmt.Sprintf("%.0f x [HADIAH / FREE GIFT]", qty)
-total = 0
-}
+			leftLine := fmt.Sprintf("%.0f x %s%s", qty, formatIDRInt(harga), discTag)
+			if isComp, _ := it["is_complimentary"].(bool); isComp {
+				leftLine = fmt.Sprintf("%.0f x [HADIAH / FREE GIFT]", qty)
+				total = 0
+			}
 			lines = append(lines, gfxLine{Text: strings.TrimSuffix(padLR(leftLine, formatIDRInt(total), width), "\n")})
 		}
 		lines = append(lines, gfxLine{Text: sep})
@@ -366,6 +366,17 @@ func sendGraphicWinSpool(ctx context.Context, req receiptJob) error {
 		}
 	}
 
+	tmpQR := ""
+	if qrPayload := resolveReceiptQRPayload(req); qrPayload != "" {
+		if qrBytes, qErr := buildQRPngBytes(qrPayload, req.PaperSize); qErr == nil && len(qrBytes) > 0 {
+			tmpQR = filepath.Join(tmpDir, fmt.Sprintf("syspro-bridge-qr-%d.png", stamp))
+			if err := os.WriteFile(tmpQR, qrBytes, 0o600); err == nil {
+				defer os.Remove(tmpQR)
+			} else {
+				tmpQR = ""
+			}
+		}
+	}
 	feed := req.RawPrintLineCount
 	if feed < 0 {
 		feed = 0
@@ -378,6 +389,7 @@ func sendGraphicWinSpool(ctx context.Context, req receiptJob) error {
 		"paper_size":           req.PaperSize,
 		"raw_print_line_count": feed,
 		"logo_file":            tmpLogo,
+		"qr_file":              tmpQR,
 		"lines":                buildGraphicLines(req),
 	}
 	jsonBytes, _ := json.Marshal(payload)
@@ -496,6 +508,26 @@ $pd.add_PrintPage({
         $y += $rowH
     }
 
+    if ($data.qr_file -and (Test-Path ([string]$data.qr_file))) {
+        $qrImg = $null
+        $qrMs = $null
+        try {
+            $qrBytes = [System.IO.File]::ReadAllBytes([string]$data.qr_file)
+            $qrMs = New-Object System.IO.MemoryStream(,$qrBytes)
+            $qrImg = [System.Drawing.Image]::FromStream($qrMs)
+            $y += 4
+            $maxQr = [int]([Math]::Min($printW * 0.62, 130))
+            $qrX = [int](($printW - $maxQr) / 2)
+            $prevInterp = $g.InterpolationMode
+            $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+            $g.DrawImage($qrImg, $qrX, $y, $maxQr, $maxQr)
+            $g.InterpolationMode = $prevInterp
+            $y += $maxQr + 6
+        } catch {} finally {
+            if ($qrImg -ne $null) { $qrImg.Dispose() }
+            if ($qrMs -ne $null) { $qrMs.Dispose() }
+        }
+    }
     $bottomMargin = if ($feedLines -eq 0) { 6 } else { $feedLines * 14 }
     $y += $bottomMargin
     $anchorBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(250, 250, 250))
@@ -548,10 +580,10 @@ func main() {
 
 	mux.HandleFunc("/health", corsMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status":  "ok",
-			"service": "syspro-print-bridge",
-			"os":      "windows",
-			"version": printBridgeVersion,
+			"status":   "ok",
+			"service":  "syspro-print-bridge",
+			"os":       "windows",
+			"version":  printBridgeVersion,
 			"hostname": func() string { h, _ := os.Hostname(); return h }(),
 		})
 	}))
@@ -655,13 +687,13 @@ func main() {
 			docName = "SYSPro Label TSPL"
 		} else {
 			if rawText == "" {
-writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Payload raw_text/raw_commands kosong"})
-return
-}
-if !strings.HasSuffix(rawText, "\n") {
-rawText += "\r\n"
-}
-data = []byte(rawText)
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Payload raw_text/raw_commands kosong"})
+				return
+			}
+			if !strings.HasSuffix(rawText, "\n") {
+				rawText += "\r\n"
+			}
+			data = []byte(rawText)
 			docName = "SYSPro Label TSPL"
 		}
 		if err := sendRawWinSpool(ctx, prn, data, docName); err != nil {

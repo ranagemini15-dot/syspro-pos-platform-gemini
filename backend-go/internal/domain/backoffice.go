@@ -187,6 +187,9 @@ type DiscountRuleUpsertInput struct {
 	PublicBadge            string   `json:"public_badge"`
 	PublicSummary          string   `json:"public_summary"`
 	PublicBannerURL        string   `json:"public_banner_url"`
+AllowedPaymentRules    []PaymentRuleCondition `json:"allowed_payment_rules"`
+ExcludedPaymentMethods []string               `json:"excluded_payment_methods"`
+PaymentMatchMode       string                 `json:"payment_match_mode"`
 }
 
 type EventItem struct {

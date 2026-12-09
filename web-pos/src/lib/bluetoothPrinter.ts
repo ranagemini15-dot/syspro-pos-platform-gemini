@@ -1,3 +1,5 @@
+import { getCachedReceiptTemplate, getSeparatorChar, normalizeReceiptTemplate, type ReceiptTemplateConfig } from './receiptTemplate';
+import { buildReceiptPaymentRows, formatThermalPaymentPairLines } from './receiptPaymentLabel';
 import { buildClosingReceiptLines } from './closingReceiptLayout';
 import type { AppliedDiscountLog, ClosingReceipt, ReceiptPayload } from '../types/pos';
 
@@ -232,70 +234,68 @@ function padLR(left: string, right: string, width: number): string {
   return l + ' '.repeat(spaces) + r + '\n';
 }
 
-function methodLabel(m: string): string {
-  switch ((m || '').toLowerCase()) {
-    case 'cash':
-      return 'Tunai';
-    case 'qris':
-      return 'QRIS';
-    case 'debit_card':
-      return 'Debit';
-    case 'credit_card':
-      return 'Kredit';
-    case 'transfer':
-      return 'Transfer';
-    case 'deduksi':
-      return 'Potong Gaji';
-    case 'ewallet':
-      return 'E-Wallet';
-    default:
-      return m.toUpperCase();
-  }
-}
-
-export function buildBluetoothReceiptBytes(receipt: ReceiptPayload, pref = getBluetoothPrinterPref()): Uint8Array {
+export function buildBluetoothReceiptBytes(
+  receipt: ReceiptPayload,
+  pref = getBluetoothPrinterPref(),
+  templateOverride?: Partial<ReceiptTemplateConfig>,
+): Uint8Array {
+  const tpl = normalizeReceiptTemplate(templateOverride ?? getCachedReceiptTemplate());
   const width = pref.paperSize === '80mm' ? 48 : 32;
-  const sep = '-'.repeat(width) + '\n';
+  const sep = getSeparatorChar(tpl.separator_style).repeat(width) + '\n';
   const buf: number[] = [];
 
   const pushCmd = (...b: number[]) => buf.push(...b);
   const pushText = (t: string) => buf.push(...encodeAscii(t));
 
-  // Init
   pushCmd(ESC, 0x40);
-  // Center Header
   pushCmd(ESC, 0x61, 1);
   const headers = receipt.header_lines?.length ? receipt.header_lines : ['SYSPro Point of Sales'];
   headers.forEach((line, idx) => {
+    if (idx > 0 && !tpl.show_store_address) return;
     if (idx === 0) pushCmd(ESC, 0x45, 1);
     pushText(line.trim() + '\n');
     if (idx === 0) pushCmd(ESC, 0x45, 0);
   });
   pushText(sep);
 
-  // Left meta
+  const hasDeduksi = receipt.payments?.some((p) => p.payment_method.toLowerCase() === 'deduksi');
   pushCmd(ESC, 0x61, 0);
   pushText(`Faktur : ${receipt.kode_penjualan}\n`);
   pushText(`Waktu  : ${new Date(receipt.waktu || Date.now()).toLocaleString('id-ID')}\n`);
-  pushText(`Kasir  : ${receipt.cashier_name || '-'}\n`);
+  if (tpl.show_cashier_name) {
+    pushText(`Kasir  : ${receipt.cashier_name || '-'}\n`);
+  }
   if (receipt.customer_name || receipt.customer_code) {
-    pushText(
-      `Cust   : ${[receipt.customer_code, receipt.customer_name].filter(Boolean).join(' - ').slice(0, width - 9)}\n`,
-    );
+    if (hasDeduksi || tpl.customer_display_mode !== 'hidden') {
+      const custText =
+        hasDeduksi || tpl.customer_display_mode === 'code_and_name'
+          ? [receipt.customer_code, receipt.customer_name].filter(Boolean).join(' - ')
+          : receipt.customer_name || receipt.customer_code || '';
+      if (custText) {
+        pushText(`Cust   : ${custText.slice(0, width - 9)}\n`);
+      }
+    }
   }
   pushText(sep);
 
-  // Items
+  let totalQty = 0;
   for (const item of receipt.items ?? []) {
     const qty = 'jumlah' in item ? item.jumlah : 1;
+    totalQty += qty;
     const title = (item.nama_produk || item.kode_produk || '').slice(0, width);
     pushText(title + '\n');
-    const disc = item.diskon_persen > 0 ? ` -${item.diskon_persen}%` : '';
+    if (tpl.show_product_code && item.kode_produk) {
+      pushText(`SKU: ${item.kode_produk}\n`.slice(0, width + 1));
+    }
+    const disc = tpl.show_item_discount_pct && item.diskon_persen > 0 ? ` -${item.diskon_persen}%` : '';
     pushText(padLR(`  ${qty}x ${fmtRp(item.harga)}${disc}`, fmtRp(item.total), width));
   }
   pushText(sep);
 
-  // Totals (2-stage compounding discount breakdown + cash-only rounding)
+  if (tpl.show_total_item_qty && totalQty > 0) {
+    pushText(padLR('Total Item', `${totalQty} pcs`, width));
+  }
+
   const appliedDiscounts =
     (receipt as ReceiptPayload & { applied_discounts?: AppliedDiscountLog[] }).applied_discounts ?? [];
   const invoiceDiscounts = appliedDiscounts.filter(
@@ -305,7 +305,7 @@ export function buildBluetoothReceiptBytes(receipt: ReceiptPayload, pref = getBl
   const rounding = receipt.rounding_amount ?? 0;
 
   pushText(padLR('Subtotal', fmtRp(receipt.subtotal), width));
-  if (invoiceDiscounts.length > 0) {
+  if (tpl.show_discount_breakdown && invoiceDiscounts.length > 0) {
     if (itemDiscountSum > 0) {
       pushText(padLR('Diskon Produk', '-' + fmtRp(itemDiscountSum), width));
     }
@@ -313,11 +313,10 @@ export function buildBluetoothReceiptBytes(receipt: ReceiptPayload, pref = getBl
       pushText(padLR(dl.discount_name || 'Diskon Invoice', '-' + fmtRp(dl.discount_amount), width));
     }
   } else if (receipt.total_discount > 0) {
-    pushText(padLR('Diskon', '-' + fmtRp(receipt.total_discount), width));
+    pushText(padLR('Total Diskon', '-' + fmtRp(receipt.total_discount), width));
   }
 
   if (rounding !== 0) {
-    pushText(padLR('Total', fmtRp(receipt.grand_total - rounding), width));
     pushText(padLR(width <= 32 ? 'Pembulatan' : 'Pembulatan Tunai', fmtSignedRp(rounding), width));
   }
 
@@ -325,13 +324,20 @@ export function buildBluetoothReceiptBytes(receipt: ReceiptPayload, pref = getBl
   pushText(padLR('GRAND TOTAL', fmtRp(receipt.grand_total), width));
   pushCmd(ESC, 0x45, 0);
 
-  for (const p of receipt.payments ?? []) {
-    pushText(padLR(methodLabel(p.payment_method), fmtRp(p.amount), width));
+  const payRows = buildReceiptPaymentRows(receipt, { includeBankName: tpl.show_payment_bank_name });
+  const hasCashPay = payRows.some((r) => r.isCash);
+  for (const row of payRows) {
+    for (const ln of formatThermalPaymentPairLines(row.label, fmtRp(row.amount), width)) {
+      pushText(ln + '\n');
+    }
   }
-  pushText(padLR('Bayar', fmtRp(receipt.uang_diterima), width));
-  pushText(padLR('Kembali', fmtRp(receipt.kembalian), width));
+  if (payRows.length > 1) {
+    pushText(padLR('Total Bayar', fmtRp(receipt.uang_diterima), width));
+  }
+  if (hasCashPay || (receipt.kembalian || 0) > 0) {
+    pushText(padLR('Kembali', fmtRp(receipt.kembalian), width));
+  }
 
-  const hasDeduksi = receipt.payments?.some((p) => p.payment_method.toLowerCase() === 'deduksi');
   if (hasDeduksi) {
     pushText(sep);
     pushCmd(ESC, 0x61, 1);
@@ -339,10 +345,18 @@ export function buildBluetoothReceiptBytes(receipt: ReceiptPayload, pref = getBl
     pushText(`( ${receipt.customer_name || receipt.customer_code || 'Karyawan'} )\n`);
   }
 
-  pushText(sep);
-  pushCmd(ESC, 0x61, 1);
-  const footers = receipt.footer_lines?.length ? receipt.footer_lines : ['Terima kasih atas kunjungan Anda!'];
-  footers.forEach((f) => pushText(f.trim() + '\n'));
+  if (tpl.show_footer_message || tpl.show_ereceipt_qr) {
+    pushText(sep);
+    pushCmd(ESC, 0x61, 1);
+    if (tpl.show_footer_message) {
+      const footers = receipt.footer_lines?.length ? receipt.footer_lines : ['Terima kasih atas kunjungan Anda!'];
+      footers.forEach((f) => pushText(f.trim() + '\n'));
+    }
+    if (tpl.show_ereceipt_qr && receipt.kode_penjualan) {
+      pushText('Struk Digital / Rating:\n');
+      pushText(`/e-receipt/${receipt.kode_penjualan}\n`.slice(0, width + 1));
+    }
+  }
 
   pushText('\n'.repeat(Math.max(2, pref.feedLines)));
   if (pref.autoCut) {

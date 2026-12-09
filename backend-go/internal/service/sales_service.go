@@ -120,6 +120,9 @@ func (s *SalesService) CreateFinalSale(
 		GlobalDiscountPercent: input.GlobalDiscountPercent,
 		GlobalDiscountAmount:  input.GlobalDiscountAmount,
 		Items:                 input.Items,
+		PaymentMethod:         input.PaymentMethod,
+		NamaBank:              input.NamaBank,
+		Payments:              buildPaymentContextFromCheckout(input),
 	})
 	if err != nil {
 		return nil, err
@@ -653,7 +656,8 @@ func (s *SalesService) GetReceipt(ctx context.Context, kodePenjualan string, kod
 		CustomerCode:     sale.Master.CustKode,
 		CustomerName:     sale.Master.CustName,
 		Items:            sale.Items,
-		Payments:         sale.Payments,
+		NamaBank:         sale.Master.NamaBank,
+		Payments:         enrichReceiptPayments(sale.Payments, sale.Master.NamaBank),
 		AppliedDiscounts: sale.AppliedDiscounts,
 		Subtotal:         sale.Master.Total,
 		TotalDiscount:    sale.Master.Diskon,

@@ -493,6 +493,8 @@ export interface QRISGenerateResult {
 export interface SalePaymentInput {
   payment_method: string;
   amount: number;
+  bank_code?: string;
+  nama_bank?: string;
 }
 
 export interface SaleMaster {
@@ -512,6 +514,7 @@ export interface SaleMaster {
   uang: number;
   kembalian: number;
   payment_status: string;
+  nama_bank?: string | null;
 }
 
 export interface SaleDetail {
@@ -561,7 +564,7 @@ export interface ReceiptPayload {
   items: SaleDetail[];
   payments: Array<{
     payment_method: string;
-    amount: number;
+    amount: number; nama_bank?: string | null; bank_code?: string | null;
   }>;
   applied_discounts?: AppliedDiscountLog[];
   subtotal: number;
@@ -575,6 +578,7 @@ export interface ReceiptPayload {
   reprinted_at?: string | null;
   reprinted_by?: string;
   reprint_source?: string;
+  nama_bank?: string | null;
 }
 
 export interface DisplayWSMessage {
@@ -603,3 +607,15 @@ export interface AppliedDiscountLog {
 // Pada interface RepriceCartResult, tambahkan:
 //   applied_event_id?: number | null;
 //   applied_discounts?: AppliedDiscountLog[];
+
+export interface PaymentRuleCondition {
+  method: string;
+  bank_codes?: string[];
+}
+
+export interface PaymentContextInput {
+  payment_method: string;
+  bank_code?: string;
+  nama_bank?: string;
+  amount?: number;
+}

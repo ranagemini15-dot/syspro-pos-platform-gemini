@@ -1,3 +1,5 @@
+import { ReceiptTemplateEditor } from '../../components/backoffice/ReceiptTemplateEditor';
+import { normalizeReceiptTemplate, saveCachedReceiptTemplate } from '../../lib/receiptTemplate';
 import { RowActionButtons } from '../../components/common/RowActionButtons';
 import { DeviceAllowlistPanel } from '../../components/backoffice/DeviceAllowlistPanel';
 import { PaymentGatewaySettingsPanel } from '../../components/backoffice/PaymentGatewaySettingsPanel';
@@ -563,6 +565,7 @@ export function SettingsToolsPage() {
       try {
         const saved = await backofficeApi.savePOSSettings(cfg);
         setCfgDraft(saved);
+        if (saved.receipt_template) saveCachedReceiptTemplate(saved.receipt_template);
         void posSettingsQ.refetch();
         window.dispatchEvent(new CustomEvent('syspro-pos-settings-updated', { detail: saved }));
         setFeedback({ type: 'ok', text: `Pengaturan (${section.toUpperCase()}) berhasil disimpan ke t_app_config.` });
@@ -582,7 +585,7 @@ export function SettingsToolsPage() {
     const HeaderIcon = sectionMeta.icon;
 
     return (
-      <div className="max-w-3xl space-y-4">
+      <div className={`${section === 'toko' ? 'max-w-6xl' : 'max-w-3xl'} space-y-4`}>
         <h1 className="text-xl font-extrabold flex items-center gap-2">
           <HeaderIcon className="h-5 w-5 text-indigo-600" />
           {sectionMeta.title}
@@ -724,6 +727,17 @@ export function SettingsToolsPage() {
             </div>
           )}
 
+          {section === 'toko' && (
+        <ReceiptTemplateEditor
+          value={normalizeReceiptTemplate(cfg.receipt_template)}
+          onChange={(nextTpl) => setCfgDraft({ ...cfg, receipt_template: nextTpl })}
+          storeName={cfg.store_display_name}
+          storeAddress={cfg.store_address}
+          storePhone={cfg.store_phone}
+          receiptHeader={cfg.receipt_header}
+          receiptFooter={cfg.receipt_footer}
+        />
+      )}
           {section === 'global' && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

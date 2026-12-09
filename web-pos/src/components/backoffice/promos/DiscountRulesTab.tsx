@@ -1,3 +1,5 @@
+import { PaymentRuleConditionEditor } from './PaymentRuleConditionEditor';
+import type { PaymentRuleCondition } from '../../../types/pos';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Clock, Globe2, Layers, Monitor, Plus, ShieldCheck } from 'lucide-react';
 import {
@@ -71,6 +73,9 @@ const INITIAL_RULE_FORM = {
     discount_start_time: '',
     discount_end_time: '',
     excluded_targets_csv: '',
+    allowed_payment_rules: [] as PaymentRuleCondition[],
+    excluded_payment_methods: [] as string[],
+    payment_match_mode: 'FULL' as 'FULL' | 'PROPORTIONAL',
     is_active: true,
     is_public_published: false,
     show_on_cfd: false,
@@ -323,6 +328,9 @@ export function DiscountRulesTab({
                 discount_start_time: ruleForm.discount_start_time || undefined,
                 discount_end_time: ruleForm.discount_end_time || undefined,
                 excluded_targets: excludedTargets,
+                allowed_payment_rules: ruleForm.allowed_payment_rules,
+                excluded_payment_methods: ruleForm.excluded_payment_methods,
+                payment_match_mode: ruleForm.payment_match_mode,
                 is_active: ruleForm.is_active,
                 is_public_published: ruleForm.is_public_published,
                 show_on_cfd: ruleForm.show_on_cfd,
@@ -419,6 +427,9 @@ export function DiscountRulesTab({
             discount_start_time: timeHHMM(r.discount_start_time),
             discount_end_time: timeHHMM(r.discount_end_time),
             excluded_targets_csv: (r.excluded_targets ?? []).join(', '),
+            allowed_payment_rules: r.allowed_payment_rules ?? [],
+            excluded_payment_methods: r.excluded_payment_methods ?? [],
+            payment_match_mode: (r.payment_match_mode === 'PROPORTIONAL' ? 'PROPORTIONAL' : 'FULL') as 'FULL' | 'PROPORTIONAL',
             is_active: r.is_active !== false,
             is_public_published: Boolean(r.is_public_published),
             show_on_cfd: Boolean(r.show_on_cfd),
@@ -478,6 +489,18 @@ export function DiscountRulesTab({
                             {r.discount_code ? ` • Kode: ${r.discount_code}` : ''}
                             {r.excluded_targets && r.excluded_targets.length > 0
                                 ? ` • Kecuali: ${r.excluded_targets.join(', ')}`
+                                : ''}
+                            {r.allowed_payment_rules && r.allowed_payment_rules.length > 0
+                                ? ` \u2022 Bayar: ${r.allowed_payment_rules
+                                      .map((p) =>
+                                          p.bank_codes && p.bank_codes.length > 0
+                                              ? `${p.method}(${p.bank_codes.join('/')})`
+                                              : p.method,
+                                      )
+                                      .join(', ')}`
+                                : ''}
+                            {r.excluded_payment_methods && r.excluded_payment_methods.length > 0
+                                ? ` \u2022 Tanpa: ${r.excluded_payment_methods.join(', ')}`
                                 : ''}
                         </div>
                     </div>
@@ -727,17 +750,20 @@ export function DiscountRulesTab({
                         <select
                             value={ruleForm.customer_group}
                             onChange={(e) => {
-                                const nextGroup = e.target.value;
-                                setRuleForm((prev) => ({
-                                    ...prev,
-                                    customer_group: nextGroup,
-                                    is_employee_only: nextGroup === 'employee',
-                                    tier2_trigger_type:
-                                        nextGroup === 'employee' && prev.tier2_trigger_type === 'none' && Number(prev.secondary_discount_value) > 0
-                                            ? 'qty_history_quota'
-                                            : prev.tier2_trigger_type,
-                                }));
-                            }}
+                const nextGroup = e.target.value;
+                const isEmp = nextGroup === 'employee';
+                setRuleForm((prev) => ({
+                  ...prev,
+                  customer_group: nextGroup,
+                  is_employee_only: isEmp,
+                  priority: isEmp ? '1' : prev.priority,
+                  is_stackable: isEmp ? false : prev.is_stackable,
+                  tier2_trigger_type:
+                    isEmp && prev.tier2_trigger_type === 'none' && Number(prev.secondary_discount_value) > 0
+                      ? 'qty_history_quota'
+                      : prev.tier2_trigger_type,
+                }));
+              }}
                             className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
                         >
                             <option value="all">Semua Pelanggan</option>
@@ -757,6 +783,13 @@ export function DiscountRulesTab({
                         per produk (Tahap 1) selesai diterapkan.
                     </div>
                 )}
+
+        {ruleForm.customer_group === 'employee' && (
+          <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+            <b>Mode Best-Price Karyawan:</b> Priority otomatis ke <b>1</b> dan <b>Stackable</b> dimatikan agar diskon
+            karyawan bertanding (ambil terbesar) dengan promo produk, tidak dijumlahkan.
+          </div>
+        )}
 
                 <div className="grid grid-cols-3 gap-2">
                     <div>
@@ -1147,6 +1180,14 @@ export function DiscountRulesTab({
                         .filter(Boolean)}
                     onChange={(next) => setRuleForm({ ...ruleForm, excluded_targets_csv: next.join(', ') })}
                     placeholder="Cari produk untuk dikecualikan..."
+                />
+
+                {/* Syarat Metode Pembayaran & Bank (Mode FULL) */}
+                <PaymentRuleConditionEditor
+                    allowedRules={ruleForm.allowed_payment_rules}
+                    excludedMethods={ruleForm.excluded_payment_methods}
+                    onChangeAllowed={(next) => setRuleForm((prev) => ({ ...prev, allowed_payment_rules: next }))}
+                    onChangeExcluded={(next) => setRuleForm((prev) => ({ ...prev, excluded_payment_methods: next }))}
                 />
 
                 {/* Live Stacking Conflict Inspector */}

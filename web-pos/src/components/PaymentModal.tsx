@@ -1,3 +1,5 @@
+import { encodeMasterBankNameForSale } from '../lib/receiptPaymentLabel';
+import type { PaymentContextInput } from '../types/pos';
 import { PaymentGatewayPanel } from './payment/PaymentGatewayPanel';
 import { isMethodGatewayMode, paymentGatewayApi, type GatewayCapableMethod, type PaymentGatewayIntent } from '../lib/paymentGatewayApi';
 import { useEffect, useMemo, useState , useRef} from 'react';
@@ -33,12 +35,8 @@ import {
     type SplitLeg,
 } from './pos/payment/paymentHelpers';
 import { PaymentLeftSummaryColumn } from './pos/payment/PaymentLeftSummaryColumn';
-import {
-    BankTransferPanel,
-    CashTenderPanel,
-    DeduksiPayrollPanel,
-    QrisPaymentPanel,
-} from './pos/payment/PaymentMethodPanels';
+import { CashTenderPanel, DeduksiPayrollPanel, QrisPaymentPanel } from './pos/payment/PaymentMethodPanels';
+import { BankTransferPanel } from './pos/payment/BankTransferPanel';
 import { PostCheckoutReceiptView } from './pos/payment/PostCheckoutReceiptView';
 
 interface PaymentModalProps {
@@ -60,7 +58,7 @@ interface PaymentModalProps {
 }
 
 export function PaymentModal({
-    priced,
+    priced: initialPriced,
     rawLines,
     kodePameran,
     kodeCabang,
@@ -76,6 +74,13 @@ export function PaymentModal({
     onCompleted,
     onClose,
 }: PaymentModalProps) {
+    const [livePriced, setLivePriced] = useState<RepriceCartResult>(initialPriced);
+    const [paymentRepricing, setPaymentRepricing] = useState(false);
+    useEffect(() => {
+        setLivePriced(initialPriced);
+    }, [initialPriced]);
+    const priced = livePriced;
+
     const setCartCustomer = useCartStore((s) => s.setCustomer);
     const globalDiscountPercent = useCartStore((s) => s.globalDiscountPercent);
     const globalDiscountAmount = useCartStore((s) => s.globalDiscountAmount);
@@ -225,6 +230,109 @@ export function PaymentModal({
 
     const isPureDeduksi = !splitMode && selectedMethodKey === 'deduksi';
 
+
+    const issuerBankForReprice = useMemo(
+        () => bankCodes.find((b) => b.bank_code === selectedBankCode) ?? null,
+        [bankCodes, selectedBankCode],
+    );
+        const isCardMethodForReprice = selectedMethodKey === 'credit_card' || selectedMethodKey === 'debit_card';
+    const activeBankCodeForReprice =
+        selectedMethodKey === 'cash' || selectedMethodKey === 'deduksi' || selectedMethodKey === 'qris'
+            ? ''
+            : isCardMethodForReprice
+                ? selectedBankCode
+                : (selectedBankCode || selectedBank?.bank_code || '');
+    const activeBankNameForReprice =
+        selectedMethodKey === 'cash' || selectedMethodKey === 'deduksi' || selectedMethodKey === 'qris'
+            ? ''
+            : isCardMethodForReprice
+                ? (issuerBankForReprice?.bank_name || '')
+                : (issuerBankForReprice?.bank_name || selectedBank?.bank_name || '');
+
+    useEffect(() => {
+        if (receipt || rawLines.length === 0) return;
+        let cancelled = false;
+        const effCustomer = usesDeduksi && selectedEmployee ? selectedEmployee : customer;
+        const effIsEmployee = Boolean(usesDeduksi || isEmployee || effCustomer?.is_employee);
+        const paymentCtx: PaymentContextInput[] =
+            splitMode && splitLegs.length > 0
+                ? splitLegs.map((l) => ({
+                    payment_method: l.method,
+                    bank_code: l.bank_code || undefined,
+                    nama_bank: l.nama_bank || undefined,
+                    amount: l.amount,
+                }))
+                : [
+                    {
+                        payment_method: selectedMethodKey,
+                        bank_code: activeBankCodeForReprice || undefined,
+                        nama_bank: activeBankNameForReprice || undefined,
+                    },
+                ];
+
+        setPaymentRepricing(true);
+        const timer = window.setTimeout(() => {
+            void posApi
+                .repriceCart({
+                    kode_pameran: kodePameran,
+                    kode_cabang: kodeCabang,
+                    terminal_id: terminalId,
+                    cust_kode: effCustomer?.kode_customer ?? '',
+                    is_employee: effIsEmployee,
+                    employee_discount_percent: employeeDiscountPercent,
+                    global_discount_percent: globalDiscountPercent > 0 ? globalDiscountPercent : undefined,
+                    global_discount_amount: globalDiscountAmount > 0 ? globalDiscountAmount : undefined,
+                    event_code: eventCode,
+                    promo_code: promoCode,
+                    payment_method: paymentCtx[0]?.payment_method,
+                    bank_code: paymentCtx[0]?.bank_code,
+                    nama_bank: paymentCtx[0]?.nama_bank,
+                    payments: paymentCtx,
+                    items: rawLines.map((l) => ({
+                        kode_produk: l.kode_produk,
+                        qty: l.qty,
+                        override_price: l.override_price,
+                        manual_discount_percent: l.manual_discount_percent,
+                        is_complimentary: l.is_complimentary,
+                        complimentary_reason: l.complimentary_reason,
+                        cost_bearer: l.cost_bearer,
+                        complimentary_approved_by: l.complimentary_approved_by,
+                        complimentary_note: l.complimentary_note,
+                    })),
+                })
+                .then((res) => {
+                    if (!cancelled) setLivePriced(res);
+                })
+                .catch(() => {})
+                .finally(() => {
+                    if (!cancelled) setPaymentRepricing(false);
+                });
+        }, 120);
+
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+        /* eslint-disable-next-line react-hooks/exhaustive-deps */
+    }, [
+        receipt,
+        selectedMethodKey,
+        selectedBankId,
+        selectedBankCode,
+        splitMode,
+        splitLegs,
+        selectedEmployee?.kode_customer,
+        customer?.kode_customer,
+    ]);
+
+    const paymentRuleAlerts = useMemo(
+        () =>
+            (priced.alerts ?? []).filter(
+                (a) => a.type === 'PAYMENT_RULE_EXCLUDED' || a.type === 'PAYMENT_PROMO_INFO',
+            ),
+        [priced.alerts],
+    );
+    const paymentDiscountDelta = Math.round(initialPriced.grand_total - priced.grand_total);
     const paidAmount = splitMode
         ? splitTotalPaid
         : selectedMethodKey === 'cash'
@@ -235,6 +343,7 @@ export function PaymentModal({
 
     const deduksiEmployeeValid = !usesDeduksi || Boolean(selectedEmployee && selectedEmployee.kode_customer);
     const canConfirm =
+        !paymentRepricing &&
         deduksiEmployeeValid &&
         (splitMode ? splitTotalPaid >= effectiveGrandTotal : paidAmount >= effectiveGrandTotal);
 
@@ -298,6 +407,8 @@ export function PaymentModal({
                 method: selectedMethodKey,
                 label: getMethodDisplayLabel(selectedMethodKey, activeMethodMeta?.pay_name),
                 amount: amt,
+                bank_code: activeBankCodeForReprice || undefined,
+                nama_bank: activeBankNameForReprice || undefined,
             },
         ]);
     };
@@ -351,8 +462,18 @@ export function PaymentModal({
         const paymentLegs: SalePaymentInput[] = isZeroComplimentary
             ? [{ payment_method: 'cash', amount: 0 }]
             : splitMode
-                ? splitLegs.map((l) => ({ payment_method: l.method, amount: l.amount }))
-                : [{ payment_method: selectedMethodKey, amount: effectiveGrandTotal }];
+                ? splitLegs.map((l) => ({
+                    payment_method: l.method,
+                    amount: l.amount,
+                    bank_code: l.bank_code,
+                    nama_bank: l.nama_bank,
+                }))
+                : [{
+                    payment_method: selectedMethodKey,
+                    amount: effectiveGrandTotal,
+                    bank_code: activeBankCodeForReprice || undefined,
+                    nama_bank: activeBankNameForReprice || undefined,
+                }];
         const primaryMethod = isZeroComplimentary
             ? 'cash'
             : splitMode
@@ -367,12 +488,13 @@ export function PaymentModal({
         }
 
         const issuerBank = bankCodes.find((b) => b.bank_code === selectedBankCode);
-        const resolvedBankName =
-            primaryMethod === 'cash' || primaryMethod === 'deduksi'
-                ? undefined
-                : issuerBank
-                    ? `${issuerBank.bank_name}${selectedBank ? ` -> ${selectedBank.bank_name}` : ''}`.slice(0, 32)
-                    : selectedBank?.bank_name || undefined;
+        const resolvedBankName = encodeMasterBankNameForSale({
+            splitMode,
+            splitLegs,
+            primaryMethod,
+            issuerBankName: issuerBank?.bank_name,
+            merchantBankName: selectedBank?.bank_name,
+        });
 
         const noteParts: string[] = [];
         if (notes.trim()) noteParts.push(notes.trim());
@@ -474,6 +596,7 @@ export function PaymentModal({
                     footer_lines: ['Terima kasih atas kunjungan Anda!'],
                     customer_code: tx.master.cust_kode,
                     customer_name: tx.master.cust_name,
+                    nama_bank: tx.master.nama_bank ?? resolvedBankName ?? null,
                     items: tx.items,
                     payments: tx.payments ?? [],
                     subtotal: tx.master.total,
@@ -811,6 +934,7 @@ export function PaymentModal({
                         selectedMethodKey={selectedMethodKey}
                         onSelectMethod={(key) => {
                             setSelectedMethodKey(key);
+                            setSelectedBankCode('');
                             setError(null);
                         }}
                         splitMode={splitMode}
@@ -929,6 +1053,43 @@ export function PaymentModal({
                                 )}
                                 )
                             </button>
+                        )}
+
+                        {paymentRepricing && (
+                            <div className="rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
+                                Menghitung ulang diskon berdasarkan metode pembayaran &amp; bank...
+                            </div>
+                        )}
+
+                        {!paymentRepricing && paymentDiscountDelta > 0 && (
+                            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 font-semibold">
+                                Promo Metode Pembayaran aktif! Tambahan hemat{' '}
+                                <span className="font-extrabold">{formatCurrency(paymentDiscountDelta)}</span>.
+                            </div>
+                        )}
+
+                        {!paymentRepricing && paymentDiscountDelta < 0 && (
+                            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 font-semibold">
+                                Sebagian diskon tidak berlaku untuk metode pembayaran ini (+
+                                {formatCurrency(Math.abs(paymentDiscountDelta))} kembali ke tagihan).
+                            </div>
+                        )}
+
+                        {!paymentRepricing && paymentRuleAlerts.length > 0 && (
+                            <div className="space-y-1.5">
+                                {paymentRuleAlerts.map((al, idx) => (
+                                    <div
+                                        key={`${al.type}-${idx}`}
+                                        className={`rounded-xl border px-3.5 py-2 text-[11px] font-medium ${
+                                            al.type === 'PAYMENT_RULE_EXCLUDED'
+                                                ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                                                : 'bg-sky-50/80 dark:bg-sky-950/30 border-sky-200 dark:border-sky-800 text-sky-800 dark:text-sky-200'
+                                        }`}
+                                    >
+                                        <span className="font-bold">{al.title}:</span> {al.message}
+                                    </div>
+                                ))}
+                            </div>
                         )}
 
                         {error && (

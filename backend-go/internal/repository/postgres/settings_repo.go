@@ -107,6 +107,10 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 		WHERE COALESCE(is_active, true) = true
 	`)
 	if err != nil {
+		if out.ReceiptTemplate == nil {
+			defTpl := domain.DefaultReceiptTemplateConfig()
+			out.ReceiptTemplate = &defTpl
+		}
 		return &out, nil
 	}
 	defer rows.Close()
@@ -171,6 +175,14 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 2 && n <= 60 {
 				out.CFDIdleIntervalSec = n
 			}
+case "receipt.template_json":
+if strings.TrimSpace(v) != "" {
+tpl := domain.DefaultReceiptTemplateConfig()
+if err := json.Unmarshal([]byte(v), &tpl); err == nil {
+norm := domain.NormalizeReceiptTemplateConfig(&tpl)
+out.ReceiptTemplate = &norm
+}
+}
 		case "global.idle_timeout_cashier_min":
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
 				out.IdleTimeoutCashierMin = n

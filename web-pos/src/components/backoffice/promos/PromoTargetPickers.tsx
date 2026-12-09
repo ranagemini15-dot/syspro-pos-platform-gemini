@@ -55,7 +55,7 @@ export function ProductCodePicker({
         (p.category ?? '').toLowerCase().includes(q)
       );
     });
-    return list.slice(0, 25);
+    return list.slice(0, 50);
   }, [products, query]);
 
   const toggleCode = (code: string) => {

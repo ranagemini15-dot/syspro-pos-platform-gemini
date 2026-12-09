@@ -92,6 +92,8 @@ type SaveSaleParams struct {
 type SalePaymentInput struct {
 	PaymentMethod string  `json:"payment_method" binding:"required"`
 	Amount        float64 `json:"amount" binding:"required,gt=0"`
+	BankCode      string  `json:"bank_code,omitempty"`
+	NamaBank      string  `json:"nama_bank,omitempty"`
 }
 
 // VoidSaleParams carries validated cancellation details for atomic void + stock rollback.

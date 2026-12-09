@@ -1,3 +1,4 @@
+import { getCachedReceiptTemplate, RECEIPT_TEMPLATE_CACHE_KEY } from './receiptTemplate';
 import { buildClosingReceiptLines, buildSampleClosingReceipt } from './closingReceiptLayout';
 import type { ClosingReceipt, ReceiptPayload } from '../types/pos';
 import type { HardwareSettingConfig } from './api';
@@ -663,6 +664,11 @@ export async function kickCashDrawer(printerNameOverride?: string): Promise<bool
 }
 
 export function getReceiptShowLogo(): boolean {
+  try {
+    if (localStorage.getItem(RECEIPT_TEMPLATE_CACHE_KEY)) {
+      return getCachedReceiptTemplate().show_logo;
+    }
+  } catch { /* fallback */ }
   try {
     const v = localStorage.getItem(RECEIPT_SHOW_LOGO_KEY);
     if (v === 'false' || v === '0') return false;

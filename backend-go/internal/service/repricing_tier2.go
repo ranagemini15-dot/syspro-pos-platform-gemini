@@ -13,6 +13,8 @@ type evalSegment struct {
 	raw               domain.CartItemInput
 	qty               float64
 	tieredRule        *domain.DiscountRule
+	exhaustedRuleID   int64
+	evaluatedEmpRuleID int64
 	tierVal           float64
 	tierSource        string
 	useDirectTierEval bool
@@ -24,248 +26,446 @@ type evalSegment struct {
 
 // buildItemSegments resolves active employee or qty-slab rules for one cart item
 // and splits it into Tier 1 / Tier 2 segments when slab splitting applies.
-func buildItemSegments(
-	rawItem domain.CartItemInput,
-	prod domain.Product,
-	fullLineGross float64,
-	itemDiscountRules []domain.DiscountRule,
-	customer *domain.Customer,
-	isMember, isEmployee, isInstitution bool,
-	now time.Time,
-	isFirstPurchase bool,
-	getUsedQuota func(ruleID int64, kodeProduk string) float64,
-	addUsedQuota func(ruleID int64, kodeProduk string, delta float64),
+
+
+func buildEmployeeExcessSegments(
+rawItem domain.CartItemInput,
+prod domain.Product,
+excessQty float64,
+promoRule *domain.DiscountRule,
+promoTier2Val float64,
+empRule *domain.DiscountRule,
+getUsedQuota func(ruleID int64, kodeProduk string) float64,
+addUsedQuota func(ruleID int64, kodeProduk string, delta float64),
 ) ([]evalSegment, []domain.CartAlert) {
-	var activeTieredRule *domain.DiscountRule
-	if isEmployee {
-		activeTieredRule = findActiveEmployeeRuleForProduct(itemDiscountRules, prod, now, isFirstPurchase)
-	}
-	if activeTieredRule == nil {
-		activeTieredRule = findActiveItemSlabRuleForProduct(
-			itemDiscountRules,
-			prod,
-			rawItem.Qty,
-			fullLineGross,
-			customer,
-			isMember,
-			isEmployee,
-			isInstitution,
-			now,
-			isFirstPurchase,
-			getUsedQuota,
-		)
-	}
+unitBase := prod.Harga
+if rawItem.OverridePrice != nil && *rawItem.OverridePrice > 0 {
+unitBase = *rawItem.OverridePrice
+}
 
-	if activeTieredRule == nil {
-		return []evalSegment{
-			{
-				raw:          rawItem,
-				qty:          rawItem.Qty,
-				evaluateBogo: true,
-			},
-		}, nil
-	}
+promoT2Amt := 0.0
+if promoTier2Val > 0 {
+promoT2Amt, _ = computeSingleTierDiscount(promoRule.DiscountType, promoTier2Val, unitBase, 1, promoRule.MaxDiscountAmount)
+}
 
-	rule := *activeTieredRule
-	empFlag := isEmployeeRule(rule)
-	t2Type, t2Val, t2Mode := resolveTier2Config(rule)
-	alertType := "TIER_SPLIT"
-	if empFlag {
-		alertType = "EMPLOYEE_QUOTA"
-	}
+eRule := *empRule
+empT1Amt, _ := computeSingleTierDiscount(eRule.DiscountType, eRule.DiscountValue, unitBase, 1, eRule.MaxDiscountAmount)
+empT2Amt := 0.0
+if eRule.SecondaryDiscountValue > 0 {
+empT2Amt, _ = computeSingleTierDiscount(eRule.DiscountType, eRule.SecondaryDiscountValue, unitBase, 1, eRule.MaxDiscountAmount)
+}
 
-	// Legacy employee rule cap: MaxQuantity > 0 without Tier 2 (excess falls back to 0% / MASTER_PRODUCT).
-	hasLegacyEmpCap := empFlag && t2Type == "none" && rule.MaxQuantity != nil && *rule.MaxQuantity > 0
-	isHistorySlab := (t2Type == "qty_history_quota" && t2Mode == "slab") || hasLegacyEmpCap
-	isTxQtySlab := t2Type == "qty_exceeds" && t2Mode == "slab" && t2Val > 0
+makePromoT2Seg := func(qty float64) evalSegment {
+return evalSegment{
+raw:                rawItem,
+qty:                qty,
+tieredRule:         promoRule,
+exhaustedRuleID:    promoRule.DiscountID,
+evaluatedEmpRuleID: eRule.DiscountID,
+tierVal:            promoTier2Val,
+tierSource:         formatTierLabel(promoRule.DiscountName, promoRule.DiscountType, promoTier2Val, true),
+hasActiveEmpDisc:   false,
+isSplitLine:        true,
+evaluateBogo:       false,
+}
+}
 
-	segments := make([]evalSegment, 0, 2)
-	alerts := make([]domain.CartAlert, 0, 1)
+makeEmpSeg := func(qty float64, val float64, isTier2 bool) evalSegment {
+return evalSegment{
+raw:                rawItem,
+qty:                qty,
+tieredRule:         empRule,
+exhaustedRuleID:    promoRule.DiscountID,
+evaluatedEmpRuleID: eRule.DiscountID,
+tierVal:            val,
+tierSource:         formatTierLabel(eRule.DiscountName, eRule.DiscountType, val, isTier2),
+hasActiveEmpDisc:   val > 0,
+isSplitLine:        true,
+evaluateBogo:       false,
+}
+}
 
-	switch {
-	case isHistorySlab:
-		quotaLimit := t2Val
-		if quotaLimit <= 0 && rule.MaxQuantity != nil && *rule.MaxQuantity > 0 {
-			quotaLimit = float64(*rule.MaxQuantity)
-		}
-		if quotaLimit <= 0 {
-			quotaLimit = defaultEmployeeQuotaLimit
-		}
-		alreadyUsed := getUsedQuota(rule.DiscountID, prod.KodeProduk)
-		remainingQuota := math.Max(0, quotaLimit-alreadyUsed)
-		t1Val := rule.DiscountValue
-		t2DiscVal := rule.SecondaryDiscountValue
+t2Type, t2Val, t2Mode := resolveTier2Config(eRule)
+hasLegacyEmpCap := t2Type == "none" && eRule.MaxQuantity != nil && *eRule.MaxQuantity > 0
+isHistorySlab := (t2Type == "qty_history_quota" && t2Mode == "slab") || hasLegacyEmpCap
 
-		if remainingQuota > 0 && rawItem.Qty > remainingQuota {
-			excessQty := roundMoney(rawItem.Qty - remainingQuota)
-			segments = append(segments,
-				evalSegment{
-					raw:              rawItem,
-					qty:              remainingQuota,
-					tieredRule:       activeTieredRule,
-					tierVal:          t1Val,
-					tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t1Val, false),
-					hasActiveEmpDisc: empFlag && t1Val > 0,
-					isSplitLine:      false,
-					evaluateBogo:     true,
-				},
-				evalSegment{
-					raw:              rawItem,
-					qty:              excessQty,
-					tieredRule:       activeTieredRule,
-					tierVal:          t2DiscVal,
-					tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t2DiscVal, true),
-					hasActiveEmpDisc: empFlag && t2DiscVal > 0,
-					isSplitLine:      true,
-					evaluateBogo:     false,
-				},
-			)
-			alerts = append(alerts, domain.CartAlert{
-				Type:       alertType,
-				Title:      buildSplitAlertTitle(empFlag, rule.DiscountName),
-				KodeProduk: prod.KodeProduk,
-				Message: fmt.Sprintf(
-					"%s dipecah otomatis: %.0f pcs @ %s (sisa kuota) dan %.0f pcs @ %s (kelebihan kuota).",
-					prod.NamaProduk,
-					remainingQuota,
-					formatTierValueShort(rule.DiscountType, t1Val),
-					excessQty,
-					formatTierValueShort(rule.DiscountType, t2DiscVal),
-				),
-			})
-		} else if remainingQuota > 0 {
-			segments = append(segments, evalSegment{
-				raw:              rawItem,
-				qty:              rawItem.Qty,
-				tieredRule:       activeTieredRule,
-				tierVal:          t1Val,
-				tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t1Val, false),
-				hasActiveEmpDisc: empFlag && t1Val > 0,
-				isSplitLine:      false,
-				evaluateBogo:     true,
-			})
-			if alreadyUsed > 0 {
-				alerts = append(alerts, domain.CartAlert{
-					Type:       alertType,
-					Title:      rule.DiscountName,
-					KodeProduk: prod.KodeProduk,
-					Message: fmt.Sprintf(
-						"%s menggunakan sisa kuota %.0f/%.0f pcs @ %s.",
-						prod.NamaProduk, rawItem.Qty, remainingQuota, formatTierValueShort(rule.DiscountType, t1Val),
-					),
-				})
-			}
-		} else {
-			segments = append(segments, evalSegment{
-				raw:              rawItem,
-				qty:              rawItem.Qty,
-				tieredRule:       activeTieredRule,
-				tierVal:          t2DiscVal,
-				tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t2DiscVal, true),
-				hasActiveEmpDisc: empFlag && t2DiscVal > 0,
-				isSplitLine:      false,
-				evaluateBogo:     true,
-			})
-			alerts = append(alerts, domain.CartAlert{
-				Type:       alertType,
-				Title:      fmt.Sprintf("Kuota %s Habis", formatTierValueShort(rule.DiscountType, t1Val)),
-				KodeProduk: prod.KodeProduk,
-				Message: fmt.Sprintf(
-					"Kuota %s untuk %s sudah terpakai (%.0f/%.0f pcs). Baris ini menggunakan Tier 2 (%s).",
-					formatTierValueShort(rule.DiscountType, t1Val),
-					prod.NamaProduk,
-					alreadyUsed,
-					quotaLimit,
-					formatTierValueShort(rule.DiscountType, t2DiscVal),
-				),
-			})
-		}
-		addUsedQuota(rule.DiscountID, prod.KodeProduk, rawItem.Qty)
+// Jika Tier 2 promo umum >= semua tier karyawan (mis. 45% vs 40%/30%), langsung pakai 1 baris Tier 2 promo tanpa memakan kuota karyawan.
+if promoT2Amt > 0 && promoT2Amt >= empT1Amt && promoT2Amt >= empT2Amt {
+return []evalSegment{makePromoT2Seg(excessQty)}, nil
+}
 
-	case isTxQtySlab:
-		t1Val := rule.DiscountValue
-		t2DiscVal := rule.SecondaryDiscountValue
-		if rawItem.Qty > t2Val {
-			excessQty := roundMoney(rawItem.Qty - t2Val)
-			segments = append(segments,
-				evalSegment{
-					raw:              rawItem,
-					qty:              t2Val,
-					tieredRule:       activeTieredRule,
-					tierVal:          t1Val,
-					tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t1Val, false),
-					hasActiveEmpDisc: empFlag && t1Val > 0,
-					isSplitLine:      false,
-					evaluateBogo:     true,
-				},
-				evalSegment{
-					raw:              rawItem,
-					qty:              excessQty,
-					tieredRule:       activeTieredRule,
-					tierVal:          t2DiscVal,
-					tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t2DiscVal, true),
-					hasActiveEmpDisc: empFlag && t2DiscVal > 0,
-					isSplitLine:      true,
-					evaluateBogo:     false,
-				},
-			)
-			alerts = append(alerts, domain.CartAlert{
-				Type:       alertType,
-				Title:      buildSplitAlertTitle(empFlag, rule.DiscountName),
-				KodeProduk: prod.KodeProduk,
-				Message: fmt.Sprintf(
-					"%s dipecah otomatis: %.0f pcs pertama @ %s dan %.0f pcs selanjutnya @ %s.",
-					prod.NamaProduk,
-					t2Val,
-					formatTierValueShort(rule.DiscountType, t1Val),
-					excessQty,
-					formatTierValueShort(rule.DiscountType, t2DiscVal),
-				),
-			})
-		} else {
-			segments = append(segments, evalSegment{
-				raw:              rawItem,
-				qty:              rawItem.Qty,
-				tieredRule:       activeTieredRule,
-				tierVal:          t1Val,
-				tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t1Val, false),
-				hasActiveEmpDisc: empFlag && t1Val > 0,
-				isSplitLine:      false,
-				evaluateBogo:     true,
-			})
-		}
+segments := make([]evalSegment, 0, 2)
+alerts := make([]domain.CartAlert, 0, 1)
 
-	default:
-		// Single-tier employee rule OR employee rule with override / amount_lte / amount_gt trigger.
-		priorHist := 0.0
-		if t2Type == "qty_history_quota" {
-			priorHist = getUsedQuota(rule.DiscountID, prod.KodeProduk)
-			addUsedQuota(rule.DiscountID, prod.KodeProduk, rawItem.Qty)
-			if t2Val > 0 && priorHist+rawItem.Qty > t2Val {
-				alerts = append(alerts, domain.CartAlert{
-					Type:       alertType,
-					Title:      rule.DiscountName,
-					KodeProduk: prod.KodeProduk,
-					Message: fmt.Sprintf(
-						"Total akumulasi %.0f pcs melebihi batas %.0f pcs — seluruh baris %s menggunakan Tier 2 (%s).",
-						priorHist+rawItem.Qty, t2Val, prod.NamaProduk, formatTierValueShort(rule.DiscountType, rule.SecondaryDiscountValue),
-					),
-				})
-			}
-		}
-		segments = append(segments, evalSegment{
-			raw:               rawItem,
-			qty:               rawItem.Qty,
-			tieredRule:        activeTieredRule,
-			useDirectTierEval: true,
-			priorHistoryQty:   priorHist,
-			hasActiveEmpDisc:  empFlag && (rule.DiscountValue > 0 || rule.SecondaryDiscountValue > 0),
-			isSplitLine:       false,
-			evaluateBogo:      true,
-		})
-	}
+if isHistorySlab {
+quotaLimit := t2Val
+if quotaLimit <= 0 && eRule.MaxQuantity != nil && *eRule.MaxQuantity > 0 {
+quotaLimit = float64(*eRule.MaxQuantity)
+}
+if quotaLimit <= 0 {
+quotaLimit = defaultEmployeeQuotaLimit
+}
+alreadyUsed := getUsedQuota(eRule.DiscountID, prod.KodeProduk)
+remainingQuota := math.Max(0, quotaLimit-alreadyUsed)
 
-	return segments, alerts
+if remainingQuota > 0 && excessQty > remainingQuota {
+remExcess := roundMoney(excessQty - remainingQuota)
+// Sub-segmen 1: dalam sisa kuota karyawan -> tandingkan Karyawan Tier 1 (40%) vs Promo Tier 2 (10%/35%)
+if empT1Amt > promoT2Amt {
+segments = append(segments, makeEmpSeg(remainingQuota, eRule.DiscountValue, false))
+addUsedQuota(eRule.DiscountID, prod.KodeProduk, remainingQuota)
+} else {
+segments = append(segments, makePromoT2Seg(remainingQuota))
+}
+// Sub-segmen 2: di atas kuota karyawan -> tandingkan Karyawan Tier 2 (30%) vs Promo Tier 2 (10%/35%)
+if empT2Amt > promoT2Amt {
+segments = append(segments, makeEmpSeg(remExcess, eRule.SecondaryDiscountValue, true))
+addUsedQuota(eRule.DiscountID, prod.KodeProduk, remExcess)
+} else {
+segments = append(segments, makePromoT2Seg(remExcess))
+}
+} else if remainingQuota > 0 {
+if empT1Amt > promoT2Amt {
+segments = append(segments, makeEmpSeg(excessQty, eRule.DiscountValue, false))
+addUsedQuota(eRule.DiscountID, prod.KodeProduk, excessQty)
+} else {
+segments = append(segments, makePromoT2Seg(excessQty))
+}
+} else {
+if empT2Amt > promoT2Amt {
+segments = append(segments, makeEmpSeg(excessQty, eRule.SecondaryDiscountValue, true))
+addUsedQuota(eRule.DiscountID, prod.KodeProduk, excessQty)
+} else {
+segments = append(segments, makePromoT2Seg(excessQty))
+}
+}
+return segments, alerts
+}
+
+// Aturan karyawan non-slab (flat atau override)
+priorHist := 0.0
+if t2Type == "qty_history_quota" {
+priorHist = getUsedQuota(eRule.DiscountID, prod.KodeProduk)
+}
+evalCand := evaluateDiscountRuleWithTier2(eRule, roundMoney(unitBase*excessQty), excessQty, roundMoney(unitBase*excessQty), excessQty, priorHist)
+promoCandAmt := roundMoney(promoT2Amt * excessQty)
+if evalCand.amount > promoCandAmt {
+if t2Type == "qty_history_quota" {
+addUsedQuota(eRule.DiscountID, prod.KodeProduk, excessQty)
+}
+segments = append(segments, evalSegment{
+raw:                rawItem,
+qty:                excessQty,
+tieredRule:         empRule,
+exhaustedRuleID:    promoRule.DiscountID,
+evaluatedEmpRuleID: eRule.DiscountID,
+useDirectTierEval:  true,
+priorHistoryQty:    priorHist,
+hasActiveEmpDisc:   eRule.DiscountValue > 0 || eRule.SecondaryDiscountValue > 0,
+isSplitLine:        true,
+evaluateBogo:       false,
+})
+} else {
+segments = append(segments, makePromoT2Seg(excessQty))
+}
+return segments, alerts
+}
+
+func buildItemSegments(
+rawItem domain.CartItemInput,
+prod domain.Product,
+fullLineGross float64,
+itemDiscountRules []domain.DiscountRule,
+customer *domain.Customer,
+isMember, isEmployee, isInstitution bool,
+now time.Time,
+isFirstPurchase bool,
+getUsedQuota func(ruleID int64, kodeProduk string) float64,
+addUsedQuota func(ruleID int64, kodeProduk string, delta float64),
+) ([]evalSegment, []domain.CartAlert) {
+var empRule *domain.DiscountRule
+if isEmployee {
+empRule = findActiveEmployeeRuleForProduct(itemDiscountRules, prod, now, isFirstPurchase)
+}
+itemSlabRule := findActiveItemSlabRuleForProduct(
+itemDiscountRules,
+prod,
+rawItem.Qty,
+fullLineGross,
+customer,
+isMember,
+isEmployee,
+isInstitution,
+now,
+isFirstPurchase,
+getUsedQuota,
+)
+
+var activeTieredRule *domain.DiscountRule
+if empRule != nil && itemSlabRule != nil {
+unitBase := prod.Harga
+if unitBase <= 0 && rawItem.Qty > 0 {
+unitBase = fullLineGross / rawItem.Qty
+}
+empUnitAmt, _ := computeSingleTierDiscount(empRule.DiscountType, empRule.DiscountValue, unitBase, 1, empRule.MaxDiscountAmount)
+slabUnitAmt, _ := computeSingleTierDiscount(itemSlabRule.DiscountType, itemSlabRule.DiscountValue, unitBase, 1, itemSlabRule.MaxDiscountAmount)
+if slabUnitAmt > empUnitAmt {
+activeTieredRule = itemSlabRule
+} else {
+activeTieredRule = empRule
+}
+} else if empRule != nil {
+activeTieredRule = empRule
+} else {
+activeTieredRule = itemSlabRule
+}
+
+if activeTieredRule == nil {
+return []evalSegment{
+{
+raw:          rawItem,
+qty:          rawItem.Qty,
+evaluateBogo: true,
+},
+}, nil
+}
+
+rule := *activeTieredRule
+empFlag := isEmployeeRule(rule)
+t2Type, t2Val, t2Mode := resolveTier2Config(rule)
+alertType := "TIER_SPLIT"
+if empFlag {
+alertType = "EMPLOYEE_QUOTA"
+}
+
+hasLegacyEmpCap := empFlag && t2Type == "none" && rule.MaxQuantity != nil && *rule.MaxQuantity > 0
+isHistorySlab := (t2Type == "qty_history_quota" && t2Mode == "slab") || hasLegacyEmpCap
+isTxQtySlab := t2Type == "qty_exceeds" && t2Mode == "slab" && t2Val > 0
+
+segments := make([]evalSegment, 0, 3)
+alerts := make([]domain.CartAlert, 0, 2)
+
+switch {
+case isHistorySlab:
+quotaLimit := t2Val
+if quotaLimit <= 0 && rule.MaxQuantity != nil && *rule.MaxQuantity > 0 {
+quotaLimit = float64(*rule.MaxQuantity)
+}
+if quotaLimit <= 0 {
+quotaLimit = defaultEmployeeQuotaLimit
+}
+alreadyUsed := getUsedQuota(rule.DiscountID, prod.KodeProduk)
+remainingQuota := math.Max(0, quotaLimit-alreadyUsed)
+t1Val := rule.DiscountValue
+t2DiscVal := rule.SecondaryDiscountValue
+
+if remainingQuota > 0 && rawItem.Qty > remainingQuota {
+excessQty := roundMoney(rawItem.Qty - remainingQuota)
+segments = append(segments, evalSegment{
+raw:              rawItem,
+qty:              remainingQuota,
+tieredRule:       activeTieredRule,
+tierVal:          t1Val,
+tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t1Val, false),
+hasActiveEmpDisc: empFlag && t1Val > 0,
+isSplitLine:      false,
+evaluateBogo:     true,
+})
+// Selalu tandingkan kelebihan kuota dengan diskon karyawan (Best-Price), meski Tier 2 promo > 0%
+if !empFlag && empRule != nil {
+exSegs, exAlerts := buildEmployeeExcessSegments(rawItem, prod, excessQty, activeTieredRule, t2DiscVal, empRule, getUsedQuota, addUsedQuota)
+segments = append(segments, exSegs...)
+alerts = append(alerts, exAlerts...)
+} else {
+segments = append(segments, evalSegment{
+raw:              rawItem,
+qty:              excessQty,
+tieredRule:       activeTieredRule,
+exhaustedRuleID:  rule.DiscountID,
+tierVal:          t2DiscVal,
+tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t2DiscVal, true),
+hasActiveEmpDisc: empFlag && t2DiscVal > 0,
+isSplitLine:      true,
+evaluateBogo:     false,
+})
+}
+
+excessLabel := formatTierValueShort(rule.DiscountType, t2DiscVal)
+if t2DiscVal <= 0 || (!empFlag && empRule != nil) {
+excessLabel = "Best-Price / Tier 2"
+}
+alerts = append(alerts, domain.CartAlert{
+Type:       alertType,
+Title:      buildSplitAlertTitle(empFlag, rule.DiscountName),
+KodeProduk: prod.KodeProduk,
+Message: fmt.Sprintf(
+"%s dipecah otomatis: %.0f pcs @ %s (sisa kuota) dan %.0f pcs @ %s (kelebihan kuota).",
+prod.NamaProduk,
+remainingQuota,
+formatTierValueShort(rule.DiscountType, t1Val),
+excessQty,
+excessLabel,
+),
+})
+} else if remainingQuota > 0 {
+segments = append(segments, evalSegment{
+raw:              rawItem,
+qty:              rawItem.Qty,
+tieredRule:       activeTieredRule,
+tierVal:          t1Val,
+tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t1Val, false),
+hasActiveEmpDisc: empFlag && t1Val > 0,
+isSplitLine:      false,
+evaluateBogo:     true,
+})
+if alreadyUsed > 0 {
+alerts = append(alerts, domain.CartAlert{
+Type:       alertType,
+Title:      rule.DiscountName,
+KodeProduk: prod.KodeProduk,
+Message: fmt.Sprintf(
+"%s menggunakan sisa kuota %.0f/%.0f pcs @ %s.",
+prod.NamaProduk, rawItem.Qty, remainingQuota, formatTierValueShort(rule.DiscountType, t1Val),
+),
+})
+}
+} else {
+if !empFlag && empRule != nil {
+exSegs, exAlerts := buildEmployeeExcessSegments(rawItem, prod, rawItem.Qty, activeTieredRule, t2DiscVal, empRule, getUsedQuota, addUsedQuota)
+if len(exSegs) > 0 {
+exSegs[0].isSplitLine = false
+exSegs[0].evaluateBogo = true
+}
+segments = append(segments, exSegs...)
+alerts = append(alerts, exAlerts...)
+} else {
+segments = append(segments, evalSegment{
+raw:              rawItem,
+qty:              rawItem.Qty,
+tieredRule:       activeTieredRule,
+exhaustedRuleID:  rule.DiscountID,
+tierVal:          t2DiscVal,
+tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t2DiscVal, true),
+hasActiveEmpDisc: empFlag && t2DiscVal > 0,
+isSplitLine:      false,
+evaluateBogo:     true,
+})
+}
+excessLabel := formatTierValueShort(rule.DiscountType, t2DiscVal)
+if t2DiscVal <= 0 || (!empFlag && empRule != nil) {
+excessLabel = "Best-Price / Tier 2"
+}
+alerts = append(alerts, domain.CartAlert{
+Type:       alertType,
+Title:      fmt.Sprintf("Kuota %s Habis", formatTierValueShort(rule.DiscountType, t1Val)),
+KodeProduk: prod.KodeProduk,
+Message: fmt.Sprintf(
+"Kuota %s untuk %s sudah terpakai (%.0f/%.0f pcs). Baris ini menggunakan %s.",
+formatTierValueShort(rule.DiscountType, t1Val),
+prod.NamaProduk,
+alreadyUsed,
+quotaLimit,
+excessLabel,
+),
+})
+}
+addUsedQuota(rule.DiscountID, prod.KodeProduk, rawItem.Qty)
+
+case isTxQtySlab:
+t1Val := rule.DiscountValue
+t2DiscVal := rule.SecondaryDiscountValue
+if rawItem.Qty > t2Val {
+excessQty := roundMoney(rawItem.Qty - t2Val)
+segments = append(segments, evalSegment{
+raw:              rawItem,
+qty:              t2Val,
+tieredRule:       activeTieredRule,
+tierVal:          t1Val,
+tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t1Val, false),
+hasActiveEmpDisc: empFlag && t1Val > 0,
+isSplitLine:      false,
+evaluateBogo:     true,
+})
+
+// Selalu tandingkan kelebihan qty dengan diskon karyawan (Best-Price), meski Tier 2 promo > 0% (mis. 10% atau 35%)
+if !empFlag && empRule != nil {
+exSegs, exAlerts := buildEmployeeExcessSegments(rawItem, prod, excessQty, activeTieredRule, t2DiscVal, empRule, getUsedQuota, addUsedQuota)
+segments = append(segments, exSegs...)
+alerts = append(alerts, exAlerts...)
+} else {
+segments = append(segments, evalSegment{
+raw:              rawItem,
+qty:              excessQty,
+tieredRule:       activeTieredRule,
+exhaustedRuleID:  rule.DiscountID,
+tierVal:          t2DiscVal,
+tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t2DiscVal, true),
+hasActiveEmpDisc: empFlag && t2DiscVal > 0,
+isSplitLine:      true,
+evaluateBogo:     false,
+})
+}
+
+excessLabel := formatTierValueShort(rule.DiscountType, t2DiscVal)
+if t2DiscVal <= 0 || (!empFlag && empRule != nil) {
+excessLabel = "Best-Price / Tier 2"
+}
+alerts = append(alerts, domain.CartAlert{
+Type:       alertType,
+Title:      buildSplitAlertTitle(empFlag, rule.DiscountName),
+KodeProduk: prod.KodeProduk,
+Message: fmt.Sprintf(
+"%s dipecah otomatis: %.0f pcs pertama @ %s (batas maks) dan %.0f pcs selanjutnya @ %s.",
+prod.NamaProduk,
+t2Val,
+formatTierValueShort(rule.DiscountType, t1Val),
+excessQty,
+excessLabel,
+),
+})
+} else {
+segments = append(segments, evalSegment{
+raw:              rawItem,
+qty:              rawItem.Qty,
+tieredRule:       activeTieredRule,
+tierVal:          t1Val,
+tierSource:       formatTierLabel(rule.DiscountName, rule.DiscountType, t1Val, false),
+hasActiveEmpDisc: empFlag && t1Val > 0,
+isSplitLine:      false,
+evaluateBogo:     true,
+})
+}
+
+default:
+priorHist := 0.0
+if t2Type == "qty_history_quota" {
+priorHist = getUsedQuota(rule.DiscountID, prod.KodeProduk)
+addUsedQuota(rule.DiscountID, prod.KodeProduk, rawItem.Qty)
+if t2Val > 0 && priorHist+rawItem.Qty > t2Val {
+alerts = append(alerts, domain.CartAlert{
+Type:       alertType,
+Title:      rule.DiscountName,
+KodeProduk: prod.KodeProduk,
+Message: fmt.Sprintf(
+"Total akumulasi %.0f pcs melebihi batas %.0f pcs - seluruh baris %s menggunakan Tier 2 (%s).",
+priorHist+rawItem.Qty, t2Val, prod.NamaProduk, formatTierValueShort(rule.DiscountType, rule.SecondaryDiscountValue),
+),
+})
+}
+}
+segments = append(segments, evalSegment{
+raw:               rawItem,
+qty:               rawItem.Qty,
+tieredRule:        activeTieredRule,
+useDirectTierEval: true,
+priorHistoryQty:   priorHist,
+hasActiveEmpDisc:  empFlag && (rule.DiscountValue > 0 || rule.SecondaryDiscountValue > 0),
+isSplitLine:       false,
+evaluateBogo:      true,
+})
+}
+
+return segments, alerts
 }
 
 func isEmployeeRule(r domain.DiscountRule) bool {
@@ -301,28 +501,56 @@ func normalizeTier2Mode(raw string) string {
 // resolveTier2Config resolves the active Tier 2 trigger & mode purely from DB fields,
 // with backward-compatible inference for existing employee rules whose tier2_trigger_type is empty.
 func resolveTier2Config(r domain.DiscountRule) (triggerType string, triggerVal float64, applyMode string) {
-	dt := strings.ToLower(strings.TrimSpace(r.DiscountType))
-	if dt == "buy_x_get_y" || r.SecondaryDiscountValue <= 0 {
-		return "none", 0, "slab"
-	}
-	triggerType = normalizeTier2Trigger(r.Tier2TriggerType)
-	applyMode = normalizeTier2Mode(r.Tier2ApplyMode)
-	triggerVal = r.Tier2TriggerValue
+dt := strings.ToLower(strings.TrimSpace(r.DiscountType))
+if dt == "buy_x_get_y" {
+return "none", 0, "slab"
+}
 
-	if triggerType == "none" && strings.TrimSpace(r.Tier2TriggerType) == "" && isEmployeeRule(r) {
-		triggerType = "qty_history_quota"
-		applyMode = "slab"
-	}
+triggerType = normalizeTier2Trigger(r.Tier2TriggerType)
+applyMode = normalizeTier2Mode(r.Tier2ApplyMode)
+triggerVal = r.Tier2TriggerValue
+hasMaxQty := r.MaxQuantity != nil && *r.MaxQuantity > 0
 
-	if triggerType == "qty_exceeds" || triggerType == "qty_history_quota" {
-		if triggerVal <= 0 && r.MaxQuantity != nil && *r.MaxQuantity > 0 {
-			triggerVal = float64(*r.MaxQuantity)
-		}
-		if triggerVal <= 0 && triggerType == "qty_history_quota" && isEmployeeRule(r) {
-			triggerVal = defaultEmployeeQuotaLimit
-		}
-	}
-	return triggerType, triggerVal, applyMode
+if r.SecondaryDiscountValue <= 0 {
+// Promo umum atau karyawan dengan batas max_quantity (Tier 2 = 0% / harga normal atau Best-Price):
+// otomatis memakai auto-split slab agar pembelian melebihi batas tetap mendapat diskon pada qty awal.
+if hasMaxQty {
+if triggerType == "none" {
+if isEmployeeRule(r) {
+return "qty_history_quota", float64(*r.MaxQuantity), "slab"
+}
+return "qty_exceeds", float64(*r.MaxQuantity), applyMode
+}
+if triggerType == "qty_exceeds" || triggerType == "qty_history_quota" {
+if triggerVal <= 0 {
+triggerVal = float64(*r.MaxQuantity)
+}
+if triggerVal > 0 {
+return triggerType, triggerVal, applyMode
+}
+}
+return "none", 0, "slab"
+}
+if (triggerType == "qty_exceeds" || triggerType == "qty_history_quota") && triggerVal > 0 {
+return triggerType, triggerVal, applyMode
+}
+return "none", 0, "slab"
+}
+
+if triggerType == "none" && strings.TrimSpace(r.Tier2TriggerType) == "" && isEmployeeRule(r) {
+triggerType = "qty_history_quota"
+applyMode = "slab"
+}
+
+if triggerType == "qty_exceeds" || triggerType == "qty_history_quota" {
+if triggerVal <= 0 && hasMaxQty {
+triggerVal = float64(*r.MaxQuantity)
+}
+if triggerVal <= 0 && triggerType == "qty_history_quota" && isEmployeeRule(r) {
+triggerVal = defaultEmployeeQuotaLimit
+}
+}
+return triggerType, triggerVal, applyMode
 }
 
 func formatTierValueShort(discountType string, val float64) string {

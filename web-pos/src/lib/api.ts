@@ -1,3 +1,4 @@
+import { saveCachedReceiptTemplate, type ReceiptTemplateConfig } from './receiptTemplate';
 import { getOrCreateDeviceId, setSessionRevokedNotice } from './deviceIdentity';
 import { isPublicNoAuthPath } from './publicRoutes';
 import { useAuthStore } from '../store/authStore';
@@ -323,6 +324,10 @@ export const posApi = {
     global_discount_amount?: number;
     event_code: string;
     promo_code: string;
+    payment_method?: string;
+    bank_code?: string;
+    nama_bank?: string;
+    payments?: Array<{ payment_method: string; bank_code?: string; nama_bank?: string; amount?: number }>;
     items: Array<{
       kode_produk: string;
       qty: number;
@@ -508,7 +513,13 @@ export const posApi = {
     );
   },
 
-  getPOSSettings: () => rawFetch<POSSettingsConfig>('/api/v1/pos/settings'),
+  getPOSSettings: async () => {
+    const res = await rawFetch<POSSettingsConfig>('/api/v1/pos/settings');
+    if (res?.receipt_template) {
+      saveCachedReceiptTemplate(res.receipt_template);
+    }
+    return res;
+  },
   getHardwareSetting: (terminalName: string) =>
     rawFetch<HardwareSettingConfig>(`/api/v1/pos/hardware-setting?terminal_name=${encodeURIComponent(terminalName)}`),
 };
@@ -604,6 +615,7 @@ export interface POSSettingsConfig {
   tax_inclusive: boolean;
   enable_loyalty_points: boolean;
   cfd_idle_interval_sec: number;
+  receipt_template?: ReceiptTemplateConfig;
   idle_timeout_cashier_min?: number;
   idle_timeout_backoffice_min?: number;
   idle_warning_sec?: number;

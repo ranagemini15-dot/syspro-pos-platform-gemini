@@ -1,3 +1,5 @@
+import { applyReceiptTemplatePostProcess, getCachedReceiptTemplate, normalizeReceiptTemplate, type ReceiptTemplateConfig } from './receiptTemplate';
+import { buildReceiptPaymentRows, formatThermalPaymentPairLines } from './receiptPaymentLabel';
 import type { ReceiptPayload } from '../types/pos';
 
 export type PaperWidthType = '58mm' | '78mm' | '80mm';
@@ -81,18 +83,6 @@ export function isReceiptDeduksi(receipt: ReceiptPayload): boolean {
   return Boolean(receipt.payments?.some((p) => isDeduksiMethod(p.payment_method)));
 }
 
-function paymentLabel(raw?: string | null): string {
-  const s = (raw ?? '').toLowerCase().trim();
-  if (isDeduksiMethod(s)) return 'Deduksi (Potong Gaji)';
-  if (s === 'cash' || s === 'tunai' || s === '01') return 'Tunai';
-  if (s.includes('qris')) return 'QRIS';
-  if (s.includes('debit')) return 'Debit';
-  if (s.includes('credit') || s.includes('kredit')) return 'Kredit';
-  if (s.includes('transfer')) return 'Transfer';
-  if (s.includes('wallet')) return 'E-Wallet';
-  return (raw ?? 'Tunai').toUpperCase();
-}
-
 function truncateLine(text: string, width: number): string {
   const clean = text.replace(/[\r\n]+/g, ' ').trimEnd();
   return clean.length <= width ? clean : clean.slice(0, width);
@@ -132,7 +122,7 @@ function wrapLines(text: string, width: number): string[] {
   return out;
 }
 
-export function buildReceiptTextLines(
+function buildReceiptTextLinesBase(
   receipt: ReceiptPayload,
   opts?: {
     paperSize?: string | null;
@@ -222,12 +212,20 @@ export function buildReceiptTextLines(
   const nonDeduksiCount = payments.filter((p) => !isDeduksiMethod(p.payment_method)).length;
   const isPureDeduksi = hasDeduksi && nonDeduksiCount === 0;
 
-  for (const p of payments) {
-    lines.push({ text: padLR(paymentLabel(p.payment_method), formatIDRPlain(p.amount), width) });
+  const payRows = buildReceiptPaymentRows(receipt, { includeBankName: normalizeReceiptTemplate((opts as { template?: Partial<ReceiptTemplateConfig> } | undefined)?.template ?? getCachedReceiptTemplate()).show_payment_bank_name });
+  const hasCashPay = payRows.some((r) => r.isCash);
+  for (const row of payRows) {
+    for (const ln of formatThermalPaymentPairLines(row.label, formatIDRPlain(row.amount), width)) {
+      lines.push({ text: ln });
+    }
   }
   if (!isPureDeduksi) {
-    lines.push({ text: padLR('Bayar', formatIDRPlain(receipt.uang_diterima), width) });
-    lines.push({ text: padLR('Kembali', formatIDRPlain(receipt.kembalian), width) });
+    if (payRows.length > 1) {
+      lines.push({ text: padLR('Total Bayar', formatIDRPlain(receipt.uang_diterima), width) });
+    }
+    if (hasCashPay || (receipt.kembalian || 0) > 0) {
+      lines.push({ text: padLR('Kembali', formatIDRPlain(receipt.kembalian), width) });
+    }
   }
 
   if (hasDeduksi) {
@@ -280,4 +278,23 @@ export function buildReceiptTextLines(
   }
 
   return lines;
+}
+
+export function buildReceiptTextLines(
+  receipt: ReceiptPayload,
+  opts?: NonNullable<Parameters<typeof buildReceiptTextLinesBase>[1]> & {
+    template?: Partial<ReceiptTemplateConfig>;
+  },
+): ReturnType<typeof buildReceiptTextLinesBase> {
+  const activeTemplate = normalizeReceiptTemplate(opts?.template ?? getCachedReceiptTemplate());
+  const paperType = normalizePaperSize((opts as { paperSize?: string } | undefined)?.paperSize ?? '58mm');
+  const width = getPaperCharWidth(paperType);
+  const rawLines = buildReceiptTextLinesBase(receipt, opts);
+  return applyReceiptTemplatePostProcess(
+    rawLines,
+    receipt,
+    width,
+    activeTemplate,
+    Boolean((opts as { deduksiSlipRole?: string } | undefined)?.deduksiSlipRole),
+  );
 }

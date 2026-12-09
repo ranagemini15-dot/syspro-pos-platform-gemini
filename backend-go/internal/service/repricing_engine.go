@@ -65,6 +65,7 @@ func NewRepricingEngine(
 }
 
 func (e *RepricingEngine) Reprice(ctx context.Context, input domain.RepriceCartInput) (*domain.RepriceCartResult, error) {
+	var paymentRuleAlerts []domain.CartAlert
 	now := e.nowFn()
 
 	// Step 1: Idempotent normalization (README §5).
@@ -185,6 +186,7 @@ func (e *RepricingEngine) Reprice(ctx context.Context, input domain.RepriceCartI
 	invoiceDiscountRules := make([]domain.DiscountRule, 0)
 	hasExplicitMemberInvoiceRule := false
 
+	discountRules, paymentRuleAlerts = filterDiscountRulesByPaymentContext(discountRules, input)
 	for _, r := range discountRules {
 		if strings.EqualFold(strings.TrimSpace(r.AppliesTo), "invoice") {
 			invoiceDiscountRules = append(invoiceDiscountRules, r)
@@ -253,6 +255,7 @@ func (e *RepricingEngine) Reprice(ctx context.Context, input domain.RepriceCartI
 	bonusItems := make([]domain.PricedCartItem, 0)
 	upsellPrompts := make([]domain.UpsellPrompt, 0)
 	alerts := make([]domain.CartAlert, 0)
+	alerts = append(alerts, paymentRuleAlerts...)
 	appliedDiscounts := make([]domain.AppliedDiscountLog, 0)
 
 	usedRuleQuota := make(map[string]float64)
@@ -413,6 +416,12 @@ continue
 				if seg.tieredRule != nil && rule.DiscountID == seg.tieredRule.DiscountID {
 					continue
 				}
+			if seg.exhaustedRuleID > 0 && rule.DiscountID == seg.exhaustedRuleID {
+				continue
+			}
+			if seg.evaluatedEmpRuleID > 0 && rule.DiscountID == seg.evaluatedEmpRuleID {
+				continue
+			}
 				if !ruleMatchesDay(rule.DiscountDay, now) {
 					continue
 				}
@@ -889,6 +898,7 @@ continue
 	}
 
 	// Append BOGO bonus rows after paid lines and assign sequential seq numbers.
+	pricedItems, alerts, appliedDiscounts = coalesceSplitPricedItems(pricedItems, alerts, appliedDiscounts, itemDiscountRules)
 	allItems := append(pricedItems, bonusItems...)
 	for i := range allItems {
 		allItems[i].Seq = i + 1

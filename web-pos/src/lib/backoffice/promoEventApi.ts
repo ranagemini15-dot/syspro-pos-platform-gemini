@@ -1,3 +1,4 @@
+import type { PaymentRuleCondition } from '../../types/pos';
 import { boFetch } from './client';
 
 export type Tier2TriggerType =
@@ -48,6 +49,9 @@ export interface DiscountRuleItem {
     discount_start_time?: string | null;
     discount_end_time?: string | null;
     excluded_targets?: string[];
+  allowed_payment_rules?: PaymentRuleCondition[];
+  excluded_payment_methods?: string[];
+  payment_match_mode?: 'FULL' | 'PROPORTIONAL';
     tier2_trigger_type?: Tier2TriggerType | string;
     tier2_trigger_value?: number;
     tier2_apply_mode?: Tier2ApplyMode | string;
@@ -191,6 +195,9 @@ export const promoEventApi = {
         discount_start_time?: string;
         discount_end_time?: string;
         excluded_targets?: string[];
+  allowed_payment_rules?: PaymentRuleCondition[];
+  excluded_payment_methods?: string[];
+  payment_match_mode?: 'FULL' | 'PROPORTIONAL';
         tier2_trigger_type?: Tier2TriggerType;
         tier2_trigger_value?: number;
         tier2_apply_mode?: Tier2ApplyMode;

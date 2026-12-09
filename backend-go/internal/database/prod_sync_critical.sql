@@ -82,4 +82,23 @@ CREATE TABLE IF NOT EXISTS public.t_store_eod_closings (
   status                  VARCHAR(20) NOT NULL DEFAULT 'LOCKED'
 );
 
+-- 6. Pastikan aturan Diskon Karyawan level item selalu Priority = 1 & is_stackable = FALSE (Best-Price)
+UPDATE public.t_discount_rules
+SET
+  priority         = 1,
+  is_stackable     = FALSE,
+  is_employee_only = TRUE,
+  updated_by       = 'auto_migrate',
+  updated_at       = NOW()
+WHERE (
+    COALESCE(is_employee_only, false) = true
+    OR LOWER(BTRIM(COALESCE(customer_group, ''))) IN ('employee', 'karyawan')
+  )
+  AND LOWER(BTRIM(COALESCE(applies_to, 'all'))) <> 'invoice'
+  AND (
+    COALESCE(priority, 0) <> 1
+    OR COALESCE(is_stackable, true) <> false
+    OR COALESCE(is_employee_only, false) <> true
+  );
+
 COMMIT;

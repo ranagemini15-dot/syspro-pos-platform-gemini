@@ -279,21 +279,7 @@ total = 0
 	lines = append(lines, gfxLine{Text: strings.TrimSuffix(padLR("GRAND TOTAL", formatIDRInt(mapFloat(req.Receipt, "grand_total")), width), "\n"), Bold: true})
 
 	hasDeduksi, isPureDeduksi := detectDeduksiInfo(req)
-	if payments, ok := req.Receipt["payments"].([]any); ok && len(payments) > 0 {
-		for _, rawP := range payments {
-			p, ok := rawP.(map[string]any)
-			if !ok {
-				continue
-			}
-			lbl := paymentMethodLabel(mapString(p, "payment_method"))
-			amt := mapFloat(p, "amount")
-			lines = append(lines, gfxLine{Text: strings.TrimSuffix(padLR(lbl, formatIDRInt(amt), width), "\n")})
-		}
-	}
-	if !isPureDeduksi {
-		lines = append(lines, gfxLine{Text: strings.TrimSuffix(padLR("Bayar", formatIDRInt(mapFloat(req.Receipt, "uang_diterima")), width), "\n")})
-		lines = append(lines, gfxLine{Text: strings.TrimSuffix(padLR("Kembali", formatIDRInt(mapFloat(req.Receipt, "kembalian")), width), "\n")})
-	}
+	lines = append(lines, buildThermalPaymentGfxLinesPB(req.Receipt, width, isPureDeduksi)...)
 
 	if hasDeduksi {
 		lines = append(lines, gfxLine{Text: sep})

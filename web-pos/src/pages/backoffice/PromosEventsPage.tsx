@@ -117,7 +117,7 @@ export function PromosEventsPage() {
 
   const { data: productsData } = useQuery({
     queryKey: ['bo-products-promo-picker'],
-    queryFn: () => backofficeApi.listProducts({ status_aktif: 'Y', limit: 250 }),
+    queryFn: () => backofficeApi.listProducts({ status_aktif: 'Y', limit: 2000 }),
     staleTime: 60_000,
   });
 

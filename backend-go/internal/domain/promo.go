@@ -53,6 +53,9 @@ type DiscountRule struct {
 	PublicBadge            *string    `json:"public_badge,omitempty"`
 	PublicSummary          *string    `json:"public_summary,omitempty"`
 	PublicBannerURL        *string    `json:"public_banner_url,omitempty"`
+AllowedPaymentRules    []PaymentRuleCondition `json:"allowed_payment_rules,omitempty"`
+ExcludedPaymentMethods []string               `json:"excluded_payment_methods,omitempty"`
+PaymentMatchMode       string                 `json:"payment_match_mode,omitempty"`
 }
 
 // PromotionBenefit maps to public.t_promotion joined with t_promotion_type, t_promotion_benefits,
@@ -125,6 +128,10 @@ type RepriceCartInput struct {
 	GlobalDiscountPercent float64         `json:"global_discount_percent"`
 	GlobalDiscountAmount  float64         `json:"global_discount_amount"`
 	Items                 []CartItemInput `json:"items"`
+PaymentMethod         string                `json:"payment_method,omitempty"`
+BankCode              string                `json:"bank_code,omitempty"`
+NamaBank              string                `json:"nama_bank,omitempty"`
+Payments              []PaymentContextInput `json:"payments,omitempty"`
 }
 
 // PricedCartItem represents one deterministically evaluated line item (including auto-generated BOGO bonus lines).

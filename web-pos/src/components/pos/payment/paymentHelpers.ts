@@ -21,6 +21,8 @@ export interface SplitLeg {
     method: string;
     label: string;
     amount: number;
+  bank_code?: string;
+  nama_bank?: string;
 }
 
 export function getMethodIcon(methodKey: string) {

@@ -324,6 +324,8 @@ type POSSettings struct {
 	IdleTimeoutCashierMin    int     `json:"idle_timeout_cashier_min"`
 	IdleTimeoutBackofficeMin int     `json:"idle_timeout_backoffice_min"`
 	IdleWarningSec           int     `json:"idle_warning_sec"`
+// Global audit-compliant receipt layout template (t_app_config: receipt.template_json)
+ReceiptTemplate *ReceiptTemplateConfig `json:"receipt_template,omitempty"`
 }
 
 type TerminalUpsertInput struct {

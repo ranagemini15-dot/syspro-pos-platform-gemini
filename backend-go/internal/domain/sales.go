@@ -101,6 +101,8 @@ type SalePayment struct {
 	PameranID       int64     `json:"pameran_id"`
 	DeviceID        *string   `json:"device_id,omitempty"`
 	TransactionTime time.Time `json:"transaction_time"`
+BankCode        *string   `json:"bank_code,omitempty"`
+NamaBank        *string   `json:"nama_bank,omitempty"`
 }
 
 // TransactionCancel maps to public.t_transaction_cancel.
@@ -154,6 +156,7 @@ type ReceiptPayload struct {
 	ReprintedAt      *time.Time           `json:"reprinted_at,omitempty"`
 	ReprintedBy      string               `json:"reprinted_by,omitempty"`
 	ReprintSource    string               `json:"reprint_source,omitempty"`
+NamaBank         *string              `json:"nama_bank,omitempty"`
 }
 
 // QRISGenerateResult is returned by POST /api/v1/pos/qris/generate.

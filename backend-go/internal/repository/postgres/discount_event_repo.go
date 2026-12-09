@@ -88,7 +88,10 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 			COALESCE(dr.show_on_cfd, false),
 			dr.public_badge,
 			dr.public_summary,
-			dr.public_banner_url
+			dr.public_banner_url,
+			COALESCE(dr.allowed_payment_rules, '[]'::jsonb)::text,
+			COALESCE(dr.excluded_payment_methods, '[]'::jsonb)::text,
+			COALESCE(dr.payment_match_mode, 'FULL')
 		FROM public.t_discount_rules dr
 		ORDER BY COALESCE(dr.priority, 1) ASC, dr.discount_id DESC
 		LIMIT 150
@@ -101,6 +104,8 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 	rules := make([]domain.DiscountRule, 0)
 	for rows.Next() {
 		var dr domain.DiscountRule
+		var allowedPayJSON string
+		var excludedPayJSON string
 		var excludedText, outletCodesText, targetClassText, targetCatText, targetProdText string
 		if err := rows.Scan(
 			&dr.DiscountID, &dr.DiscountName, &dr.DiscountType, &dr.PromotionID,
@@ -116,6 +121,9 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 			&dr.StartDate, &dr.EndDate, &dr.StartTime, &dr.EndTime, &excludedText,
 			&dr.Tier2TriggerType, &dr.Tier2TriggerValue, &dr.Tier2ApplyMode,
 			&dr.IsPublicPublished, &dr.ShowOnCFD, &dr.PublicBadge, &dr.PublicSummary, &dr.PublicBannerURL,
+			&allowedPayJSON,
+			&excludedPayJSON,
+			&dr.PaymentMatchMode,
 		); err != nil {
 			return nil, fmt.Errorf("scan t_discount_rules: %w", err)
 		}
@@ -133,6 +141,12 @@ func (r *BackofficeRepository) ListDiscountRules(ctx context.Context) ([]domain.
 		}
 		if strings.TrimSpace(targetProdText) != "" {
 			_ = json.Unmarshal([]byte(targetProdText), &dr.TargetProductCodes)
+		}
+		if strings.TrimSpace(allowedPayJSON) != "" {
+			_ = json.Unmarshal([]byte(allowedPayJSON), &dr.AllowedPaymentRules)
+		}
+		if strings.TrimSpace(excludedPayJSON) != "" {
+			_ = json.Unmarshal([]byte(excludedPayJSON), &dr.ExcludedPaymentMethods)
 		}
 		rules = append(rules, dr)
 	}
@@ -168,6 +182,7 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 			priority = 1
 		}
 	}
+	in.IsEmployeeOnly, priority, isStackable = enforceEmployeeItemRuleDefaults(appliesTo, custGroup, in.IsEmployeeOnly, priority, isStackable)
 
 	excluded := in.ExcludedTargets
 	if excluded == nil {
@@ -239,19 +254,39 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 	tier2TriggerType := normalizeDiscountTier2Trigger(in.Tier2TriggerType)
 	tier2ApplyMode := normalizeDiscountTier2Mode(in.Tier2ApplyMode)
 	tier2TriggerValue := in.Tier2TriggerValue
-	if strings.EqualFold(strings.TrimSpace(in.DiscountType), "buy_x_get_y") || in.SecondaryDiscountValue <= 0 {
-		tier2TriggerType = "none"
-		tier2TriggerValue = 0
-		tier2ApplyMode = "slab"
-	} else {
-		if tier2TriggerType == "none" && (in.IsEmployeeOnly || strings.EqualFold(custGroup, "employee")) {
-			tier2TriggerType = "qty_history_quota"
-		}
-		if (tier2TriggerType == "qty_exceeds" || tier2TriggerType == "qty_history_quota") &&
-			tier2TriggerValue <= 0 && in.MaxQuantity != nil && *in.MaxQuantity > 0 {
-			tier2TriggerValue = float64(*in.MaxQuantity)
-		}
-	}
+	hasMaxQtyCap := in.MaxQuantity != nil && *in.MaxQuantity > 0
+isQtyCapTrigger := tier2TriggerType == "qty_exceeds" || tier2TriggerType == "qty_history_quota"
+if strings.EqualFold(strings.TrimSpace(in.DiscountType), "buy_x_get_y") {
+tier2TriggerType = "none"
+tier2TriggerValue = 0
+tier2ApplyMode = "slab"
+} else if in.SecondaryDiscountValue <= 0 {
+if hasMaxQtyCap || (isQtyCapTrigger && tier2TriggerValue > 0) {
+if tier2TriggerType == "none" {
+if in.IsEmployeeOnly || strings.EqualFold(custGroup, "employee") || strings.EqualFold(custGroup, "karyawan") {
+tier2TriggerType = "qty_history_quota"
+} else {
+tier2TriggerType = "qty_exceeds"
+}
+}
+if (tier2TriggerType == "qty_exceeds" || tier2TriggerType == "qty_history_quota") &&
+tier2TriggerValue <= 0 && hasMaxQtyCap {
+tier2TriggerValue = float64(*in.MaxQuantity)
+}
+} else {
+tier2TriggerType = "none"
+tier2TriggerValue = 0
+tier2ApplyMode = "slab"
+}
+} else {
+if tier2TriggerType == "none" && (in.IsEmployeeOnly || strings.EqualFold(custGroup, "employee") || strings.EqualFold(custGroup, "karyawan")) {
+tier2TriggerType = "qty_history_quota"
+}
+if (tier2TriggerType == "qty_exceeds" || tier2TriggerType == "qty_history_quota") &&
+tier2TriggerValue <= 0 && hasMaxQtyCap {
+tier2TriggerValue = float64(*in.MaxQuantity)
+}
+}
 
 	var id int64
 	if in.DiscountID > 0 {
@@ -440,6 +475,29 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 		targetIDPtr = &t
 	}
 
+	allowedPay := in.AllowedPaymentRules
+if allowedPay == nil {
+allowedPay = []domain.PaymentRuleCondition{}
+}
+excludedPay := in.ExcludedPaymentMethods
+if excludedPay == nil {
+excludedPay = []string{}
+}
+payMode := strings.ToUpper(strings.TrimSpace(in.PaymentMatchMode))
+if payMode != "PROPORTIONAL" {
+payMode = "FULL"
+}
+allowedPayJSON, _ := json.Marshal(allowedPay)
+excludedPayJSON, _ := json.Marshal(excludedPay)
+if _, err := r.pool.Exec(ctx, `
+UPDATE public.t_discount_rules
+SET allowed_payment_rules    = $2::jsonb,
+    excluded_payment_methods = $3::jsonb,
+    payment_match_mode       = $4
+WHERE discount_id = $1
+`, id, string(allowedPayJSON), string(excludedPayJSON), payMode); err != nil {
+return nil, fmt.Errorf("update payment rules on t_discount_rules: %w", err)
+}
 	return &domain.DiscountRule{
 		DiscountID:             id,
 		DiscountName:           strings.TrimSpace(in.DiscountName),
@@ -471,6 +529,10 @@ func (r *BackofficeRepository) CreateDiscountRule(ctx context.Context, in domain
 		PublicBadge:            pubBadge,
 		PublicSummary:          pubSummary,
 		PublicBannerURL:        pubBanner,
+	
+		AllowedPaymentRules:    allowedPay,
+		ExcludedPaymentMethods: excludedPay,
+		PaymentMatchMode:       payMode,
 	}, nil
 }
 

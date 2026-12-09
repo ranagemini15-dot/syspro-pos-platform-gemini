@@ -114,7 +114,10 @@ func (r *PromoRepository) FindActiveDiscountRules(
 					  AND pb2.bogo_product_id IS NOT NULL
 					LIMIT 1
 				)
-			) AS bogo_product_id
+			) AS bogo_product_id,
+			COALESCE(dr.allowed_payment_rules, '[]'::jsonb)::text,
+			COALESCE(dr.excluded_payment_methods, '[]'::jsonb)::text,
+			COALESCE(dr.payment_match_mode, 'FULL')
 		FROM public.t_discount_rules dr
 		LEFT JOIN public.t_promotion_benefits pb ON pb.discount_id = dr.discount_id
 		LEFT JOIN public.t_promotion p ON p.promotion_id = pb.promotion_id
@@ -218,6 +221,8 @@ func (r *PromoRepository) FindActiveDiscountRules(
 	rules := make([]domain.DiscountRule, 0)
 	for rows.Next() {
 		var rule domain.DiscountRule
+		var allowedPayJSON string
+		var excludedPayJSON string
 		var excludedRaw, outletCodesRaw, targetClassRaw, targetCatRaw, targetProdRaw []byte
 		if err := rows.Scan(
 			&rule.DiscountID,
@@ -262,6 +267,9 @@ func (r *PromoRepository) FindActiveDiscountRules(
 			&rule.Tier2ApplyMode,
 			&rule.LinkedProductIDs,
 			&rule.BogoProductID,
+			&allowedPayJSON,
+			&excludedPayJSON,
+			&rule.PaymentMatchMode,
 		); err != nil {
 			return nil, fmt.Errorf("scan discount rule: %w", err)
 		}
@@ -279,6 +287,12 @@ func (r *PromoRepository) FindActiveDiscountRules(
 		}
 		if len(targetProdRaw) > 0 {
 			_ = json.Unmarshal(targetProdRaw, &rule.TargetProductCodes)
+		}
+		if strings.TrimSpace(allowedPayJSON) != "" {
+			_ = json.Unmarshal([]byte(allowedPayJSON), &rule.AllowedPaymentRules)
+		}
+		if strings.TrimSpace(excludedPayJSON) != "" {
+			_ = json.Unmarshal([]byte(excludedPayJSON), &rule.ExcludedPaymentMethods)
 		}
 		rules = append(rules, rule)
 	}
@@ -536,36 +550,83 @@ func (r *PromoRepository) FindActivePromoCodeVoucher(ctx context.Context, asOf t
 // GetCustomerValidPurchasedQty sums historical purchased quantities per product for a customer,
 // strictly excluding cancelled transactions (COALESCE(status, 'N') <> 'C') per README §5.
 func (r *PromoRepository) GetCustomerValidPurchasedQty(ctx context.Context, custKode string, productCodes []string) (map[string]float64, error) {
-	out := make(map[string]float64)
-	trimmed := strings.TrimSpace(custKode)
-	if trimmed == "" || trimmed == "0.00.0000" || len(productCodes) == 0 {
-		return out, nil
-	}
+out := make(map[string]float64)
+trimmed := strings.TrimSpace(custKode)
+if trimmed == "" || trimmed == "0.00.0000" || len(productCodes) == 0 {
+return out, nil
+}
 
-	const query = `
-		SELECT d.kode_produk, COALESCE(SUM(d.jumlah), 0)::float8
-		FROM public.t_penjualan_detail d
-		INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
-		WHERE LOWER(COALESCE(m.cust_kode, '')) = LOWER($1)
-		  AND COALESCE(BTRIM(m.status), 'N') <> 'C'
-		  AND d.kode_produk = ANY($2::text[])
-		GROUP BY d.kode_produk
-	`
-	rows, err := r.pool.Query(ctx, query, trimmed, productCodes)
-	if err != nil {
-		return nil, fmt.Errorf("query customer valid purchase history: %w", err)
-	}
-	defer rows.Close()
+// Hanya hitung qty yang benar-benar memakai diskon karyawan (atau transaksi lama tanpa audit log).
+// Baris yang dimenangkan promo produk lebih besar (mis. 50% vs 40%) dan barang complimentary
+// tidak mengurangi kuota 2 pcs diskon karyawan.
+const employeeAwareQuery = `
+SELECT d.kode_produk, COALESCE(SUM(d.jumlah), 0)::float8
+FROM public.t_penjualan_detail d
+INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
+WHERE LOWER(COALESCE(m.cust_kode, '')) = LOWER($1)
+  AND COALESCE(BTRIM(m.status), 'N') <> 'C'
+  AND COALESCE(d.is_complimentary, false) = false
+  AND d.kode_produk = ANY($2::text[])
+  AND (
+    NOT EXISTS (
+      SELECT 1
+      FROM public.t_penjualan_discount_log l
+      WHERE l.kode_penjualan = d.kode_penjualan
+        AND UPPER(COALESCE(l.apply_stage, 'ITEM')) = 'ITEM'
+        AND (
+          (l.seq_item IS NOT NULL AND l.seq_item = d.seq)
+          OR (l.seq_item IS NULL AND LOWER(BTRIM(COALESCE(l.kode_produk, ''))) = LOWER(BTRIM(d.kode_produk)))
+        )
+    )
+    OR EXISTS (
+      SELECT 1
+      FROM public.t_penjualan_discount_log l
+      LEFT JOIN public.t_discount_rules dr ON dr.discount_id = l.discount_id
+      WHERE l.kode_penjualan = d.kode_penjualan
+        AND UPPER(COALESCE(l.apply_stage, 'ITEM')) = 'ITEM'
+        AND (
+          (l.seq_item IS NOT NULL AND l.seq_item = d.seq)
+          OR (l.seq_item IS NULL AND LOWER(BTRIM(COALESCE(l.kode_produk, ''))) = LOWER(BTRIM(d.kode_produk)))
+        )
+        AND (
+          COALESCE(dr.is_employee_only, false) = true
+          OR LOWER(BTRIM(COALESCE(dr.customer_group, ''))) IN ('employee', 'karyawan')
+          OR UPPER(COALESCE(l.discount_name, '')) LIKE 'EMPLOYEE_%'
+          OR LOWER(COALESCE(l.discount_name, '')) LIKE '%karyawan%'
+        )
+    )
+  )
+GROUP BY d.kode_produk
+`
 
-	for rows.Next() {
-		var code string
-		var qty float64
-		if err := rows.Scan(&code, &qty); err != nil {
-			return nil, err
-		}
-		out[code] = qty
-	}
-	return out, rows.Err()
+rows, err := r.pool.Query(ctx, employeeAwareQuery, trimmed, productCodes)
+if err != nil {
+// Fallback aman bila skema DB lama belum memiliki t_penjualan_discount_log / is_complimentary.
+const legacyQuery = `
+SELECT d.kode_produk, COALESCE(SUM(d.jumlah), 0)::float8
+FROM public.t_penjualan_detail d
+INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
+WHERE LOWER(COALESCE(m.cust_kode, '')) = LOWER($1)
+  AND COALESCE(BTRIM(m.status), 'N') <> 'C'
+  AND d.kode_produk = ANY($2::text[])
+GROUP BY d.kode_produk
+`
+rows, err = r.pool.Query(ctx, legacyQuery, trimmed, productCodes)
+if err != nil {
+return nil, fmt.Errorf("query customer valid purchase history: %w", err)
+}
+}
+defer rows.Close()
+
+for rows.Next() {
+var code string
+var qty float64
+if err := rows.Scan(&code, &qty); err != nil {
+return nil, err
+}
+out[code] = qty
+}
+return out, rows.Err()
 }
 
 // HasCustomerValidPurchase checks whether the customer already has at least one non-cancelled transaction

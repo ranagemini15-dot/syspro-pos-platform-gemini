@@ -387,8 +387,7 @@ func buildEscPosReceiptBytes(req directPrintReceiptReq) []byte {
 	buf.Write([]byte{0x1b, 0x45, 0x01})
 	buf.WriteString(padLR("GRAND TOTAL", formatIDRInt(mapFloat(req.Receipt, "grand_total")), width))
 	buf.Write([]byte{0x1b, 0x45, 0x00})
-	buf.WriteString(padLR("Bayar", formatIDRInt(mapFloat(req.Receipt, "uang_diterima")), width))
-	buf.WriteString(padLR("Kembali", formatIDRInt(mapFloat(req.Receipt, "kembalian")), width))
+	writeDirectPrintPaymentLines(&buf, req.Receipt, width)
 	buf.WriteString(sep)
 
 	buf.Write([]byte{0x1b, 0x61, 0x01})

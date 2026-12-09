@@ -42,9 +42,9 @@ func (r *BackofficeRepository) GetDashboardSummary(ctx context.Context, startDat
 		return nil, fmt.Errorf("dashboard sales summary: %w", err)
 	}
 
-// COGS & Gross Profit reguler (is_complimentary = FALSE) + Beban Promosi/Hadiah terpisah (cost_bearer = INTERNAL)
-var dashPosGiftCost float64
-_ = r.pool.QueryRow(ctx, `
+	// COGS & Gross Profit reguler (is_complimentary = FALSE) + Beban Promosi/Hadiah terpisah (cost_bearer = INTERNAL)
+	var dashPosGiftCost float64
+	_ = r.pool.QueryRow(ctx, `
 SELECT
 COALESCE(SUM(CASE WHEN COALESCE(d.is_complimentary, FALSE) = FALSE
 THEN COALESCE(NULLIF(d.hpp_snapshot, 0), pr.hpp, 0) * COALESCE(d.jumlah, 0) ELSE 0 END), 0)::float8,
@@ -55,11 +55,12 @@ INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 LEFT JOIN public.t_produk pr ON pr.kode_produk = d.kode_produk
 WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
   AND UPPER(COALESCE(m.status, 'N')) = 'N'
+  AND COALESCE(d.is_bundle_child, FALSE) = FALSE
   AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
   AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
 `, start, end, kp, tenantFilter).Scan(&summary.TotalCOGS, &dashPosGiftCost)
-var dashGIPromoCost float64
-_ = r.pool.QueryRow(ctx, `
+	var dashGIPromoCost float64
+	_ = r.pool.QueryRow(ctx, `
 SELECT COALESCE(SUM(total_hpp), 0)::float8
 FROM public.t_goods_issue_master
 WHERE status = 'APPROVED'
@@ -68,11 +69,11 @@ WHERE status = 'APPROVED'
   AND ($3 = '' OR LOWER(kode_pameran) = LOWER($3))
   AND ($4::bigint IS NULL OR tenant_id = $4::bigint)
 `, start, end, kp, tenantFilter).Scan(&dashGIPromoCost)
-summary.PromoGiftCost = roundCurrency(dashPosGiftCost + dashGIPromoCost)
-summary.GrossProfit = roundCurrency(summary.TotalRevenue - summary.TotalCOGS)
-if summary.TotalRevenue > 0 {
-summary.ProfitMarginPct = roundCurrency((summary.GrossProfit / summary.TotalRevenue) * 100)
-}
+	summary.PromoGiftCost = roundCurrency(dashPosGiftCost + dashGIPromoCost)
+	summary.GrossProfit = roundCurrency(summary.TotalRevenue - summary.TotalCOGS)
+	if summary.TotalRevenue > 0 {
+		summary.ProfitMarginPct = roundCurrency((summary.GrossProfit / summary.TotalRevenue) * 100)
+	}
 
 	_ = r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_produk WHERE BTRIM(COALESCE(status_aktif, 'N')) = 'Y'`).Scan(&summary.ActiveProducts)
 	_ = r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_customer`).Scan(&summary.TotalCustomers)
@@ -141,6 +142,7 @@ summary.ProfitMarginPct = roundCurrency((summary.GrossProfit / summary.TotalReve
 		LEFT JOIN public.t_produk pr ON pr.kode_produk = d.kode_produk
 		WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(m.status, 'N')) = 'N'
+		  AND COALESCE(d.is_bundle_child, FALSE) = FALSE
 		  AND COALESCE(d.is_complimentary, FALSE) = FALSE
 		  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
 		  AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
@@ -368,9 +370,9 @@ func (r *BackofficeRepository) GetSalesReport(ctx context.Context, startDate, en
 		EndDate:          end,
 		KodePameran:      kp,
 		DailyTrend:       []domain.DailySalesPoint{},
-PaymentBreakdown: []domain.PaymentBreakdown{},
-TopProducts:      []domain.TopProductRow{},
-NonSalesIssues:   []domain.GoodsIssueSalesGridRow{},
+		PaymentBreakdown: []domain.PaymentBreakdown{},
+		TopProducts:      []domain.TopProductRow{},
+		NonSalesIssues:   []domain.GoodsIssueSalesGridRow{},
 	}
 
 	err := r.pool.QueryRow(ctx, `
@@ -392,9 +394,9 @@ NonSalesIssues:   []domain.GoodsIssueSalesGridRow{},
 		rep.AvgBasketSize = roundCurrency(rep.GrandTotal / float64(rep.TransactionCount))
 	}
 
-// COGS & Gross Profit reguler (tanpa distorsi hadiah/complimentary) + Beban Promosi/Hadiah + Grid Non-Penjualan (Goods Issue)
-var posGiftPromoHPP float64
-_ = r.pool.QueryRow(ctx, `
+	// COGS & Gross Profit reguler (tanpa distorsi hadiah/complimentary) + Beban Promosi/Hadiah + Grid Non-Penjualan (Goods Issue)
+	var posGiftPromoHPP float64
+	_ = r.pool.QueryRow(ctx, `
 SELECT
 COALESCE(SUM(CASE WHEN COALESCE(d.is_complimentary, FALSE) = FALSE
 THEN COALESCE(NULLIF(d.hpp_snapshot, 0), pr.hpp, 0) * COALESCE(d.jumlah, 0) ELSE 0 END), 0)::float8,
@@ -407,16 +409,17 @@ INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 LEFT JOIN public.t_produk pr ON pr.kode_produk = d.kode_produk
 WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
   AND UPPER(COALESCE(m.status, 'N')) = 'N'
+  AND COALESCE(d.is_bundle_child, FALSE) = FALSE
   AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
   AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
 `, start, end, kp, tenantFilter).Scan(&rep.TotalCOGS, &posGiftPromoHPP, &rep.ComplimentaryQty)
-rep.GrossProfit = roundCurrency(rep.GrandTotal - rep.TotalCOGS)
-if rep.GrandTotal > 0 {
-rep.ProfitMarginPct = roundCurrency((rep.GrossProfit / rep.GrandTotal) * 100)
-}
+	rep.GrossProfit = roundCurrency(rep.GrandTotal - rep.TotalCOGS)
+	if rep.GrandTotal > 0 {
+		rep.ProfitMarginPct = roundCurrency((rep.GrossProfit / rep.GrandTotal) * 100)
+	}
 
-// Integrasi Goods Issue (APPROVED) untuk baris bawah Grid Laporan Penjualan Toko (Payment Type: Hadiah/Sponsor)
-if giRows, giErr := r.pool.Query(ctx, `
+	// Integrasi Goods Issue (APPROVED) untuk baris bawah Grid Laporan Penjualan Toko (Payment Type: Hadiah/Sponsor)
+	if giRows, giErr := r.pool.Query(ctx, `
 SELECT
 m.issue_id,
 m.no_issue,
@@ -441,29 +444,29 @@ WHERE m.status = 'APPROVED'
   AND ($4::bigint IS NULL OR m.tenant_id = $4::bigint)
 ORDER BY m.tanggal ASC, m.issue_id ASC, d.seq ASC
 `, start, end, kp, tenantFilter); giErr == nil {
-defer giRows.Close()
-var giInternalHPP, giQty float64
-for giRows.Next() {
-var gr domain.GoodsIssueSalesGridRow
-gr.PaymentType = "Hadiah/Sponsor"
-gr.Omzet = 0
-if giRows.Scan(
-&gr.IssueID, &gr.NoIssue, &gr.Tanggal, &gr.KodePameran,
-&gr.IssueType, &gr.CostBearer, &gr.RecipientName, &gr.CostCenter,
-&gr.KodeProduk, &gr.NamaProduk, &gr.Qty, &gr.HPPUnit,
-&gr.TotalHPP, &gr.HargaRetailRef, &gr.ApprovedBy,
-) == nil {
-rep.NonSalesIssues = append(rep.NonSalesIssues, gr)
-giQty += gr.Qty
-if strings.EqualFold(gr.CostBearer, domain.CostBearerInternal) {
-giInternalHPP += gr.TotalHPP
-}
-}
-}
-rep.GoodsIssueCost = roundCurrency(giInternalHPP)
-rep.GoodsIssueQty = giQty
-}
-rep.PromoGiftCost = roundCurrency(posGiftPromoHPP + rep.GoodsIssueCost)
+		defer giRows.Close()
+		var giInternalHPP, giQty float64
+		for giRows.Next() {
+			var gr domain.GoodsIssueSalesGridRow
+			gr.PaymentType = "Hadiah/Sponsor"
+			gr.Omzet = 0
+			if giRows.Scan(
+				&gr.IssueID, &gr.NoIssue, &gr.Tanggal, &gr.KodePameran,
+				&gr.IssueType, &gr.CostBearer, &gr.RecipientName, &gr.CostCenter,
+				&gr.KodeProduk, &gr.NamaProduk, &gr.Qty, &gr.HPPUnit,
+				&gr.TotalHPP, &gr.HargaRetailRef, &gr.ApprovedBy,
+			) == nil {
+				rep.NonSalesIssues = append(rep.NonSalesIssues, gr)
+				giQty += gr.Qty
+				if strings.EqualFold(gr.CostBearer, domain.CostBearerInternal) {
+					giInternalHPP += gr.TotalHPP
+				}
+			}
+		}
+		rep.GoodsIssueCost = roundCurrency(giInternalHPP)
+		rep.GoodsIssueQty = giQty
+	}
+	rep.PromoGiftCost = roundCurrency(posGiftPromoHPP + rep.GoodsIssueCost)
 
 	// Daily trend
 	dRows, err := r.pool.Query(ctx, `
@@ -530,6 +533,7 @@ rep.PromoGiftCost = roundCurrency(posGiftPromoHPP + rep.GoodsIssueCost)
 		LEFT JOIN public.t_produk pr ON pr.kode_produk = d.kode_produk
 		WHERE COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date) BETWEEN $1::date AND $2::date
 		  AND UPPER(COALESCE(m.status, 'N')) = 'N'
+		  AND COALESCE(d.is_bundle_child, FALSE) = FALSE
 		  AND COALESCE(d.is_complimentary, FALSE) = FALSE
 		  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
 		  AND ($4::bigint IS NULL OR m.tenant_id IS NULL OR m.tenant_id = $4::bigint)
@@ -592,6 +596,7 @@ COALESCE(SUM(CASE WHEN COALESCE(pd.is_complimentary, FALSE) = FALSE OR UPPER(COA
 		LEFT JOIN sup_dedup s
 			ON s.sup_key = LOWER(BTRIM(p.kode_suplier))
 		WHERE UPPER(COALESCE(pm.status, 'N')) = 'N'
+		AND COALESCE(pd.is_bundle_parent, FALSE) = FALSE
 		  AND ($1 = '' OR COALESCE(pm.tanggal, (pm.waktu AT TIME ZONE 'Asia/Jakarta')::date) >= $1::date)
 		  AND ($2 = '' OR COALESCE(pm.tanggal, (pm.waktu AT TIME ZONE 'Asia/Jakarta')::date) <= $2::date)
 		  AND ($3 = '' OR LOWER(COALESCE(pm.kode_pameran, '')) = LOWER($3))
@@ -660,12 +665,12 @@ func (r *BackofficeRepository) GetSupplierSalesDetails(
 			TO_CHAR(pm.tanggal, 'YYYY-MM-DD') AS tanggal,
 			pm.kode_penjualan,
 			pd.kode_produk,
-			COALESCE(p.nama_produk, pd.kode_produk) AS nama_produk,
+			CASE WHEN COALESCE(pd.is_bundle_child, FALSE) = TRUE THEN COALESCE(p.nama_produk, pd.kode_produk) || ' [Paket ' || COALESCE(pd.bundle_code, '') || ']' ELSE COALESCE(p.nama_produk, pd.kode_produk) END AS nama_produk,
 			COALESCE(pd.jumlah, 0)::float8 AS qty,
-			COALESCE(pd.harga, 0)::float8 AS harga,
+			CASE WHEN COALESCE(pd.is_bundle_child, FALSE) = TRUE AND COALESCE(pd.jumlah, 0) > 0 THEN ROUND((COALESCE(pd.allocated_revenue, 0) / pd.jumlah)::numeric, 2)::float8 ELSE COALESCE(pd.harga, 0)::float8 END AS harga,
 			COALESCE(pd.diskon_angka, 0)::float8 AS diskon_angka,
-			COALESCE(pd.harga_net, 0)::float8 AS harga_net,
-			COALESCE(pd.total, 0)::float8 AS total,
+			CASE WHEN COALESCE(pd.is_bundle_child, FALSE) = TRUE AND COALESCE(pd.jumlah, 0) > 0 THEN ROUND((COALESCE(pd.allocated_revenue, 0) / pd.jumlah)::numeric, 2)::float8 ELSE COALESCE(pd.harga_net, 0)::float8 END AS harga_net,
+			CASE WHEN COALESCE(pd.is_bundle_child, FALSE) = TRUE THEN COALESCE(pd.allocated_revenue, 0)::float8 ELSE COALESCE(pd.total, 0)::float8 END AS total,
 CASE
 WHEN COALESCE(pd.is_complimentary, FALSE) = TRUE AND UPPER(COALESCE(pd.cost_bearer, '')) = 'SUPPLIER' THEN 0::float8
 ELSE COALESCE(pd.jumlah * COALESCE(NULLIF(pd.hpp_snapshot, 0), p.hpp, 0), 0)::float8
@@ -676,6 +681,7 @@ END AS hpp
 		LEFT JOIN public.t_produk p
 			ON p.kode_produk = pd.kode_produk
 		WHERE COALESCE(pm.status, 'N') = 'N'
+		AND COALESCE(pd.is_bundle_parent, FALSE) = FALSE
 		  AND (
 			($1 = 'NON-SUPPLIER' AND NULLIF(BTRIM(COALESCE(p.kode_suplier, '')), '') IS NULL)
 			OR LOWER(BTRIM(COALESCE(p.kode_suplier, ''))) = LOWER(BTRIM($1))

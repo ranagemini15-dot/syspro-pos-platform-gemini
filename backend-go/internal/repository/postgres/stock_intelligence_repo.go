@@ -80,6 +80,7 @@ FROM public.t_penjualan_detail d
 INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
   AND COALESCE(d.is_complimentary, FALSE) = FALSE
+  AND COALESCE(d.is_bundle_parent, FALSE) = FALSE
   AND COALESCE(m.tanggal, m.waktu::date) >= (CURRENT_DATE - ($2::int * INTERVAL '1 day'))::date
 			  AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
 			GROUP BY d.kode_produk
@@ -92,6 +93,7 @@ FROM public.t_penjualan_detail d
 INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
 WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
   AND COALESCE(d.is_complimentary, FALSE) = FALSE
+  AND COALESCE(d.is_bundle_parent, FALSE) = FALSE
   AND ($3 = '' OR LOWER(COALESCE(m.kode_pameran, '')) = LOWER($3))
 			GROUP BY d.kode_produk
 		)
@@ -112,6 +114,7 @@ WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
 		LEFT JOIN sales_period sp ON sp.kode_produk = p.kode_produk
 		LEFT JOIN last_sales ls ON ls.kode_produk = p.kode_produk
 		WHERE BTRIM(COALESCE(p.status_aktif, 'N')) = 'Y'
+		  AND UPPER(COALESCE(BTRIM(p.paket_produk), 'N')) <> 'Y'
 		  AND (COALESCE(sb.qty_available, 0) > 0 OR COALESCE(sp.sold_qty, 0) > 0)
 	`
 

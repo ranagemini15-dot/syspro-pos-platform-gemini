@@ -114,9 +114,10 @@ func main() {
 	taService := service.NewTerminalAllowlistService(taRepo, authService, logger)
 	authService.SetTerminalAllowlistService(taService)
 	taHandler := handler.NewTerminalAllowlistHandler(taService)
-giRepo := postgres.NewGoodsIssueRepository(pool)
-giService := service.NewGoodsIssueService(giRepo, authService)
-giHandler := handler.NewGoodsIssueHandler(giService)
+	giRepo := postgres.NewGoodsIssueRepository(pool)
+	giService := service.NewGoodsIssueService(giRepo, authService)
+	giHandler := handler.NewGoodsIssueHandler(giService)
+	repricingEngine.SetBundleProvider(backofficeRepo)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -134,7 +135,7 @@ giHandler := handler.NewGoodsIssueHandler(giService)
 		IntegrationHandler:       handler.NewIntegrationHandler(integrationRepo, hrisConnector),
 		PaymentGatewayHandler:    pgHandler,
 		TerminalAllowlistHandler: taHandler,
-GoodsIssueHandler:        giHandler,
+		GoodsIssueHandler:        giHandler,
 		DisplayWSHandler:         displayWSHandler,
 	})
 

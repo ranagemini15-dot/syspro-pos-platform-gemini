@@ -308,12 +308,20 @@ now,
 			if err != nil {
 				return fmt.Errorf("insert t_penjualan_detail seq %d (%s): %w", seq, item.KodeProduk, err)
 			}
+		if err := persistSaleDetailBundleMetaTx(ctx, tx, invoiceNo, seq, item); err != nil {
+			return err
+		}
 
 			var devPtr *string
 			if d := strings.TrimSpace(params.DeviceID); d != "" {
 				devPtr = &d
 			}
 			details = append(details, domain.SaleDetail{
+			IsBundleParent:   item.IsBundleParent,
+			IsBundleChild:    item.IsBundleChild,
+			BundleCode:       strPtrNonEmpty(item.BundleCode),
+			BundleParentSeq:  item.BundleParentSeq,
+			AllocatedRevenue: roundCurrency(item.AllocatedRevenue),
 				KodePenjualan: invoiceNo,
 				KodeProduk:    item.KodeProduk,
 				NamaProduk:    item.NamaProduk,
@@ -353,7 +361,7 @@ recordGoodsIssueAuditTx(ctx, tx, invoiceNo, "POS_COMPLIMENTARY_ITEM", params.Cas
 fmt.Sprintf("SKU %s x%.0f | %s | Bearer=%s | ApprovedBy=%s",
 item.KodeProduk, item.Qty, item.ComplimentaryReason, item.CostBearer, item.ComplimentaryApprovedBy))
 }
-if branchCode != "" && item.Qty > 0 {
+if branchCode != "" && item.Qty > 0 && shouldDeductSaleItemStock(item) {
 if err := adjustStockTx(ctx, tx, branchCode, params.KodePameran, invoiceNo, item.KodeProduk, -item.Qty, stockNote); err != nil {
 					return err
 				}

@@ -1090,9 +1090,9 @@ func (r *BackofficeRepository) ExecutePaketAssembly(ctx context.Context, kodePak
 				}
 				ket := fmt.Sprintf("Generate Paket %s (%.0f pkt)%s", preview.KodePaket, preview.QtyPaket, subTag)
 				if _, err := tx.Exec(ctx, `
-INSERT INTO public.t_stok_histori (tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
-VALUES (NOW(), $1, $2, $3, $4, $5)
-`, assemblyNo, preview.KodeCabang, al.ActualKodeProduk, -al.AllocatedQty, truncateString(ket, 200)); err != nil {
+INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
+VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6)
+`, newUUIDv4(), assemblyNo, preview.KodeCabang, al.ActualKodeProduk, -al.AllocatedQty, truncateString(ket, 100)); err != nil {
 					return err
 				}
 			}
@@ -1102,9 +1102,9 @@ VALUES (NOW(), $1, $2, $3, $4, $5)
 			}
 			ketIn := fmt.Sprintf("Hasil Generate Paket %s (%s)", preview.KodePaket, preview.NamaPaket)
 			if _, err := tx.Exec(ctx, `
-INSERT INTO public.t_stok_histori (tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
-VALUES (NOW(), $1, $2, $3, $4, $5)
-`, assemblyNo, preview.KodeCabang, preview.SkuPaket, preview.QtyPaket, truncateString(ketIn, 200)); err != nil {
+INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
+VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6)
+`, newUUIDv4(), assemblyNo, preview.KodeCabang, preview.SkuPaket, preview.QtyPaket, truncateString(ketIn, 100)); err != nil {
 				return err
 			}
 
@@ -1118,9 +1118,9 @@ VALUES (NOW(), $1, $2, $3, $4, $5)
 			}
 			ketOut := fmt.Sprintf("Bongkar Paket %s (%s)", preview.KodePaket, preview.NamaPaket)
 			if _, err := tx.Exec(ctx, `
-INSERT INTO public.t_stok_histori (tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
-VALUES (NOW(), $1, $2, $3, $4, $5)
-`, assemblyNo, preview.KodeCabang, preview.SkuPaket, -preview.QtyPaket, truncateString(ketOut, 200)); err != nil {
+INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
+VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6)
+`, newUUIDv4(), assemblyNo, preview.KodeCabang, preview.SkuPaket, -preview.QtyPaket, truncateString(ketOut, 100)); err != nil {
 				return err
 			}
 
@@ -1133,9 +1133,9 @@ VALUES (NOW(), $1, $2, $3, $4, $5)
 				}
 				ketRet := fmt.Sprintf("Pengembalian Komponen Bongkar Paket %s (%.0f pkt)", preview.KodePaket, preview.QtyPaket)
 				if _, err := tx.Exec(ctx, `
-INSERT INTO public.t_stok_histori (tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
-VALUES (NOW(), $1, $2, $3, $4, $5)
-`, assemblyNo, preview.KodeCabang, al.ActualKodeProduk, al.AllocatedQty, truncateString(ketRet, 200)); err != nil {
+INSERT INTO public.t_stok_histori (histori_oid, tanggal, no_transaksi, kode_pameran, kode_produk, jumlah, keterangan)
+VALUES ($1::uuid, NOW(), $2, $3, $4, $5, $6)
+`, newUUIDv4(), assemblyNo, preview.KodeCabang, al.ActualKodeProduk, al.AllocatedQty, truncateString(ketRet, 100)); err != nil {
 					return err
 				}
 			}

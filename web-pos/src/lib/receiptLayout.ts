@@ -166,7 +166,17 @@ function buildReceiptTextLinesBase(
   lines.push({ text: sep });
 
   let totalQty = 0;
+  const rawOptTpl = (opts as { template?: unknown; receiptTemplate?: unknown } | undefined)?.template ?? (opts as { receiptTemplate?: unknown } | undefined)?.receiptTemplate;
+  const activeBundleTpl = normalizeReceiptTemplate((rawOptTpl as Parameters<typeof normalizeReceiptTemplate>[0]) ?? getCachedReceiptTemplate());
   for (const it of receipt.items ?? []) {
+    if (it.is_bundle_child) {
+      if (activeBundleTpl.show_bundle_items !== false) {
+        const cQty = Number('jumlah' in it ? it.jumlah : 0) || 0;
+        const cNm = (it.nama_produk || it.kode_produk || '').trim();
+        lines.push({ text: truncateLine(`  - ${cQty}x ${cNm}`, width) });
+      }
+      continue;
+    }
     const nm = (it.nama_produk || it.kode_produk || '').trim();
     const qty = Number('jumlah' in it ? it.jumlah : 0) || 0;
     const harga = Number(it.harga) || 0;

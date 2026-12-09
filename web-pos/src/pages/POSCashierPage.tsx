@@ -1017,7 +1017,7 @@ export function POSCashierPage() {
 
   const handleRecallHold = (tx: SaleTransaction) => {
     loadFromHold(
-      tx.items.map((it) => ({
+      tx.items.filter((it) => !it.is_bundle_child).map((it) => ({
         kode_produk: it.kode_produk,
         qty: it.jumlah,
         nama_produk: it.nama_produk,
@@ -1034,7 +1034,7 @@ export function POSCashierPage() {
   };
 
   const displayItems = priced?.items ?? [];
-  const totalQty = displayItems.reduce((sum, it) => sum + it.qty, 0);
+  const totalQty = displayItems.reduce((sum, it) => sum + (it.is_bundle_child ? 0 : it.qty), 0);
 
   useEffect(() => {
     if (displayItems.length === 0) {
@@ -1066,7 +1066,7 @@ export function POSCashierPage() {
         setSelectedRowIdx((prev) => (prev === null ? displayItems.length - 1 : Math.max(0, prev - 1)));
       } else if (selectedRowIdx !== null && displayItems[selectedRowIdx]) {
         const cur = displayItems[selectedRowIdx];
-        if (cur.is_promo_bonus) return;
+        if (cur.is_promo_bonus || cur.is_bundle_child) return;
         if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
           if (cur.is_split_line) {

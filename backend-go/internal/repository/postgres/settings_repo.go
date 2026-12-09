@@ -163,8 +163,8 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 			out.ReceiptHeader = v
 		case "store.receipt_footer":
 			out.ReceiptFooter = v
-	case "store.logo_url":
-		out.StoreLogoURL = v
+		case "store.logo_url":
+			out.StoreLogoURL = v
 		case "global.default_tax_ppn_pct":
 			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 && f <= 100 {
 				out.DefaultTaxPPNPct = f
@@ -177,14 +177,14 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 2 && n <= 60 {
 				out.CFDIdleIntervalSec = n
 			}
-case "receipt.template_json":
-if strings.TrimSpace(v) != "" {
-tpl := domain.DefaultReceiptTemplateConfig()
-if err := json.Unmarshal([]byte(v), &tpl); err == nil {
-norm := domain.NormalizeReceiptTemplateConfig(&tpl)
-out.ReceiptTemplate = &norm
-}
-}
+		case "receipt.template_json":
+			if strings.TrimSpace(v) != "" {
+				tpl := domain.DefaultReceiptTemplateConfig()
+				if err := json.Unmarshal([]byte(v), &tpl); err == nil {
+					norm := domain.NormalizeReceiptTemplateConfig(&tpl)
+					out.ReceiptTemplate = &norm
+				}
+			}
 		case "global.idle_timeout_cashier_min":
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
 				out.IdleTimeoutCashierMin = n
@@ -198,6 +198,10 @@ out.ReceiptTemplate = &norm
 				out.IdleWarningSec = n
 			}
 		}
+	}
+	if out.ReceiptTemplate == nil {
+		defTpl := domain.DefaultReceiptTemplateConfig()
+		out.ReceiptTemplate = &defTpl
 	}
 	return &out, nil
 }
@@ -278,6 +282,16 @@ func (r *BackofficeRepository) SavePOSSettings(ctx context.Context, in domain.PO
 		{"global.idle_timeout_cashier_min", strconv.Itoa(in.IdleTimeoutCashierMin), "Batas diam auto-logout layar Kasir (menit, 0 = nonaktif)", "global"},
 		{"global.idle_timeout_backoffice_min", strconv.Itoa(in.IdleTimeoutBackofficeMin), "Batas diam auto-logout layar Backoffice/Admin (menit, 0 = nonaktif)", "global"},
 		{"global.idle_warning_sec", strconv.Itoa(in.IdleWarningSec), "Durasi hitung mundur peringatan sebelum auto-logout idle (detik)", "global"},
+	}
+	tplCfg := domain.NormalizeReceiptTemplateConfig(in.ReceiptTemplate)
+	in.ReceiptTemplate = &tplCfg
+	if tplBytes, mErr := json.Marshal(tplCfg); mErr == nil {
+		entries = append(entries, kv{
+			"receipt.template_json",
+			string(tplBytes),
+			"Konfigurasi tata letak struk global (JSON)",
+			"store",
+		})
 	}
 
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -828,7 +842,7 @@ func (r *BackofficeRepository) SaveCommunicationSettings(ctx context.Context, in
 	r.RecordAuditLog(ctx, actor, "UPDATE", "t_email_config", "communication", nil, map[string]any{
 		"smtp_host": in.SMTPHost, "smtp_port": in.SMTPPort, "smtp_user": in.SMTPUser,
 		"wa_api_url": in.WaAPIURL, "telegram_chat_id": in.TelegramChatID,
-		"support_whatsapp_enabled": in.SupportWAEnabled,
+		"support_whatsapp_enabled":            in.SupportWAEnabled,
 		"support_whatsapp_supervisor_default": normSup,
 		"support_whatsapp_helpdesk_number":    normHelp,
 	}, "", "Update pengaturan komunikasi (Email SMTP, WhatsApp, Telegram, Support WA)")

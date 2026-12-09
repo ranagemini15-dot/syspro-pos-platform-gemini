@@ -183,12 +183,12 @@ func (r *BackofficeRepository) ListEventCommissions(
 				COALESCE(m.grand_total, 0)::float8 AS grand_total,
 				COALESCE(m.pic_commission_pct, 0)::float8 AS snap_pct,
 				(m.pic_commission_settlement_id IS NOT NULL OR UPPER(COALESCE(m.pic_commission_status, '')) = 'PAID') AS is_tx_paid,
-				COALESCE(SUM(COALESCE(d.total, 0)), 0)::float8 AS detail_sum,
+				COALESCE(SUM(CASE WHEN COALESCE(d.is_bundle_child, FALSE) = TRUE THEN COALESCE(d.allocated_revenue, 0) ELSE COALESCE(d.total, 0) END), 0)::float8 AS detail_sum,
 				COALESCE(SUM(
 					CASE
 						WHEN NULLIF(UPPER(BTRIM(COALESCE(s0.origin_supplier_code, ''))), '') IS NOT NULL
 						 AND UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER(BTRIM(COALESCE(s0.origin_supplier_code, '')))
-						THEN COALESCE(d.total, 0)
+						THEN CASE WHEN COALESCE(d.is_bundle_child, FALSE) = TRUE THEN COALESCE(d.allocated_revenue, 0) ELSE COALESCE(d.total, 0) END
 						ELSE 0
 					END
 				), 0)::float8 AS raw_own,
@@ -196,7 +196,7 @@ func (r *BackofficeRepository) ListEventCommissions(
 					CASE
 						WHEN NULLIF(UPPER(BTRIM(COALESCE(s0.origin_supplier_code, ''))), '') IS NULL
 						  OR UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) <> UPPER(BTRIM(COALESCE(s0.origin_supplier_code, '')))
-						THEN COALESCE(d.total, 0)
+						THEN CASE WHEN COALESCE(d.is_bundle_child, FALSE) = TRUE THEN COALESCE(d.allocated_revenue, 0) ELSE COALESCE(d.total, 0) END
 						ELSE 0
 					END
 				), 0)::float8 AS raw_comm
@@ -207,6 +207,7 @@ func (r *BackofficeRepository) ListEventCommissions(
 				ON s0.sales_id = COALESCE(m.pic_event_id, e.event_sls_id, 0)
 			LEFT JOIN public.t_penjualan_detail d
 				ON d.kode_penjualan = m.kode_penjualan
+				AND COALESCE(d.is_bundle_parent, FALSE) = FALSE
 			LEFT JOIN public.t_produk p
 				ON p.kode_produk = d.kode_produk
 			WHERE UPPER(COALESCE(m.status, 'N')) = 'N'
@@ -417,19 +418,19 @@ func (r *BackofficeRepository) SettleEventCommission(ctx context.Context, in dom
 					SELECT
 						m.kode_penjualan,
 						COALESCE(m.grand_total, 0)::float8 AS grand_total,
-						COALESCE(SUM(COALESCE(d.total, 0)), 0)::float8 AS detail_sum,
+						COALESCE(SUM(CASE WHEN COALESCE(d.is_bundle_child, FALSE) = TRUE THEN COALESCE(d.allocated_revenue, 0) ELSE COALESCE(d.total, 0) END), 0)::float8 AS detail_sum,
 						COALESCE(SUM(
 							CASE
 								WHEN NULLIF(UPPER(BTRIM(COALESCE(s0.origin_supplier_code, ''))), '') IS NOT NULL
 								 AND UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER(BTRIM(COALESCE(s0.origin_supplier_code, '')))
-								THEN COALESCE(d.total, 0) ELSE 0
+								THEN CASE WHEN COALESCE(d.is_bundle_child, FALSE) = TRUE THEN COALESCE(d.allocated_revenue, 0) ELSE COALESCE(d.total, 0) END ELSE 0
 							END
 						), 0)::float8 AS raw_own,
 						COALESCE(SUM(
 							CASE
 								WHEN NULLIF(UPPER(BTRIM(COALESCE(s0.origin_supplier_code, ''))), '') IS NULL
 								  OR UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) <> UPPER(BTRIM(COALESCE(s0.origin_supplier_code, '')))
-								THEN COALESCE(d.total, 0) ELSE 0
+								THEN CASE WHEN COALESCE(d.is_bundle_child, FALSE) = TRUE THEN COALESCE(d.allocated_revenue, 0) ELSE COALESCE(d.total, 0) END ELSE 0
 							END
 						), 0)::float8 AS raw_comm
 					FROM public.t_event e

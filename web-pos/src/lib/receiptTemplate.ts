@@ -17,6 +17,7 @@ export interface ReceiptTemplateConfig {
   show_footer_message: boolean;
   show_ereceipt_qr: boolean;
   separator_style: SeparatorStyle;
+  show_bundle_items: boolean;
 }
 
 export interface ReceiptTextLineLike {
@@ -34,6 +35,7 @@ export const DEFAULT_RECEIPT_TEMPLATE: ReceiptTemplateConfig = {
   customer_display_mode: 'name_only',
   show_product_code: false,
   show_item_discount_pct: true,
+  show_bundle_items: true,
   show_total_item_qty: true,
   show_discount_breakdown: true,
   show_payment_bank_name: true,
@@ -61,6 +63,7 @@ export const RECEIPT_TEMPLATE_PRESETS: Record<
       customer_display_mode: 'hidden',
       show_product_code: false,
       show_item_discount_pct: false,
+      show_bundle_items: false,
       show_total_item_qty: false,
       show_discount_breakdown: false,
       show_payment_bank_name: true,
@@ -79,6 +82,7 @@ export const RECEIPT_TEMPLATE_PRESETS: Record<
       customer_display_mode: 'code_and_name',
       show_product_code: true,
       show_item_discount_pct: true,
+      show_bundle_items: true,
       show_total_item_qty: true,
       show_discount_breakdown: true,
       show_payment_bank_name: true,
@@ -138,6 +142,10 @@ export function normalizeReceiptTemplate(
       typeof src.show_item_discount_pct === 'boolean'
         ? src.show_item_discount_pct
         : DEFAULT_RECEIPT_TEMPLATE.show_item_discount_pct,
+    show_bundle_items:
+      typeof src.show_bundle_items === 'boolean'
+        ? src.show_bundle_items
+        : DEFAULT_RECEIPT_TEMPLATE.show_bundle_items,
     show_total_item_qty:
       typeof src.show_total_item_qty === 'boolean'
         ? src.show_total_item_qty
@@ -338,7 +346,7 @@ export function applyReceiptTemplatePostProcess<T extends ReceiptTextLineLike>(
     if (secondSep >= 0 && thirdSep > secondSep && i > secondSep && i < thirdSep) {
       const isQtyLine = /^\s*\d+(?:[.,]\d+)?\s*x\s+/i.test(ln.text);
       if (isQtyLine) {
-        const currentItem = receipt.items?.[itemCursor];
+        const currentItem = (receipt.items ?? []).filter((x) => !x.is_bundle_child)[itemCursor];
         if (tpl.show_product_code && currentItem?.kode_produk) {
           const skuLine = `SKU: ${currentItem.kode_produk}`.slice(0, width);
           out.push({ text: skuLine } as T);

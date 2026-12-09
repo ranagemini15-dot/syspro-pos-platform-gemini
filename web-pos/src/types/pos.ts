@@ -408,6 +408,7 @@ export interface CartItemInput {
   cost_bearer?: 'INTERNAL' | 'SUPPLIER' | string;
   complimentary_approved_by?: string;
   complimentary_note?: string;
+  is_bundle_child?: boolean;
 }
 
 export interface PricedCartItem {
@@ -438,6 +439,12 @@ export interface PricedCartItem {
   complimentary_approved_by?: string;
   complimentary_note?: string;
   hpp_snapshot?: number;
+  is_bundle_parent?: boolean;
+  is_bundle_child?: boolean;
+  bundle_code?: string;
+  bundle_parent_seq?: number | null;
+  bundle_mode?: string;
+  allocated_revenue?: number;
 }
 
 export interface CartAlert {
@@ -536,6 +543,11 @@ export interface SaleDetail {
   complimentary_approved_by?: string | null;
   complimentary_note?: string | null;
   hpp_snapshot?: number;
+  is_bundle_parent?: boolean;
+  is_bundle_child?: boolean;
+  bundle_code?: string | null;
+  bundle_parent_seq?: number | null;
+  allocated_revenue?: number;
 }
 
 export interface SaleTransaction {

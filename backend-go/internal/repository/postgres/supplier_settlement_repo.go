@@ -131,11 +131,12 @@ func (r *BackofficeRepository) PreviewSupplierSettlement(ctx context.Context, ko
 		  AND ($2::bigint <= 0 OR m.tenant_id IS NULL OR m.tenant_id = $2::bigint)
 		  AND m.tanggal BETWEEN $3::date AND $4::date
 		  AND COALESCE(m.status, 'N') = 'N'
+		  AND COALESCE(d.is_bundle_parent, FALSE) = FALSE
 		  AND d.supplier_settlement_id IS NOT NULL
 	`, supCode, tenantID, sd, ed).Scan(&prev.AlreadySettledQty, &prev.AlreadySettledHPP)
 
-// Count distinct unsettled invoices (exclude hadiah beban SUPPLIER + hitung dokumen Goods Issue beban INTERNAL)
-_ = r.pool.QueryRow(ctx, `
+	// Count distinct unsettled invoices (exclude hadiah beban SUPPLIER + hitung dokumen Goods Issue beban INTERNAL)
+	_ = r.pool.QueryRow(ctx, `
 SELECT (
 (
 SELECT COUNT(DISTINCT m.kode_penjualan)::int
@@ -146,6 +147,7 @@ WHERE UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER($1)
   AND ($2::bigint <= 0 OR m.tenant_id IS NULL OR m.tenant_id = $2::bigint)
   AND m.tanggal BETWEEN $3::date AND $4::date
   AND COALESCE(m.status, 'N') = 'N'
+  AND COALESCE(d.is_bundle_parent, FALSE) = FALSE
   AND d.supplier_settlement_id IS NULL
   AND (COALESCE(d.is_complimentary, FALSE) = FALSE OR UPPER(COALESCE(d.cost_bearer, 'INTERNAL')) = 'INTERNAL')
 )
@@ -165,7 +167,7 @@ WHERE UPPER(BTRIM(COALESCE(gd.kode_suplier, p.kode_suplier, ''))) = UPPER($1)
 )::int
 `, supCode, tenantID, sd, ed).Scan(&prev.UnsettledTxCount)
 
-rows, err := r.pool.Query(ctx, `
+	rows, err := r.pool.Query(ctx, `
 WITH unsettled_src AS (
 -- Sumber 1: Penjualan POS reguler + Hadiah Kasir beban INTERNAL (hadiah beban SUPPLIER dikecualikan)
 SELECT
@@ -176,6 +178,7 @@ COALESCE(NULLIF(d.hpp_snapshot, 0), p.hpp, 0)::float8 AS unit_hpp,
 (COALESCE(d.jumlah, 0) * COALESCE(NULLIF(d.hpp_snapshot, 0), p.hpp, 0))::float8 AS line_hpp,
 CASE
 WHEN COALESCE(d.is_complimentary, FALSE) = TRUE THEN 0::float8
+WHEN COALESCE(d.is_bundle_child, FALSE) = TRUE THEN COALESCE(d.allocated_revenue, 0)::float8
 ELSE COALESCE(d.total, d.jumlah * (COALESCE(d.harga, 0) - COALESCE(d.diskon_angka, 0)))::float8
 END AS retail_net
 FROM public.t_penjualan_detail d
@@ -185,6 +188,7 @@ WHERE UPPER(BTRIM(COALESCE(p.kode_suplier, ''))) = UPPER($1)
   AND ($2::bigint <= 0 OR m.tenant_id IS NULL OR m.tenant_id = $2::bigint)
   AND m.tanggal BETWEEN $3::date AND $4::date
   AND COALESCE(m.status, 'N') = 'N'
+  AND COALESCE(d.is_bundle_parent, FALSE) = FALSE
   AND d.supplier_settlement_id IS NULL
   AND (COALESCE(d.is_complimentary, FALSE) = FALSE OR UPPER(COALESCE(d.cost_bearer, 'INTERNAL')) = 'INTERNAL')
 
@@ -338,6 +342,7 @@ func (r *BackofficeRepository) CreateSupplierSettlement(ctx context.Context, in 
 			  AND ($3::bigint <= 0 OR m.tenant_id IS NULL OR m.tenant_id = $3::bigint)
 			  AND m.tanggal BETWEEN $4::date AND $5::date
 			  AND COALESCE(m.status, 'N') = 'N'
+			  AND COALESCE(d.is_bundle_parent, FALSE) = FALSE
 			RETURNING
 				m.kode_penjualan,
 				TO_CHAR(m.tanggal, 'YYYY-MM-DD'),

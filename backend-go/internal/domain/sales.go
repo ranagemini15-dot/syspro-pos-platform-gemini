@@ -65,29 +65,34 @@ type SaleMaster struct {
 
 // SaleDetail maps to public.t_penjualan_detail.
 type SaleDetail struct {
-	KodePenjualan string    `json:"kode_penjualan"`
-	KodeProduk    string    `json:"kode_produk"`
-	NamaProduk    string    `json:"nama_produk,omitempty"`
-	Jumlah        float64   `json:"jumlah"`
-	DiskonPersen  float64   `json:"diskon_persen"`
-	DiskonAngka   float64   `json:"diskon_angka"`
-	Harga         float64   `json:"harga"`
-	Total         float64   `json:"total"`
-	HargaNet      float64   `json:"harga_net"`
-	Seq           int       `json:"seq"`
-	CashierID     string    `json:"cashier_id"`
-	PameranID     string    `json:"pameran_id"`
-	PaymentMethod string    `json:"payment_method"`
-	DeviceID      *string   `json:"device_id,omitempty"`
-	TaxAmount     float64   `json:"tax_amount"`
-	ServiceCharge float64   `json:"service_charge"`
-IsComplimentary         bool    `json:"is_complimentary,omitempty"`
-ComplimentaryReason     *string `json:"complimentary_reason,omitempty"`
-CostBearer              *string `json:"cost_bearer,omitempty"`
-ComplimentaryApprovedBy *string `json:"complimentary_approved_by,omitempty"`
-ComplimentaryNote       *string `json:"complimentary_note,omitempty"`
-HPPSnapshot             float64 `json:"hpp_snapshot,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
+	KodePenjualan           string    `json:"kode_penjualan"`
+	KodeProduk              string    `json:"kode_produk"`
+	NamaProduk              string    `json:"nama_produk,omitempty"`
+	Jumlah                  float64   `json:"jumlah"`
+	DiskonPersen            float64   `json:"diskon_persen"`
+	DiskonAngka             float64   `json:"diskon_angka"`
+	Harga                   float64   `json:"harga"`
+	Total                   float64   `json:"total"`
+	HargaNet                float64   `json:"harga_net"`
+	Seq                     int       `json:"seq"`
+	CashierID               string    `json:"cashier_id"`
+	PameranID               string    `json:"pameran_id"`
+	PaymentMethod           string    `json:"payment_method"`
+	DeviceID                *string   `json:"device_id,omitempty"`
+	TaxAmount               float64   `json:"tax_amount"`
+	ServiceCharge           float64   `json:"service_charge"`
+	IsComplimentary         bool      `json:"is_complimentary,omitempty"`
+	ComplimentaryReason     *string   `json:"complimentary_reason,omitempty"`
+	CostBearer              *string   `json:"cost_bearer,omitempty"`
+	ComplimentaryApprovedBy *string   `json:"complimentary_approved_by,omitempty"`
+	ComplimentaryNote       *string   `json:"complimentary_note,omitempty"`
+	HPPSnapshot             float64   `json:"hpp_snapshot,omitempty"`
+	CreatedAt               time.Time `json:"created_at"`
+	IsBundleParent          bool      `json:"is_bundle_parent,omitempty"`
+	IsBundleChild           bool      `json:"is_bundle_child,omitempty"`
+	BundleCode              *string   `json:"bundle_code,omitempty"`
+	BundleParentSeq         *int      `json:"bundle_parent_seq,omitempty"`
+	AllocatedRevenue        float64   `json:"allocated_revenue,omitempty"`
 }
 
 // SalePayment maps to public.t_payment.
@@ -101,8 +106,8 @@ type SalePayment struct {
 	PameranID       int64     `json:"pameran_id"`
 	DeviceID        *string   `json:"device_id,omitempty"`
 	TransactionTime time.Time `json:"transaction_time"`
-BankCode        *string   `json:"bank_code,omitempty"`
-NamaBank        *string   `json:"nama_bank,omitempty"`
+	BankCode        *string   `json:"bank_code,omitempty"`
+	NamaBank        *string   `json:"nama_bank,omitempty"`
 }
 
 // TransactionCancel maps to public.t_transaction_cancel.
@@ -156,7 +161,7 @@ type ReceiptPayload struct {
 	ReprintedAt      *time.Time           `json:"reprinted_at,omitempty"`
 	ReprintedBy      string               `json:"reprinted_by,omitempty"`
 	ReprintSource    string               `json:"reprint_source,omitempty"`
-NamaBank         *string              `json:"nama_bank,omitempty"`
+	NamaBank         *string              `json:"nama_bank,omitempty"`
 }
 
 // QRISGenerateResult is returned by POST /api/v1/pos/qris/generate.

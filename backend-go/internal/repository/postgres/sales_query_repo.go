@@ -204,6 +204,7 @@ FROM public.t_penjualan_detail d
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate sale details: %w", err)
 	}
+	enrichSaleDetailsBundleMeta(ctx, exec, kodePenjualan, items)
 	return items, nil
 }
 

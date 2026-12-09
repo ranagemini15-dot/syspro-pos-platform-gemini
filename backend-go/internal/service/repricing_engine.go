@@ -45,6 +45,7 @@ type RepricingEngine struct {
 	pameranRepo domain.PameranRepository
 	broadcaster DisplayBroadcaster
 	nowFn       func() time.Time
+	bundleRepo BundleBOMProvider
 }
 
 func NewRepricingEngine(
@@ -64,7 +65,7 @@ func NewRepricingEngine(
 	}
 }
 
-func (e *RepricingEngine) Reprice(ctx context.Context, input domain.RepriceCartInput) (*domain.RepriceCartResult, error) {
+func (e *RepricingEngine) repriceCore(ctx context.Context, input domain.RepriceCartInput) (*domain.RepriceCartResult, error) {
 	var paymentRuleAlerts []domain.CartAlert
 	now := e.nowFn()
 

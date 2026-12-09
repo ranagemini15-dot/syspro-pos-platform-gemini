@@ -424,6 +424,7 @@ export function StoreIdentityAndReceiptPanel({
         { key: 'show_cashier_name', label: 'Nama Kasir', desc: 'Menampilkan baris Kasir pada header nota.' },
         { key: 'show_product_code', label: 'Kode Produk / SKU', desc: 'Menampilkan baris SKU di bawah nama produk.' },
         { key: 'show_item_discount_pct', label: 'Label Persentase Diskon Item', desc: 'Menampilkan tanda (-10%) di samping harga satuan.' },
+      { key: 'show_bundle_items', label: 'Rincian Isi Paket Bundling', desc: 'Tampilkan daftar produk isi paket (indentasi Rp 0) di bawah nama paket pada struk.' },
         { key: 'show_total_item_qty', label: 'Baris Total Qty Item', desc: 'Menampilkan ringkasan jumlah pcs (Total Item).' },
       ],
     },

@@ -34,3 +34,26 @@ Panduan harian untuk **Kasir (`role_id = 2`)** mulai dari login PIN 6-digit, buk
 3. Tekan **`Ctrl + Enter`** untuk menyelesaikan transaksi. Kirim struk via **WhatsApp 1-klik** atau **QR E-Receipt**.
 4. **Cetak Ulang (Copy Struk):** Buka Riwayat Shift (**`F4`**). Sistem memberi penanda urutan `COPY STRUK #1`, `#2`, dst. dan meminta **PIN Supervisor** untuk Copy `#2` ke atas.
 5. **Mode Offline:** Saat internet terputus, transaksi tunai tersimpan aman di antrean lokal browser dan disinkronkan otomatis saat jaringan pulih.
+
+---
+
+<!-- UPDATE-2026-12-09 -->
+## Pembaruan Operasional Kasir (Desember 2026)
+
+### 1. Modal Diskon Manual Item & Ubah Harga Satuan
+Layar kasir kini menggunakan modal interaktif yang seragam dengan **Diskon Nota Global** (tanpa pop-up browser standar):
+1. **Edit Diskon Item Baris:** Klik kolom **Diskon** pada baris keranjang -> jika kebijakan `Izinkan Diskon Manual` nonaktif (atau melewati batas kasir), masukkan **PIN Atasan (SPV / Kepala Toko / Admin / ID 99)** terlebih dahulu -> pilih mode **Persentase (%)** atau **Nominal (Rp)** -> klik preset cepat atau ketik angka -> klik **Terapkan Diskon** (atau **Reset (0%)** untuk kembali ke promo otomatis).
+2. **Ubah Harga Satuan:** Klik nominal **Harga** pada baris keranjang -> lengkapi otorisasi PIN Atasan bila diminta -> ketik harga baru atau gunakan tombol cepat (`-5.000`, `-1.000`, `+1.000`, `+5.000`) -> klik **Terapkan Harga** (atau **Harga Katalog** untuk mengembalikan harga asli).
+3. **Barang Gratis / Hadiah:** Diskon manual `100%` dan ubah harga `Rp 0` tidak diizinkan pada modal di atas. Gunakan tombol ikon **Hadiah (Complimentary)** pada baris item dengan Kode Alasan, Penanggung Beban, dan PIN Atasan.
+
+### 2. Format Metode Pembayaran pada Struk Thermal
+Setiap struk yang dicetak via **Print Bridge (58mm/80mm)**, **Bluetooth ESC/POS**, maupun **PDF Struk** kini menampilkan metode pembayaran beserta nama bank kartu:
+* **Tunai:** `Cash` + baris `Kembali`.
+* **Kartu Kredit / Debit:** `CC (Nama Bank)` / `Debit (Nama Bank)` (otomatis turun ke 2 baris pada kertas 58mm jika nama bank panjang).
+* **QRIS & Potong Gaji:** `QRIS` dan `Deduksi` (diikuti blok **Bukti Potong Gaji Karyawan** khusus Deduksi).
+* **Split Payment:** Setiap jalur pembayaran ditampilkan berurutan beserta baris `Total Bayar`.
+
+### 3. Perilaku Cetak Otomatis, Cash Drawer, Shift & Stok Minus
+* **Wajib Buka Shift:** Jika kebijakan `Wajibkan Buka Shift` aktif, kasir harus membuka shift (`F10`) terlebih dahulu sebelum tombol pembayaran dapat diselesaikan.
+* **Stok 0 / Minus:** Jika `Izinkan Stok Minus` dimatikan, menambah item melebihi stok akan menampilkan peringatan stok; paksa lanjut hanya bisa dilakukan dengan **PIN Atasan**.
+* **Cetak Otomatis Nonaktif + Auto-Drawer Aktif:** Jika admin mematikan cetak struk otomatis namun mengaktifkan buka laci otomatis, pembayaran **Tunai** tetap otomatis membuka laci kasir tanpa membuang kertas (kasir tetap bisa menekan **Print Bridge / Bluetooth** secara manual jika pelanggan meminta struk).

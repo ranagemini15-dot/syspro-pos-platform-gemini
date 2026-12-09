@@ -40,3 +40,12 @@ Seluruh dokumentasi proyek diklasifikasikan ke dalam **3 kategori utama** agar m
 
 ### 05. Panduan Pengguna & Help Center (`docs/05-user-guides/`)
 * **[Panduan Pengguna Final — 7 Modul (v2.11.6)](05-user-guides/README.md)** — Kasir POS, Supervisor & Keamanan 2-Lapis, Master/Promo ROI 7-Tab/Wisata Quran CMS, Gudang/SCM/Settlement, Admin/Gateway/Desainer Dokumen/RBAC 9-Role (`000053`), Hardware/CFD/Badge Versi, serta **[Portal Supplier B2B](05-user-guides/07-panduan-portal-supplier-b2b.md)** — tersinkronisasi 1:1 dengan `/help/`.
+
+---
+
+<!-- UPDATE-2026-12-09 -->
+## Pembaruan Dokumentasi & Kebijakan (9 Desember 2026)
+
+* **[01-architecture/changelog-2026-12-09-thermal-receipt-and-cashier-policy.md](01-architecture/changelog-2026-12-09-thermal-receipt-and-cashier-policy.md)** — Dokumentasi teknis lengkap: Printout Thermal Metode Pembayaran + Bank, Template Struk Global Audit, Penyatuan `frmSettingToko`, Modal Diskon/Ubah Harga, dan Middleware Kebijakan Kasir.
+* **[04-security/kebijakan-operasional-kasir-dan-audit-struk.md](04-security/kebijakan-operasional-kasir-dan-audit-struk.md)** — Kebijakan resmi operasional kasir (`frmSettingCashier`), otorisasi PIN Atasan, dan standar audit dokumen struk.
+* **[05-user-guides/](05-user-guides/README.md)** — Modul 01, 02, 05, dan 06 telah diperbarui mengikuti alur aplikasi per 9 Desember 2026.

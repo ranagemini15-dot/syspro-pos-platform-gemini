@@ -16,6 +16,9 @@ export function resolveContextHelpPath(pathname: string): string {
   }
   if (
     pathname.startsWith('/backoffice/document-designer') ||
+    pathname.startsWith('/backoffice/settings/toko') ||
+    pathname.startsWith('/backoffice/settings/kasir') ||
+    pathname.startsWith('/backoffice/settings/global') ||
     pathname.startsWith('/backoffice/settings/payment-gateway') ||
     pathname.startsWith('/backoffice/settings/integrations') ||
     pathname.startsWith('/backoffice/settings/communication') ||

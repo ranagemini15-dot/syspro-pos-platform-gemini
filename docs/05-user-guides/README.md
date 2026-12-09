@@ -13,3 +13,11 @@ Dokumentasi operasional resmi **SYSPro Point of Sales** yang diselaraskan penuh 
 | 05 | [Panduan Admin, Payment Gateway, Desainer Dokumen & RBAC](05-panduan-admin-gateway-integrasi-rbac.md) | Administrator (`1`), Developer (`99`) | `/help/admin-gateway-rbac` |
 | 06 | [Instalasi Hardware, Print Bridge, CFD, Versi PWA & Troubleshooting](06-instalasi-hardware-cfd-dan-troubleshooting.md) | Semua Pengguna & Tim IT Toko | `/help/hardware-cfd-troubleshooting` |
 | 07 | [Panduan Portal Supplier B2B (VMI, PO, ASN QR, GRN & Settlement)](07-panduan-portal-supplier-b2b.md) | Mitra Supplier B2B (`10` · `SUPPLIER_ONLY`) | `/help/supplier-b2b-portal` |
+
+---
+
+<!-- UPDATE-2026-12-09 -->
+## Pembaruan Manual & Kebijakan (9 Desember 2026)
+
+* **[Kebijakan Operasional Kasir & Standar Audit Struk](../04-security/kebijakan-operasional-kasir-dan-audit-struk.md)** — Matriks 6 kebijakan `frmSettingCashier`, aturan PIN Atasan (SPV/Kepala Toko/Admin/ID 99), elemen wajib audit struk, dan tata kelola Identitas Global vs Override Terminal.
+* **[Changelog Teknis 9 Desember 2026](../01-architecture/changelog-2026-12-09-thermal-receipt-and-cashier-policy.md)** — Ringkasan teknis Printout Metode Pembayaran Thermal, Template Struk Global, Modal Diskon/Ubah Harga, dan Middleware Penegakan Kebijakan.

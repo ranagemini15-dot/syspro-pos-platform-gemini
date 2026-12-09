@@ -33,3 +33,28 @@ Menu khusus Admin/Developer untuk mengatur tata letak dokumen cetak standar ERP 
 | **`6`** | Akuntan (Finance) | `BACKOFFICE_ONLY` | Master Bank/Payment, seluruh Laporan Keuangan/Profit/Deduksi/Supplier/EOD/Fraud, & settlement Komisi PIC. |
 | **`7`** | SPV Acara / Event | `BACKOFFICE_ONLY` | Member/Membership, seluruh modul Promosi & Event + Wisata Quran CMS/Approval/Slots, CFD Studio, Komisi PIC. |
 | **`10`** | B2B Supplier Portal | `SUPPLIER_ONLY` | Terisolasi penuh di `/supplier` (0 menu Backoffice). Akun dikelola lewat tombol akun B2B di Master Supplier. |
+
+---
+
+<!-- UPDATE-2026-12-09 -->
+## Pengaturan Toko Terpadu (`frmSettingToko`) & Kebijakan Kasir (`frmSettingCashier`)
+
+### 1. Identitas, Logo Struk & Template Struk Global (`/backoffice/settings/toko`)
+Seluruh pengaturan identitas dan tata letak struk kini disatukan pada halaman **Pengaturan -> Toko (`frmSettingToko`)** lengkap dengan **1 Live Preview 1:1** (`58mm`/`80mm`):
+1. **Identitas & Logo Struk Global (Default Semua Terminal):** Unggah logo default toko (`store.logo_url`), isi Nama Toko, Alamat, Telepon, Sub-Header, dan Footer lalu klik **Simpan Pengaturan**.
+2. **Override Opsional per Terminal:** Pilih terminal pada dropdown bila ada meja kasir/booth pameran yang membutuhkan logo, nama header, alamat, atau footer berbeda. **Kosongkan field** jika ingin mewarisi nilai Default Global, atau klik **Reset ke Default Global**.
+3. **Kustomisasi Template Struk Global (Standar Audit):**
+   * **7 Elemen Wajib Audit** (Nama Toko, No. Faktur & Waktu, Daftar Item, Diskon/Pembulatan `!= 0`, GRAND TOTAL, Metode Bayar, Watermark COPY & TTD Deduksi) **terkunci ON** dan tidak bisa dimatikan demi keseragaman audit.
+   * Gunakan 3 preset cepat (**Standar Audit**, **Hemat Kertas**, **Audit Lengkap**) atau atur toggle opsional satu per satu (termasuk toggle *Nama Bank pada Metode Pembayaran* yang disarankan tetap ON).
+   * Setiap penyimpanan otomatis tercatat di **Pengaturan -> Audit Log (`t_audit_log`)**.
+
+### 2. Pengaturan Kebijakan Kasir (`/backoffice/settings/kasir`)
+Admin dapat mengaktifkan/menonaktifkan 6 kebijakan kasir yang ditegakkan secara serentak di Web POS dan Backend Go:
+* `Izinkan Transaksi Saat Stok Kosong / Minus`
+* `Wajibkan Buka Shift Kasir Sebelum Transaksi`
+* `Cetak Struk Otomatis Setelah Pembayaran`
+* `Buka Laci Kasir Otomatis (Transaksi Tunai)`
+* `Izinkan Diskon Manual di Layar Kasir`
+* `Batas Maksimum Diskon Manual Kasir (%)`
+
+*(Acuan lengkap tersedia di `docs/04-security/kebijakan-operasional-kasir-dan-audit-struk.md`.)*

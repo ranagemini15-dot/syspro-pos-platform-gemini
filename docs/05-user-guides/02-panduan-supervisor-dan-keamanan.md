@@ -26,3 +26,25 @@ Panduan operasional untuk **Supervisor (`role_id = 3`)** dan **Manajer Toko (`ro
 * **Deteksi Fraud & Anomali (`/backoffice/reports?tab=fraud`):** Pantau pola void tinggi, diskon manual ekstrem, atau selisih kas berulang.
 * **Komisi PIC Event (`/backoffice/reports?tab=commissions`):** Tinjau faktur per PIC/sesi dan koordinasikan status pencairan.
 * **Perbedaan Cakupan Supervisor (`3`) vs Manajer Toko (`5`):** Berdasarkan optimasi RBAC `000053`, Manajer Toko memiliki akses penuh operasional non-admin (termasuk SCM Hub, Pembelian, CMS Wisata Quran, dan seluruh laporan analitik), sedangkan Supervisor fokus pada operasional harian toko & shift.
+
+---
+
+<!-- UPDATE-2026-12-09 -->
+## Pembaruan Otorisasi PIN Atasan & Kode Error Kebijakan (Desember 2026)
+
+### 1. Aturan Ketat PIN Atasan (Role Atas)
+* Otorisasi PIN 6-Digit pada kasir hanya menerima akun **Supervisor (`role_id = 3`)**, **Manajer/Kepala Toko (`role_id = 5`)**, **SPV Event (`role_id = 7`)**, **Administrator (`role_id = 1`)**, dan **Developer (`role_id = 99`)**.
+* PIN akun **Kasir (`role_id = 2`)** ditolak otomatis oleh sistem.
+* Otorisasi PIN Atasan berlaku sementara untuk transaksi berjalan (maksimal 15 menit) dan **langsung direset setelah checkout selesai**, sehingga transaksi berikutnya wajib otorisasi baru.
+
+### 2. Tindakan Kasir yang Memerlukan PIN Atasan
+1. **Diskon Manual Item, Diskon Nota Global, & Ubah Harga Satuan** ketika kebijakan `Izinkan Diskon Manual di Layar Kasir` tidak dicentang, atau nominal diskon melampaui **Batas Maksimum Diskon Manual Kasir (%)**.
+2. **Paksa Jual Stok Kosong / Minus** ketika kebijakan `Izinkan Transaksi Saat Stok Kosong / Minus` tidak dicentang.
+3. **Tandai Sebagai Hadiah (Complimentary)**, **Void Transaksi**, **Cetak Ulang `COPY #2+`**, **Safe Drop**, dan **Takeover Sesi Kasir Ganda**.
+
+### 3. Kode Error Kebijakan Baru (403 Forbidden)
+| Kode Error | Arti & Penyebab | Tindakan Supervisor |
+| :--- | :--- | :--- |
+| `SUPERVISOR_PIN_REQUIRED` | Kasir mencoba diskon manual / ubah harga tanpa otorisasi PIN Atasan atau melebihi batas `%` kasir. | Verifikasi kebutuhan transaksi lalu masukkan PIN Atasan di layar kasir. |
+| `SHIFT_REQUIRED` | Kasir mencoba checkout tanpa shift `OPEN` saat kebijakan wajib shift aktif. | Minta kasir membuka shift (`F10`) dan mengisi modal awal terlebih dahulu. |
+| `NEGATIVE_STOCK_FORBIDDEN` | Qty keranjang melebihi stok aktual di `t_stok_lokasi` saat kebijakan stok minus nonaktif. | Cek fisik barang; sesuaikan qty ke stok tersedia atau masukkan PIN Atasan bila memang barang tersedia secara fisik (segera lakukan Stok Opname). |

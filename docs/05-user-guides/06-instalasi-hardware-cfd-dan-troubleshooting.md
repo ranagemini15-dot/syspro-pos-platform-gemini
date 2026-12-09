@@ -42,3 +42,21 @@ Di pojok kanan header Kasir POS dan Backoffice (tepat di bawah tombol **`? F1`**
 * **`GATEWAY_PENDING_TIMEOUT`:** Klik **Cek Status** di modal pembayaran; bila provider gangguan, Supervisor dapat klik **Alihkan ke Mode Lokal (PIN)**.
 * **`SUPPLIER_PORTAL_REDIRECT`:** Akun B2B Supplier (`role_id = 10`) otomatis diarahkan ke `/supplier` dan tidak dapat membuka `/pos` atau `/backoffice`.
 * **`SETTLEMENT_LOCKED`:** Transaksi yang sudah masuk dokumen Closing Settlement terkunci di database agar tidak terbayar ganda; batalkan (*Void*) dokumen closing jika perlu revisi.
+
+---
+
+<!-- UPDATE-2026-12-09 -->
+## Pembaruan Hardware, Print Bridge & Troubleshooting (Desember 2026)
+
+### 1. Pemindahan Pengaturan Identitas & Logo Struk
+* Pengaturan **Identitas, Logo Struk, Override Opsional per Terminal, Template Struk Audit, dan Live Preview** kini dipindahkan dari *Pengaturan Hardware* ke **Pengaturan -> Toko (`frmSettingToko`)**.
+* Tab **Printer Struk** di **Pengaturan Hardware (`/backoffice/settings/hardware`)** kini difokuskan khusus untuk konfigurasi perangkat fisik: driver printer lokal, ukuran kertas (`58mm`/`78mm`/`80mm`), auto-cut, Cash Drawer, koneksi Print Bridge (`:9100`), dan tombol uji cetak.
+
+### 2. Rebuild Print Bridge untuk Format Metode Pembayaran + Nama Bank
+Jika PC kasir memakai executable `print-bridge.exe` lokal yang di-build sebelum 9 Desember 2026, lakukan rebuild singkat dari `backend-go/` (`go build -o print-bridge.exe ./cmd/print-bridge`) agar fallback cetak tanpa `rendered_lines` juga mencetak format `Cash`, `CC (Nama Bank)`, `Debit (Nama Bank)`, `QRIS`, dan `Deduksi`.
+
+### 3. Troubleshooting Cepat Kode Error Kebijakan
+* **`SUPERVISOR_PIN_REQUIRED (403)`:** Kebijakan diskon manual nonaktif atau diskon melampaui batas kasir -> masukkan PIN Atasan (SPV/Kepala Toko/Admin/ID 99).
+* **`SHIFT_REQUIRED (403)`:** Belum ada shift kasir `OPEN` -> buka shift lewat tombol `F10`.
+* **`NEGATIVE_STOCK_FORBIDDEN (403)`:** Stok `t_stok_lokasi` tidak mencukupi -> sesuaikan qty atau gunakan otorisasi PIN Atasan.
+* **Laci kasir tidak terbuka padahal transaksi Tunai:** Pastikan **Buka Laci Kasir Otomatis** aktif di *Pengaturan Kebijakan Kasir* DAN *Pengaturan Hardware* terminal, serta Print Bridge `:9100` berstatus **ON**.

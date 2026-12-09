@@ -35,34 +35,34 @@ func NormalizeStockClassification(raw string) string {
 // Product maps to public.t_produk with optional branch stock from public.t_stok_lokasi
 // and Hierarchical Scope ownership (entity_id = nil -> Semua PT / Holding, non-nil -> Khusus PT).
 type Product struct {
-	TenantID            *int64  `json:"tenant_id,omitempty"`
-	EntityID            *int64  `json:"entity_id,omitempty"`
-	EntityName          string  `json:"entity_name,omitempty"`
-	KodeSuplier         *string `json:"kode_suplier"`
-	KodeProduk          string  `json:"kode_produk"`
-	NamaProduk          string  `json:"nama_produk"`
-	KodeISBN            *string `json:"kode_isbn"`
-	KodeSatuan          *string `json:"kode_satuan"`
-	Satuan              *string `json:"satuan"`
-	Harga               float64 `json:"harga"`
-	Diskon              float64 `json:"diskon"`
-	StatusPajak         *string `json:"status_pajak"`
-	PaketProduk         *string `json:"paket_produk"`
-	HPP                 float64 `json:"hpp"`
+	TenantID                *int64     `json:"tenant_id,omitempty"`
+	EntityID                *int64     `json:"entity_id,omitempty"`
+	EntityName              string     `json:"entity_name,omitempty"`
+	KodeSuplier             *string    `json:"kode_suplier"`
+	KodeProduk              string     `json:"kode_produk"`
+	NamaProduk              string     `json:"nama_produk"`
+	KodeISBN                *string    `json:"kode_isbn"`
+	KodeSatuan              *string    `json:"kode_satuan"`
+	Satuan                  *string    `json:"satuan"`
+	Harga                   float64    `json:"harga"`
+	Diskon                  float64    `json:"diskon"`
+	StatusPajak             *string    `json:"status_pajak"`
+	PaketProduk             *string    `json:"paket_produk"`
+	HPP                     float64    `json:"hpp"`
 	Category                *string    `json:"category"`
 	StockClassification     string     `json:"stock_classification"`
 	ClassificationLocked    bool       `json:"classification_locked"`
 	ClassificationSource    string     `json:"classification_source,omitempty"`
 	ClassificationUpdatedAt *time.Time `json:"classification_updated_at,omitempty"`
 	StatusAktif             string     `json:"status_aktif"`
-	NamaSuplier         *string `json:"nama_suplier"`
-	KodeBarcode         *string `json:"kode_barcode"`
-	ImageURL            *string `json:"image_url,omitempty"`
-	PromoBadge          *string `json:"promo_badge,omitempty"`
-	QtyFisik            *int    `json:"qty_fisik,omitempty"`
-	QtyBooked           *int    `json:"qty_booked,omitempty"`
-	QtyAvailable        *int    `json:"qty_available,omitempty"`
-	RakDisplay          *string `json:"rak_display,omitempty"`
+	NamaSuplier             *string    `json:"nama_suplier"`
+	KodeBarcode             *string    `json:"kode_barcode"`
+	ImageURL                *string    `json:"image_url,omitempty"`
+	PromoBadge              *string    `json:"promo_badge,omitempty"`
+	QtyFisik                *int       `json:"qty_fisik,omitempty"`
+	QtyBooked               *int       `json:"qty_booked,omitempty"`
+	QtyAvailable            *int       `json:"qty_available,omitempty"`
+	RakDisplay              *string    `json:"rak_display,omitempty"`
 }
 
 // ProductScanResult is returned by GET /api/v1/pos/products/scan?code=...

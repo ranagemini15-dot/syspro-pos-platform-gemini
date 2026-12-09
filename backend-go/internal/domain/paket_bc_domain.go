@@ -3,45 +3,62 @@ package domain
 // --- Paket B: Paket Bundling (t_paket + t_paket_detail) ---
 
 type PaketDetailItem struct {
-	KodeProduk   string  `json:"kode_produk" binding:"required"`
-	NamaProduk   string  `json:"nama_produk,omitempty"`
-	Jumlah       float64 `json:"jumlah" binding:"required,gt=0"`
-	Harga        float64 `json:"harga"`
-	HPP          float64 `json:"hpp,omitempty"`
-	QtyFisik     int     `json:"qty_fisik,omitempty"`
-	QtyBooked    int     `json:"qty_booked,omitempty"`
-	QtyAvailable int     `json:"qty_available,omitempty"`
-	Seq          int     `json:"seq"`
+	KodeProduk      string                `json:"kode_produk" binding:"required"`
+	NamaProduk      string                `json:"nama_produk,omitempty"`
+	Jumlah          float64               `json:"jumlah" binding:"required,gt=0"`
+	Harga           float64               `json:"harga"`
+	HPP             float64               `json:"hpp,omitempty"`
+	QtyFisik        int                   `json:"qty_fisik,omitempty"`
+	QtyBooked       int                   `json:"qty_booked,omitempty"`
+	QtyAvailable    int                   `json:"qty_available,omitempty"`
+	Seq             int                   `json:"seq"`
+	HPPUnit         float64               `json:"hpp_unit,omitempty"`
+	AllowSubstitute bool                  `json:"allow_substitute"`
+	IsOptional      bool                  `json:"is_optional"`
+	AllocatedPct    float64               `json:"allocated_pct"`
+	Substitutes     []PaketSubstituteItem `json:"substitutes,omitempty"`
 }
 
 type PaketBundlingRow struct {
-	KodePaket          string            `json:"kode_paket"`
-	NamaPaket          string            `json:"nama_paket"`
-	SatuanPaket        string            `json:"satuan_paket"`
-	HargaPaket         float64           `json:"harga_paket"`
-	DiskonPaket        float64           `json:"diskon_paket"`
-	PajakPaket         float64           `json:"pajak_paket"`
-	KodeEvent          string            `json:"kode_event"`
-	Remark             string            `json:"remark"`
-	KodeBarcode        string            `json:"kode_barcode,omitempty"`
-	SyncedToProduk     bool              `json:"synced_to_produk"`
-	TotalHargaNormal   float64           `json:"total_harga_normal"`
-	TotalHPP           float64           `json:"total_hpp"`
-	AvailablePackStock *int              `json:"available_pack_stock,omitempty"`
-	Items              []PaketDetailItem `json:"items"`
+	KodePaket               string            `json:"kode_paket"`
+	NamaPaket               string            `json:"nama_paket"`
+	SatuanPaket             string            `json:"satuan_paket"`
+	HargaPaket              float64           `json:"harga_paket"`
+	DiskonPaket             float64           `json:"diskon_paket"`
+	PajakPaket              float64           `json:"pajak_paket"`
+	KodeEvent               string            `json:"kode_event"`
+	Remark                  string            `json:"remark"`
+	KodeBarcode             string            `json:"kode_barcode,omitempty"`
+	SyncedToProduk          bool              `json:"synced_to_produk"`
+	TotalHargaNormal        float64           `json:"total_harga_normal"`
+	TotalHPP                float64           `json:"total_hpp"`
+	AvailablePackStock      *int              `json:"available_pack_stock,omitempty"`
+	Items                   []PaketDetailItem `json:"items"`
+	SkuProduk               string            `json:"sku_produk,omitempty"`
+	BundleMode              string            `json:"bundle_mode"`
+	HPPPaket                float64           `json:"hpp_paket"`
+	AllowAdditionalDiscount bool              `json:"allow_additional_discount"`
+	AllowSubstitute         bool              `json:"allow_substitute"`
+	IsActive                bool              `json:"is_active"`
+	StockPaket              float64           `json:"stock_paket"`
 }
 
 type PaketBundlingUpsertInput struct {
-	KodePaket      string            `json:"kode_paket"`
-	NamaPaket      string            `json:"nama_paket" binding:"required"`
-	SatuanPaket    string            `json:"satuan_paket"`
-	HargaPaket     float64           `json:"harga_paket"`
-	DiskonPaket    float64           `json:"diskon_paket"`
-	KodeEvent      string            `json:"kode_event"`
-	Remark         string            `json:"remark"`
-	KodeBarcode    string            `json:"kode_barcode"`
-	SyncToProduk   *bool             `json:"sync_to_produk"`
-	Items          []PaketDetailItem `json:"items"`
+	KodePaket               string                `json:"kode_paket"`
+	NamaPaket               string                `json:"nama_paket" binding:"required"`
+	SatuanPaket             string                `json:"satuan_paket"`
+	HargaPaket              float64               `json:"harga_paket"`
+	DiskonPaket             float64               `json:"diskon_paket"`
+	KodeEvent               string                `json:"kode_event"`
+	Remark                  string                `json:"remark"`
+	KodeBarcode             string                `json:"kode_barcode"`
+	SyncToProduk            *bool                 `json:"sync_to_produk"`
+	Items                   []PaketDetailItem     `json:"items"`
+	BundleMode              string                `json:"bundle_mode"`
+	AllowAdditionalDiscount *bool                 `json:"allow_additional_discount,omitempty"`
+	AllowSubstitute         *bool                 `json:"allow_substitute,omitempty"`
+	IsActive                *bool                 `json:"is_active,omitempty"`
+	Substitutes             []PaketSubstituteItem `json:"substitutes,omitempty"`
 }
 
 // --- Paket B: Rekap Potong Gaji HRD (Deduksi) ---
@@ -325,8 +342,8 @@ type POSSettings struct {
 	IdleTimeoutCashierMin    int     `json:"idle_timeout_cashier_min"`
 	IdleTimeoutBackofficeMin int     `json:"idle_timeout_backoffice_min"`
 	IdleWarningSec           int     `json:"idle_warning_sec"`
-// Global audit-compliant receipt layout template (t_app_config: receipt.template_json)
-ReceiptTemplate *ReceiptTemplateConfig `json:"receipt_template,omitempty"`
+	// Global audit-compliant receipt layout template (t_app_config: receipt.template_json)
+	ReceiptTemplate *ReceiptTemplateConfig `json:"receipt_template,omitempty"`
 }
 
 type TerminalUpsertInput struct {

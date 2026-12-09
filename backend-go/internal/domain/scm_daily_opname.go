@@ -78,8 +78,8 @@ type DailyStockSnapshotInput struct {
 }
 
 type DailyStockSnapshotResult struct {
-	AsOfDate    string `json:"as_of_date"`
-	SavedRows   int    `json:"saved_rows"`
+	AsOfDate    string  `json:"as_of_date"`
+	SavedRows   int     `json:"saved_rows"`
 	TotalQty    float64 `json:"total_qty"`
 	TotalValHPP float64 `json:"total_valuation_hpp"`
 }

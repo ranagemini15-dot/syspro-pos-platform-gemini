@@ -22,7 +22,7 @@ import (
 // --- Paket B: Paket Bundling (t_paket) ---
 
 func (h *BackofficeHandler) ListPaketBundling(c *gin.Context) {
-	items, err := h.repo.ListPaketBundling(c.Request.Context())
+	items, err := h.repo.ListPaketBundlingWithBranch(c.Request.Context(), c.Query("kode_cabang"))
 	if err != nil {
 		handleDomainError(c, err)
 		return

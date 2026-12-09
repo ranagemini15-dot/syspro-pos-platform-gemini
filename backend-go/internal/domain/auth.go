@@ -358,22 +358,22 @@ func EncodeMenuPerm(m MenuAccess) uint8 {
 // Note: Menu permissions are encoded as compact bitmasks (`mp`) rather than full MenuAccess structs
 // to keep the Authorization Bearer header well under HTTP server limits (preventing 431 errors).
 type AuthClaims struct {
-	SessionID      string                `json:"sid,omitempty"`
-	UserID         int64                 `json:"user_id"`
-	UserName       string                `json:"user_name"`
-	RoleID         *int64                `json:"role_id,omitempty"`
-	RoleName       string                `json:"role_name,omitempty"`
-	TenantID       *int64                `json:"tenant_id,omitempty"`
-	BranchID       *int64                `json:"branch_id,omitempty"`
-	OutletID       *int64                `json:"outlet_id,omitempty"`
-	PameranID      *int64                `json:"pameran_id,omitempty"`
+	SessionID       string                `json:"sid,omitempty"`
+	UserID          int64                 `json:"user_id"`
+	UserName        string                `json:"user_name"`
+	RoleID          *int64                `json:"role_id,omitempty"`
+	RoleName        string                `json:"role_name,omitempty"`
+	TenantID        *int64                `json:"tenant_id,omitempty"`
+	BranchID        *int64                `json:"branch_id,omitempty"`
+	OutletID        *int64                `json:"outlet_id,omitempty"`
+	PameranID       *int64                `json:"pameran_id,omitempty"`
 	UserScopeLevel  *string               `json:"user_scope_level,omitempty"`
 	SupplierCode    string                `json:"supplier_code,omitempty"`
 	SupplierSubRole string                `json:"supplier_sub_role,omitempty"`
 	IsSuperAdmin    bool                  `json:"is_super_admin"`
-	Permissions    map[string]bool       `json:"permissions"`
-	MenuPerms      map[string]uint8      `json:"mp,omitempty"`
-	MenuAccess     map[string]MenuAccess `json:"menu_access,omitempty"`
+	Permissions     map[string]bool       `json:"permissions"`
+	MenuPerms       map[string]uint8      `json:"mp,omitempty"`
+	MenuAccess      map[string]MenuAccess `json:"menu_access,omitempty"`
 }
 
 // RoleIDValue returns numeric role_id (0 if unset).

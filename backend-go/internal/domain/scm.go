@@ -4,26 +4,26 @@ import "time"
 
 // PurchaseOrder represents a procurement order header (public.t_scm_purchase_order).
 type PurchaseOrder struct {
-	POID           int64               `json:"po_id"`
-	TenantID       int64               `json:"tenant_id"`
-	EntityID       int64               `json:"entity_id"`
-	EntityName     string              `json:"entity_name,omitempty"`
-	BranchID       *int64              `json:"branch_id,omitempty"`
-	OutletID       *int64              `json:"outlet_id,omitempty"`
-	WarehouseID    int64               `json:"warehouse_id"`
-	WarehouseCode  string              `json:"warehouse_code,omitempty"`
-	WarehouseName  string              `json:"warehouse_name,omitempty"`
-	PONo           string              `json:"po_no"`
-	PODate         string              `json:"po_date"`
-	ExpectedDate   *string             `json:"expected_date,omitempty"`
-	KodeSuplier    string              `json:"kode_suplier"`
-	SupplierName   string              `json:"supplier_name"`
-	CurrencyCode   string              `json:"currency_code"`
-	PaymentTermDay int                 `json:"payment_term_day"`
-	Subtotal       float64             `json:"subtotal"`
-	DiscountAmount float64             `json:"discount_amount"`
-	TaxAmount      float64             `json:"tax_amount"`
-	GrandTotal     float64             `json:"grand_total"`
+	POID              int64               `json:"po_id"`
+	TenantID          int64               `json:"tenant_id"`
+	EntityID          int64               `json:"entity_id"`
+	EntityName        string              `json:"entity_name,omitempty"`
+	BranchID          *int64              `json:"branch_id,omitempty"`
+	OutletID          *int64              `json:"outlet_id,omitempty"`
+	WarehouseID       int64               `json:"warehouse_id"`
+	WarehouseCode     string              `json:"warehouse_code,omitempty"`
+	WarehouseName     string              `json:"warehouse_name,omitempty"`
+	PONo              string              `json:"po_no"`
+	PODate            string              `json:"po_date"`
+	ExpectedDate      *string             `json:"expected_date,omitempty"`
+	KodeSuplier       string              `json:"kode_suplier"`
+	SupplierName      string              `json:"supplier_name"`
+	CurrencyCode      string              `json:"currency_code"`
+	PaymentTermDay    int                 `json:"payment_term_day"`
+	Subtotal          float64             `json:"subtotal"`
+	DiscountAmount    float64             `json:"discount_amount"`
+	TaxAmount         float64             `json:"tax_amount"`
+	GrandTotal        float64             `json:"grand_total"`
 	Status            string              `json:"status"`
 	SupplierAckStatus string              `json:"supplier_ack_status"`
 	SupplierAckAt     *time.Time          `json:"supplier_ack_at,omitempty"`
@@ -31,14 +31,14 @@ type PurchaseOrder struct {
 	SupplierETADate   *string             `json:"supplier_eta_date,omitempty"`
 	SupplierAckNote   *string             `json:"supplier_ack_note,omitempty"`
 	Notes             *string             `json:"notes,omitempty"`
-	ApprovedBy     *string             `json:"approved_by,omitempty"`
-	ApprovedAt     *time.Time          `json:"approved_at,omitempty"`
-	CreatedBy      *string             `json:"created_by,omitempty"`
-	CreatedAt      time.Time           `json:"created_at"`
-	ItemCount      int                 `json:"item_count,omitempty"`
-	TotalOrdered   float64             `json:"total_ordered,omitempty"`
-	TotalReceived  float64             `json:"total_received,omitempty"`
-	Items          []PurchaseOrderItem `json:"items,omitempty"`
+	ApprovedBy        *string             `json:"approved_by,omitempty"`
+	ApprovedAt        *time.Time          `json:"approved_at,omitempty"`
+	CreatedBy         *string             `json:"created_by,omitempty"`
+	CreatedAt         time.Time           `json:"created_at"`
+	ItemCount         int                 `json:"item_count,omitempty"`
+	TotalOrdered      float64             `json:"total_ordered,omitempty"`
+	TotalReceived     float64             `json:"total_received,omitempty"`
+	Items             []PurchaseOrderItem `json:"items,omitempty"`
 }
 
 // PurchaseOrderItem represents a procurement line item (public.t_scm_purchase_order_item).
@@ -84,47 +84,47 @@ type PurchaseOrderItemPayload struct {
 
 // GoodsReceipt represents a Goods Receipt Note header (public.t_scm_goods_receipt).
 type GoodsReceipt struct {
-	GRNID            int64              `json:"grn_id"`
-	TenantID         int64              `json:"tenant_id"`
-	EntityID         int64              `json:"entity_id"`
-	EntityName       string             `json:"entity_name,omitempty"`
-	BranchID         *int64             `json:"branch_id,omitempty"`
-	OutletID         *int64             `json:"outlet_id,omitempty"`
-	WarehouseID      int64              `json:"warehouse_id"`
-	WarehouseCode    string             `json:"warehouse_code,omitempty"`
-	WarehouseName    string             `json:"warehouse_name,omitempty"`
-	ReceiptSource    string             `json:"receipt_source"` // FROM_PO, INVENTORY_REQUEST, INTERNAL_PUSH, EVENT_SUPPORT, DIRECT_SUPPLIER
+	GRNID              int64              `json:"grn_id"`
+	TenantID           int64              `json:"tenant_id"`
+	EntityID           int64              `json:"entity_id"`
+	EntityName         string             `json:"entity_name,omitempty"`
+	BranchID           *int64             `json:"branch_id,omitempty"`
+	OutletID           *int64             `json:"outlet_id,omitempty"`
+	WarehouseID        int64              `json:"warehouse_id"`
+	WarehouseCode      string             `json:"warehouse_code,omitempty"`
+	WarehouseName      string             `json:"warehouse_name,omitempty"`
+	ReceiptSource      string             `json:"receipt_source"` // FROM_PO, INVENTORY_REQUEST, INTERNAL_PUSH, EVENT_SUPPORT, DIRECT_SUPPLIER
 	POID               *int64             `json:"po_id,omitempty"`
 	PONo               *string            `json:"po_no,omitempty"`
 	ASNID              *int64             `json:"asn_id,omitempty"`
 	ASNNo              *string            `json:"asn_no,omitempty"`
 	HasDiscrepancy     bool               `json:"has_discrepancy"`
 	DiscrepancySummary *string            `json:"discrepancy_summary,omitempty"`
-	RequestID        *int64             `json:"request_id,omitempty"`
-	RequestNo        *string            `json:"request_no,omitempty"`
-	SourceEntityID   *int64             `json:"source_entity_id,omitempty"`
-	SourceEntityName *string            `json:"source_entity_name,omitempty"`
-	EventID          *int               `json:"event_id,omitempty"`
-	EventName        *string            `json:"event_name,omitempty"`
-	GRNNo            string             `json:"grn_no"`
-	GRNDate          string             `json:"grn_date"`
-	SupplierDocNo    *string            `json:"supplier_doc_no,omitempty"`
-	KodeSuplier      *string            `json:"kode_suplier,omitempty"`
-	SupplierName     *string            `json:"supplier_name,omitempty"`
-	TotalQty         float64            `json:"total_qty"`
-	TotalCost        float64            `json:"total_cost"`
-	LandedCostAdd    float64            `json:"landed_cost_add"`
-	Status           string             `json:"status"`
-	Notes            *string            `json:"notes,omitempty"`
-	ReceivedBy       *string            `json:"received_by,omitempty"`
-	CreatedAt        time.Time          `json:"created_at"`
-	Items            []GoodsReceiptItem `json:"items,omitempty"`
+	RequestID          *int64             `json:"request_id,omitempty"`
+	RequestNo          *string            `json:"request_no,omitempty"`
+	SourceEntityID     *int64             `json:"source_entity_id,omitempty"`
+	SourceEntityName   *string            `json:"source_entity_name,omitempty"`
+	EventID            *int               `json:"event_id,omitempty"`
+	EventName          *string            `json:"event_name,omitempty"`
+	GRNNo              string             `json:"grn_no"`
+	GRNDate            string             `json:"grn_date"`
+	SupplierDocNo      *string            `json:"supplier_doc_no,omitempty"`
+	KodeSuplier        *string            `json:"kode_suplier,omitempty"`
+	SupplierName       *string            `json:"supplier_name,omitempty"`
+	TotalQty           float64            `json:"total_qty"`
+	TotalCost          float64            `json:"total_cost"`
+	LandedCostAdd      float64            `json:"landed_cost_add"`
+	Status             string             `json:"status"`
+	Notes              *string            `json:"notes,omitempty"`
+	ReceivedBy         *string            `json:"received_by,omitempty"`
+	CreatedAt          time.Time          `json:"created_at"`
+	Items              []GoodsReceiptItem `json:"items,omitempty"`
 }
 
 // GoodsReceiptItem represents a received item with bin/batch/expiry (public.t_scm_goods_receipt_item).
 type GoodsReceiptItem struct {
-	GRNItemID      int64   `json:"grn_item_id"`
-	GRNID          int64   `json:"grn_id"`
+	GRNItemID           int64   `json:"grn_item_id"`
+	GRNID               int64   `json:"grn_id"`
 	POItemID            *int64  `json:"po_item_id,omitempty"`
 	ASNItemID           *int64  `json:"asn_item_id,omitempty"`
 	RequestItemID       *int64  `json:"request_item_id,omitempty"`

@@ -68,13 +68,13 @@ type PromoSimulateMarginLine struct {
 }
 
 type PromoSimulateResult struct {
-	Reprice         *RepriceCartResult        `json:"reprice"`
-	MarginLines     []PromoSimulateMarginLine `json:"margin_lines"`
-	TotalHPP        float64                   `json:"total_hpp"`
-	TotalNetRevenue float64                   `json:"total_net_revenue"`
-	TotalMargin     float64                   `json:"total_margin"`
-	OverallMarginPct float64                  `json:"overall_margin_pct"`
-	HasBelowHPPLine bool                      `json:"has_below_hpp_line"`
+	Reprice          *RepriceCartResult        `json:"reprice"`
+	MarginLines      []PromoSimulateMarginLine `json:"margin_lines"`
+	TotalHPP         float64                   `json:"total_hpp"`
+	TotalNetRevenue  float64                   `json:"total_net_revenue"`
+	TotalMargin      float64                   `json:"total_margin"`
+	OverallMarginPct float64                   `json:"overall_margin_pct"`
+	HasBelowHPPLine  bool                      `json:"has_below_hpp_line"`
 }
 
 type EventROIRow struct {

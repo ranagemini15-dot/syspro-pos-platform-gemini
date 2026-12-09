@@ -16,9 +16,9 @@ type SalesDetailGridFilter struct {
 type SalesDetailGridRow struct {
 	RowType          string  `json:"row_type"` // SALE | RETURN
 	NomorTransaksi   string  `json:"nomor_transaksi"`
-	Tanggal          string  `json:"tanggal"`     // YYYY-MM-DD
-	TanggalID        string  `json:"tanggal_id"`  // DD/MM/YYYY
-	KodeEvent        string  `json:"kode_event"`  // Event display (nama_event / kode_event)
+	Tanggal          string  `json:"tanggal"`    // YYYY-MM-DD
+	TanggalID        string  `json:"tanggal_id"` // DD/MM/YYYY
+	KodeEvent        string  `json:"kode_event"` // Event display (nama_event / kode_event)
 	EventCodeRaw     string  `json:"event_code_raw,omitempty"`
 	NamaSales        string  `json:"nama_sales"`
 	KategoriCustomer string  `json:"kategori_customer"` // Pegawai | Institusi | Member | Umum

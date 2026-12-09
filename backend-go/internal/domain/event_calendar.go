@@ -132,109 +132,109 @@ type EventVehicleItem struct {
 }
 
 type EventCalendarItem struct {
-	EventID              int64      `json:"event_id"`
-	TenantID             *int64     `json:"tenant_id,omitempty"`
-	KodeEvent            string     `json:"kode_event"`
-	BookingCode          string     `json:"booking_code,omitempty"`
-	NamaEvent            string     `json:"nama_event"`
-	EventCategory        string     `json:"event_category"`
-	BookingTier          string     `json:"booking_tier"` // REGULAR | VIP
-	EventDesc            string     `json:"event_desc,omitempty"`
-	EventStartDate       string     `json:"event_start_date"`
-	EventEndDate         string     `json:"event_end_date"`
-	IsAllDay             bool       `json:"is_all_day"`
-	SlotCode             string     `json:"slot_code,omitempty"`
-	EventStartTime       string     `json:"event_start_time,omitempty"`
-	EventEndTime         string     `json:"event_end_time,omitempty"`
-	LocationName          string     `json:"location_name,omitempty"`
-	VisitorCategoryID     *int64     `json:"visitor_category_id,omitempty"`
-	VisitorCategoryName   string     `json:"visitor_category_name,omitempty"`
-	VisitorOrgName        string     `json:"visitor_org_name,omitempty"`
-	VisitorOriginCity     string     `json:"visitor_origin_city,omitempty"`
-	VisitorContactName    string     `json:"visitor_contact_name,omitempty"`
-	VisitorPhone          string     `json:"visitor_phone,omitempty"`
-	VisitorEmail          string     `json:"visitor_email,omitempty"`
-	VisitorCount          int        `json:"visitor_count"`
-	VehicleType           string             `json:"vehicle_type,omitempty"`
-	VehicleCount          int                `json:"vehicle_count"`
-	VehicleBreakdown      []EventVehicleItem `json:"vehicle_breakdown,omitempty"`
-	PackageCode           string     `json:"package_code,omitempty"`
-	PackageName           string     `json:"package_name,omitempty"`
-	PackagePricePerPax    float64    `json:"package_price_per_pax"`
-	EstimatedPackageTotal float64    `json:"estimated_package_total"`
-	PaymentStatus            string     `json:"payment_status"`
-	DPAmount                 float64    `json:"dp_amount"`
-	PaidAmount               float64    `json:"paid_amount"`
-	PaymentNotes             string     `json:"payment_notes,omitempty"`
-	PaymentDeadlineAt        *time.Time `json:"payment_deadline_at,omitempty"`
-	PaymentTimerPaused       bool       `json:"payment_timer_paused"`
-	PaymentTimerRemainingSec *int       `json:"payment_timer_remaining_sec,omitempty"`
-	LastConfirmedAt          *time.Time `json:"last_confirmed_at,omitempty"`
-	StockReservationStatus   string     `json:"stock_reservation_status,omitempty"`
-	PendingPaymentCount      int        `json:"pending_payment_count,omitempty"`
-	ReferralSources       []string   `json:"referral_sources,omitempty"`
-	DataConfirmed         bool       `json:"data_confirmed"`
-	ApprovalStatus       string     `json:"approval_status"`
-	IsPublicPublished    bool       `json:"is_public_published"`
-	SourceChannel        string     `json:"source_channel"`
-	IsActive             bool       `json:"is_active"`
-	EventStatus          string     `json:"event_status"`
-	EventSalesID         *int64     `json:"event_sls_id,omitempty"`
-	PICName              string     `json:"pic_name,omitempty"`
-	PICType              string     `json:"pic_type,omitempty"`
-	CommPercentage       float64    `json:"event_sls_comm_prctg"`
-	ApprovedBy           string     `json:"approved_by,omitempty"`
-	ApprovedAt           *time.Time `json:"approved_at,omitempty"`
-	ApprovalNotes        string     `json:"approval_notes,omitempty"`
-	CancelReason         string     `json:"cancel_reason,omitempty"`
-	WANotifiedAt            *time.Time `json:"wa_notified_at,omitempty"`
-	WANotificationStatus    string     `json:"wa_notification_status,omitempty"`
-	RescheduleCount         int        `json:"reschedule_count"`
-	RescheduledFromDate     string     `json:"rescheduled_from_date,omitempty"`
-	RescheduledFromSlot     string     `json:"rescheduled_from_slot,omitempty"`
-	RescheduleReason        string     `json:"reschedule_reason,omitempty"`
-	RescheduleRequestedDate string     `json:"reschedule_requested_date,omitempty"`
-	RescheduleRequestedSlot string     `json:"reschedule_requested_slot,omitempty"`
-	RescheduleRequestStatus string     `json:"reschedule_request_status,omitempty"`
-	CheckedInAt             *time.Time `json:"checked_in_at,omitempty"`
-	CheckedInBy             string     `json:"checked_in_by,omitempty"`
-	PromotionIDs            []int64    `json:"promotion_ids"`
-	CreatedAt               *time.Time `json:"created_at,omitempty"`
+	EventID                  int64              `json:"event_id"`
+	TenantID                 *int64             `json:"tenant_id,omitempty"`
+	KodeEvent                string             `json:"kode_event"`
+	BookingCode              string             `json:"booking_code,omitempty"`
+	NamaEvent                string             `json:"nama_event"`
+	EventCategory            string             `json:"event_category"`
+	BookingTier              string             `json:"booking_tier"` // REGULAR | VIP
+	EventDesc                string             `json:"event_desc,omitempty"`
+	EventStartDate           string             `json:"event_start_date"`
+	EventEndDate             string             `json:"event_end_date"`
+	IsAllDay                 bool               `json:"is_all_day"`
+	SlotCode                 string             `json:"slot_code,omitempty"`
+	EventStartTime           string             `json:"event_start_time,omitempty"`
+	EventEndTime             string             `json:"event_end_time,omitempty"`
+	LocationName             string             `json:"location_name,omitempty"`
+	VisitorCategoryID        *int64             `json:"visitor_category_id,omitempty"`
+	VisitorCategoryName      string             `json:"visitor_category_name,omitempty"`
+	VisitorOrgName           string             `json:"visitor_org_name,omitempty"`
+	VisitorOriginCity        string             `json:"visitor_origin_city,omitempty"`
+	VisitorContactName       string             `json:"visitor_contact_name,omitempty"`
+	VisitorPhone             string             `json:"visitor_phone,omitempty"`
+	VisitorEmail             string             `json:"visitor_email,omitempty"`
+	VisitorCount             int                `json:"visitor_count"`
+	VehicleType              string             `json:"vehicle_type,omitempty"`
+	VehicleCount             int                `json:"vehicle_count"`
+	VehicleBreakdown         []EventVehicleItem `json:"vehicle_breakdown,omitempty"`
+	PackageCode              string             `json:"package_code,omitempty"`
+	PackageName              string             `json:"package_name,omitempty"`
+	PackagePricePerPax       float64            `json:"package_price_per_pax"`
+	EstimatedPackageTotal    float64            `json:"estimated_package_total"`
+	PaymentStatus            string             `json:"payment_status"`
+	DPAmount                 float64            `json:"dp_amount"`
+	PaidAmount               float64            `json:"paid_amount"`
+	PaymentNotes             string             `json:"payment_notes,omitempty"`
+	PaymentDeadlineAt        *time.Time         `json:"payment_deadline_at,omitempty"`
+	PaymentTimerPaused       bool               `json:"payment_timer_paused"`
+	PaymentTimerRemainingSec *int               `json:"payment_timer_remaining_sec,omitempty"`
+	LastConfirmedAt          *time.Time         `json:"last_confirmed_at,omitempty"`
+	StockReservationStatus   string             `json:"stock_reservation_status,omitempty"`
+	PendingPaymentCount      int                `json:"pending_payment_count,omitempty"`
+	ReferralSources          []string           `json:"referral_sources,omitempty"`
+	DataConfirmed            bool               `json:"data_confirmed"`
+	ApprovalStatus           string             `json:"approval_status"`
+	IsPublicPublished        bool               `json:"is_public_published"`
+	SourceChannel            string             `json:"source_channel"`
+	IsActive                 bool               `json:"is_active"`
+	EventStatus              string             `json:"event_status"`
+	EventSalesID             *int64             `json:"event_sls_id,omitempty"`
+	PICName                  string             `json:"pic_name,omitempty"`
+	PICType                  string             `json:"pic_type,omitempty"`
+	CommPercentage           float64            `json:"event_sls_comm_prctg"`
+	ApprovedBy               string             `json:"approved_by,omitempty"`
+	ApprovedAt               *time.Time         `json:"approved_at,omitempty"`
+	ApprovalNotes            string             `json:"approval_notes,omitempty"`
+	CancelReason             string             `json:"cancel_reason,omitempty"`
+	WANotifiedAt             *time.Time         `json:"wa_notified_at,omitempty"`
+	WANotificationStatus     string             `json:"wa_notification_status,omitempty"`
+	RescheduleCount          int                `json:"reschedule_count"`
+	RescheduledFromDate      string             `json:"rescheduled_from_date,omitempty"`
+	RescheduledFromSlot      string             `json:"rescheduled_from_slot,omitempty"`
+	RescheduleReason         string             `json:"reschedule_reason,omitempty"`
+	RescheduleRequestedDate  string             `json:"reschedule_requested_date,omitempty"`
+	RescheduleRequestedSlot  string             `json:"reschedule_requested_slot,omitempty"`
+	RescheduleRequestStatus  string             `json:"reschedule_request_status,omitempty"`
+	CheckedInAt              *time.Time         `json:"checked_in_at,omitempty"`
+	CheckedInBy              string             `json:"checked_in_by,omitempty"`
+	PromotionIDs             []int64            `json:"promotion_ids"`
+	CreatedAt                *time.Time         `json:"created_at,omitempty"`
 }
 
 type EventCalendarUpsertInput struct {
-	EventID            int64   `json:"event_id"`
-	KodeEvent          string  `json:"kode_event"`
-	NamaEvent          string  `json:"nama_event" binding:"required"`
-	EventCategory      string  `json:"event_category" binding:"required"`
-	BookingTier        string  `json:"booking_tier"`
-	EventDesc          string  `json:"event_desc"`
-	EventStartDate     string  `json:"event_start_date" binding:"required"`
-	EventEndDate       string  `json:"event_end_date"`
-	IsAllDay           *bool   `json:"is_all_day"`
-	SlotCode           string  `json:"slot_code"`
-	EventStartTime     string  `json:"event_start_time"`
-	EventEndTime       string  `json:"event_end_time"`
-	LocationName       string   `json:"location_name"`
-	VisitorCategoryID  *int64   `json:"visitor_category_id"`
-	VisitorOrgName     string   `json:"visitor_org_name"`
-	VisitorOriginCity  string   `json:"visitor_origin_city"`
-	VisitorContactName string   `json:"visitor_contact_name"`
-	VisitorPhone       string   `json:"visitor_phone"`
-	VisitorEmail       string   `json:"visitor_email"`
-	VisitorCount       int      `json:"visitor_count"`
+	EventID            int64              `json:"event_id"`
+	KodeEvent          string             `json:"kode_event"`
+	NamaEvent          string             `json:"nama_event" binding:"required"`
+	EventCategory      string             `json:"event_category" binding:"required"`
+	BookingTier        string             `json:"booking_tier"`
+	EventDesc          string             `json:"event_desc"`
+	EventStartDate     string             `json:"event_start_date" binding:"required"`
+	EventEndDate       string             `json:"event_end_date"`
+	IsAllDay           *bool              `json:"is_all_day"`
+	SlotCode           string             `json:"slot_code"`
+	EventStartTime     string             `json:"event_start_time"`
+	EventEndTime       string             `json:"event_end_time"`
+	LocationName       string             `json:"location_name"`
+	VisitorCategoryID  *int64             `json:"visitor_category_id"`
+	VisitorOrgName     string             `json:"visitor_org_name"`
+	VisitorOriginCity  string             `json:"visitor_origin_city"`
+	VisitorContactName string             `json:"visitor_contact_name"`
+	VisitorPhone       string             `json:"visitor_phone"`
+	VisitorEmail       string             `json:"visitor_email"`
+	VisitorCount       int                `json:"visitor_count"`
 	VehicleType        string             `json:"vehicle_type"`
 	VehicleCount       int                `json:"vehicle_count"`
 	VehicleBreakdown   []EventVehicleItem `json:"vehicle_breakdown"`
-	PackageCode        string   `json:"package_code"`
-	PackageName        string   `json:"package_name"`
-	PackagePricePerPax float64  `json:"package_price_per_pax"`
-	ReferralSources    []string `json:"referral_sources"`
-	EventSalesID       *int64  `json:"event_sls_id"`
-	CommPercentage     float64 `json:"event_sls_comm_prctg"`
-	ApprovalStatus     string  `json:"approval_status"`
-	IsPublicPublished  *bool   `json:"is_public_published"`
-	PromotionIDs       []int64 `json:"promotion_ids,omitempty"`
+	PackageCode        string             `json:"package_code"`
+	PackageName        string             `json:"package_name"`
+	PackagePricePerPax float64            `json:"package_price_per_pax"`
+	ReferralSources    []string           `json:"referral_sources"`
+	EventSalesID       *int64             `json:"event_sls_id"`
+	CommPercentage     float64            `json:"event_sls_comm_prctg"`
+	ApprovalStatus     string             `json:"approval_status"`
+	IsPublicPublished  *bool              `json:"is_public_published"`
+	PromotionIDs       []int64            `json:"promotion_ids,omitempty"`
 }
 
 type PublicCalendarSlotStatus struct {
@@ -287,86 +287,86 @@ type PublicWisataQuranCalendarResult struct {
 }
 
 type PublicWisataQuranBookingInput struct {
-	TenantID           int64    `json:"tenant_id"`
-	BookingTier        string   `json:"booking_tier"` // REGULAR (default) | VIP
-	VisitDate          string   `json:"visit_date" binding:"required"`
-	SlotCode           string   `json:"slot_code"` // required for REGULAR; optional (auto VIP_CUSTOM) for VIP
-	CustomStartTime    string   `json:"custom_start_time"` // HH:MM for VIP
-	CustomEndTime      string   `json:"custom_end_time"`   // HH:MM for VIP
-	VisitorCategoryID  *int64   `json:"visitor_category_id"`
-	VisitorOrgName     string   `json:"visitor_org_name" binding:"required"`
-	VisitorOriginCity  string   `json:"visitor_origin_city" binding:"required"`
-	VisitorContactName string   `json:"visitor_contact_name" binding:"required"`
-	VisitorPhone       string   `json:"visitor_phone" binding:"required"`
-	VisitorEmail       string   `json:"visitor_email" binding:"required"`
-	VisitorCount       int      `json:"visitor_count" binding:"required,gt=0"`
+	TenantID           int64              `json:"tenant_id"`
+	BookingTier        string             `json:"booking_tier"` // REGULAR (default) | VIP
+	VisitDate          string             `json:"visit_date" binding:"required"`
+	SlotCode           string             `json:"slot_code"`         // required for REGULAR; optional (auto VIP_CUSTOM) for VIP
+	CustomStartTime    string             `json:"custom_start_time"` // HH:MM for VIP
+	CustomEndTime      string             `json:"custom_end_time"`   // HH:MM for VIP
+	VisitorCategoryID  *int64             `json:"visitor_category_id"`
+	VisitorOrgName     string             `json:"visitor_org_name" binding:"required"`
+	VisitorOriginCity  string             `json:"visitor_origin_city" binding:"required"`
+	VisitorContactName string             `json:"visitor_contact_name" binding:"required"`
+	VisitorPhone       string             `json:"visitor_phone" binding:"required"`
+	VisitorEmail       string             `json:"visitor_email" binding:"required"`
+	VisitorCount       int                `json:"visitor_count" binding:"required,gt=0"`
 	VehicleType        string             `json:"vehicle_type" binding:"required"`
 	VehicleCount       int                `json:"vehicle_count" binding:"required,gt=0"`
 	VehicleBreakdown   []EventVehicleItem `json:"vehicle_breakdown"`
-	PackageCode        string   `json:"package_code"`
-	ReferralSources    []string `json:"referral_sources"`
-	DataConfirmed      bool     `json:"data_confirmed"`
-	Notes              string   `json:"notes"`
-	PublicBaseURL      string   `json:"public_base_url,omitempty"`
+	PackageCode        string             `json:"package_code"`
+	ReferralSources    []string           `json:"referral_sources"`
+	DataConfirmed      bool               `json:"data_confirmed"`
+	Notes              string             `json:"notes"`
+	PublicBaseURL      string             `json:"public_base_url,omitempty"`
 }
 
 type PublicBookingStatusResult struct {
-	BookingCode           string     `json:"booking_code"`
-	BookingTier           string     `json:"booking_tier"`
-	NamaEvent             string     `json:"nama_event"`
-	VisitorCategoryID     *int64     `json:"visitor_category_id,omitempty"`
-	VisitorCategoryName   string     `json:"visitor_category_name,omitempty"`
-	VisitDate             string     `json:"visit_date"`
-	SlotCode              string     `json:"slot_code"`
-	SlotLabel             string     `json:"slot_label"`
-	StartTime             string     `json:"start_time"`
-	EndTime               string     `json:"end_time"`
-	VisitorOrgName        string     `json:"visitor_org_name"`
-	VisitorOriginCity     string     `json:"visitor_origin_city,omitempty"`
-	VisitorContactName    string     `json:"visitor_contact_name"`
-	VisitorEmail          string     `json:"visitor_email,omitempty"`
-	VisitorCount          int        `json:"visitor_count"`
-	VehicleType           string             `json:"vehicle_type,omitempty"`
-	VehicleCount          int                `json:"vehicle_count"`
-	VehicleBreakdown      []EventVehicleItem `json:"vehicle_breakdown,omitempty"`
-	PackageCode           string     `json:"package_code,omitempty"`
-	PackageName           string     `json:"package_name,omitempty"`
-	PackagePricePerPax    float64    `json:"package_price_per_pax"`
-	EstimatedPackageTotal float64    `json:"estimated_package_total"`
-	PaymentStatus            string     `json:"payment_status"`
-	DPAmount                 float64    `json:"dp_amount"`
-	PaidAmount               float64    `json:"paid_amount"`
-	PaymentNotes             string     `json:"payment_notes,omitempty"`
-	PaymentDeadlineAt        *time.Time `json:"payment_deadline_at,omitempty"`
-	PaymentTimerPaused       bool       `json:"payment_timer_paused"`
-	PaymentTimerRemainingSec *int       `json:"payment_timer_remaining_sec,omitempty"`
-	LastConfirmedAt          *time.Time `json:"last_confirmed_at,omitempty"`
-	StockReservationStatus   string     `json:"stock_reservation_status,omitempty"`
-	PendingPaymentCount      int        `json:"pending_payment_count,omitempty"`
-	ReferralSources       []string   `json:"referral_sources,omitempty"`
-	ApprovalStatus        string     `json:"approval_status"`
-	StatusLabel           string     `json:"status_label"`
-	PICName               string     `json:"pic_name,omitempty"`
-	ApprovedBy            string     `json:"approved_by,omitempty"`
-	ApprovedAt            *time.Time `json:"approved_at,omitempty"`
-	ApprovalNotes           string     `json:"approval_notes,omitempty"`
-	CancelReason            string     `json:"cancel_reason,omitempty"`
-	RescheduleCount         int        `json:"reschedule_count"`
-	RescheduledFromDate     string     `json:"rescheduled_from_date,omitempty"`
-	RescheduledFromSlot     string     `json:"rescheduled_from_slot,omitempty"`
-	RescheduleReason        string     `json:"reschedule_reason,omitempty"`
-	RescheduleRequestedDate string     `json:"reschedule_requested_date,omitempty"`
-	RescheduleRequestedSlot string     `json:"reschedule_requested_slot,omitempty"`
-	RescheduleRequestStatus string     `json:"reschedule_request_status,omitempty"`
+	BookingCode              string                      `json:"booking_code"`
+	BookingTier              string                      `json:"booking_tier"`
+	NamaEvent                string                      `json:"nama_event"`
+	VisitorCategoryID        *int64                      `json:"visitor_category_id,omitempty"`
+	VisitorCategoryName      string                      `json:"visitor_category_name,omitempty"`
+	VisitDate                string                      `json:"visit_date"`
+	SlotCode                 string                      `json:"slot_code"`
+	SlotLabel                string                      `json:"slot_label"`
+	StartTime                string                      `json:"start_time"`
+	EndTime                  string                      `json:"end_time"`
+	VisitorOrgName           string                      `json:"visitor_org_name"`
+	VisitorOriginCity        string                      `json:"visitor_origin_city,omitempty"`
+	VisitorContactName       string                      `json:"visitor_contact_name"`
+	VisitorEmail             string                      `json:"visitor_email,omitempty"`
+	VisitorCount             int                         `json:"visitor_count"`
+	VehicleType              string                      `json:"vehicle_type,omitempty"`
+	VehicleCount             int                         `json:"vehicle_count"`
+	VehicleBreakdown         []EventVehicleItem          `json:"vehicle_breakdown,omitempty"`
+	PackageCode              string                      `json:"package_code,omitempty"`
+	PackageName              string                      `json:"package_name,omitempty"`
+	PackagePricePerPax       float64                     `json:"package_price_per_pax"`
+	EstimatedPackageTotal    float64                     `json:"estimated_package_total"`
+	PaymentStatus            string                      `json:"payment_status"`
+	DPAmount                 float64                     `json:"dp_amount"`
+	PaidAmount               float64                     `json:"paid_amount"`
+	PaymentNotes             string                      `json:"payment_notes,omitempty"`
+	PaymentDeadlineAt        *time.Time                  `json:"payment_deadline_at,omitempty"`
+	PaymentTimerPaused       bool                        `json:"payment_timer_paused"`
+	PaymentTimerRemainingSec *int                        `json:"payment_timer_remaining_sec,omitempty"`
+	LastConfirmedAt          *time.Time                  `json:"last_confirmed_at,omitempty"`
+	StockReservationStatus   string                      `json:"stock_reservation_status,omitempty"`
+	PendingPaymentCount      int                         `json:"pending_payment_count,omitempty"`
+	ReferralSources          []string                    `json:"referral_sources,omitempty"`
+	ApprovalStatus           string                      `json:"approval_status"`
+	StatusLabel              string                      `json:"status_label"`
+	PICName                  string                      `json:"pic_name,omitempty"`
+	ApprovedBy               string                      `json:"approved_by,omitempty"`
+	ApprovedAt               *time.Time                  `json:"approved_at,omitempty"`
+	ApprovalNotes            string                      `json:"approval_notes,omitempty"`
+	CancelReason             string                      `json:"cancel_reason,omitempty"`
+	RescheduleCount          int                         `json:"reschedule_count"`
+	RescheduledFromDate      string                      `json:"rescheduled_from_date,omitempty"`
+	RescheduledFromSlot      string                      `json:"rescheduled_from_slot,omitempty"`
+	RescheduleReason         string                      `json:"reschedule_reason,omitempty"`
+	RescheduleRequestedDate  string                      `json:"reschedule_requested_date,omitempty"`
+	RescheduleRequestedSlot  string                      `json:"reschedule_requested_slot,omitempty"`
+	RescheduleRequestStatus  string                      `json:"reschedule_request_status,omitempty"`
 	CheckedInAt              *time.Time                  `json:"checked_in_at,omitempty"`
 	HoldExpiresAt            *time.Time                  `json:"hold_expires_at,omitempty"`
 	PaymentConfirmations     []EventPaymentConfirmation  `json:"payment_confirmations,omitempty"`
 	BankAccounts             []PublicBankAccountOption   `json:"bank_accounts,omitempty"`
 	StockReservations        []EventStockReservationItem `json:"stock_reservations,omitempty"`
 	StatusURL                string                      `json:"status_url,omitempty"`
-	WhatsAppStatus          string     `json:"wa_status,omitempty"`
-	WhatsAppDetail          string     `json:"wa_detail,omitempty"`
-	WhatsAppURL             string     `json:"wa_url,omitempty"`
+	WhatsAppStatus           string                      `json:"wa_status,omitempty"`
+	WhatsAppDetail           string                      `json:"wa_detail,omitempty"`
+	WhatsAppURL              string                      `json:"wa_url,omitempty"`
 }
 
 type EventApprovalDecisionInput struct {
@@ -380,9 +380,9 @@ type EventApprovalDecisionInput struct {
 }
 
 type EventApprovalDecisionResult struct {
-	Event                EventCalendarItem `json:"event"`
-	WhatsAppStatus       string            `json:"wa_status"` // SENT_GATEWAY | MANUAL_LINK | SKIPPED | FAILED
-	WhatsAppDetail       string            `json:"wa_detail"`
-	WhatsAppURL          string            `json:"wa_url,omitempty"`
-	WhatsAppMessage      string            `json:"wa_message,omitempty"`
+	Event           EventCalendarItem `json:"event"`
+	WhatsAppStatus  string            `json:"wa_status"` // SENT_GATEWAY | MANUAL_LINK | SKIPPED | FAILED
+	WhatsAppDetail  string            `json:"wa_detail"`
+	WhatsAppURL     string            `json:"wa_url,omitempty"`
+	WhatsAppMessage string            `json:"wa_message,omitempty"`
 }

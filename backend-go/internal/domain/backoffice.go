@@ -6,9 +6,9 @@ type DashboardSummary struct {
 	TotalRevenue       float64            `json:"total_revenue"`
 	TotalDiscount      float64            `json:"total_discount"`
 	TotalCOGS          float64            `json:"total_cogs"`
-GrossProfit        float64            `json:"gross_profit"`
-ProfitMarginPct    float64            `json:"profit_margin_pct"`
-PromoGiftCost      float64            `json:"promo_gift_cost"`
+	GrossProfit        float64            `json:"gross_profit"`
+	ProfitMarginPct    float64            `json:"profit_margin_pct"`
+	PromoGiftCost      float64            `json:"promo_gift_cost"`
 	TransactionCount   int64              `json:"transaction_count"`
 	HeldCount          int64              `json:"held_count"`
 	VoidCount          int64              `json:"void_count"`
@@ -30,30 +30,30 @@ type PaymentBreakdown struct {
 
 // PenjualanPameranRow mirrors gv_master columns in frmPenjualanPameran.vb.
 type PenjualanPameranRow struct {
-	PenjualanID     int64     `json:"penjualan_id"`
-	KodePenjualan   string    `json:"kode_penjualan"`
-	Tanggal         time.Time `json:"tanggal"`
-	KodePameran     *string   `json:"kode_pameran"`
-	NamaPameran     string    `json:"nama_pameran"`
-	SalesTypeName   string    `json:"sales_type_name"`
-	EventCode       *string   `json:"event_code"`
-	NamaEvent       string    `json:"nama_event"`
-	PromotionName   string    `json:"promotion_name"`
-	CustKode        *string   `json:"cust_kode"`
-	CustName        *string   `json:"cust_name"`
-	CustPhone       *string   `json:"cust_phone"`
-	Status          string    `json:"status"`
-	Total           float64   `json:"total"`
-	Diskon          float64   `json:"diskon"`
-	GrandTotal      float64   `json:"grand_total"`
-	KodePaymentName string    `json:"kode_payment_name"`
-	Uang            float64   `json:"uang"`
-	Kembalian       float64   `json:"kembalian"`
-	UserEntry       string    `json:"user_entry"`
-	Waktu           time.Time `json:"waktu"`
-	PaymentStatus   string    `json:"payment_status"`
-	ComplimentaryQty     float64 `json:"complimentary_qty"`
-	ComplimentaryReasons string  `json:"complimentary_reasons"`
+	PenjualanID          int64     `json:"penjualan_id"`
+	KodePenjualan        string    `json:"kode_penjualan"`
+	Tanggal              time.Time `json:"tanggal"`
+	KodePameran          *string   `json:"kode_pameran"`
+	NamaPameran          string    `json:"nama_pameran"`
+	SalesTypeName        string    `json:"sales_type_name"`
+	EventCode            *string   `json:"event_code"`
+	NamaEvent            string    `json:"nama_event"`
+	PromotionName        string    `json:"promotion_name"`
+	CustKode             *string   `json:"cust_kode"`
+	CustName             *string   `json:"cust_name"`
+	CustPhone            *string   `json:"cust_phone"`
+	Status               string    `json:"status"`
+	Total                float64   `json:"total"`
+	Diskon               float64   `json:"diskon"`
+	GrandTotal           float64   `json:"grand_total"`
+	KodePaymentName      string    `json:"kode_payment_name"`
+	Uang                 float64   `json:"uang"`
+	Kembalian            float64   `json:"kembalian"`
+	UserEntry            string    `json:"user_entry"`
+	Waktu                time.Time `json:"waktu"`
+	PaymentStatus        string    `json:"payment_status"`
+	ComplimentaryQty     float64   `json:"complimentary_qty"`
+	ComplimentaryReasons string    `json:"complimentary_reasons"`
 }
 
 type PenjualanPameranFilter struct {
@@ -76,25 +76,25 @@ type PenjualanPameranListResult struct {
 }
 
 type ProductUpsertInput struct {
-	EntityID    *int64  `json:"entity_id"`
-	KodeProduk  string  `json:"kode_produk" binding:"required"`
-	KodeBarcode string  `json:"kode_barcode"`
-	KodeISBN    string  `json:"kode_isbn"`
-	NamaProduk  string  `json:"nama_produk" binding:"required"`
-	KodeSatuan  string  `json:"kode_satuan"`
-	Satuan      string  `json:"satuan"`
-	Harga       float64 `json:"harga"`
-	Diskon      float64 `json:"diskon"`
-	HPP                 float64 `json:"hpp"`
+	EntityID             *int64  `json:"entity_id"`
+	KodeProduk           string  `json:"kode_produk" binding:"required"`
+	KodeBarcode          string  `json:"kode_barcode"`
+	KodeISBN             string  `json:"kode_isbn"`
+	NamaProduk           string  `json:"nama_produk" binding:"required"`
+	KodeSatuan           string  `json:"kode_satuan"`
+	Satuan               string  `json:"satuan"`
+	Harga                float64 `json:"harga"`
+	Diskon               float64 `json:"diskon"`
+	HPP                  float64 `json:"hpp"`
 	Category             string  `json:"category"`
 	StockClassification  string  `json:"stock_classification"`
 	ClassificationLocked *bool   `json:"classification_locked,omitempty"`
 	KodeSuplier          string  `json:"kode_suplier"`
-	NamaSuplier string  `json:"nama_suplier"`
-	StatusAktif string  `json:"status_aktif"` // Y or N
-	ImageURL    string  `json:"image_url"`
-	KodeCabang  string  `json:"kode_cabang"`
-	InitialQty  *int    `json:"initial_qty,omitempty"`
+	NamaSuplier          string  `json:"nama_suplier"`
+	StatusAktif          string  `json:"status_aktif"` // Y or N
+	ImageURL             string  `json:"image_url"`
+	KodeCabang           string  `json:"kode_cabang"`
+	InitialQty           *int    `json:"initial_qty,omitempty"`
 }
 
 type PameranUpsertInput struct {
@@ -146,80 +146,80 @@ type OutletUpsertInput struct {
 }
 
 type DiscountRuleUpsertInput struct {
-	DiscountID             int64    `json:"discount_id"`
-	DiscountName           string   `json:"discount_name" binding:"required"`
-	DiscountType           string   `json:"discount_type" binding:"required"` // percentage, fixed, buy_x_get_y, bulk_discount
-	DiscountValue          float64  `json:"discount_value"`
-	SecondaryDiscountValue float64  `json:"secondary_discount_value"`
-	MaxDiscountAmount      float64  `json:"max_discount_amount"`
-	MinPurchaseAmount      float64  `json:"min_purchase_amount"`
-	MinQuantity            int      `json:"min_quantity"`
-	MaxQuantity            *int     `json:"max_quantity"`
-	AppliesTo              string   `json:"applies_to"` // all, product, category, classification, classification_category, invoice
-	TargetID               string   `json:"target_id"`
-	TargetClassifications  []string `json:"target_classifications"`
-	TargetCategories       []string `json:"target_categories"`
-	TargetProductCodes     []string `json:"target_product_codes"`
-	IsEmployeeOnly         bool     `json:"is_employee_only"`
-	IsFirstPurchase        bool     `json:"is_first_purchase"`
-	DiscountCode           string   `json:"discount_code"`
-	UsageLimit             *int     `json:"usage_limit"`
-	MaxTotalRedemptions    *int     `json:"max_total_redemptions"`
-	MaxPerCustomer         *int     `json:"max_per_customer"`
-	MaxBudgetAmount        *float64 `json:"max_budget_amount"`
-	MinMarginPct           *float64 `json:"min_margin_pct"`
-	OutletCodes            []string `json:"outlet_codes"`
-	CustomerGroup          string   `json:"customer_group"` // all, member, silver, gold, platinum, employee, institution
-	DiscountDay            string   `json:"discount_day"`
-	IsStackable            *bool    `json:"is_stackable"` // nil = default true
-	Priority               int      `json:"priority"`     // default 1 (item) / 2 (invoice)
-	StartDate              string   `json:"discount_start_date"`
-	EndDate                string   `json:"discount_end_date"`
-	StartTime              string   `json:"discount_start_time"`
-	EndTime                string   `json:"discount_end_time"`
-	ExcludedTargets        []string `json:"excluded_targets"`
-	Tier2TriggerType       string   `json:"tier2_trigger_type"`
-	Tier2TriggerValue      float64  `json:"tier2_trigger_value"`
-	Tier2ApplyMode         string   `json:"tier2_apply_mode"`
-	IsActive               bool     `json:"is_active"`
-	IsPublicPublished      bool     `json:"is_public_published"`
-	ShowOnCFD              bool     `json:"show_on_cfd"`
-	PublicBadge            string   `json:"public_badge"`
-	PublicSummary          string   `json:"public_summary"`
-	PublicBannerURL        string   `json:"public_banner_url"`
-AllowedPaymentRules    []PaymentRuleCondition `json:"allowed_payment_rules"`
-ExcludedPaymentMethods []string               `json:"excluded_payment_methods"`
-PaymentMatchMode       string                 `json:"payment_match_mode"`
+	DiscountID             int64                  `json:"discount_id"`
+	DiscountName           string                 `json:"discount_name" binding:"required"`
+	DiscountType           string                 `json:"discount_type" binding:"required"` // percentage, fixed, buy_x_get_y, bulk_discount
+	DiscountValue          float64                `json:"discount_value"`
+	SecondaryDiscountValue float64                `json:"secondary_discount_value"`
+	MaxDiscountAmount      float64                `json:"max_discount_amount"`
+	MinPurchaseAmount      float64                `json:"min_purchase_amount"`
+	MinQuantity            int                    `json:"min_quantity"`
+	MaxQuantity            *int                   `json:"max_quantity"`
+	AppliesTo              string                 `json:"applies_to"` // all, product, category, classification, classification_category, invoice
+	TargetID               string                 `json:"target_id"`
+	TargetClassifications  []string               `json:"target_classifications"`
+	TargetCategories       []string               `json:"target_categories"`
+	TargetProductCodes     []string               `json:"target_product_codes"`
+	IsEmployeeOnly         bool                   `json:"is_employee_only"`
+	IsFirstPurchase        bool                   `json:"is_first_purchase"`
+	DiscountCode           string                 `json:"discount_code"`
+	UsageLimit             *int                   `json:"usage_limit"`
+	MaxTotalRedemptions    *int                   `json:"max_total_redemptions"`
+	MaxPerCustomer         *int                   `json:"max_per_customer"`
+	MaxBudgetAmount        *float64               `json:"max_budget_amount"`
+	MinMarginPct           *float64               `json:"min_margin_pct"`
+	OutletCodes            []string               `json:"outlet_codes"`
+	CustomerGroup          string                 `json:"customer_group"` // all, member, silver, gold, platinum, employee, institution
+	DiscountDay            string                 `json:"discount_day"`
+	IsStackable            *bool                  `json:"is_stackable"` // nil = default true
+	Priority               int                    `json:"priority"`     // default 1 (item) / 2 (invoice)
+	StartDate              string                 `json:"discount_start_date"`
+	EndDate                string                 `json:"discount_end_date"`
+	StartTime              string                 `json:"discount_start_time"`
+	EndTime                string                 `json:"discount_end_time"`
+	ExcludedTargets        []string               `json:"excluded_targets"`
+	Tier2TriggerType       string                 `json:"tier2_trigger_type"`
+	Tier2TriggerValue      float64                `json:"tier2_trigger_value"`
+	Tier2ApplyMode         string                 `json:"tier2_apply_mode"`
+	IsActive               bool                   `json:"is_active"`
+	IsPublicPublished      bool                   `json:"is_public_published"`
+	ShowOnCFD              bool                   `json:"show_on_cfd"`
+	PublicBadge            string                 `json:"public_badge"`
+	PublicSummary          string                 `json:"public_summary"`
+	PublicBannerURL        string                 `json:"public_banner_url"`
+	AllowedPaymentRules    []PaymentRuleCondition `json:"allowed_payment_rules"`
+	ExcludedPaymentMethods []string               `json:"excluded_payment_methods"`
+	PaymentMatchMode       string                 `json:"payment_match_mode"`
 }
 
 type EventItem struct {
-	EventID               int64      `json:"event_id"`
-	KodeEvent             string     `json:"kode_event"`
-	BookingCode           *string    `json:"booking_code,omitempty"`
-	NamaEvent             string     `json:"nama_event"`
-	EventCategory         string     `json:"event_category"`
-	BookingTier           *string    `json:"booking_tier,omitempty"`
-	SourceChannel         *string    `json:"source_channel,omitempty"`
-	ApprovalStatus        *string    `json:"approval_status,omitempty"`
-	SlotCode              *string    `json:"slot_code,omitempty"`
-	LocationName          *string    `json:"location_name,omitempty"`
-	EventDesc             *string    `json:"event_desc"`
-	EventStartDate        *time.Time `json:"event_start_date"`
-	EventEndDate          *time.Time `json:"event_end_date"`
-	IsAllDay              bool       `json:"is_all_day"`
-	EventStartTime        *string    `json:"event_start_time,omitempty"`
-	EventEndTime          *string    `json:"event_end_time,omitempty"`
-	EventClosedAt         *time.Time `json:"event_closed_at"`
-	IsActive              bool       `json:"is_active"`
-	IsCurrentEvent        bool       `json:"is_current_event"`
-	IsOngoing             bool       `json:"is_ongoing"`
-	IsLiveNow             bool       `json:"is_live_now"`
-	EventStatus           string     `json:"event_status"`
-	CancelReason          *string    `json:"cancel_reason,omitempty"`
-	EventSalesID          *int64     `json:"event_sls_id,omitempty"`
-	PICName               *string    `json:"pic_name,omitempty"`
-	PICType               *string    `json:"pic_type,omitempty"`
-	CommPercentage        float64    `json:"event_sls_comm_prctg"`
+	EventID               int64              `json:"event_id"`
+	KodeEvent             string             `json:"kode_event"`
+	BookingCode           *string            `json:"booking_code,omitempty"`
+	NamaEvent             string             `json:"nama_event"`
+	EventCategory         string             `json:"event_category"`
+	BookingTier           *string            `json:"booking_tier,omitempty"`
+	SourceChannel         *string            `json:"source_channel,omitempty"`
+	ApprovalStatus        *string            `json:"approval_status,omitempty"`
+	SlotCode              *string            `json:"slot_code,omitempty"`
+	LocationName          *string            `json:"location_name,omitempty"`
+	EventDesc             *string            `json:"event_desc"`
+	EventStartDate        *time.Time         `json:"event_start_date"`
+	EventEndDate          *time.Time         `json:"event_end_date"`
+	IsAllDay              bool               `json:"is_all_day"`
+	EventStartTime        *string            `json:"event_start_time,omitempty"`
+	EventEndTime          *string            `json:"event_end_time,omitempty"`
+	EventClosedAt         *time.Time         `json:"event_closed_at"`
+	IsActive              bool               `json:"is_active"`
+	IsCurrentEvent        bool               `json:"is_current_event"`
+	IsOngoing             bool               `json:"is_ongoing"`
+	IsLiveNow             bool               `json:"is_live_now"`
+	EventStatus           string             `json:"event_status"`
+	CancelReason          *string            `json:"cancel_reason,omitempty"`
+	EventSalesID          *int64             `json:"event_sls_id,omitempty"`
+	PICName               *string            `json:"pic_name,omitempty"`
+	PICType               *string            `json:"pic_type,omitempty"`
+	CommPercentage        float64            `json:"event_sls_comm_prctg"`
 	PromotionIDs          []int64            `json:"promotion_ids"`
 	VisitorCategoryID     *int64             `json:"visitor_category_id,omitempty"`
 	VisitorCategoryName   *string            `json:"visitor_category_name,omitempty"`
@@ -232,27 +232,27 @@ type EventItem struct {
 	VehicleType           *string            `json:"vehicle_type,omitempty"`
 	VehicleCount          int                `json:"vehicle_count"`
 	VehicleBreakdown      []EventVehicleItem `json:"vehicle_breakdown,omitempty"`
-	PackageCode           *string    `json:"package_code,omitempty"`
-	PackageName           *string    `json:"package_name,omitempty"`
-	EstimatedPackageTotal float64    `json:"estimated_package_total"`
-	PaymentStatus         string     `json:"payment_status"`
-	DPAmount              float64    `json:"dp_amount"`
-	PaidAmount            float64    `json:"paid_amount"`
-	PaymentNotes          *string    `json:"payment_notes,omitempty"`
-	ApprovedBy            *string    `json:"approved_by,omitempty"`
-	ApprovalNotes         *string    `json:"approval_notes,omitempty"`
-	CheckedInAt           *time.Time `json:"checked_in_at,omitempty"`
-	IsPublicPublished     bool       `json:"is_public_published"`
-	ShowOnCFD             bool       `json:"show_on_cfd"`
-	PublicBadge           *string    `json:"public_badge,omitempty"`
-	PublicSummary         *string    `json:"public_summary,omitempty"`
-	PublicBannerURL       *string    `json:"public_banner_url,omitempty"`
+	PackageCode           *string            `json:"package_code,omitempty"`
+	PackageName           *string            `json:"package_name,omitempty"`
+	EstimatedPackageTotal float64            `json:"estimated_package_total"`
+	PaymentStatus         string             `json:"payment_status"`
+	DPAmount              float64            `json:"dp_amount"`
+	PaidAmount            float64            `json:"paid_amount"`
+	PaymentNotes          *string            `json:"payment_notes,omitempty"`
+	ApprovedBy            *string            `json:"approved_by,omitempty"`
+	ApprovalNotes         *string            `json:"approval_notes,omitempty"`
+	CheckedInAt           *time.Time         `json:"checked_in_at,omitempty"`
+	IsPublicPublished     bool               `json:"is_public_published"`
+	ShowOnCFD             bool               `json:"show_on_cfd"`
+	PublicBadge           *string            `json:"public_badge,omitempty"`
+	PublicSummary         *string            `json:"public_summary,omitempty"`
+	PublicBannerURL       *string            `json:"public_banner_url,omitempty"`
 }
 
 type EventUpsertInput struct {
-	EventID            int64   `json:"event_id"`
-	KodeEvent          string  `json:"kode_event"`
-	NamaEvent          string  `json:"nama_event" binding:"required"`
+	EventID            int64              `json:"event_id"`
+	KodeEvent          string             `json:"kode_event"`
+	NamaEvent          string             `json:"nama_event" binding:"required"`
 	EventCategory      string             `json:"event_category"`
 	BookingTier        string             `json:"booking_tier"`
 	SlotCode           string             `json:"slot_code"`
@@ -283,11 +283,11 @@ type EventUpsertInput struct {
 	PackageCode        string             `json:"package_code"`
 	PackageName        string             `json:"package_name"`
 	PackagePricePerPax float64            `json:"package_price_per_pax"`
-	IsPublicPublished  bool    `json:"is_public_published"`
-	ShowOnCFD          bool    `json:"show_on_cfd"`
-	PublicBadge        string  `json:"public_badge"`
-	PublicSummary      string  `json:"public_summary"`
-	PublicBannerURL    string  `json:"public_banner_url"`
+	IsPublicPublished  bool               `json:"is_public_published"`
+	ShowOnCFD          bool               `json:"show_on_cfd"`
+	PublicBadge        string             `json:"public_badge"`
+	PublicSummary      string             `json:"public_summary"`
+	PublicBannerURL    string             `json:"public_banner_url"`
 }
 
 type EventStatusInput struct {
@@ -448,7 +448,7 @@ type OrgOutletOption struct {
 type OrgAddressItem struct {
 	AddressID    int64    `json:"address_id"`
 	TenantID     int64    `json:"tenant_id"`
-	OwnerLevel   string   `json:"owner_level"`  // TENANT | ENTITY | BRANCH | OUTLET
+	OwnerLevel   string   `json:"owner_level"` // TENANT | ENTITY | BRANCH | OUTLET
 	OwnerID      int64    `json:"owner_id"`
 	AddressType  string   `json:"address_type"` // HEAD_OFFICE | OPERATIONAL | BILLING | SHIPPING | TAX_DOMICILE | EVENT_VENUE
 	Label        string   `json:"label"`
@@ -608,25 +608,25 @@ type TopProductRow struct {
 }
 
 type SalesReportResult struct {
-	StartDate        string             `json:"start_date"`
-	EndDate          string             `json:"end_date"`
-	KodePameran      string             `json:"kode_pameran"`
-	TransactionCount int64              `json:"transaction_count"`
-	TotalGross       float64            `json:"total_gross"`
-	TotalDiscount    float64            `json:"total_discount"`
-	GrandTotal       float64            `json:"grand_total"`
-	TotalCOGS        float64            `json:"total_cogs"`
-	GrossProfit      float64            `json:"gross_profit"`
-	ProfitMarginPct  float64            `json:"profit_margin_pct"`
-AvgBasketSize    float64                  `json:"avg_basket_size"`
-PromoGiftCost    float64                  `json:"promo_gift_cost"`
-ComplimentaryQty float64                  `json:"complimentary_qty"`
-GoodsIssueCost   float64                  `json:"goods_issue_cost"`
-GoodsIssueQty    float64                  `json:"goods_issue_qty"`
-DailyTrend       []DailySalesPoint        `json:"daily_trend"`
-PaymentBreakdown []PaymentBreakdown       `json:"payment_breakdown"`
-TopProducts      []TopProductRow          `json:"top_products"`
-NonSalesIssues   []GoodsIssueSalesGridRow `json:"non_sales_issues,omitempty"`
+	StartDate        string                   `json:"start_date"`
+	EndDate          string                   `json:"end_date"`
+	KodePameran      string                   `json:"kode_pameran"`
+	TransactionCount int64                    `json:"transaction_count"`
+	TotalGross       float64                  `json:"total_gross"`
+	TotalDiscount    float64                  `json:"total_discount"`
+	GrandTotal       float64                  `json:"grand_total"`
+	TotalCOGS        float64                  `json:"total_cogs"`
+	GrossProfit      float64                  `json:"gross_profit"`
+	ProfitMarginPct  float64                  `json:"profit_margin_pct"`
+	AvgBasketSize    float64                  `json:"avg_basket_size"`
+	PromoGiftCost    float64                  `json:"promo_gift_cost"`
+	ComplimentaryQty float64                  `json:"complimentary_qty"`
+	GoodsIssueCost   float64                  `json:"goods_issue_cost"`
+	GoodsIssueQty    float64                  `json:"goods_issue_qty"`
+	DailyTrend       []DailySalesPoint        `json:"daily_trend"`
+	PaymentBreakdown []PaymentBreakdown       `json:"payment_breakdown"`
+	TopProducts      []TopProductRow          `json:"top_products"`
+	NonSalesIssues   []GoodsIssueSalesGridRow `json:"non_sales_issues,omitempty"`
 }
 
 // --- Dynamic Menu (t_menu), frmMasterMenu, frmSettingAkses, & Migrated Backoffice Modules ---
@@ -769,19 +769,19 @@ type KategoriRow struct {
 }
 
 type SuplierRow struct {
-	KodeSuplier          string  `json:"kode_suplier"`
-	EntityID             *int64  `json:"entity_id,omitempty"`
-	EntityName           string  `json:"entity_name,omitempty"`
-	NamaSuplier          string  `json:"nama_suplier"`
-	AlamatSuplier        *string `json:"alamat_suplier,omitempty"`
-	TeleponSuplier       *string `json:"telepon_suplier,omitempty"`
-	KontakSuplier        *string `json:"kontak_suplier,omitempty"`
-	KotaSuplier          *string `json:"kota_suplier,omitempty"`
-	EmailSuplier         *string `json:"email_suplier,omitempty"`
-	IsActive             bool    `json:"is_active"`
-	BusinessModel        string  `json:"business_model"`           // OUTRIGHT | CONSIGNMENT | HYBRID
-	PortalEnabled        bool    `json:"portal_enabled"`           // B2B Portal enabled
-	PortalShowRetailPrice bool   `json:"portal_show_retail_price"` // Show retail price & discount on portal
+	KodeSuplier           string  `json:"kode_suplier"`
+	EntityID              *int64  `json:"entity_id,omitempty"`
+	EntityName            string  `json:"entity_name,omitempty"`
+	NamaSuplier           string  `json:"nama_suplier"`
+	AlamatSuplier         *string `json:"alamat_suplier,omitempty"`
+	TeleponSuplier        *string `json:"telepon_suplier,omitempty"`
+	KontakSuplier         *string `json:"kontak_suplier,omitempty"`
+	KotaSuplier           *string `json:"kota_suplier,omitempty"`
+	EmailSuplier          *string `json:"email_suplier,omitempty"`
+	IsActive              bool    `json:"is_active"`
+	BusinessModel         string  `json:"business_model"`           // OUTRIGHT | CONSIGNMENT | HYBRID
+	PortalEnabled         bool    `json:"portal_enabled"`           // B2B Portal enabled
+	PortalShowRetailPrice bool    `json:"portal_show_retail_price"` // Show retail price & discount on portal
 	LeadTimeDays          int     `json:"lead_time_days"`
 	PaymentTermsDays      int     `json:"payment_terms_days"`
 	MinOrderQty           int     `json:"min_order_qty"`

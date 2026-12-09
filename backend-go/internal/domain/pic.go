@@ -26,40 +26,40 @@ func NormalizePICType(raw string) (string, bool) {
 
 // PICRow represents a registered event/group PIC in public.t_sales joined with public.t_customer.
 type PICRow struct {
-	SalesID          int64   `json:"sales_id"`
-	CustomerID       int64   `json:"customer_id"`
-	TenantID         *int64  `json:"tenant_id,omitempty"`
-	KodeCustomer     string  `json:"kode_customer"`
-	NamaPIC          string  `json:"nama_pic"`
-	IsEmployee       bool    `json:"is_employee"`
-	PICType          string  `json:"pic_type"`
-	DefaultCommPct   float64 `json:"default_commission_pct"`
-	PayoutMethod     string  `json:"payout_method"`
-	BankAccountInfo  *string `json:"bank_account_info,omitempty"`
-	AssignedArea     *string `json:"assigned_area,omitempty"`
+	SalesID            int64   `json:"sales_id"`
+	CustomerID         int64   `json:"customer_id"`
+	TenantID           *int64  `json:"tenant_id,omitempty"`
+	KodeCustomer       string  `json:"kode_customer"`
+	NamaPIC            string  `json:"nama_pic"`
+	IsEmployee         bool    `json:"is_employee"`
+	PICType            string  `json:"pic_type"`
+	DefaultCommPct     float64 `json:"default_commission_pct"`
+	PayoutMethod       string  `json:"payout_method"`
+	BankAccountInfo    *string `json:"bank_account_info,omitempty"`
+	AssignedArea       *string `json:"assigned_area,omitempty"`
 	OrganizationName   *string `json:"organization_name,omitempty"`
 	OriginSupplierCode *string `json:"origin_supplier_code,omitempty"`
 	Phone              *string `json:"phone,omitempty"`
-	Notes            *string `json:"notes,omitempty"`
-	IsActive         bool    `json:"is_active"`
+	Notes              *string `json:"notes,omitempty"`
+	IsActive           bool    `json:"is_active"`
 }
 
 // PICUpsertInput creates or updates a KARYAWAN (linked to active HRIS customer)
 // or external PIC (MITRA_EKSTERNAL / TOUR_LEADER / OUTSOURCE_EO).
 type PICUpsertInput struct {
-	SalesID          int64   `json:"sales_id"`
-	CustomerID       int64   `json:"customer_id"`
-	PICType          string  `json:"pic_type"`
-	NamaPIC          string  `json:"nama_pic"`
-	Phone            string  `json:"phone"`
+	SalesID            int64   `json:"sales_id"`
+	CustomerID         int64   `json:"customer_id"`
+	PICType            string  `json:"pic_type"`
+	NamaPIC            string  `json:"nama_pic"`
+	Phone              string  `json:"phone"`
 	OrganizationName   string  `json:"organization_name"`
 	OriginSupplierCode string  `json:"origin_supplier_code"`
 	AssignedArea       string  `json:"assigned_area"`
-	DefaultCommPct   float64 `json:"default_commission_pct"`
-	PayoutMethod     string  `json:"payout_method"`
-	BankAccountInfo  string  `json:"bank_account_info"`
-	Notes            string  `json:"notes"`
-	IsActive         *bool   `json:"is_active"`
+	DefaultCommPct     float64 `json:"default_commission_pct"`
+	PayoutMethod       string  `json:"payout_method"`
+	BankAccountInfo    string  `json:"bank_account_info"`
+	Notes              string  `json:"notes"`
+	IsActive           *bool   `json:"is_active"`
 }
 
 type PICStatusInput struct {

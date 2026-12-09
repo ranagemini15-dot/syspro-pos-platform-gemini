@@ -64,29 +64,29 @@ type PublicBankAccountOption struct {
 
 // EventPaymentConfirmation stores one customer transfer confirmation (DP, FULL, or SETTLEMENT).
 type EventPaymentConfirmation struct {
-	ConfirmationID        int64      `json:"confirmation_id"`
-	TenantID              int64      `json:"tenant_id"`
-	EventID               int64      `json:"event_id"`
-	BookingCode           string     `json:"booking_code"`
-	PaymentType           string     `json:"payment_type"`    // FULL | DP | SETTLEMENT
-	PaymentChannel        string     `json:"payment_channel"` // BANK_TRANSFER | QRIS | VA | CASH_OFFICE
-	Amount                float64    `json:"amount"`
-	DestinationBankID     *int64     `json:"destination_bank_id,omitempty"`
-	DestinationBank       string     `json:"destination_bank,omitempty"`
-	DestinationAccount    string     `json:"destination_account,omitempty"`
-	SenderBank            string     `json:"sender_bank,omitempty"`
-	SenderName            string     `json:"sender_name"`
-	TransferDate          string     `json:"transfer_date"`
-	ReferenceNo           string     `json:"reference_no,omitempty"`
-	ProofFileURL          string     `json:"proof_file_url,omitempty"`
-	PayerNotes            string     `json:"payer_notes,omitempty"`
-	VerificationStatus    string     `json:"verification_status"` // PENDING_FINANCE | VERIFIED | REJECTED
-	VerifiedBy            string     `json:"verified_by,omitempty"`
-	VerifiedAt            *time.Time `json:"verified_at,omitempty"`
-	BankMutationRef       string     `json:"bank_mutation_ref,omitempty"`
-	FinanceNotes          string     `json:"finance_notes,omitempty"`
-	RejectionReason       string     `json:"rejection_reason,omitempty"`
-	SubmittedAt           time.Time  `json:"submitted_at"`
+	ConfirmationID     int64      `json:"confirmation_id"`
+	TenantID           int64      `json:"tenant_id"`
+	EventID            int64      `json:"event_id"`
+	BookingCode        string     `json:"booking_code"`
+	PaymentType        string     `json:"payment_type"`    // FULL | DP | SETTLEMENT
+	PaymentChannel     string     `json:"payment_channel"` // BANK_TRANSFER | QRIS | VA | CASH_OFFICE
+	Amount             float64    `json:"amount"`
+	DestinationBankID  *int64     `json:"destination_bank_id,omitempty"`
+	DestinationBank    string     `json:"destination_bank,omitempty"`
+	DestinationAccount string     `json:"destination_account,omitempty"`
+	SenderBank         string     `json:"sender_bank,omitempty"`
+	SenderName         string     `json:"sender_name"`
+	TransferDate       string     `json:"transfer_date"`
+	ReferenceNo        string     `json:"reference_no,omitempty"`
+	ProofFileURL       string     `json:"proof_file_url,omitempty"`
+	PayerNotes         string     `json:"payer_notes,omitempty"`
+	VerificationStatus string     `json:"verification_status"` // PENDING_FINANCE | VERIFIED | REJECTED
+	VerifiedBy         string     `json:"verified_by,omitempty"`
+	VerifiedAt         *time.Time `json:"verified_at,omitempty"`
+	BankMutationRef    string     `json:"bank_mutation_ref,omitempty"`
+	FinanceNotes       string     `json:"finance_notes,omitempty"`
+	RejectionReason    string     `json:"rejection_reason,omitempty"`
+	SubmittedAt        time.Time  `json:"submitted_at"`
 	// Joined event summary fields for Finance Back Office queue
 	NamaEvent              string     `json:"nama_event,omitempty"`
 	VisitorOrgName         string     `json:"visitor_org_name,omitempty"`

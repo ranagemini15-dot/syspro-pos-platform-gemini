@@ -1,3 +1,4 @@
+import { RowActionButtons } from '../common/RowActionButtons';
 import { useState } from 'react';
 import {
   Calendar,
@@ -11,7 +12,6 @@ import {
   Save,
   Sparkles,
   Star,
-  Trash2,
 } from 'lucide-react';
 import { APIError } from '../../lib/api';
 import {
@@ -340,14 +340,7 @@ export function CFDTemplateStudioPanel({
                       </button>
                     )}
                     {templates.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteTemplate(t)}
-                        title="Hapus Template"
-                        className="ml-auto p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <RowActionButtons onDelete={() => void handleDeleteTemplate(t)} deleteTitle="Hapus Template" className="ml-auto" />
                     )}
                   </div>
                 </div>
@@ -794,17 +787,11 @@ export function CFDTemplateStudioPanel({
                   >
                     {s.is_active ? 'Aktif' : 'Non-Aktif'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
+                  <RowActionButtons onDelete={async () => {
                       await backofficeApi.deleteCFDTemplateSchedule(s.id);
                       onFeedback({ type: 'ok', text: `Jadwal "${s.schedule_name}" dihapus.` });
                       await notifyAndReload();
-                    }}
-                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                    }} deleteTitle="Hapus Jadwal" />
                 </div>
               </div>
             ))

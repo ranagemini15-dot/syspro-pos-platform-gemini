@@ -1,6 +1,7 @@
+import { RowActionButtons } from '../../common/RowActionButtons';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { MapPin, Plus, Star, Trash2, Edit3, ExternalLink } from 'lucide-react';
+import { MapPin, Plus, Star, ExternalLink } from 'lucide-react';
 import {
   backofficeApi,
   type OrgAddressItem,
@@ -330,22 +331,12 @@ export function OrgAddressBookPanel({
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleEdit(a)}
-                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
-                    title="Edit alamat"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(a.address_id)}
-                    className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900 hover:bg-rose-50 dark:hover:bg-rose-950 text-rose-600"
-                    title="Hapus alamat"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <RowActionButtons
+                    onEdit={() => handleEdit(a)}
+                    editTitle="Edit alamat"
+                    onDelete={() => void handleDelete(a.address_id)}
+                    deleteTitle="Hapus alamat"
+                  />
                 </div>
               </div>
             );

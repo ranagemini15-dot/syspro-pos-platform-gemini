@@ -1,9 +1,9 @@
+import { RowActionButtons } from '../../common/RowActionButtons';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Ban,
   CheckCircle2,
-  Eye,
   Gift,
   Plus,
   Printer,
@@ -618,13 +618,10 @@ export function SCMGoodsIssueTab({ warehouses, org }: SCMGoodsIssueTabProps) {
                       </td>
                       <td className="py-2.5 pr-4 text-center whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void openDetail(r.issue_id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1 text-[11px] font-bold hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <Eye className="h-3.5 w-3.5" /> {r.status === 'DRAFT' ? 'Approve / Detail' : 'Detail'}
-                          </button>
+                          <RowActionButtons
+                            onView={() => void openDetail(r.issue_id)}
+                            viewTitle={r.status === 'DRAFT' ? 'Approve / Lihat Detail' : 'Lihat Detail'}
+                          />
                           <button
                             type="button"
                             onClick={() => void handlePrintDoc(r.issue_id)}

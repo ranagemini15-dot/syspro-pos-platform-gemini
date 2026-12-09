@@ -1,3 +1,4 @@
+import { RowActionButtons } from '../../components/common/RowActionButtons';
 import { DeviceAllowlistPanel } from '../../components/backoffice/DeviceAllowlistPanel';
 import { PaymentGatewaySettingsPanel } from '../../components/backoffice/PaymentGatewaySettingsPanel';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -6,7 +7,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Globe,
   Monitor,
-  Pencil,
   Plus,
   Save,
   ScrollText,
@@ -280,16 +280,9 @@ export function SettingsToolsPage() {
         sortable: false,
         filterable: false,
         render: (t) => (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              openEditTerminal(t);
-            }}
-            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950"
-          >
-            <Pencil className="h-3 w-3" /> Edit
-          </button>
+          <div onClick={(e) => e.stopPropagation()}>
+            <RowActionButtons onEdit={() => openEditTerminal(t)} editTitle="Edit Terminal" />
+          </div>
         ),
       },
     ];

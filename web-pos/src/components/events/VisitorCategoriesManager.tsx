@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Edit3, Save, Tag, Users } from 'lucide-react';
+import { CheckCircle2, Pencil, Save, Tag, Users } from 'lucide-react';
 import {
   eventCalendarApi,
   type VisitorCategoryGroup,
@@ -252,7 +252,7 @@ export function VisitorCategoriesManager({ onFeedback }: Props) {
                     : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                 }`}
               >
-                <Edit3 className="w-3 h-3" /> {isBeingEdited ? 'Diedit' : 'Edit'}
+                <Pencil className="w-3 h-3" /> {isBeingEdited ? 'Diedit' : 'Edit'}
               </button>
               <button
                 type="button"

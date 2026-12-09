@@ -1,6 +1,7 @@
+import { RowActionButtons } from '../../common/RowActionButtons';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Edit3, MapPin, Plus, Power, Star, Trash2, X } from 'lucide-react';
+import { Check, MapPin, Plus, Star, X } from 'lucide-react';
 import {
   backofficeApi,
   LOCATION_TYPE_META,
@@ -374,38 +375,25 @@ export function WarehouseLocationPanel({ warehouse, onLocationsChanged }: Wareho
                       </span>
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleEdit(loc)}
-                          title="Edit Rak"
-                          className="rounded-lg p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-600 dark:text-slate-300 dark:hover:bg-indigo-950/50"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleMutation.mutate({ id: loc.location_id, active: !loc.is_active })}
-                          title={loc.is_active ? 'Nonaktifkan Rak' : 'Aktifkan Rak'}
-                          className="rounded-lg p-1.5 text-slate-600 hover:bg-amber-50 hover:text-amber-600 dark:text-slate-300 dark:hover:bg-amber-950/50"
-                        >
-                          <Power className="h-3.5 w-3.5" />
-                        </button>
-                        {!loc.is_default && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`Hapus rak "${loc.location_code} - ${loc.location_name}"?`)) {
-                                deleteMutation.mutate(loc.location_id);
+                      <RowActionButtons
+                        isActive={loc.is_active}
+                        toggleStyle="power"
+                        onToggleActive={() => toggleMutation.mutate({ id: loc.location_id, active: !loc.is_active })}
+                        activeTitle="Nonaktifkan Rak"
+                        inactiveTitle="Aktifkan Rak"
+                        onEdit={() => handleEdit(loc)}
+                        editTitle="Edit Rak"
+                        onDelete={
+                          !loc.is_default
+                            ? () => {
+                                if (window.confirm(`Hapus rak "${loc.location_code} - ${loc.location_name}"?`)) {
+                                  deleteMutation.mutate(loc.location_id);
+                                }
                               }
-                            }}
-                            title="Hapus Rak"
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                      </div>
+                            : undefined
+                        }
+                        deleteTitle="Hapus Rak"
+                      />
                     </td>
                   </tr>
                 );

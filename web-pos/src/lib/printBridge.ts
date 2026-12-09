@@ -86,19 +86,68 @@ export function getPrintBridgeCandidates(): string[] {
   return list;
 }
 
-export function cacheHardwareConfig(cfg: Partial<HardwareSettingConfig>): void {
+function readDeviceLocalPrinterOverlay(terminalId?: string): Partial<HardwareSettingConfig> | null {
   try {
-    localStorage.setItem(HW_CACHE_KEY, JSON.stringify(cfg));
+    const raw = localStorage.getItem('syspro_local_printer_cache');
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, Partial<HardwareSettingConfig>>;
+    if (!map || typeof map !== 'object') return null;
+
+    const key = (terminalId || '').trim();
+    const direct = key ? map[key] : undefined;
+    if (direct && (direct.printer_name || direct.label_printer_name)) return direct;
+
+    const defTerm = map['TERM-01'];
+    if (defTerm && (defTerm.printer_name || defTerm.label_printer_name)) return defTerm;
+
+    const firstWithPrinter = Object.values(map).find(
+      (v) => v && typeof v === 'object' && Boolean(v.printer_name || v.label_printer_name),
+    );
+    return firstWithPrinter ?? direct ?? defTerm ?? null;
   } catch {
-    // ignore storage quota errors
+    return null;
+  }
+}
+export function cacheHardwareConfig(cfg: HardwareSettingConfig): void {
+  try {
+    const localPrn = readDeviceLocalPrinterOverlay(cfg?.terminal_name);
+    const merged: HardwareSettingConfig = localPrn
+      ? {
+          ...cfg,
+          ...localPrn,
+          printer_name: localPrn.printer_name || cfg.printer_name || '',
+          report_printer_name: localPrn.report_printer_name || cfg.report_printer_name || '',
+          label_printer_name: localPrn.label_printer_name || cfg.label_printer_name || '',
+        }
+      : cfg;
+    localStorage.setItem(HW_CACHE_KEY, JSON.stringify(merged));
+  } catch {
+    // ignore
   }
 }
 
-export function getCachedHardwareConfig(): Partial<HardwareSettingConfig> | null {
+export function getCachedHardwareConfig(): HardwareSettingConfig | null {
   try {
     const raw = localStorage.getItem(HW_CACHE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as Partial<HardwareSettingConfig>;
+    const parsed = raw ? (JSON.parse(raw) as HardwareSettingConfig) : null;
+    const localPrn = readDeviceLocalPrinterOverlay(parsed?.terminal_name);
+    if (!parsed && !localPrn) return null;
+    if (!parsed && localPrn) {
+      return {
+        terminal_name: 'TERM-01',
+        ...localPrn,
+      } as HardwareSettingConfig;
+    }
+    if (parsed && localPrn) {
+      return {
+        ...parsed,
+        ...localPrn,
+        printer_name: localPrn.printer_name || parsed.printer_name || '',
+        report_printer_name: localPrn.report_printer_name || parsed.report_printer_name || '',
+        label_printer_name: localPrn.label_printer_name || parsed.label_printer_name || '',
+      };
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -1658,5 +1707,132 @@ export async function testPrintClosingZReport(options: {
     ok: false,
     via: 'bridge',
     message: `Gagal Test Print Z-Report (${paperSize}): ${lastErr}`,
+  };
+}
+
+// ============================================================================
+// Local-Only Printer Cache (strictly per-device localStorage, never DB)
+// ============================================================================
+const LOCAL_PRINTER_CACHE_KEY = 'syspro_local_printer_cache';
+
+export interface LocalPrinterCacheConfig {
+  printer_name: string;
+  report_printer_name: string;
+  paper_size: string;
+  print_mode: number;
+  printer_connection_type: number;
+  is_auto_cut: boolean;
+  is_auto_print: boolean;
+  raw_print_line_count: number;
+  label_printer_name: string;
+  label_protocol: string;
+  label_media_sensor: string;
+  label_preset_name: string;
+  label_cols: number;
+  label_width_mm: number;
+  label_height_mm: number;
+  label_gap_col_mm: number;
+  label_gap_row_mm: number;
+  label_bm_offset_mm: number;
+  label_offset_x_mm: number;
+  label_offset_y_mm: number;
+  label_dpi: number;
+  label_darkness: number;
+  label_speed: number;
+  label_barcode_height: number;
+  label_show_name: boolean;
+  label_show_price: boolean;
+}
+
+type LocalPrinterCacheMap = Record<string, LocalPrinterCacheConfig>;
+
+function readLocalPrinterCacheMap(): LocalPrinterCacheMap {
+  try {
+    const raw = localStorage.getItem(LOCAL_PRINTER_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as LocalPrinterCacheMap) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function extractLocalPrinterCache(
+  cfg: Partial<HardwareSettingConfig>,
+): LocalPrinterCacheConfig {
+  return {
+    printer_name: cfg.printer_name ?? '',
+    report_printer_name: cfg.report_printer_name ?? '',
+    paper_size: cfg.paper_size ?? '80mm',
+    print_mode: cfg.print_mode ?? 1,
+    printer_connection_type: cfg.printer_connection_type ?? 0,
+    is_auto_cut: cfg.is_auto_cut ?? true,
+    is_auto_print: cfg.is_auto_print ?? true,
+    raw_print_line_count: cfg.raw_print_line_count ?? 4,
+    label_printer_name: cfg.label_printer_name ?? '',
+    label_protocol: cfg.label_protocol ?? 'TSPL',
+    label_media_sensor: cfg.label_media_sensor ?? 'GAP',
+    label_preset_name: cfg.label_preset_name ?? '33 x 15 mm (2 Kolom - Xprinter)',
+    label_cols: cfg.label_cols ?? 2,
+    label_width_mm: cfg.label_width_mm ?? 33,
+    label_height_mm: cfg.label_height_mm ?? 15,
+    label_gap_col_mm: cfg.label_gap_col_mm ?? 2,
+    label_gap_row_mm: cfg.label_gap_row_mm ?? 2,
+    label_bm_offset_mm: cfg.label_bm_offset_mm ?? 0,
+    label_offset_x_mm: cfg.label_offset_x_mm ?? 1.5,
+    label_offset_y_mm: cfg.label_offset_y_mm ?? 1.0,
+    label_dpi: cfg.label_dpi ?? 203,
+    label_darkness: cfg.label_darkness ?? 8,
+    label_speed: cfg.label_speed ?? 4,
+    label_barcode_height: cfg.label_barcode_height ?? 44,
+    label_show_name: cfg.label_show_name ?? true,
+    label_show_price: cfg.label_show_price ?? true,
+  };
+}
+
+export function getLocalPrinterConfig(terminalId: string): LocalPrinterCacheConfig | null {
+  const key = (terminalId || 'TERM-01').trim() || 'TERM-01';
+  const map = readLocalPrinterCacheMap();
+  return map[key] ?? map['TERM-01'] ?? null;
+}
+
+export function saveLocalPrinterConfig(
+  terminalId: string,
+  cfg: Partial<HardwareSettingConfig>,
+): LocalPrinterCacheConfig {
+  const key = (terminalId || 'TERM-01').trim() || 'TERM-01';
+  const next = extractLocalPrinterCache(cfg);
+  try {
+    const map = readLocalPrinterCacheMap();
+    map[key] = next;
+    localStorage.setItem(LOCAL_PRINTER_CACHE_KEY, JSON.stringify(map));
+
+    // Sinkronkan juga ke syspro_hardware_config agar printReceipt & labelPrintEngine langsung membacanya
+    const hwRaw = localStorage.getItem('syspro_hardware_config');
+    if (hwRaw) {
+      const parsed = JSON.parse(hwRaw) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object') {
+        localStorage.setItem('syspro_hardware_config', JSON.stringify({ ...parsed, ...next }));
+      }
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
+
+export function mergeWithLocalPrinterConfig(
+  serverCfg: HardwareSettingConfig,
+  terminalId?: string,
+): HardwareSettingConfig {
+  const key = (terminalId || serverCfg.terminal_name || 'TERM-01').trim() || 'TERM-01';
+  const localCfg = getLocalPrinterConfig(key);
+  if (!localCfg) {
+    saveLocalPrinterConfig(key, serverCfg);
+    return serverCfg;
+  }
+  return {
+    ...serverCfg,
+    ...localCfg,
   };
 }

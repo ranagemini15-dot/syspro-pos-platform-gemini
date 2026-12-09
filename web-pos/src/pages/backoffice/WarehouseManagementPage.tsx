@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   Building2,
-  Edit3,
+  Pencil,
   FolderKanban,
   Info,
   Layers,
@@ -291,7 +291,7 @@ export function WarehouseManagementPage() {
       actions.push(
         {
           label: 'Ubah Data Gudang',
-          icon: <Edit3 className="h-3.5 w-3.5" />,
+          icon: <Pencil className="h-3.5 w-3.5" />,
           onClick: () => handleOpenEdit(selectedWarehouse),
         },
         {

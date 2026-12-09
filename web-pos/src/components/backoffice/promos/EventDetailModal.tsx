@@ -8,7 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  Edit3,
+  Pencil,
   ExternalLink,
   Gift,
   Globe2,
@@ -447,7 +447,7 @@ export function EventDetailModal({
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 font-bold shadow-xs"
               >
-                <Edit3 className="h-3.5 w-3.5" /> Edit Event
+                <Pencil className="h-3.5 w-3.5" /> Edit Event
               </button>
             </div>
           </div>

@@ -1,5 +1,6 @@
+import { RowActionButtons } from '../../common/RowActionButtons';
 import { useState } from 'react';
-import { Megaphone, Plus, Trash2 } from 'lucide-react';
+import { Megaphone, Plus } from 'lucide-react';
 import { backofficeApi, type BroadcastMsgRow, type CFDTickerRow } from '../../../lib/backofficeApi';
 
 interface CFDTickerBroadcastTabProps {
@@ -74,16 +75,10 @@ export function CFDTickerBroadcastTab({
                                     >
                                         {t.is_active ? 'Aktif' : 'Off'}
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={async () => {
+                                    <RowActionButtons onDelete={async () => {
                                             await backofficeApi.deleteCFDTicker(t.id);
                                             onChanged();
-                                        }}
-                                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950"
-                                    >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
+                                        }} deleteTitle="Hapus Ticker" />
                                 </div>
                             </div>
                         ))
@@ -151,16 +146,10 @@ export function CFDTickerBroadcastTab({
                                     >
                                         {b.is_active ? 'Aktif' : 'Off'}
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={async () => {
+                                    <RowActionButtons onDelete={async () => {
                                             await backofficeApi.deleteBroadcastMsg(b.id);
                                             onChanged();
-                                        }}
-                                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950"
-                                    >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
+                                        }} deleteTitle="Hapus Broadcast" />
                                 </div>
                             </div>
                         ))

@@ -1,3 +1,4 @@
+import { RowActionButtons } from '../../common/RowActionButtons';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -5,11 +6,9 @@ import {
   Barcode,
   Calculator,
   CheckCircle2,
-  Edit3,
   Package,
   Plus,
   Search,
-  Trash2,
   X,
 } from 'lucide-react';
 import { backofficeApi, type PaketBundlingRow } from '../../../lib/backofficeApi';
@@ -334,20 +333,12 @@ export function PaketBundlingView() {
       filterable: false,
       render: (r) => (
         <div className="inline-flex gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => openEditModal(r)}
-            className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950 px-2.5 py-1 text-[11px] font-bold text-indigo-700 dark:text-indigo-300"
-          >
-            <Edit3 className="h-3 w-3" /> Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleDeletePaket(r)}
-            className="inline-flex items-center gap-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950 px-2 py-1 text-[11px] font-bold text-rose-700 dark:text-rose-300"
-          >
-            <Trash2 className="h-3 w-3" /> Hapus
-          </button>
+          <RowActionButtons
+            onEdit={() => openEditModal(r)}
+            editTitle="Edit Paket"
+            onDelete={() => void handleDeletePaket(r)}
+            deleteTitle="Hapus Paket"
+          />
         </div>
       ),
     },
@@ -657,14 +648,7 @@ export function PaketBundlingView() {
                               {formatCurrency(it.jumlah * it.harga)}
                             </td>
                             <td className="px-2 py-2 text-center">
-                              <button
-                                type="button"
-                                onClick={() => setPktItems((prev) => prev.filter((_, i) => i !== idx))}
-                                className="p-1 rounded hover:bg-rose-100 text-rose-500"
-                                title="Hapus komponen"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
+                              <RowActionButtons onDelete={() => setPktItems((prev) => prev.filter((_, i) => i !== idx))} deleteTitle="Hapus komponen" />
                             </td>
                           </tr>
                         ))}

@@ -1,3 +1,4 @@
+import { RowActionButtons } from '../../components/common/RowActionButtons';
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -5,13 +6,9 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
-  Copy,
   ExternalLink,
   FolderKanban,
-  Pencil,
-  Power,
   Sparkles,
-  Trash2,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { backofficeApi, type BackofficeMenuItem } from '../../lib/backofficeApi';
@@ -459,42 +456,19 @@ export function MasterMenuPage() {
       filterable: false,
       render: (m) => (
         <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => void handleQuickToggleActive(m)}
-            title={m.is_active ? 'Nonaktifkan Menu' : 'Aktifkan Menu'}
-            className={`p-1.5 rounded-lg ${
-              m.is_active
-                ? 'hover:bg-amber-100 dark:hover:bg-amber-950 text-amber-600 dark:text-amber-400'
-                : 'hover:bg-emerald-100 dark:hover:bg-emerald-950 text-emerald-600 dark:text-emerald-400'
-            }`}
-          >
-            <Power className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => openDuplicate(m)}
-            title="Duplikat Menu"
-            className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => openEdit(m)}
-            title="Edit Menu"
-            className="p-1.5 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-950 text-indigo-700 dark:text-indigo-400"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleDelete(m)}
-            title="Hapus Menu"
-            className="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-600 dark:text-rose-400"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          <RowActionButtons
+              isActive={m.is_active}
+              toggleStyle="power"
+              onToggleActive={() => void handleQuickToggleActive(m)}
+              activeTitle="Nonaktifkan Menu"
+              inactiveTitle="Aktifkan Menu"
+              onDuplicate={() => openDuplicate(m)}
+              duplicateTitle="Duplikat Menu"
+              onEdit={() => openEdit(m)}
+              editTitle="Edit Menu"
+              onDelete={() => void handleDelete(m)}
+              deleteTitle="Hapus Menu"
+            />
         </div>
       ),
     },

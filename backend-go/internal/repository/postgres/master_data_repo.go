@@ -534,13 +534,40 @@ func (r *BackofficeRepository) QuickAddMember(ctx context.Context, in domain.Qui
 	var created domain.Customer
 	err = database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		prefix := "CST-" + timeNowYYMM()
+		if _, lockErr := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "quick_add_"+prefix); lockErr != nil {
+		return fmt.Errorf("lock quick-add t_customer: %w", lockErr)
+		}
 		var maxSuffix int
-		_ = tx.QueryRow(ctx, `
-			SELECT COALESCE(MAX(NULLIF(REGEXP_REPLACE(SUBSTRING(kode_customer FROM $2), '[^0-9]', '', 'g'), '')::int), 0)
-			FROM public.t_customer
-			WHERE kode_customer LIKE $1
-		`, prefix+"%", len(prefix)+1).Scan(&maxSuffix)
+		if seqErr := tx.QueryRow(ctx, `
+		SELECT COALESCE(MAX(
+		CASE
+		WHEN REGEXP_REPLACE(SUBSTR(UPPER(BTRIM(kode_customer)), $2::int), '[^0-9]', '', 'g') ~ '^[0-9]{1,9}$'
+		THEN REGEXP_REPLACE(SUBSTR(UPPER(BTRIM(kode_customer)), $2::int), '[^0-9]', '', 'g')::int
+		ELSE 0
+		END
+		), 0)
+		FROM public.t_customer
+		WHERE UPPER(BTRIM(kode_customer)) LIKE $1
+		`, strings.ToUpper(prefix)+"%", len(prefix)+1).Scan(&maxSuffix); seqErr != nil {
+		return fmt.Errorf("sequence quick-add t_customer: %w", seqErr)
+		}
 		newCode := fmt.Sprintf("%s%05d", prefix, maxSuffix+1)
+		for attempt := 1; attempt <= 50; attempt++ {
+		candidate := fmt.Sprintf("%s%05d", prefix, maxSuffix+attempt)
+		var exists bool
+		if chkErr := tx.QueryRow(ctx, `
+		SELECT EXISTS(
+		SELECT 1 FROM public.t_customer
+		WHERE LOWER(BTRIM(kode_customer)) = LOWER($1)
+		)
+		`, candidate).Scan(&exists); chkErr != nil {
+		return fmt.Errorf("check duplicate kode_customer: %w", chkErr)
+		}
+		if !exists {
+		newCode = candidate
+		break
+		}
+		}
 
 		var custID int64
 		if err := tx.QueryRow(ctx, `

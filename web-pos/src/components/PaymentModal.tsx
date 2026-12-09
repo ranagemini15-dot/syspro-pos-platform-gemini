@@ -526,7 +526,11 @@ export function PaymentModal({
             const shouldOpenDrawer = hasCashLeg && hw?.is_auto_open_drawer !== false;
 
             if (hw?.is_auto_print !== false) {
-                void printReceipt(finalReceipt, {
+        setPrintMessage('Mengirim struk ke printer lokal...');
+        const _prnHint = hw?.printer_name?.trim()
+          ? ` (Printer: ${hw.printer_name.trim()})`
+          : ' (Printer lokal belum dipilih di Pengaturan Hardware)';
+        void printReceipt(finalReceipt, {
                     openDrawer: shouldOpenDrawer,
                     printerName: hw?.printer_name,
                     paperSize: hw?.paper_size,
@@ -535,10 +539,37 @@ export function PaymentModal({
                     rawPrintLineCount: hw?.raw_print_line_count,
                     logoUrl: hw?.logo_url,
                     allowBrowserFallback: false,
-                }).then((res) => setPrintMessage(res.message));
-            } else if (shouldOpenDrawer) {
-                void kickCashDrawer(hw?.printer_name);
+                })
+          .then((res) => {
+            const rawMsg = (res?.message || '').trim() || 'Struk terkirim ke printer.';
+            const viaStr = String((res as { via?: string } | undefined)?.via ?? '').toLowerCase();
+            const isFail =
+              viaStr === 'none' ||
+              viaStr === 'error' ||
+              /gagal|error|tidak terhubung|tidak merespons|belum aktif|belum dipilih|timeout|ditolak|failed|offline/i.test(
+                rawMsg,
+              );
+            if (isFail) {
+              setPrintMessage(`[GAGAL CETAK] ${rawMsg}${rawMsg.includes('Printer') ? '' : _prnHint}`);
+            } else {
+              setPrintMessage(rawMsg);
             }
+          })
+          .catch((printErr: unknown) => {
+            const errMsg =
+              printErr instanceof Error
+                ? printErr.message
+                : 'Print Bridge lokal tidak merespons (pastikan http://127.0.0.1:9100 aktif).';
+            setPrintMessage(`[GAGAL CETAK] ${errMsg}${_prnHint}`);
+          });
+      } else {
+        setPrintMessage(
+          '[INFO CETAK] Cetak nota otomatis nonaktif di Pengaturan Hardware. Klik "Cetak Ulang (Copy)" untuk mencetak manual.',
+        );
+        if (shouldOpenDrawer) {
+          void kickCashDrawer(hw?.printer_name);
+        }
+      }
         } catch (err) {
             if (!(err instanceof APIError) || !navigator.onLine) {
                 enqueueOfflineTransaction({

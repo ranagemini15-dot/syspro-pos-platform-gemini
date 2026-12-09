@@ -1,3 +1,4 @@
+import { RowActionButtons } from '../common/RowActionButtons';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -8,11 +9,9 @@ import {
   Monitor,
   Plus,
   RefreshCw,
-  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
-  ShieldOff,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -603,44 +602,16 @@ export function DeviceAllowlistPanel() {
                         )}
                       </td>
                       <td className="py-2.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          {isRevoked ? (
-                            <button
-                              type="button"
-                              disabled={busyAction !== null}
-                              onClick={() => void handleReactivate(d)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                              Aktifkan
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busyAction !== null}
-                              onClick={() => void handleRevoke(d)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/50 px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
-                              title="Blokir sementara tanpa menghapus dari daftar"
-                            >
-                              <ShieldOff className="h-3 w-3" />
-                              Cabut Izin
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={busyAction !== null}
-                            onClick={() => void handleDelete(d)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
-                            title="Hapus perangkat sementara & bebaskan Device ID agar mudah didaftarkan ulang nanti"
-                          >
-                            {busyAction === `del-${d.terminal_id}` ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-3 w-3" />
-                            )}
-                            Hapus
-                          </button>
-                        </div>
+                        <RowActionButtons
+                          isActive={!isRevoked}
+                          toggleStyle="switch"
+                          onToggleActive={() => void (isRevoked ? handleReactivate(d) : handleRevoke(d))}
+                          activeTitle="Cabut Izin (Blokir sementara tanpa menghapus dari daftar)"
+                          inactiveTitle="Aktifkan Kembali Perangkat"
+                          onDelete={() => void handleDelete(d)}
+                          deleteTitle="Hapus perangkat sementara & bebaskan Device ID agar mudah didaftarkan ulang nanti"
+                          disabled={busyAction !== null}
+                        />
                       </td>
                     </tr>
                   );

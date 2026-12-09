@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  AlertTriangle,
   Bluetooth,
   CheckCircle2,
   FileDown,
@@ -98,6 +99,16 @@ export function PostCheckoutReceiptView({
     }
   };
 
+  const isPrintError = Boolean(
+    printMessage &&
+      /\[GAGAL CETAK\]|gagal|error|tidak terhubung|tidak merespons|belum aktif|belum dipilih|timeout|ditolak|failed|offline/i.test(
+        printMessage,
+      ),
+  );
+  const isPrintInfo = Boolean(printMessage && /^\[INFO CETAK\]/i.test(printMessage));
+  const cleanPrintMessage = printMessage
+    ? printMessage.replace(/^\[(?:GAGAL CETAK|INFO CETAK)\]\s*/i, '')
+    : null;
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-800">
@@ -121,6 +132,28 @@ export function PostCheckoutReceiptView({
           </button>
         </div>
 
+        {isPrintError && cleanPrintMessage && (
+          <div
+            role="alert"
+            className="px-5 py-3 bg-rose-50 dark:bg-rose-950/80 border-b border-rose-200 dark:border-rose-800 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-200"
+          >
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="font-bold text-rose-900 dark:text-rose-100">
+                Cetak Otomatis Gagal — Transaksi Tetap Tersimpan
+              </div>
+              <p className="leading-snug break-words">{cleanPrintMessage}</p>
+              <button
+                type="button"
+                onClick={() => onPrint('bridge')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1 text-[11px] transition"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Coba Cetak Ulang (Print Bridge)
+              </button>
+            </div>
+          </div>
+        )}
         <div className="p-5 max-h-[68vh] overflow-y-auto bg-slate-50 dark:bg-slate-950">
           {receiptHasDeduksi && (
             <div className="mb-3 flex items-center justify-center gap-1.5">
@@ -157,9 +190,15 @@ export function PostCheckoutReceiptView({
             payrollTenor={payrollTenor}
           />
 
-          {printMessage && (
-            <p className="mt-3 text-center text-xs text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-2 px-3">
-              {printMessage}
+          {!isPrintError && cleanPrintMessage && (
+            <p
+              className={`mt-3 text-center text-xs rounded-lg py-2 px-3 border ${
+                isPrintInfo
+                  ? 'text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800'
+                  : 'text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800'
+              }`}
+            >
+              {cleanPrintMessage}
             </p>
           )}
 

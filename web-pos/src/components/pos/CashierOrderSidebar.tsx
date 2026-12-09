@@ -1,19 +1,19 @@
 import {
-    Award,
-    CalendarDays,
-    Clock,
-    CreditCard,
-    Layers,
-    PauseCircle,
-    Phone,
-    Sparkles,
-    StickyNote,
-    Tag,
-    UserCheck,
-    UserPlus,
-    Users,
-    Wallet,
-    X,
+  Award,
+  CalendarDays,
+  Clock,
+  CreditCard,
+  Layers,
+  PauseCircle,
+  Phone,
+  Sparkles,
+  StickyNote,
+  Tag,
+  UserCheck,
+  UserPlus,
+  Users,
+  Inbox,
+  X,
 } from 'lucide-react';
 import { posApi } from '../../lib/api';
 import { formatCurrency } from '../../lib/format';
@@ -518,7 +518,7 @@ export function CashierOrderSidebar({
                     onClick={onKickDrawer}
                     className="rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 py-2 text-xs font-semibold flex items-center justify-center gap-1"
                 >
-                    <Wallet className="h-3.5 w-3.5 text-emerald-500" />
+                    <Inbox className="h-3.5 w-3.5 text-emerald-500" />
                     Laci
                 </button>
             </div>

@@ -29,6 +29,7 @@ import {
   setReceiptShowLogo,
   testPrintClosingZReport,
 } from '../../lib/printBridge';
+import { mergeWithLocalPrinterConfig, saveLocalPrinterConfig } from '../../lib/printBridge';
 import {
   FALLBACK_LATEST_BRIDGE_VERSION,
   fetchLatestBridgeManifest,
@@ -398,9 +399,11 @@ export function HardwareSettingsPanel() {
 
   useEffect(() => {
     if (hwSettingQ.data) {
-      setHwDraft(hwSettingQ.data);
+      const _activeTerm = (hwSettingQ.data.terminal_name || terminalId || 'TERM-01').trim() || 'TERM-01';
+      const _merged = mergeWithLocalPrinterConfig(hwSettingQ.data, _activeTerm);
+      setHwDraft(_merged);
       setLocalLogoPreview('');
-      cacheHardwareConfig(hwSettingQ.data);
+      cacheHardwareConfig(_merged);
     }
   }, [hwSettingQ.data]);
 
@@ -460,7 +463,7 @@ export function HardwareSettingsPanel() {
         terminal_name: hwDraft.terminal_name.trim() || terminalId || 'TERM-01',
       };
       setHwDraft(nextDraft);
-      const saved = await backofficeApi.saveHardwareSetting(nextDraft);
+      const saved = await backofficeApi.saveHardwareSetting({ ...(nextDraft), printer_name: '', report_printer_name: '', label_printer_name: '' });
       setHwDraft(saved);
       void hwSettingQ.refetch();
       void hwListQ.refetch();
@@ -495,10 +498,39 @@ export function HardwareSettingsPanel() {
         // ignore
       }
 
-      const saved = await backofficeApi.saveHardwareSetting({
+            const _localTerm = (hwDraft.terminal_name || terminalId || 'TERM-01').trim() || 'TERM-01';
+      const _savedLocalPrn = saveLocalPrinterConfig(_localTerm, hwDraft);
+      const _localOnlyDraft: HardwareSettingConfig = {
+        ...hwDraft,
+        ..._savedLocalPrn,
+        terminal_name: _localTerm,
+      };
+      cacheHardwareConfig(_localOnlyDraft);
+      try {
+        localStorage.setItem('syspro_paper_width', _savedLocalPrn.paper_size === '58mm' ? '58mm' : '80mm');
+      } catch {
+        // ignore
+      }
+      if (/printer|label/i.test(String(activeTab))) {
+        setHwDraft(_localOnlyDraft);
+        setTerminalId(_localTerm);
+        setFeedback({
+          type: 'ok',
+          text: `Konfigurasi printer lokal (${_savedLocalPrn.printer_name || _savedLocalPrn.label_printer_name || '-'}) tersimpan di cache perangkat (tidak ditulis ke database).`,
+        });
+        return;
+      }
+      const _dbPayload: HardwareSettingConfig = {
+        ...({
         ...hwDraft,
         terminal_name: hwDraft.terminal_name.trim() || terminalId || 'TERM-01',
-      });
+      }),
+        printer_name: '',
+        report_printer_name: '',
+        label_printer_name: '',
+      };
+      const _savedFromDb = await backofficeApi.saveHardwareSetting(_dbPayload);
+      const saved: HardwareSettingConfig = { ..._savedFromDb, ..._savedLocalPrn };
       setHwDraft(saved);
       setTerminalId(saved.terminal_name);
       cacheHardwareConfig(saved);
@@ -1719,7 +1751,7 @@ export function HardwareSettingsPanel() {
                         type="button"
                         onClick={() => {
                           setLocalLogoPreview('');
-                          setHwDraft(item);
+                          setHwDraft(mergeWithLocalPrinterConfig(item, item.terminal_name));
                           setTerminalId(item.terminal_name);
                         }}
                         className="rounded-lg px-2.5 py-1 font-semibold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950"

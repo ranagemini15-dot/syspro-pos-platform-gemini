@@ -528,6 +528,11 @@ func (r *BackofficeRepository) GetHardwareSetting(ctx context.Context, terminalN
 }
 
 func (r *BackofficeRepository) SaveHardwareSetting(ctx context.Context, in domain.TerminalHardwareSetting, actor string) (*domain.TerminalHardwareSetting, error) {
+	// Printer driver names are device-local cache only; never persist to DB.
+	in.PrinterName = ""
+	in.ReportPrinterName = ""
+	in.LabelPrinterName = ""
+
 	term := strings.TrimSpace(in.TerminalName)
 	if term == "" {
 		return nil, fmt.Errorf("terminal_name wajib diisi")

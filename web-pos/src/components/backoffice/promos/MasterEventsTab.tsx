@@ -1,18 +1,18 @@
+import { RowActionButtons } from '../../common/RowActionButtons';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-    AlertTriangle,
-    Check,
-    CheckCircle2,
-    Clock,
-    Crown,
-    Eye,
-    Globe2,
-    MapPin,
-    Monitor,
-    Plus,
-    Printer,
-    Users,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Crown,
+  Globe2,
+  MapPin,
+  Monitor,
+  Plus,
+  Printer,
+  Users,
 } from 'lucide-react';
 import { backofficeApi, type EventCategory, type EventItem, type PromotionProgramRow } from '../../../lib/backofficeApi';
 import { notifyCFDSignageUpdated } from '../../../lib/cfdMedia';
@@ -565,21 +565,12 @@ export function MasterEventsTab({
                     const ongoing = isEventOngoing(ev) && activeFlag;
                     return (
                         <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            <button
-                                type="button"
-                                onClick={() => setDetailEvent(ev)}
-                                title="Lihat detail lengkap event"
-                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 px-2 py-1 text-[10px] font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900"
-                            >
-                                <Eye className="h-3 w-3" /> Detail
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleEditEvent(ev)}
-                                className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[10px] font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                            >
-                                Edit
-                            </button>
+                            <RowActionButtons
+                                onView={() => setDetailEvent(ev)}
+                                viewTitle="Lihat detail lengkap event"
+                                onEdit={() => handleEditEvent(ev)}
+                                editTitle="Edit Event"
+                            />
                             <button
                                 type="button"
                                 onClick={() => void handleToggleEventActive(ev)}

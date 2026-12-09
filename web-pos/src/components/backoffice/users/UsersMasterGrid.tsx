@@ -1,19 +1,18 @@
+import { RowActionButtons } from '../../common/RowActionButtons';
 import { useMemo } from 'react';
 import {
-    AlertTriangle,
-    Clock,
-    KeyRound,
-    Layers,
-    Lock,
-    Mail,
-    Pencil,
-    Phone,
-    Search,
-    Trash2,
-    UserCheck,
-    Users,
-    UserX,
-    X,
+  AlertTriangle,
+  Clock,
+  KeyRound,
+  Layers,
+  Lock,
+  Mail,
+  Phone,
+  Search,
+  UserCheck,
+  Users,
+  UserX,
+  X,
 } from 'lucide-react';
 import type { BackofficeUserRow } from '../../../lib/backofficeApi';
 import { ROLE_ID_DEVELOPER } from '../../../lib/roleAccess';
@@ -288,24 +287,12 @@ export function UsersMasterGrid({
                                     >
                                         <Lock className="h-3.5 w-3.5" />
                                     </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => onOpenEditUser(u)}
-                                        title="Edit User & Scope"
-                                        className="p-1.5 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-950 text-indigo-700 dark:text-indigo-400"
-                                    >
-                                        <Pencil className="h-3.5 w-3.5" />
-                                    </button>
-                                    {!isAdminAccount && !isSelf && (
-                                        <button
-                                            type="button"
-                                            onClick={() => onDeleteUser(u)}
-                                            title="Hapus User"
-                                            className="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-600 dark:text-rose-400"
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                        </button>
-                                    )}
+                                    <RowActionButtons
+                                        onEdit={() => onOpenEditUser(u)}
+                                        editTitle="Edit User & Scope"
+                                        onDelete={!isAdminAccount && !isSelf ? () => onDeleteUser(u) : undefined}
+                                        deleteTitle="Hapus User"
+                                    />
                                 </>
                             )}
                         </div>

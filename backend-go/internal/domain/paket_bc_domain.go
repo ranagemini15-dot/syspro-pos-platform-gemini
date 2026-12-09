@@ -315,6 +315,7 @@ type POSSettings struct {
 	StorePhone       string `json:"store_phone"`
 	ReceiptHeader    string `json:"receipt_header"`
 	ReceiptFooter    string `json:"receipt_footer"`
+	StoreLogoURL     string `json:"store_logo_url"`
 
 	// Global system policy (frmSettingGlobal)
 	DefaultTaxPPNPct         float64 `json:"default_tax_ppn_pct"`

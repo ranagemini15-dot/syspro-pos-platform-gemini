@@ -160,7 +160,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					pos.GET("/products/search", deps.POSHandler.SearchProducts)
 					pos.GET("/products/promo", deps.POSHandler.ListPromoProducts)
 					pos.GET("/customers/search", deps.POSHandler.SearchCustomers)
-					pos.POST("/cart/reprice", deps.POSHandler.RepriceCart)
+					pos.POST("/cart/reprice", enforceManualDiscountPolicy(deps.BackofficeHandler, false), deps.POSHandler.RepriceCart)
 					pos.POST("/qris/generate", deps.POSHandler.GenerateQRIS)
 				}
 

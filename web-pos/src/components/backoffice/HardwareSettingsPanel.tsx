@@ -38,11 +38,6 @@ import {
   isMacOSClient,
   triggerInstallerZipDownload,
 } from '../../lib/printBridgeVersion';
-import {
-  buildReceiptTextLines,
-  getPaperCharWidth,
-  normalizePaperSize,
-} from '../../lib/receiptLayout';
 import type { ReceiptPayload } from '../../types/pos';
 import { useAuthStore } from '../../store/authStore';
 
@@ -277,8 +272,6 @@ export function HardwareSettingsPanel() {
   const resolvedPreviewHeaders = resolvedBranding.headerLines;
 
   // Single Source of Truth 1:1 untuk Live Preview & Test Print (identik dengan Preview Kasir)
-  const previewPaper = normalizePaperSize(hwDraft.paper_size);
-  const previewCols = getPaperCharWidth(previewPaper);
   const headersKey = resolvedPreviewHeaders.join('\n');
   const footersKey = resolvedBranding.footerLines.join('\n');
 
@@ -343,11 +336,6 @@ export function HardwareSettingsPanel() {
       payments: [{ payment_method: 'cash', amount: 158000 }],
     }),
     [headersKey, footersKey],
-  );
-
-  const livePreviewLines = useMemo(
-    () => buildReceiptTextLines(samplePreviewReceipt, { paperSize: previewPaper }),
-    [samplePreviewReceipt, previewPaper],
   );
 
   const checkLocalBridgeStatus = async (autoRefreshDrivers = false) => {
@@ -1314,34 +1302,7 @@ export function HardwareSettingsPanel() {
             </div>
 
             {/* Live Thermal Receipt Preview — 1:1 Single Source of Truth dengan Kasir & Printout */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 p-4 flex flex-col items-center">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 px-3 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 mb-3">
-                Preview 1:1 Printout · {previewPaper} {previewPaper === '78mm' ? 'Dot Matrix' : 'Thermal'} · {previewCols} Kolom
-              </div>
-              <div className="bg-white text-slate-900 rounded-2xl shadow-md border border-slate-200 p-4 font-mono text-[11px] leading-[1.35] max-w-full overflow-x-auto">
-                {showLogoOnReceipt && effectiveLogoSrc && previewPaper !== '78mm' && (
-                  <div className="mb-2 flex justify-center">
-                    <img
-                      src={effectiveLogoSrc}
-                      alt="Logo Preview"
-                      style={{ width: `${previewCols}ch` }}
-                      className="max-h-16 object-contain"
-                    />
-                  </div>
-                )}
-                <div style={{ width: `${previewCols}ch` }}>
-                  {livePreviewLines.map((ln, idx) => (
-                    <div
-                      key={idx}
-                      className={`whitespace-pre ${ln.align === 'center' ? 'text-center' : 'text-left'
-                        } ${ln.bold ? 'font-bold' : ''}`}
-                    >
-                      {ln.text || ' '}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+            
           </div>
         )}
 

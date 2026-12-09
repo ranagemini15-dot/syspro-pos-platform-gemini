@@ -43,6 +43,8 @@ import {
   StockWarningModal,
   type StockWarningState,
 } from '../components/pos/CashierUtilityModals';
+import { ItemDiscountModal, type ItemDiscountTarget } from '../components/pos/ItemDiscountModal';
+import { PriceOverrideModal, type PriceOverrideTarget } from '../components/pos/PriceOverrideModal';
 import {
   dateSlice,
   formatEventTimeSlot,
@@ -224,6 +226,8 @@ export function POSCashierPage() {
   } | null>(null);
   const [selectedRowIdx, setSelectedRowIdx] = useState<number | null>(null);
   const [showGlobalDiscModal, setShowGlobalDiscModal] = useState(false);
+  const [itemDiscTarget, setItemDiscTarget] = useState<ItemDiscountTarget | null>(null);
+  const [priceOverrideTarget, setPriceOverrideTarget] = useState<PriceOverrideTarget | null>(null);
   const [globalDiscType, setGlobalDiscType] = useState<'pct' | 'amt'>('pct');
   const [globalDiscValue, setGlobalDiscValue] = useState('');
   const [stockWarning, setStockWarning] = useState<StockWarningState | null>(null);
@@ -319,6 +323,19 @@ export function POSCashierPage() {
   });
   const allowNegativeStock = posSettings?.allow_negative_stock ?? true;
 
+    // Sinkronkan kebijakan kasir (allow_manual_discount, max_cashier_discount_pct) dari t_app_config
+  const { data: posPolicyCfg } = useQuery({
+    queryKey: ['pos-settings'],
+    queryFn: posApi.getPOSSettings,
+    enabled: Boolean(user),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+  });
+  const allowManualDiscount = posPolicyCfg?.allow_manual_discount !== false;
+  const maxCashierDiscountPct = Math.max(
+    0,
+    Math.min(100, Number(posPolicyCfg?.max_cashier_discount_pct ?? 100)),
+  );
   useQuery({
     queryKey: ['pos-hardware-setting', terminalId],
     queryFn: async () => {
@@ -512,7 +529,7 @@ export function POSCashierPage() {
     showPromoOfferModal ||
     showHoldRecallModal ||
     showShiftHistoryModal ||
-    showGlobalDiscModal ||
+    showGlobalDiscModal || priceOverrideTarget !== null || itemDiscTarget !== null ||
     showPaymentModal ||
     showCameraScanner ||
     showMobilePrintModal ||
@@ -894,68 +911,107 @@ export function POSCashierPage() {
   };
 
   const handleRequestPriceOverride = (kodeProduk: string, currentPrice: number) => {
-    const promptPrice = () => {
-      const raw = window.prompt('Masukkan harga satuan baru (Rp):', String(currentPrice));
-      if (raw === null) return;
-      const num = Number(raw);
-      if (Number.isFinite(num) && num >= 0) {
-        setOverridePrice(kodeProduk, num);
-        if (num !== currentPrice) {
-          logPosSecurityEvent(
-            'PRICE_OVERRIDE',
-            `Override harga ${kodeProduk}: ${formatCurrency(currentPrice)} → ${formatCurrency(num)} di ${kodePameran || kodeCabang}`,
-          );
-        }
-      }
+    const pricedItem = priced?.items.find((it) => it.kode_produk === kodeProduk && !it.is_promo_bonus);
+    const rawLine = lines.find((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
+    const targetData: Omit<PriceOverrideTarget, 'pinAuthorized'> = {
+      kodeProduk,
+      namaProduk: pricedItem?.nama_produk || rawLine?.nama_produk || kodeProduk,
+      qty: pricedItem?.qty ?? rawLine?.qty ?? 1,
+      currentPrice: pricedItem?.harga ?? rawLine?.override_price ?? currentPrice ?? 0,
+      hasExistingOverride: rawLine?.override_price !== undefined,
     };
-    if (hasPermission('can_override_price')) {
-      promptPrice();
+
+    const openPriceModal = (pinAuthorized: boolean) => {
+      setPriceOverrideTarget({ ...targetData, pinAuthorized });
+    };
+
+    if (allowManualDiscount && hasPermission('can_override_price')) {
+      openPriceModal(false);
       return;
     }
+
     setPinRequest({
-      title: 'Otorisasi Override Harga',
+      title: allowManualDiscount
+        ? 'Otorisasi Override Harga'
+        : 'Otorisasi PIN Atasan (SPV/Ka.Toko/Admin) — Ubah Harga',
       permission: 'can_override_price',
       onAuthorized: () => {
         setPinRequest(null);
-        promptPrice();
+        openPriceModal(true);
       },
     });
   };
 
+  const handleApplyPriceOverride = (kodeProduk: string, nextPrice: number) => {
+    setOverridePrice(kodeProduk, nextPrice);
+    logPosSecurityEvent('PRICE_OVERRIDE', `Override harga item ${kodeProduk} menjadi Rp ${nextPrice.toLocaleString('id-ID')} di ${kodePameran || kodeCabang}`);
+    showToast('success', `Harga satuan ${kodeProduk} diubah menjadi ${formatCurrency(nextPrice)}.`);
+    setPriceOverrideTarget(null);
+  };
+
+  const handleResetPriceOverride = (kodeProduk: string) => {
+    setOverridePrice(kodeProduk, undefined);
+    showToast('info', `Harga satuan ${kodeProduk} dikembalikan ke harga katalog.`);
+    setPriceOverrideTarget(null);
+  };
+
   const handleRequestManualDiscount = (kodeProduk: string, currentPct: number) => {
-    const promptDisc = () => {
-      const raw = window.prompt('Masukkan diskon manual item (0 - 99%). Untuk Hadiah / Gratis gunakan ikon Hadiah (Gift):', String(currentPct));
-      if (raw === null) return;
-      const num = Number(raw);
-      if (Number.isFinite(num) && num >= 100) {
-        setToast({
-          type: 'error',
-          text: 'Diskon manual 100% dinonaktifkan (Standar Enterprise). Klik ikon Hadiah (Gift) pada baris item untuk menandai [HADIAH / FREE GIFT] ber-PIN Supervisor.',
-        });
-        return;
-      }
-      if (Number.isFinite(num) && num >= 0 && num < 100) {
-        setManualDiscount(kodeProduk, num);
-        if (num > 0) {
-          logPosSecurityEvent(
-            'MANUAL_DISCOUNT',
-            `Diskon manual item ${kodeProduk} sebesar ${num}% di ${kodePameran || kodeCabang}`,
-          );
-        }
-      }
+    const pricedItem = priced?.items.find((it) => it.kode_produk === kodeProduk && !it.is_promo_bonus);
+    const rawLine = lines.find((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
+    const targetData: Omit<ItemDiscountTarget, 'pinAuthorized'> = {
+      kodeProduk,
+      namaProduk: pricedItem?.nama_produk || rawLine?.nama_produk || kodeProduk,
+      qty: pricedItem?.qty ?? rawLine?.qty ?? 1,
+      hargaUnit: pricedItem?.harga ?? rawLine?.override_price ?? 0,
+      currentPct: rawLine?.manual_discount_percent ?? currentPct ?? 0,
     };
-    if (hasPermission('can_give_discount')) {
-      promptDisc();
+
+    const openItemModal = (pinAuthorized: boolean) => {
+      setItemDiscTarget({ ...targetData, pinAuthorized });
+    };
+
+    if (allowManualDiscount && hasPermission('can_give_discount')) {
+      openItemModal(false);
       return;
     }
+
     setPinRequest({
-      title: 'Otorisasi Diskon Manual',
+      title: allowManualDiscount
+        ? 'Otorisasi Diskon Manual'
+        : 'Otorisasi PIN Atasan (SPV/Ka.Toko/Admin) — Diskon Manual',
       permission: 'can_give_discount',
       onAuthorized: () => {
         setPinRequest(null);
-        promptDisc();
+        openItemModal(true);
       },
     });
+  };
+
+  const handleApplyItemDiscount = (kodeProduk: string, nextPct: number, pinAuthorized: boolean) => {
+    const commitDiscount = () => {
+      setManualDiscount(kodeProduk, nextPct);
+      if (nextPct > 0) {
+      logPosSecurityEvent('MANUAL_DISCOUNT', `Diskon manual item ${kodeProduk} sebesar ${nextPct}% di ${kodePameran || kodeCabang}`);
+        showToast('success', `Diskon manual item ${kodeProduk} diterapkan (${nextPct}%).`);
+      } else {
+        showToast('info', `Diskon manual pada item ${kodeProduk} direset ke otomatis.`);
+      }
+      setItemDiscTarget(null);
+    };
+
+    if (nextPct > 0 && allowManualDiscount && !pinAuthorized && nextPct > maxCashierDiscountPct) {
+      setPinRequest({
+        title: `Otorisasi PIN Atasan — Diskon ${nextPct}% melebihi batas kasir (${maxCashierDiscountPct}%)`,
+        permission: 'can_give_discount',
+        onAuthorized: () => {
+          setPinRequest(null);
+          commitDiscount();
+        },
+      });
+      return;
+    }
+
+    commitDiscount();
   };
 
   const handleRecallHold = (tx: SaleTransaction) => {
@@ -1046,12 +1102,12 @@ export function POSCashierPage() {
       }
       setShowGlobalDiscModal(true);
     };
-    if (hasPermission('can_give_discount')) {
+    if (allowManualDiscount && hasPermission('can_give_discount')) {
       openModal();
       return;
     }
     setPinRequest({
-      title: 'Otorisasi Diskon Nota Global',
+      title: allowManualDiscount ? 'Otorisasi Diskon Nota Global' : 'Otorisasi PIN Atasan (SPV/Ka.Toko/Admin) — Diskon Nota Global',
       permission: 'can_give_discount',
       onAuthorized: () => {
         setPinRequest(null);
@@ -1829,6 +1885,19 @@ export function POSCashierPage() {
         }}
       />
 
+      <PriceOverrideModal
+        target={priceOverrideTarget}
+        onApply={handleApplyPriceOverride}
+        onReset={handleResetPriceOverride}
+        onClose={() => setPriceOverrideTarget(null)}
+      />
+      <ItemDiscountModal
+        target={itemDiscTarget}
+        allowManualDiscount={allowManualDiscount}
+        maxCashierDiscountPct={maxCashierDiscountPct}
+        onApply={handleApplyItemDiscount}
+        onClose={() => setItemDiscTarget(null)}
+      />
       {stockWarning && (
       <StockWarningModal
           warning={stockWarning}

@@ -227,5 +227,10 @@ func (h *AuthHandler) VerifyPIN(c *gin.Context) {
 		return
 	}
 
-	respondOK(c, result)
+	if result != nil && result.Authorized {
+if claims, ok := middleware.GetAuthClaims(c); ok && claims != nil {
+recordSupervisorOverrideGrant(claims.UserID, result.Supervisor.UserName)
+}
+}
+respondOK(c, result)
 }

@@ -163,6 +163,8 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 			out.ReceiptHeader = v
 		case "store.receipt_footer":
 			out.ReceiptFooter = v
+	case "store.logo_url":
+		out.StoreLogoURL = v
 		case "global.default_tax_ppn_pct":
 			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 && f <= 100 {
 				out.DefaultTaxPPNPct = f
@@ -268,6 +270,7 @@ func (r *BackofficeRepository) SavePOSSettings(ctx context.Context, in domain.PO
 		{"store.phone", strings.TrimSpace(in.StorePhone), "Nomor telepon toko pada struk", "store"},
 		{"store.receipt_header", strings.TrimSpace(in.ReceiptHeader), "Catatan header struk", "store"},
 		{"store.receipt_footer", strings.TrimSpace(in.ReceiptFooter), "Catatan footer struk", "store"},
+		{"store.logo_url", strings.TrimSpace(in.StoreLogoURL), "URL logo struk default toko", "store"},
 		{"global.default_tax_ppn_pct", strconv.FormatFloat(in.DefaultTaxPPNPct, 'f', -1, 64), "Tarif PPN default (%)", "global"},
 		{"global.tax_inclusive", strconv.FormatBool(in.TaxInclusive), "Harga produk sudah termasuk pajak (PPN inklusif)", "global"},
 		{"global.enable_loyalty_points", strconv.FormatBool(in.EnableLoyaltyPoints), "Aktifkan perolehan & penukaran poin member", "global"},

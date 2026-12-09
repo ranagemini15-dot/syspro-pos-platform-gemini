@@ -1,4 +1,4 @@
-import { getCachedReceiptTemplate, RECEIPT_TEMPLATE_CACHE_KEY } from './receiptTemplate';
+import { getCachedReceiptTemplate, getCachedStoreBranding, RECEIPT_TEMPLATE_CACHE_KEY } from './receiptTemplate';
 import { buildClosingReceiptLines, buildSampleClosingReceipt } from './closingReceiptLayout';
 import type { ClosingReceipt, ReceiptPayload } from '../types/pos';
 import type { HardwareSettingConfig } from './api';
@@ -699,7 +699,7 @@ export interface ResolvedReceiptBranding {
   footerSource: string;
 }
 
-export function resolveReceiptBranding(
+function resolveReceiptBrandingBase(
   hw?: Partial<HardwareSettingConfig> | null,
   receiptLogoUrl?: string,
 ): ResolvedReceiptBranding {
@@ -1840,5 +1840,55 @@ export function mergeWithLocalPrinterConfig(
   return {
     ...serverCfg,
     ...localCfg,
+  };
+}
+
+export function resolveReceiptBranding(
+  ...args: Parameters<typeof resolveReceiptBrandingBase>
+): ReturnType<typeof resolveReceiptBrandingBase> {
+  const base = resolveReceiptBrandingBase(...args);
+  const cached = args[0] as {
+    logo_url?: string | null;
+    shop_name_header?: string | null;
+    shop_address_header?: string | null;
+    footer_message?: string | null;
+  } | null | undefined;
+  const globalBrand = getCachedStoreBranding();
+
+  const termName = (cached?.shop_name_header ?? '').trim();
+  const termAddr = (cached?.shop_address_header ?? '').trim();
+  const termFooter = (cached?.footer_message ?? '').trim();
+  const termLogo = (cached?.logo_url ?? '').trim();
+
+  const effectiveLogo = termLogo || (globalBrand.store_logo_url ?? '').trim() || base.logoUrl;
+
+  const globalHeaders: string[] = [];
+  if (globalBrand.store_display_name.trim()) globalHeaders.push(globalBrand.store_display_name.trim());
+  if (globalBrand.store_address.trim()) {
+    globalHeaders.push(...globalBrand.store_address.split('\n').map((s) => s.trim()).filter(Boolean));
+  }
+  if (globalBrand.store_phone.trim()) globalHeaders.push(`Telp: ${globalBrand.store_phone.trim()}`);
+  if (globalBrand.receipt_header.trim()) {
+    globalHeaders.push(...globalBrand.receipt_header.split('\n').map((s) => s.trim()).filter(Boolean));
+  }
+
+  let effectiveHeaders = base.headerLines;
+  if (!termName && !termAddr && globalHeaders.length > 0) {
+    effectiveHeaders = globalHeaders;
+  } else if (termName && !termAddr && globalHeaders.length > 1) {
+    effectiveHeaders = [termName, ...globalHeaders.slice(1)];
+  }
+
+  const globalFooters = globalBrand.receipt_footer
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const effectiveFooters = !termFooter && globalFooters.length > 0 ? globalFooters : base.footerLines;
+
+  return {
+    ...base,
+    logoUrl: effectiveLogo,
+    headerLines: effectiveHeaders,
+    footerLines: effectiveFooters,
   };
 }

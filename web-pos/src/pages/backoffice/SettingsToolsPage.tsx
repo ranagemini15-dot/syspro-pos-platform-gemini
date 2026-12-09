@@ -1,5 +1,5 @@
-import { ReceiptTemplateEditor } from '../../components/backoffice/ReceiptTemplateEditor';
-import { normalizeReceiptTemplate, saveCachedReceiptTemplate } from '../../lib/receiptTemplate';
+import { StoreIdentityAndReceiptPanel } from '../../components/backoffice/StoreIdentityAndReceiptPanel';
+import { saveCachedReceiptTemplate, saveCachedStoreBranding } from '../../lib/receiptTemplate';
 import { RowActionButtons } from '../../components/common/RowActionButtons';
 import { DeviceAllowlistPanel } from '../../components/backoffice/DeviceAllowlistPanel';
 import { PaymentGatewaySettingsPanel } from '../../components/backoffice/PaymentGatewaySettingsPanel';
@@ -549,6 +549,7 @@ export function SettingsToolsPage() {
       store_phone: '',
       receipt_header: '',
       receipt_footer: 'Terima kasih telah berbelanja!',
+        store_logo_url: '',
       default_tax_ppn_pct: 0,
       tax_inclusive: true,
       enable_loyalty_points: true,
@@ -566,6 +567,7 @@ export function SettingsToolsPage() {
         const saved = await backofficeApi.savePOSSettings(cfg);
         setCfgDraft(saved);
         if (saved.receipt_template) saveCachedReceiptTemplate(saved.receipt_template);
+        saveCachedStoreBranding(saved);
         void posSettingsQ.refetch();
         window.dispatchEvent(new CustomEvent('syspro-pos-settings-updated', { detail: saved }));
         setFeedback({ type: 'ok', text: `Pengaturan (${section.toUpperCase()}) berhasil disimpan ke t_app_config.` });
@@ -647,7 +649,7 @@ export function SettingsToolsPage() {
                 {
                   key: 'allow_manual_discount' as const,
                   title: 'Izinkan Diskon Manual di Layar Kasir',
-                  desc: 'Memungkinkan kasir memberi diskon manual per item atau diskon global (sesuai batas maksimum di bawah).',
+                  desc: 'Jika dicentang, kasir berizin bisa input diskon hingga batas maksimum. Jika TIDAK dicentang, edit diskon manual, diskon nota global, dan ubah harga tetap wajib otorisasi PIN Atasan (SPV / Kepala Toko / Admin / ID 99).',
                 },
               ].map((item) => (
                 <label
@@ -681,61 +683,10 @@ export function SettingsToolsPage() {
           )}
 
           {section === 'toko' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="font-semibold">Nama Toko (Header Struk &amp; Display)</label>
-                <input
-                  value={cfg.store_display_name}
-                  onChange={(e) => setCfgDraft({ ...cfg, store_display_name: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Telepon Toko</label>
-                <input
-                  value={cfg.store_phone}
-                  onChange={(e) => setCfgDraft({ ...cfg, store_phone: e.target.value })}
-                  placeholder="022-..."
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="font-semibold">Alamat Toko</label>
-                <textarea
-                  rows={2}
-                  value={cfg.store_address}
-                  onChange={(e) => setCfgDraft({ ...cfg, store_address: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="font-semibold">Catatan Header Struk (Opsional)</label>
-                <input
-                  value={cfg.receipt_header}
-                  onChange={(e) => setCfgDraft({ ...cfg, receipt_header: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="font-semibold">Catatan Footer Struk</label>
-                <input
-                  value={cfg.receipt_footer}
-                  onChange={(e) => setCfgDraft({ ...cfg, receipt_footer: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
-                />
-              </div>
-            </div>
-          )}
-
-          {section === 'toko' && (
-        <ReceiptTemplateEditor
-          value={normalizeReceiptTemplate(cfg.receipt_template)}
-          onChange={(nextTpl) => setCfgDraft({ ...cfg, receipt_template: nextTpl })}
-          storeName={cfg.store_display_name}
-          storeAddress={cfg.store_address}
-          storePhone={cfg.store_phone}
-          receiptHeader={cfg.receipt_header}
-          receiptFooter={cfg.receipt_footer}
+        <StoreIdentityAndReceiptPanel
+          cfg={cfg}
+          onChangeCfg={(nextCfg) => setCfgDraft(nextCfg)}
+          onFeedback={(fb) => setFeedback(fb)}
         />
       )}
           {section === 'global' && (

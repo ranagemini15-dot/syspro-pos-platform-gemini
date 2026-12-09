@@ -407,3 +407,60 @@ export function applyReceiptTemplatePostProcess<T extends ReceiptTextLineLike>(
 
   return out;
 }
+
+export interface StoreBrandingConfig {
+  store_display_name: string;
+  store_address: string;
+  store_phone: string;
+  receipt_header: string;
+  receipt_footer: string;
+  store_logo_url: string;
+}
+
+export const STORE_BRANDING_CACHE_KEY = 'syspro_global_store_branding_v1';
+
+export const DEFAULT_STORE_BRANDING: StoreBrandingConfig = {
+  store_display_name: 'SYAAMIL STORE',
+  store_address: '',
+  store_phone: '',
+  receipt_header: '',
+  receipt_footer: 'Terima kasih telah berbelanja!',
+  store_logo_url: '',
+};
+
+export function getCachedStoreBranding(): StoreBrandingConfig {
+  try {
+    const raw = localStorage.getItem(STORE_BRANDING_CACHE_KEY);
+    if (!raw) return { ...DEFAULT_STORE_BRANDING };
+    const parsed = JSON.parse(raw) as Partial<StoreBrandingConfig>;
+    return {
+      store_display_name: (parsed.store_display_name ?? '').trim() || DEFAULT_STORE_BRANDING.store_display_name,
+      store_address: parsed.store_address ?? '',
+      store_phone: parsed.store_phone ?? '',
+      receipt_header: parsed.receipt_header ?? '',
+      receipt_footer: parsed.receipt_footer ?? DEFAULT_STORE_BRANDING.receipt_footer,
+      store_logo_url: parsed.store_logo_url ?? '',
+    };
+  } catch {
+    return { ...DEFAULT_STORE_BRANDING };
+  }
+}
+
+export function saveCachedStoreBranding(
+  raw?: Partial<StoreBrandingConfig> | null,
+): StoreBrandingConfig {
+  const next: StoreBrandingConfig = {
+    store_display_name: (raw?.store_display_name ?? '').trim() || DEFAULT_STORE_BRANDING.store_display_name,
+    store_address: raw?.store_address ?? '',
+    store_phone: raw?.store_phone ?? '',
+    receipt_header: raw?.receipt_header ?? '',
+    receipt_footer: raw?.receipt_footer ?? DEFAULT_STORE_BRANDING.receipt_footer,
+    store_logo_url: raw?.store_logo_url ?? '',
+  };
+  try {
+    localStorage.setItem(STORE_BRANDING_CACHE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}

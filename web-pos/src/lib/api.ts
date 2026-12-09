@@ -1,4 +1,4 @@
-import { saveCachedReceiptTemplate, type ReceiptTemplateConfig } from './receiptTemplate';
+import { saveCachedReceiptTemplate, saveCachedStoreBranding, type ReceiptTemplateConfig } from './receiptTemplate';
 import { getOrCreateDeviceId, setSessionRevokedNotice } from './deviceIdentity';
 import { isPublicNoAuthPath } from './publicRoutes';
 import { useAuthStore } from '../store/authStore';
@@ -517,6 +517,7 @@ export const posApi = {
     const res = await rawFetch<POSSettingsConfig>('/api/v1/pos/settings');
     if (res?.receipt_template) {
       saveCachedReceiptTemplate(res.receipt_template);
+      saveCachedStoreBranding(res);
     }
     return res;
   },
@@ -611,6 +612,7 @@ export interface POSSettingsConfig {
   store_phone: string;
   receipt_header: string;
   receipt_footer: string;
+  store_logo_url?: string;
   default_tax_ppn_pct: number;
   tax_inclusive: boolean;
   enable_loyalty_points: boolean;

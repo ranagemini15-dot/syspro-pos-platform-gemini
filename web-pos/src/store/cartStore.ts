@@ -55,7 +55,7 @@ interface CartState {
   adjustQty: (kodeProduk: string, delta: number) => void;
   updateQty: (kodeProduk: string, qty: number) => void;
   removeItem: (kodeProduk: string) => void;
-  setOverridePrice: (kodeProduk: string, price: number) => void;
+  setOverridePrice: (kodeProduk: string, price: number | undefined) => void;
   setManualDiscount: (kodeProduk: string, percent: number) => void;
   setComplimentary: (
     kodeProduk: string,

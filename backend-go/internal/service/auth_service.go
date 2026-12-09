@@ -640,7 +640,11 @@ func (s *AuthService) VerifySupervisorPIN(ctx context.Context, input VerifyPINIn
 		if !verifySecretValue(pin, candidate.User.PinCode) {
 			continue
 		}
-		if perm != "" && !candidate.User.IsSuperAdmin() && !candidate.Role.HasPermission(perm) {
+		if candidate.User.IsCashier() {
+pinMatchedButForbidden = true
+continue
+}
+if perm != "" && !candidate.User.IsSuperAdmin() && !candidate.User.IsAdministrator() && !candidate.Role.HasPermission(perm) {
 			pinMatchedButForbidden = true
 			continue
 		}

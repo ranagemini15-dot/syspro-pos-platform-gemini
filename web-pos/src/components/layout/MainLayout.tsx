@@ -1,4 +1,6 @@
 import { HeaderHelpButton } from '../common/HelpQuickLauncher';
+import { CFDToggleButton } from '../common/CFDToggleButton';
+import { openCustomerDisplayWindow } from '../../lib/cfdDisplay';
 import { HeaderRuntimeBadges } from './HeaderRuntimeBadges';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -637,7 +639,7 @@ export function MainLayout() {
         <button
           type="button"
           onClick={() =>
-            window.open(`/display/${encodeURIComponent(terminalId)}`, `syspro-display-${terminalId}`, 'noopener')
+            void openCustomerDisplayWindow(terminalId, null, { autoFullscreen: true })
           }
           className="w-full rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 py-2 px-3 text-xs font-semibold flex items-center justify-center gap-2"
         >
@@ -754,7 +756,7 @@ export function MainLayout() {
         <button
           type="button"
           onClick={() =>
-            window.open(`/display/${encodeURIComponent(terminalId)}`, `syspro-display-${terminalId}`, 'noopener')
+            void openCustomerDisplayWindow(terminalId, null, { autoFullscreen: true })
           }
           title="Buka Customer Display"
           className="h-9 w-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-indigo-400 flex items-center justify-center"
@@ -951,6 +953,7 @@ return (
               <span className="hidden sm:inline">{isOnline ? 'WFA Online' : 'Offline'}</span>
             </span>
             <PWAInstallBanner compact />
+            <CFDToggleButton variant="header" />
             <ThemeMenuDropdown />
             <UserMenuDropdown />
           

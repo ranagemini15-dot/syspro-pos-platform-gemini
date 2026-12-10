@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { getDisplayWSUrl } from '../lib/api';
 import type { CFDAdRow, CFDPromoShowcaseItem, CFDSignagePayload, CFDTemplateRow } from '../lib/backofficeApi';
+import { publishCFDOpenState } from '../lib/cfdDisplay';
 import { CFD_SYNC_CHANNEL, parseCFDMedia } from '../lib/cfdMedia';
 import { mediaFitClassName, parseMediaFitMode } from '../lib/mediaFit';
 import {
@@ -115,6 +116,7 @@ export function CustomerDisplayPage() {
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => { });
     }
+    if (!isEmbeddedPreview) { publishCFDOpenState(terminalId, false); }
     setDisplayClosed(true);
     try {
       window.close();
@@ -122,6 +124,19 @@ export function CustomerDisplayPage() {
       // Browser may block closing tabs not opened via script; closed overlay handles fallback cleanly
     }
   }, []);
+
+  // Laporkan lifecycle buka/tutup jendela CFD agar tombol toggle POS & Backoffice selalu sinkron
+  useEffect(() => {
+    if (isEmbeddedPreview) return;
+    publishCFDOpenState(terminalId, true);
+    const markClosed = () => publishCFDOpenState(terminalId, false);
+    window.addEventListener('beforeunload', markClosed);
+    window.addEventListener('pagehide', markClosed);
+    return () => {
+      window.removeEventListener('beforeunload', markClosed);
+      window.removeEventListener('pagehide', markClosed);
+    };
+  }, [terminalId, isEmbeddedPreview]);
 
   // Keyboard shortcut Alt+W to close display quickly on kiosk monitor
   useEffect(() => {

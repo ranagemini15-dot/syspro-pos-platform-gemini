@@ -6,7 +6,10 @@ import { APIError, posApi } from '../lib/api';
 import {
   closeCustomerDisplayWindow,
   detectSecondDisplay,
+  getCFDOpenState,
   openCustomerDisplayWindow,
+  publishCFDOpenState,
+  subscribeCFDOpenState,
   type SecondDisplayStatus,
 } from '../lib/cfdDisplay';
 import { broadcastCFDClose } from '../lib/cfdMedia';
@@ -166,7 +169,6 @@ export function POSCashierPage() {
   const scanInputRef = useRef<HTMLInputElement>(null);
   const qtyInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const displayWinRef = useRef<Window | null>(null);
-  const autoOpenedForSecondScreenRef = useRef(false);
   const secondDisplayRef = useRef<SecondDisplayStatus | null>(null);
 
   const [scanInput, setScanInput] = useState('');
@@ -192,6 +194,7 @@ export function POSCashierPage() {
   const [catalogPromoOnly, setCatalogPromoOnly] = useState(false);
   const [nowClock, setNowClock] = useState(() => new Date());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isCustomerDisplayOpen, setIsCustomerDisplayOpen] = useState(() => getCFDOpenState(terminalId));
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
   const [offlineStats, setOfflineStats] = useState(() => getOfflineQueueStats());
   const [showOfflineQueueModal, setShowOfflineQueueModal] = useState(false);
@@ -750,7 +753,7 @@ export function POSCashierPage() {
     }
   }, [lines, kodePameran, kodeCabang, customer, notes, resetCartAndDisplay, refetchHeldCount, showToast]);
 
-  // Deteksi otomatis layar kedua (Print Bridge OS API + Browser Window Management API)
+  // Deteksi pasif layar kedua (tanpa auto-buka; CFD hanya dibuka saat tombol monitor/F11 diklik)
   useEffect(() => {
     let active = true;
 
@@ -758,36 +761,24 @@ export function POSCashierPage() {
       const res = await detectSecondDisplay(false);
       if (!active) return;
       secondDisplayRef.current = res;
-
-      // Jika layar kedua terdeteksi & Print Bridge lokal aktif, otomatis buka window CFD F11 di layar kedua
-      if (res.hasSecondDisplay && res.bridgeAvailable && !autoOpenedForSecondScreenRef.current) {
-        autoOpenedForSecondScreenRef.current = true;
-        const opened = await openCustomerDisplayWindow(terminalId, displayWinRef.current, {
-          autoFullscreen: true,
-        });
-        if (!active) return;
-        secondDisplayRef.current = opened.status;
-        if (opened.launchedViaBridge) {
-          displayWinRef.current = null;
-          showToast(
-            'success',
-            opened.fullscreenEntered
-              ? `Layar kedua terdeteksi — CFD (${terminalId}) dibuka Full Screen (F11).`
-              : `Layar kedua terdeteksi — CFD (${terminalId}) dibuka sebagai jendela baru di layar kedua.`,
-          );
-        } else if (opened.win) {
-          displayWinRef.current = opened.win;
-          showToast('success', `Layar kedua terdeteksi — CFD (${terminalId}) dikirim ke layar kedua.`);
-        }
+      const popupOpen = Boolean(displayWinRef.current && !displayWinRef.current.closed);
+      if (!popupOpen && displayWinRef.current?.closed) {
+        displayWinRef.current = null;
       }
-
-      if (!res.hasSecondDisplay) {
-        autoOpenedForSecondScreenRef.current = false;
+      if (res.bridgeAvailable && typeof res.cfdActive === 'boolean') {
+        const nextOpen = res.cfdActive || popupOpen;
+        setIsCustomerDisplayOpen(nextOpen);
+        publishCFDOpenState(terminalId, nextOpen, false);
+      } else if (popupOpen) {
+        setIsCustomerDisplayOpen(true);
+      } else {
+        setIsCustomerDisplayOpen(getCFDOpenState(terminalId));
       }
     };
 
     void syncSecondDisplay();
     window.addEventListener('resize', syncSecondDisplay);
+    window.addEventListener('focus', syncSecondDisplay);
     const screenObj = window.screen as Screen & {
       addEventListener?: (type: string, cb: () => void) => void;
       removeEventListener?: (type: string, cb: () => void) => void;
@@ -797,12 +788,46 @@ export function POSCashierPage() {
     return () => {
       active = false;
       window.removeEventListener('resize', syncSecondDisplay);
+      window.removeEventListener('focus', syncSecondDisplay);
       screenObj?.removeEventListener?.('change', syncSecondDisplay);
     };
-  }, [terminalId, showToast]);
+  }, [terminalId]);
+
+  // Sinkronisasi status ON/OFF CFD dua arah dengan Backoffice & Print Bridge
+  useEffect(() => {
+    setIsCustomerDisplayOpen(getCFDOpenState(terminalId));
+    const unsub = subscribeCFDOpenState(terminalId, (nextOpen) => {
+      setIsCustomerDisplayOpen(nextOpen);
+    });
+    return unsub;
+  }, [terminalId]);
+
+  useEffect(() => {
+    if (!isCustomerDisplayOpen) return;
+    let active = true;
+    const pollBridge = async () => {
+      const res = await detectSecondDisplay(false);
+      if (!active) return;
+      secondDisplayRef.current = res;
+      const popupOpen = Boolean(displayWinRef.current && !displayWinRef.current.closed);
+      if (res.bridgeAvailable && typeof res.cfdActive === 'boolean') {
+        const stillOpen = res.cfdActive || popupOpen;
+        setIsCustomerDisplayOpen(stillOpen);
+        if (!stillOpen) {
+          publishCFDOpenState(terminalId, false, false);
+        }
+      }
+    };
+    const id = window.setInterval(() => {
+      void pollBridge();
+    }, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, [isCustomerDisplayOpen, terminalId]);
 
   const handleOpenCustomerDisplay = useCallback(() => {
-    autoOpenedForSecondScreenRef.current = true;
     void (async () => {
       const result = await openCustomerDisplayWindow(terminalId, displayWinRef.current, {
         autoFullscreen: true,
@@ -853,8 +878,9 @@ export function POSCashierPage() {
   }, [terminalId, showToast]);
 
   const handleCloseCustomerDisplay = useCallback(async () => {
-    await closeCustomerDisplayWindow(displayWinRef.current);
+    await closeCustomerDisplayWindow(displayWinRef.current, undefined, terminalId);
     displayWinRef.current = null;
+    setIsCustomerDisplayOpen(false);
     broadcastCFDClose(terminalId);
     try {
       const token = useAuthStore.getState().accessToken;
@@ -871,6 +897,15 @@ export function POSCashierPage() {
     }
     showToast('info', `Customer Display (${terminalId}) ditutup.`);
   }, [terminalId, showToast]);
+
+  const handleToggleCustomerDisplay = useCallback(() => {
+    const popupStillOpen = Boolean(displayWinRef.current && !displayWinRef.current.closed);
+    if (isCustomerDisplayOpen || popupStillOpen) {
+      void handleCloseCustomerDisplay();
+    } else {
+      handleOpenCustomerDisplay();
+    }
+  }, [isCustomerDisplayOpen, handleCloseCustomerDisplay, handleOpenCustomerDisplay]);
 
   const handleReprintLast = async () => {
     if (!lastReceipt) {
@@ -944,7 +979,7 @@ export function POSCashierPage() {
           setSessionModalMode(sessionInfo?.has_active_session ? 'close' : 'open');
           break;
         case 'F11':
-          handleOpenCustomerDisplay();
+          handleToggleCustomerDisplay();
           break;
         case 'F12':
           if (priced && priced.items.length > 0) {
@@ -969,7 +1004,7 @@ export function POSCashierPage() {
       setIsEmployee,
       handleHoldTransaction,
       sessionInfo?.has_active_session,
-      handleOpenCustomerDisplay,
+      handleToggleCustomerDisplay,
       priced,
       isEventMode,
       eventCode,
@@ -989,12 +1024,12 @@ export function POSCashierPage() {
     const onAltDisplay = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        handleOpenCustomerDisplay();
+        handleToggleCustomerDisplay();
       }
     };
     window.addEventListener('keydown', onAltDisplay);
     return () => window.removeEventListener('keydown', onAltDisplay);
-  }, [handleOpenCustomerDisplay]);
+  }, [handleToggleCustomerDisplay]);
 
   const handleUpsellAction = (prompt: UpsellPrompt) => {
     if (prompt.requires_member && !customer) {
@@ -1360,8 +1395,8 @@ export function POSCashierPage() {
         onManualOfflineSync={() => void handleManualOfflineSync()}
         showBackofficeShortcut={showBackofficeShortcut}
         onNavigateBackoffice={() => navigate(getLastBackofficeRoute())}
-        onOpenCustomerDisplay={handleOpenCustomerDisplay}
-        onCloseCustomerDisplay={() => void handleCloseCustomerDisplay()}
+        isCustomerDisplayOpen={isCustomerDisplayOpen}
+        onToggleCustomerDisplay={handleToggleCustomerDisplay}
         isFullscreen={isFullscreen}
         onToggleFullscreen={() => void toggleFullscreen()}
         muted={muted}

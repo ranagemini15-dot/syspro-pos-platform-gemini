@@ -1,3 +1,5 @@
+import { CFD_SYNC_CHANNEL } from './cfdMedia';
+
 export interface DisplayBounds {
   left: number;
   top: number;
@@ -11,6 +13,7 @@ export interface SecondDisplayStatus {
   targetBounds?: DisplayBounds;
   source: 'print-bridge' | 'window-management' | 'screen-extended' | 'unknown';
   bridgeAvailable: boolean;
+  cfdActive?: boolean;
   permissionState?: 'granted' | 'prompt' | 'denied' | 'unsupported';
   reason: string;
   warning?: string;
@@ -52,6 +55,7 @@ interface BridgeDisplayResponse {
   screen_count?: number;
   has_second_display?: boolean;
   secondary?: DisplayBounds | null;
+  cfd_active?: boolean;
 }
 
 interface BridgeOpenResponse {
@@ -74,8 +78,121 @@ declare global {
 const DEFAULT_PRINT_BRIDGE_URL = 'http://127.0.0.1:9100';
 const NO_SECOND_DISPLAY_WARNING =
   'Peringatan: Layar kedua / HDMI tidak terdeteksi. CFD tetap dibuka sebagai jendela terpisah.';
+const CFD_STATE_STORAGE_PREFIX = 'syspro_cfd_open_state:';
+const CFD_STATE_EVENT = 'syspro:cfd-open-state';
 
 let cachedSecondScreenBounds: DisplayBounds | undefined;
+let sharedPopupWin: Window | null = null;
+let sharedActiveTerminalId: string | null = null;
+
+function stateStorageKey(terminalId: string): string {
+  return `${CFD_STATE_STORAGE_PREFIX}${(terminalId || 'DEFAULT').trim()}`;
+}
+
+export function getSharedCFDPopupWindow(): Window | null {
+  if (sharedPopupWin && sharedPopupWin.closed) {
+    sharedPopupWin = null;
+  }
+  return sharedPopupWin;
+}
+
+export function getCFDOpenState(terminalId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  if (sharedPopupWin && !sharedPopupWin.closed && (!sharedActiveTerminalId || sharedActiveTerminalId === terminalId)) {
+    return true;
+  }
+  try {
+    return window.localStorage.getItem(stateStorageKey(terminalId)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function publishCFDOpenState(terminalId: string, open: boolean, broadcast = true): void {
+  if (typeof window === 'undefined') return;
+  const term = (terminalId || sharedActiveTerminalId || 'WEB-POS-01').trim();
+  if (open) {
+    sharedActiveTerminalId = term;
+  } else if (sharedActiveTerminalId === term) {
+    sharedActiveTerminalId = null;
+  }
+
+  try {
+    if (open) {
+      window.localStorage.setItem(stateStorageKey(term), '1');
+    } else {
+      window.localStorage.removeItem(stateStorageKey(term));
+    }
+  } catch {
+    // Abaikan jika storage dibatasi
+  }
+
+  try {
+    window.dispatchEvent(new CustomEvent(CFD_STATE_EVENT, { detail: { terminalId: term, open } }));
+  } catch {
+    // Abaikan
+  }
+
+  if (broadcast && 'BroadcastChannel' in window) {
+    try {
+      const ch = new BroadcastChannel(CFD_SYNC_CHANNEL);
+      ch.postMessage({ type: 'CFD_STATE', terminalId: term, open });
+      ch.close();
+    } catch {
+      // Abaikan
+    }
+  }
+}
+
+export function subscribeCFDOpenState(
+  terminalId: string,
+  onChange: (open: boolean) => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const term = (terminalId || 'WEB-POS-01').trim();
+  const key = stateStorageKey(term);
+
+  const onCustom = (ev: Event) => {
+    const detail = (ev as CustomEvent<{ terminalId?: string; open?: boolean }>).detail;
+    if (!detail) return;
+    if (!detail.terminalId || detail.terminalId === term) {
+      onChange(Boolean(detail.open));
+    }
+  };
+
+  const onStorage = (ev: StorageEvent) => {
+    if (ev.key === key) {
+      onChange(ev.newValue === '1');
+    }
+  };
+
+  window.addEventListener(CFD_STATE_EVENT, onCustom);
+  window.addEventListener('storage', onStorage);
+
+  let ch: BroadcastChannel | null = null;
+  if ('BroadcastChannel' in window) {
+    try {
+      ch = new BroadcastChannel(CFD_SYNC_CHANNEL);
+      ch.onmessage = (ev) => {
+        const msg = ev.data as { type?: string; terminalId?: string; open?: boolean } | null;
+        if (!msg) return;
+        if (msg.type === 'CFD_STATE' && (!msg.terminalId || msg.terminalId === term)) {
+          onChange(Boolean(msg.open));
+        } else if (msg.type === 'CLOSE_DISPLAY' && (!msg.terminalId || msg.terminalId === term)) {
+          onChange(false);
+        }
+      };
+    } catch {
+      // Abaikan
+    }
+  }
+
+  return () => {
+    window.removeEventListener(CFD_STATE_EVENT, onCustom);
+    window.removeEventListener('storage', onStorage);
+    ch?.close();
+  };
+}
 
 function getBridgeBaseUrl(override?: string): string {
   if (override && override.trim()) return override.trim().replace(/\/+$/, '');
@@ -139,6 +256,7 @@ export async function detectSecondDisplay(
         targetBounds: bridgeInfo.secondary,
         source: 'print-bridge',
         bridgeAvailable: true,
+        cfdActive: Boolean(bridgeInfo.cfd_active),
         reason: `Print Bridge mendeteksi ${bridgeInfo.screen_count ?? 2} layar aktif (Full Screen F11 siap)`,
       };
     }
@@ -148,6 +266,7 @@ export async function detectSecondDisplay(
       screenCount: Math.max(1, bridgeInfo.screen_count ?? 1),
       source: 'print-bridge',
       bridgeAvailable: true,
+      cfdActive: Boolean(bridgeInfo.cfd_active),
       reason: 'Print Bridge hanya mendeteksi 1 layar aktif',
       warning: NO_SECOND_DISPLAY_WARNING,
     };
@@ -320,16 +439,19 @@ export async function openCustomerDisplayWindow(
   const path = `/display/${encodeURIComponent(terminalId)}${query}`;
   const fullUrl = `${window.location.origin}${path}`;
   const winName = `syspro-cfd-${terminalId}`;
+  const targetExisting = existingWin && !existingWin.closed ? existingWin : getSharedCFDPopupWindow();
 
   const bridgeRes = await tryLaunchViaPrintBridge(baseUrl, fullUrl, options);
   if (bridgeRes?.launched) {
-    if (existingWin && !existingWin.closed) {
+    if (targetExisting && !targetExisting.closed) {
       try {
-        existingWin.close();
+        targetExisting.close();
       } catch {
         // Abaikan
       }
     }
+    sharedPopupWin = null;
+    publishCFDOpenState(terminalId, true);
 
     const hasSecond = Boolean(bridgeRes.has_second_display);
     if (hasSecond && bridgeRes.bounds) {
@@ -341,6 +463,7 @@ export async function openCustomerDisplayWindow(
       targetBounds: bridgeRes.bounds,
       source: 'print-bridge',
       bridgeAvailable: true,
+      cfdActive: true,
       reason: hasSecond
         ? 'CFD aktif Full Screen (F11) di layar kedua via Print Bridge'
         : 'Hanya 1 layar terdeteksi (Print Bridge)',
@@ -358,20 +481,22 @@ export async function openCustomerDisplayWindow(
   const status = await detectSecondDisplay(true, baseUrl);
   const bounds = status.targetBounds ?? cachedSecondScreenBounds;
 
-  if (existingWin && !existingWin.closed) {
+  if (targetExisting && !targetExisting.closed) {
     if (bounds) {
       try {
-        existingWin.moveTo(bounds.left, bounds.top);
-        existingWin.resizeTo(bounds.width, bounds.height);
+        targetExisting.moveTo(bounds.left, bounds.top);
+        targetExisting.resizeTo(bounds.width, bounds.height);
       } catch {
         // Abaikan
       }
     }
-    existingWin.focus();
+    targetExisting.focus();
+    sharedPopupWin = targetExisting;
+    publishCFDOpenState(terminalId, true);
     const fullscreenEntered =
-      autoFullscreen && status.hasSecondDisplay ? await requestTargetFullscreen(existingWin) : false;
+      autoFullscreen && status.hasSecondDisplay ? await requestTargetFullscreen(targetExisting) : false;
     return {
-      win: existingWin,
+      win: targetExisting,
       status,
       launchedViaBridge: false,
       fullscreenEntered,
@@ -382,6 +507,7 @@ export async function openCustomerDisplayWindow(
   const win = window.open(path, winName, features);
 
   if (!win) {
+    publishCFDOpenState(terminalId, false);
     return {
       win: null,
       status,
@@ -390,6 +516,9 @@ export async function openCustomerDisplayWindow(
       error: 'Pop-up diblokir browser. Izinkan Pop-ups & Window management pada pengaturan situs.',
     };
   }
+
+  sharedPopupWin = win;
+  publishCFDOpenState(terminalId, true);
 
   if (bounds) {
     try {
@@ -415,14 +544,21 @@ export async function openCustomerDisplayWindow(
 export async function closeCustomerDisplayWindow(
   existingWin?: Window | null,
   bridgeBaseUrl?: string,
+  terminalId?: string,
 ): Promise<void> {
-  if (existingWin && !existingWin.closed) {
+  const toClose = new Set<Window>();
+  if (existingWin && !existingWin.closed) toClose.add(existingWin);
+  if (sharedPopupWin && !sharedPopupWin.closed) toClose.add(sharedPopupWin);
+
+  for (const w of toClose) {
     try {
-      existingWin.close();
+      w.close();
     } catch {
       // Abaikan
     }
   }
+  sharedPopupWin = null;
+
   const baseUrl = getBridgeBaseUrl(bridgeBaseUrl);
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 1200);
@@ -435,5 +571,10 @@ export async function closeCustomerDisplayWindow(
     // Print Bridge tidak aktif
   } finally {
     window.clearTimeout(timer);
+  }
+
+  const resolvedTerm = (terminalId || sharedActiveTerminalId || '').trim();
+  if (resolvedTerm) {
+    publishCFDOpenState(resolvedTerm, false);
   }
 }

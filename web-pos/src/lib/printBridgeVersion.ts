@@ -1,6 +1,6 @@
 import { getPrintBridgeCandidates } from './printBridge';
 
-export const FALLBACK_LATEST_BRIDGE_VERSION = '2.8-1to1';
+export const FALLBACK_LATEST_BRIDGE_VERSION = '2.10-cfd';
 
 export interface BridgeManifest {
   version: string;

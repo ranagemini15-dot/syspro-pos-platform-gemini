@@ -1,4 +1,5 @@
 import { RowActionButtons } from '../common/RowActionButtons';
+import { openCustomerDisplayWindow } from '../../lib/cfdDisplay';
 import { useState } from 'react';
 import {
   Calendar,
@@ -360,10 +361,7 @@ export function CFDTemplateStudioPanel({
               <button
                 type="button"
                 onClick={() =>
-                  window.open(
-                    `/display/${encodeURIComponent(terminalId)}?previewTemplateId=${draft.id}`,
-                    `syspro-display-preview-${draft.id}`,
-                  )
+                  void openCustomerDisplayWindow(terminalId, null, { autoFullscreen: true })
                 }
                 className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline"
               >

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { openCustomerDisplayWindow } from '../../lib/cfdDisplay';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -982,11 +983,7 @@ export function HardwareSettingsPanel() {
               <button
                 type="button"
                 onClick={() =>
-                  window.open(
-                    `/display/${encodeURIComponent(hwDraft.terminal_name || terminalId)}`,
-                    `syspro-display-${hwDraft.terminal_name || terminalId}`,
-                    'noopener',
-                  )
+                  void openCustomerDisplayWindow(hwDraft.terminal_name || terminalId, null, { autoFullscreen: true })
                 }
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 font-bold"
               >

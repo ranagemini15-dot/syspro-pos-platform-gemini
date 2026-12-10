@@ -1,14 +1,12 @@
 package postgres
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
+	"log"
 	"net/url"
 	"strings"
 	"time"
@@ -664,6 +662,78 @@ func (r *BackofficeRepository) GetPublicWisataQuranCalendar(ctx context.Context,
 
 // SubmitPublicWisataQuranBooking accepts a public reservation request from the Wisata Quran landing page
 // and puts it in PENDING_CONFIRMATION ("Sedang Dikonfirmasi") for PIC & SPV Event review.
+func (r *BackofficeRepository) resolveWisataPublicBaseURL(ctx context.Context, preferred string) string {
+	base := strings.TrimRight(r.resolvePublicAppBaseURL(ctx, preferred), "/")
+	lower := strings.ToLower(base)
+	if base == "" || strings.Contains(lower, "localhost") || strings.Contains(lower, "127.0.0.1") {
+		return "https://syspropos.sygmacorp.com"
+	}
+	return base
+}
+
+func (r *BackofficeRepository) resolveWisataPICContact(
+	ctx context.Context,
+	tenantID int64,
+	eventSalesID *int64,
+	comm *domain.CommunicationSettings,
+) (resolvedSalesID *int64, picName, picPhone string) {
+	if eventSalesID != nil && *eventSalesID > 0 {
+		var name, phone string
+		if err := r.pool.QueryRow(ctx, `
+SELECT COALESCE(BTRIM(c.nama_customer), ''), COALESCE(BTRIM(c.telepon_customer), '')
+FROM public.t_sales s
+INNER JOIN public.t_customer c ON c.customer_id = s.customer_id
+WHERE s.sales_id = $1
+LIMIT 1
+`, *eventSalesID).Scan(&name, &phone); err == nil {
+			v := *eventSalesID
+			resolvedSalesID = &v
+			picName = name
+			picPhone = phone
+		}
+	}
+
+	if resolvedSalesID == nil || strings.TrimSpace(picPhone) == "" {
+		var sid int64
+		var name, phone string
+		if err := r.pool.QueryRow(ctx, `
+SELECT s.sales_id, COALESCE(BTRIM(c.nama_customer), ''), COALESCE(BTRIM(c.telepon_customer), '')
+FROM public.t_sales s
+INNER JOIN public.t_customer c ON c.customer_id = s.customer_id
+WHERE COALESCE(s.is_active, true) = true
+  AND BTRIM(COALESCE(c.telepon_customer, '')) <> ''
+  AND ($1::bigint <= 0 OR c.tenant_id IS NULL OR c.tenant_id = $1)
+ORDER BY
+  CASE WHEN LOWER(COALESCE(s.assigned_area, '')) LIKE '%wisata%' THEN 0 ELSE 1 END ASC,
+  CASE WHEN UPPER(COALESCE(s.pic_type, '')) = 'KARYAWAN' THEN 0 ELSE 1 END ASC,
+  s.sales_id ASC
+LIMIT 1
+`, tenantID).Scan(&sid, &name, &phone); err == nil && sid > 0 {
+			if resolvedSalesID == nil {
+				resolvedSalesID = &sid
+			}
+			if picName == "" {
+				picName = name
+			}
+			if picPhone == "" {
+				picPhone = phone
+			}
+		}
+	}
+
+	if strings.TrimSpace(picPhone) == "" && comm != nil {
+		if sup := strings.TrimSpace(comm.SupportWASupervisor); sup != "" {
+			picPhone = sup
+		} else if defNum := strings.TrimSpace(comm.WaDefaultNumber); defNum != "" {
+			picPhone = defNum
+		}
+	}
+	if strings.TrimSpace(picName) == "" {
+		picName = "PIC Wisata Quran"
+	}
+	return resolvedSalesID, picName, picPhone
+}
+
 func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Context, in domain.PublicWisataQuranBookingInput) (*domain.PublicBookingStatusResult, error) {
 	loc := wibLocation
 	todayWIB := time.Now().In(loc).Format("2006-01-02")
@@ -1004,26 +1074,17 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 	out.StatusURL = statusURL
 
 	// Kirim notifikasi WhatsApp otomatis berisi link pribadi status reservasi
-	waEv := domain.EventCalendarItem{
-		EventID:               savedEventID,
-		BookingCode:           out.BookingCode,
-		BookingTier:           out.BookingTier,
-		NamaEvent:             out.NamaEvent,
-		EventStartDate:        out.VisitDate,
-		SlotCode:              out.SlotCode,
-		EventStartTime:        out.StartTime,
-		EventEndTime:          out.EndTime,
-		VisitorOrgName:        out.VisitorOrgName,
-		VisitorOriginCity:     out.VisitorOriginCity,
-		VisitorContactName:    out.VisitorContactName,
-		VisitorPhone:          phone,
-		VisitorCount:          out.VisitorCount,
-		VehicleType:           out.VehicleType,
-		VehicleCount:          out.VehicleCount,
-		PackageName:           out.PackageName,
-		EstimatedPackageTotal: out.EstimatedPackageTotal,
+	publicBase := r.resolveWisataPublicBaseURL(ctx, in.PublicBaseURL)
+	statusURL = buildPublicReservationStatusURL(publicBase, out.BookingCode)
+	commCfg, _ := r.GetCommunicationSettings(ctx)
+	picSalesID, picName, picPhone := r.resolveWisataPICContact(ctx, tid, nil, commCfg)
+	if picSalesID != nil && savedEventID > 0 {
+		_, _ = r.pool.Exec(ctx, `UPDATE public.t_event SET event_sls_id = COALESCE(event_sls_id, $2) WHERE event_id = :=`, savedEventID, *picSalesID)
 	}
-	waStatus, waDetail, waURL, _ := r.dispatchEventWhatsApp(ctx, waEv, "SUBMITTED", statusURL)
+	out.StatusURL = statusURL
+	out.PICName = picName
+
+	waStatus, waDetail, waURL, _ := r.dispatchWisataSubmitWhatsApp(ctx, out, phone, picName, picPhone, statusURL, publicBase)
 	out.WhatsAppStatus = waStatus
 	out.WhatsAppDetail = waDetail
 	out.WhatsAppURL = waURL
@@ -1940,18 +2001,123 @@ func (r *BackofficeRepository) DecideEventBooking(
 	}, nil
 }
 
+func (r *BackofficeRepository) dispatchWisataSubmitWhatsApp(
+	ctx context.Context,
+	booking domain.PublicBookingStatusResult,
+	customerPhone string,
+	picName string,
+	picPhone string,
+	statusURL string,
+	publicBaseURL string,
+) (status, detail, waURL, customerMsg string) {
+	custDigits := NormalizeWAGatewayDigits(customerPhone)
+	timeInfo := booking.SlotLabel
+	if booking.StartTime != "" && booking.EndTime != "" && !strings.Contains(booking.SlotLabel, booking.StartTime) {
+		timeInfo = fmt.Sprintf("%s (%s - %s WIB)", booking.SlotLabel, booking.StartTime, booking.EndTime)
+	}
+
+	picContactLine := picName
+	if strings.TrimSpace(picPhone) != "" {
+		picContactLine = fmt.Sprintf("%s (%s)", picName, strings.TrimSpace(picPhone))
+	}
+
+	// 1. Pesan ke Customer (format penuh, tanpa padding kolom sempit)
+	custLines := []string{
+		"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
+		fmt.Sprintf("Yth. *%s* (%s),", booking.VisitorContactName, booking.VisitorOrgName),
+		"",
+		"Terima kasih telah melakukan reservasi kunjungan *Wisata Quran*. Pengajuan Anda telah kami terima dan saat ini sedang menunggu persetujuan (*approval*) dari PIC kami.",
+		"",
+		"*Rincian Reservasi*",
+		fmt.Sprintf("• *No. Booking:* %s", booking.BookingCode),
+		fmt.Sprintf("• *Tanggal Kunjungan:* %s", booking.VisitDate),
+		fmt.Sprintf("• *Sesi / Jam:* %s", timeInfo),
+		fmt.Sprintf("• *Jumlah Peserta:* %d orang", booking.VisitorCount),
+		fmt.Sprintf("• *PIC Layanan:* %s", picContactLine),
+		"",
+		"Pantau status reservasi Anda secara real-time melalui tautan berikut:",
+		statusURL,
+		"",
+		"Terima kasih,",
+		"*Tim Wisata Quran*",
+	}
+	customerMsg = strings.Join(custLines, "\n")
+	if custDigits != "" {
+		waURL = fmt.Sprintf("https://wa.me/%s?text=%s", custDigits, url.QueryEscape(customerMsg))
+	}
+
+	comm, err := r.GetCommunicationSettings(ctx)
+	if err != nil || comm == nil || !strings.EqualFold(strings.TrimSpace(comm.WaSendMode), "gateway") {
+		return "MANUAL_LINK", "Mode WhatsApp disetel ke Click-to-Chat (wa.me).", waURL, customerMsg
+	}
+
+	custSent := false
+	var custErr error
+	if custDigits != "" {
+		_, _, custErr = DispatchWhatsAppWithConfig(ctx, comm, custDigits, customerMsg, "")
+		custSent = custErr == nil
+	}
+
+	// 2. Pesan ke PIC (notifikasi approval -> syspropos.sygmacorp.com)
+	picDigits := NormalizeWAGatewayDigits(picPhone)
+	if picDigits != "" {
+		approvalURL := strings.TrimRight(publicBaseURL, "/") + "/backoffice/event-calendar?tab=approvals"
+		picLines := []string{
+			"*PERMINTAAN APPROVAL WISATA QURAN*",
+			"",
+			fmt.Sprintf("Assalamu'alaikum *%s*, terdapat reservasi kunjungan Wisata Quran baru yang membutuhkan persetujuan Anda:", picName),
+			"",
+			fmt.Sprintf("• *No. Booking:* %s", booking.BookingCode),
+			fmt.Sprintf("• *Lembaga:* %s (%s)", booking.VisitorOrgName, booking.VisitorOriginCity),
+			fmt.Sprintf("• *Pemesan:* %s (WA: %s)", booking.VisitorContactName, customerPhone),
+			fmt.Sprintf("• *Tanggal:* %s", booking.VisitDate),
+			fmt.Sprintf("• *Sesi / Jam:* %s", timeInfo),
+			fmt.Sprintf("• *Peserta & Kendaraan:* %d orang | %s (%d unit)", booking.VisitorCount, booking.VehicleType, booking.VehicleCount),
+			"",
+			"Silakan tinjau dan lakukan *Approve* melalui Backoffice SYSPro POS:",
+			approvalURL,
+		}
+		picMsg := strings.Join(picLines, "\n")
+		if _, _, pErr := DispatchWhatsAppWithConfig(ctx, comm, picDigits, picMsg, ""); pErr != nil {
+			log.Printf("[WISATA WA] Gagal kirim notifikasi approval ke PIC (%s): %v", picDigits, pErr)
+		} else {
+			log.Printf("[WISATA WA] Notifikasi approval terkirim ke PIC %s (%s) untuk booking %s", picName, picDigits, booking.BookingCode)
+		}
+	}
+
+	if custSent {
+		return "SENT_GATEWAY", fmt.Sprintf("Konfirmasi WA terkirim ke customer (%s) & notifikasi approval dikirim ke PIC (%s).", custDigits, picName), waURL, customerMsg
+	}
+	return "FAILED", fmt.Sprintf("Gagal mengirim WA otomatis ke customer (%v).", custErr), waURL, customerMsg
+}
+
 func (r *BackofficeRepository) dispatchEventWhatsApp(
 	ctx context.Context,
 	ev domain.EventCalendarItem,
 	action string,
 	statusURL string,
 ) (status, detail, waURL, message string) {
-	digits := normalizeWhatsAppDigits(ev.VisitorPhone)
+	digits := NormalizeWAGatewayDigits(ev.VisitorPhone)
 	if digits == "" {
 		return "SKIPPED", "Nomor WhatsApp tidak valid.", "", ""
 	}
+	publicBase := r.resolveWisataPublicBaseURL(ctx, "")
 	if strings.TrimSpace(statusURL) == "" && strings.TrimSpace(ev.BookingCode) != "" {
-		statusURL = buildPublicReservationStatusURL(r.resolvePublicAppBaseURL(ctx, ""), ev.BookingCode)
+		statusURL = buildPublicReservationStatusURL(publicBase, ev.BookingCode)
+	}
+
+	comm, commErr := r.GetCommunicationSettings(ctx)
+	var tenantID int64
+	if ev.TenantID != nil {
+		tenantID = *ev.TenantID
+	}
+	_, picName, picPhone := r.resolveWisataPICContact(ctx, tenantID, ev.EventSalesID, comm)
+	if strings.TrimSpace(ev.PICName) != "" {
+		picName = strings.TrimSpace(ev.PICName)
+	}
+	picContactLine := picName
+	if strings.TrimSpace(picPhone) != "" {
+		picContactLine = fmt.Sprintf("%s (%s)", picName, strings.TrimSpace(picPhone))
 	}
 
 	timeInfo := "All Day"
@@ -1971,32 +2137,35 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 		org = ev.NamaEvent
 	}
 
+	var approvalPDFRelURL string
+
 	switch action {
 	case "SUBMITTED":
 		lines := []string{
 			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
 			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
 			"",
-			"Terima kasih sudah melakukan reservasi *Wisata Qur'an*.",
-			"Reservasi Anda saat ini *sedang dikonfirmasi* oleh tim kami dan jadwal Anda telah diamankan sementara (maks. 48 jam) agar tidak terjadi double booking.",
+			"Terima kasih telah melakukan reservasi *Wisata Quran*. Pengajuan Anda sedang dikonfirmasi oleh tim kami.",
 			"",
-			fmt.Sprintf("• Kode Booking : *%s*%s", ev.BookingCode, func() string {
-				if strings.EqualFold(ev.BookingTier, domain.BookingTierVIP) {
-					return " ⭐ *(RESERVASI VIP)*"
-				}
-				return ""
-			}()),
-			fmt.Sprintf("• Tanggal      : *%s*", ev.EventStartDate),
-			fmt.Sprintf("• Sesi / Jam   : *%s*", timeInfo),
-			fmt.Sprintf("• Peserta      : *%d orang*", ev.VisitorCount),
+			"*Rincian Reservasi*",
+			fmt.Sprintf("• *No. Booking:* %s", ev.BookingCode),
+			fmt.Sprintf("• *Tanggal:* %s", ev.EventStartDate),
+			fmt.Sprintf("• *Sesi / Jam:* %s", timeInfo),
+			fmt.Sprintf("• *Peserta:* %d orang", ev.VisitorCount),
+			fmt.Sprintf("• *PIC Layanan:* %s", picContactLine),
 		}
 		if statusURL != "" {
-			lines = append(lines, "", "Untuk melihat status konfirmasi Anda, silakan akses tautan pribadi berikut:", statusURL)
+			lines = append(lines, "", "Pantau status reservasi Anda pada halaman berikut:", statusURL)
 		}
-		lines = append(lines, "", "Mohon simpan tautan ini dan jangan dibagikan kepada pihak lain. Terima kasih.", "— Tim Wisata Qur'an & Event")
+		lines = append(lines, "", "Terima kasih,", "*Tim Wisata Quran*")
 		message = strings.Join(lines, "\n")
 
 	case "WAITING_PAYMENT":
+		if pdfRel, pErr := r.GenerateWisataApprovalPDF(ctx, ev, picName, picPhone, statusURL); pErr == nil {
+			approvalPDFRelURL = pdfRel
+		} else {
+			log.Printf("[WISATA WA] Gagal generate PDF persetujuan (%s): %v", ev.BookingCode, pErr)
+		}
 		deadlineStr := "24 jam sejak pesan ini dikirim"
 		if ev.PaymentDeadlineAt != nil {
 			deadlineStr = ev.PaymentDeadlineAt.In(jakartaLoc()).Format("02 Jan 2006 15:04 WIB")
@@ -2005,45 +2174,52 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
 			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
 			"",
-			"Alhamdulillah, jadwal *Wisata Qur'an / Kunjungan* Anda telah *DIKONFIRMASI* oleh tim kami dan stok paket telah *di-booking sementara selama 24 jam*:",
+			"Alhamdulillah, jadwal *Wisata Quran / Kunjungan* Anda telah *DISETUJUI* oleh tim kami dan stok paket telah di-booking selama 24 jam.",
 			"",
-			fmt.Sprintf("• Kode Booking : *%s*", ev.BookingCode),
-			fmt.Sprintf("• Tanggal      : *%s*", ev.EventStartDate),
-			fmt.Sprintf("• Sesi / Jam   : *%s*", timeInfo),
-			fmt.Sprintf("• Peserta      : *%d orang*", ev.VisitorCount),
-			fmt.Sprintf("• Paket        : *%s*", ev.PackageName),
-			fmt.Sprintf("• Total Tagihan: *Rp %s*", formatRupiahInt(ev.EstimatedPackageTotal)),
-			fmt.Sprintf("• Batas Bayar  : *%s* (otomatis batal jika melewati 24 jam)", deadlineStr),
+			"*Rincian Persetujuan Jadwal*",
+			fmt.Sprintf("• *No. Booking:* %s", ev.BookingCode),
+			fmt.Sprintf("• *Tanggal:* %s", ev.EventStartDate),
+			fmt.Sprintf("• *Sesi / Jam:* %s", timeInfo),
+			fmt.Sprintf("• *Peserta:* %d orang", ev.VisitorCount),
+			fmt.Sprintf("• *Paket:* %s", ev.PackageName),
+			fmt.Sprintf("• *Total Tagihan:* Rp %s", formatRupiahInt(ev.EstimatedPackageTotal)),
+			fmt.Sprintf("• *Batas Pembayaran:* %s", deadlineStr),
+			fmt.Sprintf("• *PIC Layanan:* %s", picContactLine),
 			"",
-			"Silakan lakukan pembayaran melalui transfer bank (dapat *Bayar Penuh* maupun *Down Payment / DP*), lalu klik tombol *Konfirmasi Pembayaran* pada tautan berikut:",
+			"Dokumen Persetujuan Jadwal (PDF) kami lampirkan pada pesan berikutnya. Silakan lakukan pembayaran dan pantau status reservasi Anda melalui halaman berikut:",
 			statusURL,
 			"",
-			"Setelah Anda mengirimkan konfirmasi pembayaran, timer 24 jam akan dijeda sementara hingga Tim Keuangan selesai memverifikasi.",
-			"— Tim Wisata Qur'an & Event",
+			"Terima kasih,",
+			"*Tim Wisata Quran & Event*",
 		}
 		message = strings.Join(lines, "\n")
 
 	case "PAYMENT_VERIFIED":
+		if pdfRel, pErr := r.GenerateWisataApprovalPDF(ctx, ev, picName, picPhone, statusURL); pErr == nil {
+			approvalPDFRelURL = pdfRel
+		}
 		payLabel := "LUNAS"
 		rem := ev.EstimatedPackageTotal - ev.PaidAmount
 		if rem > 0 {
-			payLabel = fmt.Sprintf("DP TERVERIFIKASI (Sisa Pelunasan: Rp %s)", formatRupiahInt(rem))
+			payLabel = fmt.Sprintf("DP Terverifikasi (Sisa Pelunasan: Rp %s)", formatRupiahInt(rem))
 		}
 		lines := []string{
 			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
 			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
 			"",
-			"Alhamdulillah, pembayaran reservasi *Wisata Qur'an* Anda telah *DIVERIFIKASI OLEH KEUANGAN*. Jadwal kunjungan dan stok paket Anda kini *RESMI TERKUNCI*:",
+			"Alhamdulillah, pembayaran reservasi *Wisata Quran* Anda telah *DIVERIFIKASI*. Jadwal kunjungan dan stok paket Anda kini *RESMI TERKUNCI*.",
 			"",
-			fmt.Sprintf("• Kode Booking  : *%s*", ev.BookingCode),
-			fmt.Sprintf("• Tanggal & Sesi: *%s* (%s)", ev.EventStartDate, timeInfo),
-			fmt.Sprintf("• Total Dibayar : *Rp %s*", formatRupiahInt(ev.PaidAmount)),
-			fmt.Sprintf("• Status Bayar  : *%s*", payLabel),
+			"*Rincian Pembayaran & Jadwal*",
+			fmt.Sprintf("• *No. Booking:* %s", ev.BookingCode),
+			fmt.Sprintf("• *Tanggal & Sesi:* %s (%s)", ev.EventStartDate, timeInfo),
+			fmt.Sprintf("• *Total Dibayar:* Rp %s", formatRupiahInt(ev.PaidAmount)),
+			fmt.Sprintf("• *Status Pembayaran:* %s", payLabel),
+			fmt.Sprintf("• *PIC Layanan:* %s", picContactLine),
 		}
 		if statusURL != "" {
-			lines = append(lines, "", "Lihat status resmi & unduh kalender kunjungan:", statusURL)
+			lines = append(lines, "", "Dokumen Persetujuan Resmi (PDF) kami lampirkan pada pesan berikutnya. Lihat status resmi reservasi Anda di:", statusURL)
 		}
-		lines = append(lines, "", "Mohon hadir 15 menit sebelum sesi dimulai. Terima kasih!", "— Tim Keuangan & Wisata Qur'an")
+		lines = append(lines, "", "Mohon hadir 15 menit sebelum sesi dimulai. Terima kasih,", "*Tim Wisata Quran*")
 		message = strings.Join(lines, "\n")
 
 	case "PAYMENT_REJECTED":
@@ -2052,57 +2228,43 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
 			"",
 			fmt.Sprintf("Mohon maaf, bukti konfirmasi pembayaran untuk kode booking *%s* belum dapat diverifikasi oleh Tim Keuangan.", ev.BookingCode),
-			"Silakan periksa alasan penolakan dan unggah ulang bukti transfer yang sesuai dalam waktu *24 jam* melalui tautan berikut:",
+			"Silakan unggah ulang bukti transfer yang sesuai dalam waktu *24 jam* melalui halaman status berikut:",
 			statusURL,
 			"",
-			"— Tim Keuangan & Wisata Qur'an",
+			"Terima kasih,",
+			"*Tim Keuangan & Wisata Quran*",
 		}
 		message = strings.Join(lines, "\n")
 
 	case "APPROVE":
+		if pdfRel, pErr := r.GenerateWisataApprovalPDF(ctx, ev, picName, picPhone, statusURL); pErr == nil {
+			approvalPDFRelURL = pdfRel
+		} else {
+			log.Printf("[WISATA WA] Gagal generate PDF persetujuan (%s): %v", ev.BookingCode, pErr)
+		}
 		lines := []string{
 			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
 			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
 			"",
-			"Alhamdulillah, jadwal *Wisata Quran / Kunjungan* Anda telah *DIKONFIRMASI & DISETUJUI* oleh SPV Acara/Event kami. Slot tanggal & waktu telah *DIKUNCI* khusus untuk rombongan Anda:",
+			"Alhamdulillah, pengajuan kunjungan *Wisata Quran* Anda telah *DISETUJUI (APPROVED)*. Jadwal kunjungan telah *DIKUNCI* khusus untuk rombongan Anda.",
 			"",
-			fmt.Sprintf("• Kode Booking : *%s*%s", ev.BookingCode, func() string {
-				if strings.EqualFold(ev.BookingTier, domain.BookingTierVIP) {
-					return " ⭐ *(RESERVASI VIP)*"
-				}
-				return ""
-			}()),
-			fmt.Sprintf("• Tanggal      : *%s*", ev.EventStartDate),
-			fmt.Sprintf("• Sesi / Jam   : *%s*", timeInfo),
-			fmt.Sprintf("• Peserta      : *%d orang*", ev.VisitorCount),
-		}
-		if ev.VisitorOriginCity != "" {
-			lines = append(lines, fmt.Sprintf("• Asal Daerah  : %s", ev.VisitorOriginCity))
-		}
-		if ev.VehicleType != "" {
-			lines = append(lines, fmt.Sprintf("• Kendaraan    : %s (%d unit)", ev.VehicleType, ev.VehicleCount))
-		}
-		if ev.PackageName != "" {
-			if ev.EstimatedPackageTotal > 0 {
-				lines = append(lines, fmt.Sprintf("• Paket Mushaf : *%s* (Est. Rp %s)", ev.PackageName, formatRupiahInt(ev.EstimatedPackageTotal)))
-			} else {
-				lines = append(lines, fmt.Sprintf("• Paket Mushaf : %s", ev.PackageName))
-			}
-		}
-		if ev.LocationName != "" {
-			lines = append(lines, fmt.Sprintf("• Lokasi       : %s", ev.LocationName))
-		}
-		if ev.PICName != "" {
-			lines = append(lines, fmt.Sprintf("• PIC Pendamping: *%s*", ev.PICName))
+			"*Rincian Kunjungan*",
+			fmt.Sprintf("• *No. Booking:* %s", ev.BookingCode),
+			fmt.Sprintf("• *Tanggal:* %s", ev.EventStartDate),
+			fmt.Sprintf("• *Sesi / Jam:* %s", timeInfo),
+			fmt.Sprintf("• *Jumlah Peserta:* %d orang", ev.VisitorCount),
+			fmt.Sprintf("• *PIC Layanan:* %s", picContactLine),
 		}
 		if ev.ApprovalNotes != "" {
-			lines = append(lines, fmt.Sprintf("• Catatan SPV  : %s", ev.ApprovalNotes))
+			lines = append(lines, fmt.Sprintf("• *Catatan:* %s", ev.ApprovalNotes))
 		}
+		lines = append(lines, "", "Dokumen Persetujuan Kunjungan (PDF) kami lampirkan pada pesan berikutnya.")
 		if statusURL != "" {
-			lines = append(lines, "", "Detail lengkap & unduh kalender kunjungan Anda:", statusURL)
+			lines = append(lines, "Pantau detail & status reservasi Anda secara real-time di:", statusURL)
 		}
-		lines = append(lines, "", "Mohon hadir 15 menit sebelum sesi dimulai. Terima kasih dan sampai jumpa!", "— Tim Wisata Quran & Event")
+		lines = append(lines, "", "Mohon hadir 15 menit sebelum sesi dimulai. Terima kasih,", "*Tim Wisata Quran*")
 		message = strings.Join(lines, "\n")
+
 	default:
 		reason := ev.CancelReason
 		if reason == "" {
@@ -2112,52 +2274,43 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 			"Assalamu'alaikum Warahmatullahi Wabarakatuh,",
 			fmt.Sprintf("Yth. *%s* (%s),", contact, org),
 			"",
-			fmt.Sprintf("Mohon maaf, pengajuan jadwal *%s* (Kode: *%s*) untuk tanggal *%s* (%s) belum dapat disetujui / dibatalkan.", ev.NamaEvent, ev.BookingCode, ev.EventStartDate, timeInfo),
-			fmt.Sprintf("Catatan: %s", reason),
+			fmt.Sprintf("Mohon maaf, pengajuan jadwal *%s* (No. Booking: *%s*) untuk tanggal *%s* (%s) belum dapat disetujui atau dibatalkan.", ev.NamaEvent, ev.BookingCode, ev.EventStartDate, timeInfo),
+			fmt.Sprintf("*Catatan:* %s", reason),
 		}
 		if statusURL != "" {
-			lines = append(lines, "", "Lihat status reservasi Anda:", statusURL)
+			lines = append(lines, "", "Lihat status reservasi Anda di:", statusURL)
 		}
-		lines = append(lines, "", "Silakan memilih tanggal atau sesi alternatif melalui halaman Kalender Wisata Quran kami. Terima kasih.")
+		lines = append(lines, "", "Silakan memilih tanggal alternatif melalui halaman Kalender Wisata Quran kami. Terima kasih.")
 		message = strings.Join(lines, "\n")
 	}
 
 	waURL = fmt.Sprintf("https://wa.me/%s?text=%s", digits, url.QueryEscape(message))
 
-	comm, err := r.GetCommunicationSettings(ctx)
-	if err == nil && comm != nil && strings.EqualFold(strings.TrimSpace(comm.WaSendMode), "wa_me") {
-		return "MANUAL_LINK", "Mode WhatsApp disetel ke Click-to-Chat (wa.me) — klik tombol Kirim WA untuk mengirim langsung.", waURL, message
+	if commErr == nil && comm != nil && strings.EqualFold(strings.TrimSpace(comm.WaSendMode), "wa_me") {
+		return "MANUAL_LINK", "Mode WhatsApp disetel ke Click-to-Chat (wa.me) - klik tombol Kirim WA untuk mengirim langsung.", waURL, message
 	}
-	if err != nil || comm == nil || strings.TrimSpace(comm.WaAPIURL) == "" || strings.TrimSpace(comm.WaAPIToken) == "" {
-		return "MANUAL_LINK", "Gateway WhatsApp API belum dikonfigurasi — klik tombol Kirim WA (wa.me) untuk mengirim langsung.", waURL, message
+	if commErr != nil || comm == nil || strings.TrimSpace(comm.WaAPIURL) == "" {
+		return "MANUAL_LINK", "Gateway WhatsApp API belum dikonfigurasi - klik tombol Kirim WA (wa.me) untuk mengirim langsung.", waURL, message
 	}
 
-	payload, _ := json.Marshal(map[string]string{
-		"target":  digits,
-		"phone":   digits,
-		"message": message,
-	})
-	reqCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, strings.TrimSpace(comm.WaAPIURL), bytes.NewReader(payload))
-	if err != nil {
-		return "FAILED", fmt.Sprintf("URL WhatsApp Gateway tidak valid (%v) — gunakan link wa.me manual.", err), waURL, message
+	// Kirim Pesan 1: Teks konfirmasi penuh (agar tampil full-width, tidak terjepit lebar kartu PDF)
+	statusCode, _, sendErr := DispatchWhatsAppWithConfig(ctx, comm, digits, message, "")
+	if sendErr != nil {
+		return "FAILED", fmt.Sprintf("Gagal mengirim via WA Gateway (%v) - gunakan tombol Kirim WA manual.", sendErr), waURL, message
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", strings.TrimSpace(comm.WaAPIToken))
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "FAILED", fmt.Sprintf("Gagal menghubungi WhatsApp Gateway (%v) — gunakan tombol Kirim WA manual.", err), waURL, message
+	// Kirim Pesan 2: Lampiran PDF Persetujuan dengan caption 1 baris ringkas
+	if approvalPDFRelURL != "" {
+		pdfCaption := fmt.Sprintf("Dokumen Persetujuan Kunjungan Wisata Quran (*%s*)", ev.BookingCode)
+		if pdfCode, _, pdfErr := DispatchWhatsAppWithConfig(ctx, comm, digits, pdfCaption, approvalPDFRelURL); pdfErr != nil {
+			log.Printf("[WISATA WA] Teks terkirim, namun gagal kirim PDF persetujuan (%s): %v", ev.BookingCode, pdfErr)
+			return "SENT_GATEWAY", fmt.Sprintf("Teks konfirmasi penuh terkirim ke %s (HTTP %d), tetapi lampiran PDF gagal: %v", digits, statusCode, pdfErr), waURL, message
+		} else {
+			return "SENT_GATEWAY", fmt.Sprintf("Teks konfirmasi penuh & Dokumen Persetujuan PDF berhasil dikirim ke %s (HTTP %d).", digits, pdfCode), waURL, message
+		}
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return "SENT_GATEWAY", fmt.Sprintf("Notifikasi WhatsApp otomatis berhasil dikirim ke %s melalui Gateway API.", digits), waURL, message
-	}
-	return "FAILED", fmt.Sprintf("WhatsApp Gateway merespons HTTP %d — gunakan tombol Kirim WA manual.", resp.StatusCode), waURL, message
+	return "SENT_GATEWAY", fmt.Sprintf("Notifikasi WhatsApp otomatis berhasil dikirim ke %s (HTTP %d).", digits, statusCode), waURL, message
 }
 
 func formatRupiahInt(v float64) string {

@@ -1,7 +1,7 @@
 import type { ReceiptPayload } from '../types/pos';
 import { useAuthStore } from '../store/authStore';
 import { getCachedHardwareConfig, resolveReceiptBranding } from './printBridge';
-import { buildReceiptTextLines, formatIDRPlain, normalizePaperSize } from './receiptLayout';
+import { formatIDRPlain } from './receiptLayout';
 import {
   generateReceiptPdfFile,
   uploadReceiptPdfToServer,
@@ -53,8 +53,8 @@ export function buildWhatsAppGatewayCaption(
   const lines: string[] = [
     `Terima kasih telah berbelanja di *${storeName}*`,
     '',
-    `No. Faktur : ${receipt.kode_penjualan}`,
-    `Total      : Rp ${formatIDRPlain(receipt.grand_total)}`,
+    `• *No. Faktur:* ${receipt.kode_penjualan}`,
+    `• *Total:* Rp ${formatIDRPlain(receipt.grand_total)}`,
   ];
 
   if (options.deduksiSlipRole === 'employee') {
@@ -63,7 +63,7 @@ export function buildWhatsAppGatewayCaption(
       options.payrollTenor && options.payrollTenor > 0 ? `${options.payrollTenor}x` : '',
     ].filter(Boolean);
     lines.push(
-      `Metode     : Deduksi Potong Gaji${infoParts.length ? ` (${infoParts.join(', ')})` : ''} - Salinan Karyawan`,
+      `• *Metode:* Deduksi Potong Gaji${infoParts.length ? ` (${infoParts.join(', ')})` : ''} — Salinan Karyawan`,
     );
   }
 
@@ -88,42 +88,39 @@ export function buildWhatsAppReceiptText(
   receipt: ReceiptPayload,
   options: ReceiptPdfOptions & { pdfUrl?: string | null } = {},
 ): string {
-  const cached = getCachedHardwareConfig();
-  const paperType = normalizePaperSize(options.paperSize ?? cached?.paper_size ?? '58mm');
-  const resolved = resolveReceiptBranding(cached, receipt.logo_url);
-
-  const currentHeaders = Array.isArray(receipt.header_lines) ? receipt.header_lines.filter(Boolean) : [];
-  const currentFooters = Array.isArray(receipt.footer_lines) ? receipt.footer_lines.filter(Boolean) : [];
-  const effectiveReceipt: ReceiptPayload = {
-    ...receipt,
-    header_lines:
-      currentHeaders.length === 0 || (currentHeaders.length === 1 && currentHeaders[0] === 'SYSPro Point of Sales')
-        ? resolved.headerLines
-        : currentHeaders,
-    footer_lines: currentFooters.length === 0 ? resolved.footerLines : currentFooters,
-  };
-
-  const lines = buildReceiptTextLines(effectiveReceipt, {
-    paperSize: paperType,
-    deduksiSlipRole: options.deduksiSlipRole ?? '',
-    payrollPeriod: options.payrollPeriod ?? '',
-    payrollTenor: options.payrollTenor ?? 0,
-  });
-
-  const storeName = effectiveReceipt.header_lines[0] || 'SYAAMIL STORE';
-  const monoBlock = lines.map((l) => l.text).join('\n');
-
-  const sections: string[] = [
-    `*STRUK DIGITAL - ${storeName}*`,
-    `Faktur: ${receipt.kode_penjualan} | Total: Rp ${formatIDRPlain(receipt.grand_total)}`,
+  const storeName = resolveStoreName(receipt);
+  const lines: string[] = [
+    `*STRUK DIGITAL — ${storeName}*`,
+    `• *No. Faktur:* ${receipt.kode_penjualan}`,
+    `• *Kasir:* ${receipt.cashier_name || '-'}`,
   ];
 
-  if (options.pdfUrl && !isLocalPrivateUrl(options.pdfUrl)) {
-    sections.push(`*Unduh Struk PDF (1:1 Thermal):*\n${options.pdfUrl}`);
+  if (receipt.customer_name) {
+    lines.push(`• *Pelanggan:* ${receipt.customer_name}`);
   }
 
-  sections.push(`\`\`\`\n${monoBlock}\n\`\`\``);
-  return sections.join('\n\n');
+  if (Array.isArray(receipt.items) && receipt.items.length > 0) {
+    lines.push('', '*Rincian Belanja*');
+    for (const it of receipt.items) {
+      const discTag = it.diskon_persen > 0 ? ` (-${it.diskon_persen}%)` : '';
+      lines.push(
+        `• ${it.nama_produk || it.kode_produk} — ${it.jumlah} x Rp ${formatIDRPlain(it.harga)}${discTag} = *Rp ${formatIDRPlain(it.total)}*`,
+      );
+    }
+  }
+
+  lines.push('', `• *Subtotal:* Rp ${formatIDRPlain(receipt.subtotal)}`);
+  if (receipt.total_discount > 0) {
+    lines.push(`• *Total Diskon:* -Rp ${formatIDRPlain(receipt.total_discount)}`);
+  }
+  lines.push(`• *Grand Total:* *Rp ${formatIDRPlain(receipt.grand_total)}*`);
+
+  if (options.pdfUrl && !isLocalPrivateUrl(options.pdfUrl)) {
+    lines.push('', `*Unduh Struk PDF:*\n${options.pdfUrl}`);
+  }
+
+  lines.push('', 'Terima kasih telah berbelanja!');
+  return lines.join('\n');
 }
 
 export interface WhatsAppPdfResult {

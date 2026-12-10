@@ -486,7 +486,7 @@ export function HardwareSettingsPanel() {
         // ignore
       }
 
-            const _localTerm = (hwDraft.terminal_name || terminalId || 'TERM-01').trim() || 'TERM-01';
+      const _localTerm = (hwDraft.terminal_name || terminalId || 'TERM-01').trim() || 'TERM-01';
       const _savedLocalPrn = saveLocalPrinterConfig(_localTerm, hwDraft);
       const _localOnlyDraft: HardwareSettingConfig = {
         ...hwDraft,
@@ -510,9 +510,9 @@ export function HardwareSettingsPanel() {
       }
       const _dbPayload: HardwareSettingConfig = {
         ...({
-        ...hwDraft,
-        terminal_name: hwDraft.terminal_name.trim() || terminalId || 'TERM-01',
-      }),
+          ...hwDraft,
+          terminal_name: hwDraft.terminal_name.trim() || terminalId || 'TERM-01',
+        }),
         printer_name: '',
         report_printer_name: '',
         label_printer_name: '',
@@ -696,22 +696,22 @@ export function HardwareSettingsPanel() {
                     : `Print Bridge aktif (${bridgeVersionInfo.version || latestShortVer})`
               }
               className={`mt-0.5 sm:mt-0 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-extrabold border shrink-0 transition ${bridgeStatus === 'on' && !hasBridgeUpdate
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                  : bridgeStatus === 'on' && hasBridgeUpdate
-                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-400 dark:border-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer ring-1 ring-amber-400/40'
-                    : bridgeStatus === 'off'
-                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700 cursor-pointer'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                : bridgeStatus === 'on' && hasBridgeUpdate
+                  ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-400 dark:border-amber-600 hover:bg-amber-100 dark:hover:bg-amber-900/60 cursor-pointer ring-1 ring-amber-400/40'
+                  : bridgeStatus === 'off'
+                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700 cursor-pointer'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
                 }`}
             >
               <span
                 className={`h-2.5 w-2.5 rounded-full ${bridgeStatus === 'on' && !hasBridgeUpdate
-                    ? 'bg-emerald-500 animate-pulse'
-                    : bridgeStatus === 'on' && hasBridgeUpdate
-                      ? 'bg-amber-500 animate-pulse'
-                      : bridgeStatus === 'off'
-                        ? 'bg-rose-500'
-                        : 'bg-slate-400'
+                  ? 'bg-emerald-500 animate-pulse'
+                  : bridgeStatus === 'on' && hasBridgeUpdate
+                    ? 'bg-amber-500 animate-pulse'
+                    : bridgeStatus === 'off'
+                      ? 'bg-rose-500'
+                      : 'bg-slate-400'
                   }`}
               />
               {hasBridgeUpdate && <Download className="h-3.5 w-3.5 shrink-0" />}
@@ -1302,7 +1302,7 @@ export function HardwareSettingsPanel() {
             </div>
 
             {/* Live Thermal Receipt Preview — 1:1 Single Source of Truth dengan Kasir & Printout */}
-            
+
           </div>
         )}
 

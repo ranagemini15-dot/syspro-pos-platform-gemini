@@ -18,7 +18,7 @@ import (
 
 const (
 	createNoWindow     = 0x08000000
-	printBridgeVersion = "2.9-qr"
+	printBridgeVersion = "2.10-cfd"
 )
 
 var (
@@ -709,6 +709,7 @@ func main() {
 	mux.HandleFunc("/api/v1/backoffice/hardware-settings/direct-raw", handleRaw)
 
 	addr := "127.0.0.1:9100"
+	registerCFDRoutes(mux)
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatalf("Gagal menjalankan Print Bridge: %v", err)
 	}

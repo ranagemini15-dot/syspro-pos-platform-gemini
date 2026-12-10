@@ -65,6 +65,7 @@ export function CustomerDisplayPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const previewTemplateId = searchParams.get('previewTemplateId') || searchParams.get('preview_template_id') || '';
+  const autoFullscreen = searchParams.get('autofs') === '1';
   const isEmbeddedPreview = typeof window !== 'undefined' && window.self !== window.top;
 
   const [connected, setConnected] = useState(false);
@@ -88,9 +89,31 @@ export function CustomerDisplayPage() {
   const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
   const blobMapRef = useRef<Record<string, string>>({});
 
+  const checkFullscreenState = useCallback(() => {
+    const byApi = Boolean(document.fullscreenElement);
+    const byF11 =
+      !isEmbeddedPreview &&
+      typeof window !== 'undefined' &&
+      Math.abs(window.innerHeight - window.screen.height) <= 4 &&
+      Math.abs(window.innerWidth - window.screen.width) <= 4;
+    setIsFullscreen(byApi || byF11);
+  }, [isEmbeddedPreview]);
+
+  const enterDisplayFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Browser butuh gestur klik langsung bila dibuka tanpa Print Bridge (--start-fullscreen)
+    } finally {
+      checkFullscreenState();
+    }
+  }, [checkFullscreenState]);
+
   const handleCloseDisplay = useCallback(() => {
     if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => {});
+      void document.exitFullscreen().catch(() => { });
     }
     setDisplayClosed(true);
     try {
@@ -118,11 +141,19 @@ export function CustomerDisplayPage() {
     return () => window.clearInterval(t);
   }, []);
 
+  // Deteksi Fullscreen API & F11/kiosk serta coba auto-fullscreen bila dipicu dengan ?autofs=1
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
-  }, []);
+    checkFullscreenState();
+    if (autoFullscreen && !isEmbeddedPreview) {
+      void enterDisplayFullscreen();
+    }
+    document.addEventListener('fullscreenchange', checkFullscreenState);
+    window.addEventListener('resize', checkFullscreenState);
+    return () => {
+      document.removeEventListener('fullscreenchange', checkFullscreenState);
+      window.removeEventListener('resize', checkFullscreenState);
+    };
+  }, [autoFullscreen, isEmbeddedPreview, checkFullscreenState, enterDisplayFullscreen]);
 
   // Keep customer monitor awake while CFD is displayed (Screen Wake Lock API)
   useEffect(() => {
@@ -146,7 +177,7 @@ export function CustomerDisplayPage() {
     document.addEventListener('visibilitychange', onVis);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
-      void sentinel?.release?.().catch(() => {});
+      void sentinel?.release?.().catch(() => { });
     };
   }, []);
 
@@ -296,7 +327,11 @@ export function CustomerDisplayPage() {
   // Rotate idle image slides automatically (native videos advance via onEnded, YouTube via postMessage ENDED)
   useEffect(() => {
     if (idleAds.length <= 1) return;
-    if (currentIdleMedia.kind === 'video' || currentIdleMedia.kind === 'youtube' || currentIdleMedia.kind === 'youtube_playlist') {
+    if (
+      currentIdleMedia.kind === 'video' ||
+      currentIdleMedia.kind === 'youtube' ||
+      currentIdleMedia.kind === 'youtube_playlist'
+    ) {
       return;
     }
     // For Vimeo/Google Drive embeds without ended event, rotate after max(slideMs, 45s)
@@ -509,7 +544,7 @@ export function CustomerDisplayPage() {
   const tplHeadline = fmtTemplateText(tpl.headline || `Selamat Datang di ${storeName}`);
   const tplSubheadline = fmtTemplateText(
     tpl.subheadline ||
-      'Rincian belanja, potongan promo otomatis, dan kode QRIS pembayaran Anda akan tampil real-time di layar ini.',
+    'Rincian belanja, potongan promo otomatis, dan kode QRIS pembayaran Anda akan tampil real-time di layar ini.',
   );
   const tplBadge = fmtTemplateText(tpl.greeting_badge || 'Siap Melayani Anda');
   const effectiveTickers = useMemo(() => {
@@ -639,12 +674,12 @@ export function CustomerDisplayPage() {
             type="button"
             onClick={() => {
               if (!document.fullscreenElement) {
-                void document.documentElement.requestFullscreen().catch(() => {});
+                void enterDisplayFullscreen();
               } else {
-                void document.exitFullscreen().catch(() => {});
+                void document.exitFullscreen().catch(() => { });
               }
             }}
-            title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh (Kiosk)'}
+            title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh (F11 / Kiosk)'}
             className="p-2 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-slate-300 transition"
           >
             {isFullscreen ? <Minimize2 className="h-4 w-4 text-amber-400" /> : <Maximize2 className="h-4 w-4" />}
@@ -661,11 +696,10 @@ export function CustomerDisplayPage() {
           )}
 
           <div
-            className={`px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 ${
-              connected
+            className={`px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 ${connected
                 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
                 : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
-            }`}
+              }`}
           >
             {connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
             <span className="hidden md:inline">{connected ? 'Online' : 'Reconnecting...'}</span>
@@ -854,9 +888,8 @@ export function CustomerDisplayPage() {
                         type="button"
                         key={ad.id}
                         onClick={() => setIdleIdx(idx)}
-                        className={`h-2 rounded-full transition-all ${
-                          idx === idleIdx % idleAds.length ? 'w-6 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
-                        }`}
+                        className={`h-2 rounded-full transition-all ${idx === idleIdx % idleAds.length ? 'w-6 bg-white' : 'w-2 bg-white/35 hover:bg-white/60'
+                          }`}
                         style={idx === idleIdx % idleAds.length ? { backgroundColor: tpl.accent_color } : undefined}
                       />
                     ))}
@@ -869,9 +902,8 @@ export function CustomerDisplayPage() {
             <div className="w-full h-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
               {/* Main Cinematic Promo Stage (8 cols) */}
               <div
-                className={`group lg:col-span-8 ${
-                  tpl.layout_mode === 'split_left' ? 'lg:order-2' : 'lg:order-1'
-                } relative rounded-3xl border border-white/15 bg-slate-950/70 overflow-hidden shadow-2xl flex items-center justify-center`}
+                className={`group lg:col-span-8 ${tpl.layout_mode === 'split_left' ? 'lg:order-2' : 'lg:order-1'
+                  } relative rounded-3xl border border-white/15 bg-slate-950/70 overflow-hidden shadow-2xl flex items-center justify-center`}
               >
                 {currentIdleAd.promoShowcase && !currentIdleAd.media_url ? (
                   <div
@@ -1033,9 +1065,8 @@ export function CustomerDisplayPage() {
                           key={ad.id}
                           onClick={() => setIdleIdx(idx)}
                           title={ad.slot_name}
-                          className={`h-2 rounded-full transition-all ${
-                            idx === idleIdx % idleAds.length ? 'w-6' : 'w-2 bg-white/30 hover:bg-white/60'
-                          }`}
+                          className={`h-2 rounded-full transition-all ${idx === idleIdx % idleAds.length ? 'w-6' : 'w-2 bg-white/30 hover:bg-white/60'
+                            }`}
                           style={idx === idleIdx % idleAds.length ? { backgroundColor: tpl.accent_color } : undefined}
                         />
                       ))}
@@ -1046,9 +1077,8 @@ export function CustomerDisplayPage() {
 
               {/* Thematic Welcome & Info Sidebar (4 cols) */}
               <div
-                className={`lg:col-span-4 ${
-                  tpl.layout_mode === 'split_left' ? 'lg:order-1' : 'lg:order-2'
-                } flex flex-col justify-between gap-4 rounded-3xl border border-white/15 bg-slate-950/65 backdrop-blur-md p-6 shadow-2xl`}
+                className={`lg:col-span-4 ${tpl.layout_mode === 'split_left' ? 'lg:order-1' : 'lg:order-2'
+                  } flex flex-col justify-between gap-4 rounded-3xl border border-white/15 bg-slate-950/65 backdrop-blur-md p-6 shadow-2xl`}
               >
                 <div className="space-y-4">
                   <div
@@ -1221,9 +1251,8 @@ export function CustomerDisplayPage() {
                 {cart?.items.map((item) => (
                   <div
                     key={`${item.seq}-${item.kode_produk}-${item.is_promo_bonus ? 'b' : 'p'}`}
-                    className={`px-6 py-4 flex items-center justify-between gap-4 ${
-                      item.is_promo_bonus ? 'bg-emerald-950/50' : ''
-                    }`}
+                    className={`px-6 py-4 flex items-center justify-between gap-4 ${item.is_promo_bonus ? 'bg-emerald-950/50' : ''
+                      }`}
                   >
                     <div className="min-w-0">
                       <div className="text-lg font-semibold flex items-center gap-2 flex-wrap">
@@ -1408,6 +1437,18 @@ export function CustomerDisplayPage() {
           </div>
         )}
       </main>
+
+      {/* Fallback 1-Klik Full Screen (hanya muncul bila browser menahan auto-fullscreen / bukan mode F11) */}
+      {!isFullscreen && !isEmbeddedPreview && (
+        <button
+          type="button"
+          onClick={() => void enterDisplayFullscreen()}
+          className="fixed bottom-14 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-slate-900/90 hover:bg-indigo-600 border border-white/20 px-4 py-2 text-xs font-bold text-white shadow-xl backdrop-blur transition"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+          Klik untuk Full Screen (F11)
+        </button>
+      )}
 
       {/* Smooth Continuous Marquee Running Text Ticker (t_cfd_ticker + template ticker_override) */}
       {tpl.show_ticker && effectiveTickers.length > 0 && (

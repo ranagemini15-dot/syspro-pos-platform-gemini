@@ -3,6 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Barcode, Camera, Clock, Search, Sparkles } from 'lucide-react';
 import { APIError, posApi } from '../lib/api';
+import {
+  closeCustomerDisplayWindow,
+  detectSecondDisplay,
+  openCustomerDisplayWindow,
+  type SecondDisplayStatus,
+} from '../lib/cfdDisplay';
 import { broadcastCFDClose } from '../lib/cfdMedia';
 import { formatCurrency } from '../lib/format';
 import { cacheHardwareConfig, kickCashDrawer, printReceipt } from '../lib/printBridge';
@@ -160,9 +166,11 @@ export function POSCashierPage() {
   const scanInputRef = useRef<HTMLInputElement>(null);
   const qtyInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const displayWinRef = useRef<Window | null>(null);
+  const autoOpenedForSecondScreenRef = useRef(false);
+  const secondDisplayRef = useRef<SecondDisplayStatus | null>(null);
 
   const [scanInput, setScanInput] = useState('');
-  const [toast, setToast] = useState<{ type: 'info' | 'error' | 'success'; text: string } | null>(null);
+  const [toast, setToast] = useState<{ type: 'info' | 'error' | 'success' | 'warning'; text: string } | null>(null);
   const [complimentaryTarget, setComplimentaryTarget] = useState<{
     kode_produk: string;
     nama_produk: string;
@@ -247,14 +255,6 @@ export function POSCashierPage() {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Reactive IndexedDB offline queue stats
-  useEffect(() => {
-    setOfflineStats(getOfflineQueueStats());
-    return subscribeOfflineQueue(() => {
-      setOfflineStats(getOfflineQueueStats());
-    });
-  }, []);
-
   const toggleFullscreen = async () => {
     try {
       if (!document.fullscreenElement) {
@@ -297,7 +297,7 @@ export function POSCashierPage() {
     };
   }, []);
 
-  const showToast = useCallback((type: 'info' | 'error' | 'success', text: string) => {
+  const showToast = useCallback((type: 'info' | 'error' | 'success' | 'warning', text: string) => {
     setToast({ type, text });
   }, []);
 
@@ -323,7 +323,7 @@ export function POSCashierPage() {
   });
   const allowNegativeStock = posSettings?.allow_negative_stock ?? true;
 
-    // Sinkronkan kebijakan kasir (allow_manual_discount, max_cashier_discount_pct) dari t_app_config
+  // Sinkronkan kebijakan kasir (allow_manual_discount, max_cashier_discount_pct) dari t_app_config
   const { data: posPolicyCfg } = useQuery({
     queryKey: ['pos-settings'],
     queryFn: posApi.getPOSSettings,
@@ -520,7 +520,9 @@ export function POSCashierPage() {
   const subtotalAfterItemDiscount = Math.max(0, (priced?.subtotal ?? 0) - (priced?.item_discount_total ?? 0));
   const hasTwoStageCompounding = (priced?.item_discount_total ?? 0) > 0 && (priced?.cart_discount_total ?? 0) > 0;
 
-  const mustOpenSession = Boolean(sessionInfo?.must_open_session || (requireShiftOpen && sessionInfo && !sessionInfo.has_active_session));
+  const mustOpenSession = Boolean(
+    sessionInfo?.must_open_session || (requireShiftOpen && sessionInfo && !sessionInfo.has_active_session),
+  );
   const anyModalOpen =
     mustOpenSession ||
     sessionModalMode !== null ||
@@ -530,7 +532,9 @@ export function POSCashierPage() {
     showPromoOfferModal ||
     showHoldRecallModal ||
     showShiftHistoryModal ||
-    showGlobalDiscModal || priceOverrideTarget !== null || itemDiscTarget !== null ||
+    showGlobalDiscModal ||
+    priceOverrideTarget !== null ||
+    itemDiscTarget !== null ||
     showPaymentModal ||
     showCameraScanner ||
     showMobilePrintModal ||
@@ -746,19 +750,111 @@ export function POSCashierPage() {
     }
   }, [lines, kodePameran, kodeCabang, customer, notes, resetCartAndDisplay, refetchHeldCount, showToast]);
 
+  // Deteksi otomatis layar kedua (Print Bridge OS API + Browser Window Management API)
+  useEffect(() => {
+    let active = true;
+
+    const syncSecondDisplay = async () => {
+      const res = await detectSecondDisplay(false);
+      if (!active) return;
+      secondDisplayRef.current = res;
+
+      // Jika layar kedua terdeteksi & Print Bridge lokal aktif, otomatis buka window CFD F11 di layar kedua
+      if (res.hasSecondDisplay && res.bridgeAvailable && !autoOpenedForSecondScreenRef.current) {
+        autoOpenedForSecondScreenRef.current = true;
+        const opened = await openCustomerDisplayWindow(terminalId, displayWinRef.current, {
+          autoFullscreen: true,
+        });
+        if (!active) return;
+        secondDisplayRef.current = opened.status;
+        if (opened.launchedViaBridge) {
+          displayWinRef.current = null;
+          showToast(
+            'success',
+            opened.fullscreenEntered
+              ? `Layar kedua terdeteksi — CFD (${terminalId}) dibuka Full Screen (F11).`
+              : `Layar kedua terdeteksi — CFD (${terminalId}) dibuka sebagai jendela baru di layar kedua.`,
+          );
+        } else if (opened.win) {
+          displayWinRef.current = opened.win;
+          showToast('success', `Layar kedua terdeteksi — CFD (${terminalId}) dikirim ke layar kedua.`);
+        }
+      }
+
+      if (!res.hasSecondDisplay) {
+        autoOpenedForSecondScreenRef.current = false;
+      }
+    };
+
+    void syncSecondDisplay();
+    window.addEventListener('resize', syncSecondDisplay);
+    const screenObj = window.screen as Screen & {
+      addEventListener?: (type: string, cb: () => void) => void;
+      removeEventListener?: (type: string, cb: () => void) => void;
+    };
+    screenObj?.addEventListener?.('change', syncSecondDisplay);
+
+    return () => {
+      active = false;
+      window.removeEventListener('resize', syncSecondDisplay);
+      screenObj?.removeEventListener?.('change', syncSecondDisplay);
+    };
+  }, [terminalId, showToast]);
+
   const handleOpenCustomerDisplay = useCallback(() => {
-    displayWinRef.current = window.open(`/display/${encodeURIComponent(terminalId)}`, `syspro-display-${terminalId}`);
-  }, [terminalId]);
+    autoOpenedForSecondScreenRef.current = true;
+    void (async () => {
+      const result = await openCustomerDisplayWindow(terminalId, displayWinRef.current, {
+        autoFullscreen: true,
+      });
+      secondDisplayRef.current = result.status;
+
+      if (result.launchedViaBridge) {
+        displayWinRef.current = null;
+        if (result.status.hasSecondDisplay) {
+          showToast(
+            'success',
+            result.fullscreenEntered
+              ? `CFD (${terminalId}) aktif Full Screen (F11) di layar kedua.`
+              : `CFD (${terminalId}) dibuka sebagai jendela baru di layar kedua.`,
+          );
+        } else {
+          showToast(
+            'warning',
+            result.status.warning || 'Layar kedua belum terdeteksi — CFD dibuka sebagai jendela terpisah.',
+          );
+        }
+        return;
+      }
+
+      if (!result.win) {
+        showToast(
+          'warning',
+          result.error || 'Pop-up diblokir browser. Izinkan Pop-ups & Window management pada pengaturan situs.',
+        );
+        return;
+      }
+
+      displayWinRef.current = result.win;
+      if (result.status.hasSecondDisplay) {
+        showToast(
+          'success',
+          result.fullscreenEntered
+            ? `CFD (${terminalId}) aktif Full Screen di layar kedua.`
+            : `CFD (${terminalId}) dibuka sebagai jendela baru di layar kedua. Klik tombol Full Screen (F11) di layar CFD jika title bar masih tampil.`,
+        );
+      } else {
+        showToast(
+          'warning',
+          result.status.warning || 'Peringatan: Layar kedua belum terdeteksi — CFD dibuka sebagai jendela terpisah.',
+        );
+      }
+    })();
+  }, [terminalId, showToast]);
 
   const handleCloseCustomerDisplay = useCallback(async () => {
-    try {
-      if (displayWinRef.current && !displayWinRef.current.closed) {
-        displayWinRef.current.close();
-      }
-      displayWinRef.current = null;
-    } catch {
-      // ignore window close restriction
-    }
+    await closeCustomerDisplayWindow(displayWinRef.current);
+    displayWinRef.current = null;
     broadcastCFDClose(terminalId);
     try {
       const token = useAuthStore.getState().accessToken;
@@ -786,7 +882,10 @@ export function POSCashierPage() {
   };
 
   const logPosSecurityEvent = useCallback(
-    (eventCategory: 'CASH_DRAWER_NO_SALE' | 'PRICE_OVERRIDE' | 'MANUAL_DISCOUNT' | 'COMPLIMENTARY_GIFT', description: string) => {
+    (
+      eventCategory: 'CASH_DRAWER_NO_SALE' | 'PRICE_OVERRIDE' | 'MANUAL_DISCOUNT' | 'COMPLIMENTARY_GIFT',
+      description: string,
+    ) => {
       const token = useAuthStore.getState().accessToken;
       if (!token) return;
       const base = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -945,7 +1044,10 @@ export function POSCashierPage() {
 
   const handleApplyPriceOverride = (kodeProduk: string, nextPrice: number) => {
     setOverridePrice(kodeProduk, nextPrice);
-    logPosSecurityEvent('PRICE_OVERRIDE', `Override harga item ${kodeProduk} menjadi Rp ${nextPrice.toLocaleString('id-ID')} di ${kodePameran || kodeCabang}`);
+    logPosSecurityEvent(
+      'PRICE_OVERRIDE',
+      `Override harga item ${kodeProduk} menjadi Rp ${nextPrice.toLocaleString('id-ID')} di ${kodePameran || kodeCabang}`,
+    );
     showToast('success', `Harga satuan ${kodeProduk} diubah menjadi ${formatCurrency(nextPrice)}.`);
     setPriceOverrideTarget(null);
   };
@@ -992,7 +1094,10 @@ export function POSCashierPage() {
     const commitDiscount = () => {
       setManualDiscount(kodeProduk, nextPct);
       if (nextPct > 0) {
-      logPosSecurityEvent('MANUAL_DISCOUNT', `Diskon manual item ${kodeProduk} sebesar ${nextPct}% di ${kodePameran || kodeCabang}`);
+        logPosSecurityEvent(
+          'MANUAL_DISCOUNT',
+          `Diskon manual item ${kodeProduk} sebesar ${nextPct}% di ${kodePameran || kodeCabang}`,
+        );
         showToast('success', `Diskon manual item ${kodeProduk} diterapkan (${nextPct}%).`);
       } else {
         showToast('info', `Diskon manual pada item ${kodeProduk} direset ke otomatis.`);
@@ -1017,11 +1122,13 @@ export function POSCashierPage() {
 
   const handleRecallHold = (tx: SaleTransaction) => {
     loadFromHold(
-      tx.items.filter((it) => !it.is_bundle_child).map((it) => ({
-        kode_produk: it.kode_produk,
-        qty: it.jumlah,
-        nama_produk: it.nama_produk,
-      })),
+      tx.items
+        .filter((it) => !it.is_bundle_child)
+        .map((it) => ({
+          kode_produk: it.kode_produk,
+          qty: it.jumlah,
+          nama_produk: it.nama_produk,
+        })),
       tx.master.cust_kode,
     );
     showToast('info', `Transaksi Hold ${tx.master.kode_penjualan} dimuat ke keranjang.`);
@@ -1108,7 +1215,9 @@ export function POSCashierPage() {
       return;
     }
     setPinRequest({
-      title: allowManualDiscount ? 'Otorisasi Diskon Nota Global' : 'Otorisasi PIN Atasan (SPV/Ka.Toko/Admin) — Diskon Nota Global',
+      title: allowManualDiscount
+        ? 'Otorisasi Diskon Nota Global'
+        : 'Otorisasi PIN Atasan (SPV/Ka.Toko/Admin) — Diskon Nota Global',
       permission: 'can_give_discount',
       onAuthorized: () => {
         setPinRequest(null);
@@ -1387,10 +1496,12 @@ export function POSCashierPage() {
             {toast && (
               <div
                 className={`rounded-xl px-4 py-2 text-xs font-semibold shrink-0 flex items-center justify-between border ${toast.type === 'error'
-                  ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                  : toast.type === 'success'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                    : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800'
+                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                    : toast.type === 'warning'
+                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-800'
+                      : toast.type === 'success'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                        : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800'
                   }`}
               >
                 <span>{toast.text}</span>
@@ -1467,31 +1578,31 @@ export function POSCashierPage() {
               onRemoveItem={removeItem}
               onRequestPriceOverride={handleRequestPriceOverride}
               onRequestBulkComplimentary={(summary) =>
-              setComplimentaryTarget({
-                kode_produk: 'ALL',
-                nama_produk: 'Seluruh Item di Keranjang',
-                qty: summary.totalQty,
-                harga: summary.totalRetailRef,
-                is_complimentary: summary.allComplimentary,
-                complimentary_reason: summary.sampleReason,
-                cost_bearer: summary.sampleCostBearer,
-                complimentary_note: summary.sampleNote,
-                is_bulk: true,
-                item_count: summary.itemCount,
-              })
-            }
+                setComplimentaryTarget({
+                  kode_produk: 'ALL',
+                  nama_produk: 'Seluruh Item di Keranjang',
+                  qty: summary.totalQty,
+                  harga: summary.totalRetailRef,
+                  is_complimentary: summary.allComplimentary,
+                  complimentary_reason: summary.sampleReason,
+                  cost_bearer: summary.sampleCostBearer,
+                  complimentary_note: summary.sampleNote,
+                  is_bulk: true,
+                  item_count: summary.itemCount,
+                })
+              }
               onRequestComplimentary={(item) =>
-              setComplimentaryTarget({
-                kode_produk: item.kode_produk,
-                nama_produk: item.nama_produk,
-                qty: item.qty,
-                harga: item.harga,
-                is_complimentary: item.is_complimentary,
-                complimentary_reason: item.complimentary_reason,
-                cost_bearer: item.cost_bearer,
-                complimentary_note: item.complimentary_note,
-              })
-            }
+                setComplimentaryTarget({
+                  kode_produk: item.kode_produk,
+                  nama_produk: item.nama_produk,
+                  qty: item.qty,
+                  harga: item.harga,
+                  is_complimentary: item.is_complimentary,
+                  complimentary_reason: item.complimentary_reason,
+                  cost_bearer: item.cost_bearer,
+                  complimentary_note: item.complimentary_note,
+                })
+              }
               onRequestManualDiscount={handleRequestManualDiscount}
               onOpenCameraScanner={() => setShowCameraScanner(true)}
               onOpenMobileCatalog={() => setMobileTab('katalog')}
@@ -1805,13 +1916,12 @@ export function POSCashierPage() {
           <button
             type="button"
             onClick={() => setShowOfflineQueueModal(true)}
-            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-extrabold shadow-lg border transition ${
-              offlineStats.conflict > 0
+            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-extrabold shadow-lg border transition ${offlineStats.conflict > 0
                 ? 'bg-rose-600 text-white border-rose-500 hover:bg-rose-700 animate-pulse'
                 : !isOnline
                   ? 'bg-amber-500 text-slate-950 border-amber-400 hover:bg-amber-400'
                   : 'bg-indigo-600 text-white border-indigo-500 hover:bg-indigo-700'
-            }`}
+              }`}
           >
             <span>
               {offlineStats.conflict > 0
@@ -1905,7 +2015,7 @@ export function POSCashierPage() {
         onClose={() => setItemDiscTarget(null)}
       />
       {stockWarning && (
-      <StockWarningModal
+        <StockWarningModal
           warning={stockWarning}
           onCancel={() => setStockWarning(null)}
           onAdjustToAvailable={() => {

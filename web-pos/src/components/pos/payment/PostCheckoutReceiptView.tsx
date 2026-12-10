@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertTriangle,
@@ -18,7 +18,7 @@ import {
   getReceiptShowLogo,
 } from '../../../lib/printBridge';
 import { downloadReceiptPdf } from '../../../lib/receiptPdf';
-import { sendWhatsAppReceiptPdf } from '../../../lib/whatsappReceipt';
+import { sendWhatsAppReceiptPdf, getPOSWhatsAppConfig } from '../../../lib/whatsappReceipt';
 import type { ReceiptPayload } from '../../../types/pos';
 import { ThermalReceiptPreview } from '../../common/ThermalReceiptPreview';
 
@@ -34,6 +34,8 @@ interface PostCheckoutReceiptViewProps {
   onShareReceipt: () => void;
   onCompleted: () => void;
 }
+
+const autoDispatchedWaReceipts = new Set<string>();
 
 export function PostCheckoutReceiptView({
   receipt,
@@ -67,12 +69,104 @@ export function PostCheckoutReceiptView({
     payrollTenor,
   };
 
+  // Khusus pengiriman WhatsApp pada transaksi Deduksi: selalu kirim Slip 2 (Karyawan), bukan Slip 1 (Admin/TTD)
+  const waPdfOpts = {
+    ...pdfOpts,
+    deduksiSlipRole: receiptHasDeduksi ? ('employee' as const) : ('' as const),
+    eReceiptUrl: getEReceiptUrl(receipt.kode_penjualan),
+  };
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const [waAutoEnabled, setWaAutoEnabled] = useState<boolean | null>(null);
+
+  // Auto-kirim WA pasca-checkout jika toggle Backoffice ON dan customer/karyawan punya nomor HP
+  useEffect(() => {
+    const kode = (receipt?.kode_penjualan ?? '').trim();
+    if (!kode) return;
+
+    let cancelled = false;
+    void getPOSWhatsAppConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        const canAuto = Boolean(
+          cfg &&
+            cfg.wa_send_mode === 'gateway' &&
+            cfg.gateway_configured &&
+            cfg.wa_auto_send_receipt !== false,
+        );
+        setWaAutoEnabled(canAuto);
+        if (!canAuto || autoDispatchedWaReceipts.has(kode)) return;
+
+        const initialPhone = (waPhone ?? '').trim();
+        const digits = initialPhone.replace(/\D+/g, '');
+        if (digits.length < 9) return;
+
+        autoDispatchedWaReceipts.add(kode);
+        setWaBusy(true);
+        setWaStatus({
+          type: 'ok',
+          text: receiptHasDeduksi
+            ? `Mengirim otomatis Slip Karyawan (PDF) ke ${initialPhone}...`
+            : `Mengirim otomatis struk PDF ke ${initialPhone}...`,
+        });
+
+        void sendWhatsAppReceiptPdf(initialPhone, receipt, { ...waPdfOpts, autoSend: true })
+          .then((res) => {
+            if (cancelled || !mountedRef.current) return;
+            if (res.mode === 'gateway-api') {
+              setWaStatus({ type: 'ok', text: res.message });
+            } else if (res.mode === 'gateway-error') {
+              setWaStatus({ type: 'err', text: res.message });
+            } else {
+              setWaStatus(null);
+            }
+          })
+          .catch((err) => {
+            if (cancelled || !mountedRef.current) return;
+            setWaStatus({
+              type: 'err',
+              text: err instanceof Error ? err.message : 'Gagal auto-kirim struk WA.',
+            });
+          })
+          .finally(() => {
+            if (!cancelled && mountedRef.current) setWaBusy(false);
+          });
+      })
+      .catch(() => {
+        if (!cancelled) setWaAutoEnabled(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // Sengaja hanya bergantung pada kode_penjualan agar tidak terpicu saat kasir mengetik manual
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [receipt.kode_penjualan]);
+
   const handleSendWaPdf = async () => {
+    const cleanPhone = (waPhone ?? '').trim();
+    if (!cleanPhone) {
+      setWaStatus({
+        type: 'err',
+        text: 'Masukkan nomor WhatsApp terlebih dahulu sebelum klik Kirim WA.',
+      });
+      return;
+    }
     setWaBusy(true);
     setWaStatus(null);
     try {
-      const res = await sendWhatsAppReceiptPdf(waPhone, receipt, pdfOpts);
-      setWaStatus({ type: 'ok', text: res.message });
+      const res = await sendWhatsAppReceiptPdf(cleanPhone, receipt, waPdfOpts);
+      setWaStatus({
+        type: res.mode === 'gateway-error' ? 'err' : 'ok',
+        text: res.message,
+      });
     } catch (err) {
       setWaStatus({
         type: 'err',
@@ -230,7 +324,7 @@ export function PostCheckoutReceiptView({
                 <MessageCircle className="w-4 h-4" /> Struk Digital WhatsApp PDF (1-Klik)
               </span>
               <span className="text-[10px] font-normal text-emerald-700/80 dark:text-emerald-400">
-                Link PDF 1:1 Thermal
+                {receiptHasDeduksi ? (waAutoEnabled ? 'Auto Slip Karyawan (PDF)' : 'Khusus Slip Karyawan (PDF)') : waAutoEnabled ? 'Auto PDF aktif' : 'Kirim WA Manual'}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -253,7 +347,8 @@ export function PostCheckoutReceiptView({
               </button>
               <button
                 type="button"
-                disabled={waBusy || pdfBusy}
+                disabled={waBusy || pdfBusy || !waPhone.trim()}
+                title={!waPhone.trim() ? 'Isi nomor WhatsApp terlebih dahulu' : 'Kirim struk PDF via WhatsApp'}
                 onClick={() => void handleSendWaPdf()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold px-3.5 py-2 text-xs shrink-0 transition"
               >

@@ -12,7 +12,7 @@ import {
   subscribeCFDOpenState,
   type SecondDisplayStatus,
 } from '../lib/cfdDisplay';
-import { broadcastCFDClose } from '../lib/cfdMedia';
+import { broadcastCFDClose, CFD_SYNC_CHANNEL } from '../lib/cfdMedia';
 import { formatCurrency } from '../lib/format';
 import { cacheHardwareConfig, kickCashDrawer, printReceipt } from '../lib/printBridge';
 import { openWhatsAppReceipt } from '../lib/whatsappReceipt';
@@ -97,6 +97,27 @@ const SupervisorPinModal = lazy(() =>
   import('../components/SupervisorPinModal').then((m) => ({ default: m.SupervisorPinModal })),
 );
 
+interface CFDMemberBroadcastInfo {
+  kode_customer: string;
+  nama_customer: string;
+  tier_name?: string;
+  points?: number;
+}
+
+function broadcastCFDCustomer(termId: string, member: CFDMemberBroadcastInfo | null): void {
+  if (typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
+  try {
+    const ch = new BroadcastChannel(CFD_SYNC_CHANNEL);
+    ch.postMessage({
+      type: 'UPDATE_CUSTOMER',
+      terminalId: termId,
+      payload: member,
+    });
+    ch.close();
+  } catch {
+    // Abaikan jika BroadcastChannel tidak didukung
+  }
+}
 export function POSCashierPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -827,6 +848,35 @@ export function POSCashierPage() {
     };
   }, [isCustomerDisplayOpen, terminalId]);
 
+  // Kirim profil member (nama, tier, poin) ke layar CFD saat pelanggan dipilih
+  useEffect(() => {
+    if (!customer) {
+      broadcastCFDCustomer(terminalId, null);
+      return;
+    }
+    const custAny = customer as unknown as Record<string, unknown>;
+    const tierRaw =
+      custAny.tier_name ??
+      custAny.member_tier ??
+      custAny.tier ??
+      custAny.level_name ??
+      custAny.customer_group ??
+      '';
+    const pointsRaw =
+      custAny.points ??
+      custAny.loyalty_points ??
+      custAny.point_balance ??
+      custAny.poin ??
+      0;
+    const parsedPoints = Number(pointsRaw);
+
+    broadcastCFDCustomer(terminalId, {
+      kode_customer: String(customer.kode_customer ?? ''),
+      nama_customer: String(customer.nama_customer ?? ''),
+      tier_name: String(tierRaw ?? '').trim() || undefined,
+      points: Number.isFinite(parsedPoints) ? parsedPoints : 0,
+    });
+  }, [customer, terminalId]);
   const handleOpenCustomerDisplay = useCallback(() => {
     void (async () => {
       const result = await openCustomerDisplayWindow(terminalId, displayWinRef.current, {

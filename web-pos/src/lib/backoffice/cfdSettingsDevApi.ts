@@ -403,6 +403,22 @@ export const cfdSettingsDevApi = {
             method: 'POST',
             body: JSON.stringify(payload),
         }),
+  testCommunicationWhatsApp: (payload: {
+    wa_api_url: string;
+    wa_api_token: string;
+    wa_default_number: string;
+    wa_auth_mode?: 'evolution' | 'waha' | 'raw' | 'bearer' | 'x-api-key' | 'body';
+    wa_session_name?: string;
+    to_phone?: string;
+    message?: string;
+  }) =>
+    boFetch<{ status: string; to: string; http_status: number; gateway_response?: string }>(
+      '/api/v1/backoffice/communication-settings/test-whatsapp',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
 
     // Super Admin Console (strictly role_id = 99, porting frmMDI.vb #Region "9. Developer Tools")
     listAppVersions: () =>

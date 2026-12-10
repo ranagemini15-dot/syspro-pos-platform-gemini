@@ -44,6 +44,95 @@ import { CFDTemplateOrnaments } from '../components/cfd/CFDTemplateOrnaments';
 import { formatCurrency } from '../lib/format';
 import type { DisplayWSMessage, PricedCartItem, QRISGenerateResult } from '../types/pos';
 
+interface CFDMemberPayload {
+  kode_customer: string;
+  nama_customer: string;
+  tier_name?: string;
+  points?: number;
+}
+
+interface CFDPromoPromptItem {
+  type?: string;
+  kode_produk?: string;
+  nama_produk?: string;
+  title?: string;
+  message?: string;
+  action_label?: string;
+  add_qty?: number;
+}
+
+interface CFDPromoProgressState {
+  label: string;
+  detail: string;
+  percent: number;
+  isBonusUnlocked: boolean;
+}
+
+function parseRupiahTarget(raw: string): number {
+  const matches = raw.match(/(?:rp\.?\s*)([\d.]+)/gi);
+  if (!matches || matches.length === 0) return 0;
+  let best = 0;
+  for (const token of matches) {
+    const digits = token.replace(/[^\d]/g, '');
+    const val = Number(digits);
+    if (Number.isFinite(val) && val > best) {
+      best = val;
+    }
+  }
+  return best;
+}
+
+function computeCfdPromoProgress(
+  cartPayload: (CartBroadcastPayload & { upsell_prompts?: CFDPromoPromptItem[] }) | null,
+): CFDPromoProgressState | null {
+  if (!cartPayload || !Array.isArray(cartPayload.items) || cartPayload.items.length === 0) {
+    return null;
+  }
+
+  const bonusItems = cartPayload.items.filter((it) => Boolean(it.is_promo_bonus));
+  const regularItems = cartPayload.items.filter((it) => !it.is_promo_bonus);
+  const totalRegularQty = regularItems.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
+  const subtotal = Number(cartPayload.subtotal) || 0;
+
+  if (bonusItems.length > 0) {
+    const bonusNames = bonusItems
+      .map((b) => `${b.nama_produk}${b.qty > 1 ? ` (${b.qty}x)` : ''}`)
+      .join(', ');
+    return {
+      label: 'Bonus Item / Promo Aktif!',
+      detail: `Sudah termasuk di keranjang: ${bonusNames}`,
+      percent: 100,
+      isBonusUnlocked: true,
+    };
+  }
+
+  const prompts = Array.isArray(cartPayload.upsell_prompts) ? cartPayload.upsell_prompts : [];
+  if (prompts.length === 0) return null;
+
+  const primary = prompts[0];
+  const combinedText = `${primary.title ?? ''} ${primary.message ?? ''} ${primary.action_label ?? ''}`;
+  const label = (primary.title || primary.action_label || 'Menuju Promo Spesial').trim();
+  const detail = (primary.message || 'Lengkapi syarat belanja untuk mendapatkan benefit promo.').trim();
+
+  const targetAmount = parseRupiahTarget(combinedText);
+  if (targetAmount > 0 && subtotal > 0) {
+    const pct = Math.max(8, Math.min(98, Math.round((subtotal / targetAmount) * 100)));
+    return { label, detail, percent: pct, isBonusUnlocked: false };
+  }
+
+  const qtyMatch = combinedText.match(/(?:beli|tambah|minimal|min\.?)\s*(\d+)\s*(?:pcs|item|buah|paket)/i);
+  const targetQty = qtyMatch
+    ? Math.max(2, Number(qtyMatch[1]))
+    : Number(primary.add_qty) > 0
+      ? totalRegularQty + Number(primary.add_qty)
+      : 0;
+  if (targetQty > 0 && totalRegularQty > 0) {
+    const pct = Math.max(10, Math.min(98, Math.round((totalRegularQty / targetQty) * 100)));
+    return { label, detail, percent: pct, isBonusUnlocked: false };
+  }
+
+  return { label, detail, percent: 65, isBonusUnlocked: false };
+}
 interface CartBroadcastPayload {
   items: PricedCartItem[];
   subtotal: number;
@@ -67,11 +156,14 @@ export function CustomerDisplayPage() {
   const navigate = useNavigate();
   const previewTemplateId = searchParams.get('previewTemplateId') || searchParams.get('preview_template_id') || '';
   const autoFullscreen = searchParams.get('autofs') === '1';
+  const isTvMode = searchParams.get('tv') === '1' || /SmartTV|Tizen|Web0S|WebOS|BRAVIA|AFTB|AFTM|AFTS|Apple TV|Roku/i.test(typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
   const isEmbeddedPreview = typeof window !== 'undefined' && window.self !== window.top;
 
   const [connected, setConnected] = useState(false);
   const [displayClosed, setDisplayClosed] = useState(false);
   const [cart, setCart] = useState<CartBroadcastPayload | null>(null);
+  const [cfdMember, setCfdMember] = useState<CFDMemberPayload | null>(null);
+  const [qrisRemainingSec, setQrisRemainingSec] = useState(300);
   const [qris, setQris] = useState<QRISGenerateResult | null>(null);
   const [txDone, setTxDone] = useState<TxDonePayload | null>(null);
   const [signage, setSignage] = useState<CFDSignagePayload | null>(() =>
@@ -112,6 +204,59 @@ export function CustomerDisplayPage() {
     }
   }, [checkFullscreenState]);
 
+  // Keyframes animasi Ken Burns, item belanja baru, & countdown QRIS
+  useEffect(() => {
+    const styleId = 'syspro-cfd-motion-keyframes';
+    if (document.getElementById(styleId)) return;
+    const el = document.createElement('style');
+    el.id = styleId;
+    el.textContent = `
+      @keyframes cfdKenBurns {
+        0% { transform: scale(1) translate3d(0, 0, 0); }
+        50% { transform: scale(1.06) translate3d(-1%, -1%, 0); }
+        100% { transform: scale(1.03) translate3d(1%, 0.5%, 0); }
+      }
+      @keyframes cfdItemSlideIn {
+        0% { opacity: 0; transform: translateY(10px) scale(0.985); }
+        100% { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @keyframes cfdLatestFlash {
+        0% { background-color: rgba(99, 102, 241, 0.24); }
+        100% { background-color: transparent; }
+      }
+      @keyframes cfdQrisCountdown {
+        from { transform: scaleX(1); }
+        to { transform: scaleX(0); }
+      }
+      .cfd-ken-burns {
+        animation: cfdKenBurns 18s ease-in-out infinite alternate;
+        will-change: transform;
+      }
+      .cfd-item-enter {
+        animation: cfdItemSlideIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+      }
+      .cfd-item-latest {
+        animation: cfdLatestFlash 1.4s ease-out forwards;
+      }
+      .cfd-qris-bar {
+        transform-origin: left center;
+        animation: cfdQrisCountdown 300s linear forwards;
+      }
+    `;
+    document.head.appendChild(el);
+  }, []);
+
+  useEffect(() => {
+    if (!qris) {
+      setQrisRemainingSec(300);
+      return;
+    }
+    setQrisRemainingSec(300);
+    const interval = window.setInterval(() => {
+      setQrisRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [qris]);
   const handleCloseDisplay = useCallback(() => {
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => { });
@@ -245,6 +390,11 @@ export function CustomerDisplayPage() {
         ch = new BroadcastChannel(CFD_SYNC_CHANNEL);
         ch.onmessage = (ev) => {
           const payload = ev.data as { type?: string; terminalId?: string } | null;
+          const rawMsg = ev.data as { type?: string; terminalId?: string; payload?: CFDMemberPayload | null } | null;
+          if (rawMsg?.type === 'UPDATE_CUSTOMER' && (!rawMsg.terminalId || rawMsg.terminalId === terminalId)) {
+            setCfdMember(rawMsg.payload && rawMsg.payload.nama_customer ? rawMsg.payload : null);
+            return;
+          }
           if (payload?.type === 'CLOSE_DISPLAY') {
             if (!isEmbeddedPreview && (!payload.terminalId || payload.terminalId === terminalId)) {
               handleCloseDisplay();
@@ -458,6 +608,7 @@ export function CustomerDisplayPage() {
               clearTimerRef.current = window.setTimeout(() => {
                 setTxDone(null);
                 setCart(null);
+                setCfdMember(null);
               }, 12000);
               break;
             case 'CLOSE_DISPLAY':
@@ -486,6 +637,7 @@ export function CustomerDisplayPage() {
   }, [terminalId, handleCloseDisplay, loadSignage, isEmbeddedPreview]);
 
   const hasItems = Boolean(cart && cart.items && cart.items.length > 0);
+  const cfdPromoProgress = useMemo(() => computeCfdPromoProgress(cart as (CartBroadcastPayload & { upsell_prompts?: CFDPromoPromptItem[] }) | null), [cart]);
   const storeName = signage?.store_name || 'SYAAMIL STORE';
   const storeAddress = signage?.store_address || '';
   const logoSrc = signage?.logo_url ? resolveCachedCFDUrl(signage.logo_url, cachedMediaMap) : '';
@@ -720,7 +872,7 @@ export function CustomerDisplayPage() {
             <span className="hidden md:inline">{connected ? 'Online' : 'Reconnecting...'}</span>
           </div>
 
-          {!isEmbeddedPreview && (
+          {!isEmbeddedPreview && !isTvMode && (
             <button
               type="button"
               onClick={handleCloseDisplay}
@@ -1255,7 +1407,7 @@ export function CustomerDisplayPage() {
           )
         ) : (
           /* ACTIVE TRANSACTION MODE — SPLIT SCREEN */
-          <div className="w-full h-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          <div className="w-full h-full max-w-7xl grid grid-cols-1 lg:grid-cols-12 [@media(orientation:portrait)]:grid-cols-1 gap-4 sm:gap-6 items-stretch overflow-y-auto lg:overflow-hidden">
             {/* Itemized List */}
             <div className="lg:col-span-8 bg-slate-900/90 border border-white/10 rounded-3xl overflow-hidden shadow-2xl flex flex-col">
               <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between text-xs uppercase tracking-wider text-slate-400 font-bold shrink-0">
@@ -1336,6 +1488,40 @@ export function CustomerDisplayPage() {
 
             {/* Right Panel: Totals + Side Promo */}
             <div className="lg:col-span-4 flex flex-col justify-between gap-4">
+              {cfdMember && cfdMember.nama_customer && (
+                <div className="rounded-3xl bg-gradient-to-r from-indigo-950/90 via-slate-900 to-indigo-950/80 border border-indigo-400/30 px-5 py-4 shadow-xl flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+                      Pelanggan Member
+                    </div>
+                    <div className="text-lg font-extrabold text-white truncate mt-0.5">
+                      {cfdMember.nama_customer}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                      {cfdMember.tier_name && (
+                        <span className="inline-flex items-center rounded-full bg-amber-400/20 border border-amber-300/40 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-200">
+                          Tier: {cfdMember.tier_name}
+                        </span>
+                      )}
+                      {cfdMember.kode_customer && (
+                        <span className="text-[11px] font-mono text-slate-400">
+                          {cfdMember.kode_customer}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {typeof cfdMember.points === 'number' && (
+                    <div className="rounded-2xl bg-slate-950/80 border border-white/10 px-3.5 py-2.5 text-right shrink-0 tabular-nums">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Poin Loyalitas
+                      </div>
+                      <div className="text-xl font-extrabold text-emerald-300 mt-0.5">
+                        {cfdMember.points.toLocaleString('id-ID')}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="bg-slate-900/95 border border-white/10 rounded-3xl p-7 space-y-4 shadow-2xl tabular-nums">
                 <div className="flex justify-between text-slate-300">
                   <span>Subtotal</span>
@@ -1363,6 +1549,42 @@ export function CustomerDisplayPage() {
                   <div className="rounded-2xl bg-emerald-500/15 border border-emerald-500/30 px-4 py-3 flex items-center gap-2 text-emerald-300 text-sm font-bold">
                     <Sparkles className="h-5 w-5 shrink-0" />
                     Anda hemat {formatCurrency(cart?.total_saved ?? 0)}!
+                  </div>
+                )}
+                {cfdPromoProgress && (
+                  <div
+                    className={`rounded-2xl border p-4 space-y-2 transition-all ${
+                      cfdPromoProgress.isBonusUnlocked
+                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-100'
+                        : 'bg-indigo-500/10 border-indigo-400/30 text-indigo-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        {cfdPromoProgress.isBonusUnlocked ? (
+                          <Gift className="h-4 w-4 text-emerald-300 shrink-0" />
+                        ) : (
+                          <Sparkles className="h-4 w-4 text-amber-300 shrink-0" />
+                        )}
+                        <span className="truncate">{cfdPromoProgress.label}</span>
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0 text-white">
+                        {cfdPromoProgress.percent}%
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-950/75 border border-white/10">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          cfdPromoProgress.isBonusUnlocked
+                            ? 'bg-gradient-to-r from-emerald-400 to-teal-300'
+                            : 'bg-gradient-to-r from-indigo-500 via-sky-400 to-emerald-400'
+                        }`}
+                        style={{ width: `${cfdPromoProgress.percent}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] leading-snug text-slate-200/90">
+                      {cfdPromoProgress.detail}
+                    </p>
                   </div>
                 )}
               </div>
@@ -1442,6 +1664,20 @@ export function CustomerDisplayPage() {
               <div className="text-4xl font-extrabold tabular-nums text-slate-900">
                 {formatCurrency(qris.amount)}
               </div>
+              <div className="space-y-1.5 text-left">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-600">
+                  <span>Batas Waktu Pembayaran QRIS</span>
+                  <span className="font-mono tabular-nums text-indigo-700">
+                    {String(Math.floor(qrisRemainingSec / 60)).padStart(2, '0')}:{String(qrisRemainingSec % 60).padStart(2, '0')}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                  <div
+                    key={qris.payload}
+                    className="cfd-qris-bar h-full rounded-full bg-gradient-to-r from-indigo-600 to-emerald-500"
+                  />
+                </div>
+              </div>
               <div className="p-4 bg-white rounded-2xl border-2 border-slate-200 inline-block shadow-inner">
                 <QRCodeSVG value={qris.payload} size={260} level="M" />
               </div>
@@ -1454,7 +1690,7 @@ export function CustomerDisplayPage() {
       </main>
 
       {/* Fallback 1-Klik Full Screen (hanya muncul bila browser menahan auto-fullscreen / bukan mode F11) */}
-      {!isFullscreen && !isEmbeddedPreview && (
+      {!isFullscreen && !isEmbeddedPreview && !isTvMode && (
         <button
           type="button"
           onClick={() => void enterDisplayFullscreen()}

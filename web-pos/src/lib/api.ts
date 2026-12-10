@@ -590,6 +590,11 @@ export interface CommunicationSettingsConfig {
   wa_api_url: string;
   wa_api_token: string;
   wa_default_number: string;
+  wa_send_mode?: 'gateway' | 'wa_me';
+  wa_fallback_to_wame?: boolean;
+  wa_auto_send_receipt?: boolean;
+  wa_auth_mode?: 'evolution' | 'waha' | 'raw' | 'bearer' | 'x-api-key' | 'body';
+  wa_session_name?: string;
   telegram_bot_token: string;
   telegram_chat_id: string;
   support_whatsapp_enabled?: boolean;

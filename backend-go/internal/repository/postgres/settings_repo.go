@@ -738,9 +738,14 @@ func normalizeIndoWhatsAppNumber(raw string) string {
 
 func (r *BackofficeRepository) GetCommunicationSettings(ctx context.Context) (*domain.CommunicationSettings, error) {
 	out := &domain.CommunicationSettings{
-		SMTPPort:         587,
-		IsSSL:            true,
-		SupportWAEnabled: true,
+		SMTPPort:          587,
+		IsSSL:             true,
+		SupportWAEnabled:  true,
+		WaSendMode:        "wa_me",
+		WaFallbackToWaMe:  true,
+		WaAutoSendReceipt: true,
+		WaAuthMode:        "waha",
+		WaSessionName:     "default",
 	}
 	_ = r.pool.QueryRow(ctx, `
 		SELECT COALESCE(smtp_host, ''), COALESCE(smtp_port, 587), COALESCE(smtp_user, ''),
@@ -754,7 +759,7 @@ func (r *BackofficeRepository) GetCommunicationSettings(ctx context.Context) (*d
 		SELECT config_key, COALESCE(config_value, '')
 		FROM public.t_app_config
 		WHERE config_key IN (
-			'WA_API_URL', 'WA_API_TOKEN', 'WA_DEFAULT_NUMBER',
+			'WA_API_URL', 'WA_API_TOKEN', 'WA_DEFAULT_NUMBER', 'WA_SEND_MODE', 'WA_FALLBACK_TO_WAME', 'WA_AUTO_SEND_RECEIPT', 'WA_AUTH_MODE', 'WA_SESSION_NAME',
 			'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID',
 			'support.whatsapp_enabled', 'support.whatsapp_supervisor_default', 'support.whatsapp_helpdesk_number'
 		)
@@ -773,6 +778,28 @@ func (r *BackofficeRepository) GetCommunicationSettings(ctx context.Context) (*d
 				out.WaAPIToken = v
 			case "WA_DEFAULT_NUMBER":
 				out.WaDefaultNumber = v
+			case "WA_SEND_MODE":
+				if strings.EqualFold(strings.TrimSpace(v), "gateway") {
+					out.WaSendMode = "gateway"
+				} else {
+					out.WaSendMode = "wa_me"
+				}
+			case "WA_FALLBACK_TO_WAME":
+				out.WaFallbackToWaMe = !strings.EqualFold(strings.TrimSpace(v), "false") && strings.TrimSpace(v) != "0"
+			case "WA_AUTO_SEND_RECEIPT":
+				out.WaAutoSendReceipt = !strings.EqualFold(strings.TrimSpace(v), "false") && strings.TrimSpace(v) != "0"
+			case "WA_AUTH_MODE":
+				switch strings.ToLower(strings.TrimSpace(v)) {
+				case "evolution", "waha", "bearer", "x-api-key", "body", "raw":
+					out.WaAuthMode = strings.ToLower(strings.TrimSpace(v))
+				default:
+					out.WaAuthMode = "waha"
+				}
+			case "WA_SESSION_NAME":
+				if strings.TrimSpace(v) != "" {
+					out.WaSessionName = strings.TrimSpace(v)
+				}
+
 			case "TELEGRAM_BOT_TOKEN":
 				out.TelegramToken = v
 			case "TELEGRAM_CHAT_ID":
@@ -801,6 +828,26 @@ func (r *BackofficeRepository) SaveCommunicationSettings(ctx context.Context, in
 	if normHelp == "" {
 		normHelp = strings.TrimSpace(in.SupportWAHelpdesk)
 	}
+	waSendMode := "wa_me"
+	if strings.EqualFold(strings.TrimSpace(in.WaSendMode), "gateway") {
+		waSendMode = "gateway"
+	}
+	waFallbackVal := "false"
+	if in.WaFallbackToWaMe {
+		waFallbackVal = "true"
+	}
+	waAutoSendVal := "false"
+	if in.WaAutoSendReceipt {
+		waAutoSendVal = "true"
+	}
+	waAuthMode := strings.ToLower(strings.TrimSpace(in.WaAuthMode))
+	if waAuthMode != "evolution" && waAuthMode != "waha" && waAuthMode != "bearer" && waAuthMode != "x-api-key" && waAuthMode != "body" && waAuthMode != "raw" {
+		waAuthMode = "waha"
+	}
+	waSessionName := strings.TrimSpace(in.WaSessionName)
+	if waSessionName == "" {
+		waSessionName = "default"
+	}
 	enabledVal := "true"
 	if !in.SupportWAEnabled {
 		enabledVal = "false"
@@ -823,6 +870,11 @@ func (r *BackofficeRepository) SaveCommunicationSettings(ctx context.Context, in
 			{"WA_API_URL", strings.TrimSpace(in.WaAPIURL), "WhatsApp Gateway API Endpoint URL"},
 			{"WA_API_TOKEN", strings.TrimSpace(in.WaAPIToken), "WhatsApp Gateway API Token"},
 			{"WA_DEFAULT_NUMBER", strings.TrimSpace(in.WaDefaultNumber), "Nomor WhatsApp Pengirim / Default"},
+			{"WA_SEND_MODE", waSendMode, "Mode kirim WhatsApp POS (gateway / wa_me)"},
+			{"WA_FALLBACK_TO_WAME", waFallbackVal, "Fallback otomatis ke wa.me jika Gateway WA gagal"},
+			{"WA_AUTO_SEND_RECEIPT", waAutoSendVal, "Otomatis kirim struk PDF via WA Gateway setelah checkout jika customer punya nomor HP"},
+			{"WA_AUTH_MODE", waAuthMode, "Format autentikasi token WA Gateway (raw / bearer / x-api-key / body)"},
+			{"WA_SESSION_NAME", waSessionName, "Nama session WAHA (default: default)"},
 			{"TELEGRAM_BOT_TOKEN", strings.TrimSpace(in.TelegramToken), "Telegram Bot API Token"},
 			{"TELEGRAM_CHAT_ID", strings.TrimSpace(in.TelegramChatID), "Telegram Group / Admin Chat ID"},
 			{"support.whatsapp_enabled", enabledVal, "Aktifkan tombol bantuan & eskalasi WhatsApp kontekstual"},

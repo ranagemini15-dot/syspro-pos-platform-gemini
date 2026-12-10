@@ -2125,6 +2125,9 @@ func (r *BackofficeRepository) dispatchEventWhatsApp(
 	waURL = fmt.Sprintf("https://wa.me/%s?text=%s", digits, url.QueryEscape(message))
 
 	comm, err := r.GetCommunicationSettings(ctx)
+	if err == nil && comm != nil && strings.EqualFold(strings.TrimSpace(comm.WaSendMode), "wa_me") {
+		return "MANUAL_LINK", "Mode WhatsApp disetel ke Click-to-Chat (wa.me) — klik tombol Kirim WA untuk mengirim langsung.", waURL, message
+	}
 	if err != nil || comm == nil || strings.TrimSpace(comm.WaAPIURL) == "" || strings.TrimSpace(comm.WaAPIToken) == "" {
 		return "MANUAL_LINK", "Gateway WhatsApp API belum dikonfigurasi — klik tombol Kirim WA (wa.me) untuk mengirim langsung.", waURL, message
 	}

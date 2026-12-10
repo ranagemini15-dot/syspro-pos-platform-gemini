@@ -161,6 +161,8 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					pos.GET("/products/promo", deps.POSHandler.ListPromoProducts)
 					pos.GET("/customers/search", deps.POSHandler.SearchCustomers)
 					pos.POST("/cart/reprice", enforceManualDiscountPolicy(deps.BackofficeHandler, false), deps.POSHandler.RepriceCart)
+					pos.GET("/whatsapp/config", deps.BackofficeHandler.GetPOSWhatsAppConfig)
+					pos.POST("/whatsapp/send-receipt", deps.BackofficeHandler.SendPOSWhatsAppReceipt)
 					pos.POST("/qris/generate", deps.POSHandler.GenerateQRIS)
 				}
 
@@ -420,6 +422,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/communication-settings", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.GetCommunicationSettings)
 					bo.POST("/communication-settings", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.SaveCommunicationSettings)
 					bo.POST("/communication-settings/test-email", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.TestCommunicationEmail)
+					bo.POST("/communication-settings/test-whatsapp", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.TestCommunicationWhatsApp)
 					bo.GET("/stock-report", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListStockLocations)
 					bo.POST("/stock-opname", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.RecordStockOpname)
 					bo.GET("/stock-history", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListStockHistory)

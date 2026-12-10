@@ -422,6 +422,11 @@ type CommunicationSettings struct {
 	WaAPIURL            string `json:"wa_api_url"`
 	WaAPIToken          string `json:"wa_api_token"`
 	WaDefaultNumber     string `json:"wa_default_number"`
+	WaSendMode          string `json:"wa_send_mode"`
+	WaFallbackToWaMe    bool   `json:"wa_fallback_to_wame"`
+	WaAutoSendReceipt   bool   `json:"wa_auto_send_receipt"`
+	WaAuthMode          string `json:"wa_auth_mode"`
+	WaSessionName       string `json:"wa_session_name"`
 	TelegramToken       string `json:"telegram_bot_token"`
 	TelegramChatID      string `json:"telegram_chat_id"`
 	SupportWAEnabled    bool   `json:"support_whatsapp_enabled"`

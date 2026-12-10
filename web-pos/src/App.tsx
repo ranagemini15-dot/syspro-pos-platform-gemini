@@ -338,6 +338,10 @@ export function App() {
             <Route path="/display/:terminalId" element={<CustomerDisplayPage />} />
             <Route path="/rate/:kodePenjualan" element={<CustomerFeedbackPage />} />
             <Route path="/rate" element={<CustomerFeedbackPage />} />
+          <Route path="/e-receipt/:kodePenjualan" element={<CustomerFeedbackPage />} />
+          <Route path="/e-receipt" element={<CustomerFeedbackPage />} />
+          <Route path="/wisata-quran/struk/:kodePenjualan" element={<CustomerFeedbackPage />} />
+          <Route path="/wisata-quran/struk" element={<CustomerFeedbackPage />} />
             <Route path="/wisata-quran" element={<WisataQuranLandingPage />} />
             <Route path="/wisata-quran/:reservSlug" element={<PublicReservationStatusPage />} />
             <Route path="/wisata-quran/*" element={<Navigate to="/wisata-quran" replace />} />

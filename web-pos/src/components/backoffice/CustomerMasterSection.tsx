@@ -47,7 +47,65 @@ type CustomerAuditFilter =
   | 'employee'
   | 'sales'
   | 'general'
+  | 'lp_wisata'
+  | 'lp_rating'
+  | 'pos_cashier'
+  | 'hris'
   | 'invalid_phone';
+
+type AcquisitionSourceKey =
+  | 'LP_WISATA_QURAN'
+  | 'LP_RATING_ERECEIPT'
+  | 'POS_CASHIER'
+  | 'HRIS_SYNC'
+  | 'BACKOFFICE';
+
+function getAcquisitionSourceCode(c: CustomerExtended): AcquisitionSourceKey {
+  const raw = (c.acquisition_source ?? '').trim().toUpperCase();
+  if (
+    raw === 'LP_WISATA_QURAN' ||
+    raw === 'LP_RATING_ERECEIPT' ||
+    raw === 'POS_CASHIER' ||
+    raw === 'HRIS_SYNC' ||
+    raw === 'BACKOFFICE'
+  ) {
+    return raw;
+  }
+  if (c.sync_source?.trim()) return 'HRIS_SYNC';
+  const rem = (c.remark ?? '').trim().toUpperCase();
+  const kode = (c.kode_customer ?? '').trim().toUpperCase();
+  if (rem === 'LP_WISATA_QURAN' || kode.startsWith('WQ-')) return 'LP_WISATA_QURAN';
+  if (rem === 'LP_RATING_ERECEIPT' || kode.startsWith('MBR-')) return 'LP_RATING_ERECEIPT';
+  return 'BACKOFFICE';
+}
+
+const ACQUISITION_META: Record<AcquisitionSourceKey, { label: string; badgeClass: string }> = {
+  LP_WISATA_QURAN: {
+    label: 'LP Wisata Quran',
+    badgeClass:
+      'bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800',
+  },
+  LP_RATING_ERECEIPT: {
+    label: 'LP Rating & Struk',
+    badgeClass:
+      'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800',
+  },
+  POS_CASHIER: {
+    label: 'Kasir POS',
+    badgeClass:
+      'bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800',
+  },
+  HRIS_SYNC: {
+    label: 'HRIS Sync',
+    badgeClass:
+      'bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800',
+  },
+  BACKOFFICE: {
+    label: 'Backoffice',
+    badgeClass:
+      'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700',
+  },
+};
 
 export function CustomerMasterSection() {
   const [mode, setMode] = useState<'list' | 'form'>('list');
@@ -145,8 +203,12 @@ export function CustomerMasterSection() {
     const employee = allRows.filter((c) => c.is_employee).length;
     const sales = allRows.filter((c) => Boolean(picByCustomerId.get(c.customer_id)?.is_active)).length;
     const general = allRows.filter((c) => !c.is_employee).length;
+    const lpWisata = allRows.filter((c) => getAcquisitionSourceCode(c) === 'LP_WISATA_QURAN').length;
+    const lpRating = allRows.filter((c) => getAcquisitionSourceCode(c) === 'LP_RATING_ERECEIPT').length;
+    const posCashier = allRows.filter((c) => getAcquisitionSourceCode(c) === 'POS_CASHIER').length;
+    const hris = allRows.filter((c) => getAcquisitionSourceCode(c) === 'HRIS_SYNC').length;
     const invalidPhone = allRows.filter((c) => !isPhoneValid(c.telepon_customer)).length;
-    return { total, member, institution, employee, sales, general, invalidPhone };
+    return { total, member, institution, employee, sales, general, lpWisata, lpRating, posCashier, hris, invalidPhone };
   }, [allRows, picByCustomerId]);
 
   const filteredRows = useMemo(() => {
@@ -161,6 +223,14 @@ export function CustomerMasterSection() {
         return allRows.filter((c) => Boolean(picByCustomerId.get(c.customer_id)?.is_active));
       case 'general':
         return allRows.filter((c) => !c.is_employee);
+      case 'lp_wisata':
+        return allRows.filter((c) => getAcquisitionSourceCode(c) === 'LP_WISATA_QURAN');
+      case 'lp_rating':
+        return allRows.filter((c) => getAcquisitionSourceCode(c) === 'LP_RATING_ERECEIPT');
+      case 'pos_cashier':
+        return allRows.filter((c) => getAcquisitionSourceCode(c) === 'POS_CASHIER');
+      case 'hris':
+        return allRows.filter((c) => getAcquisitionSourceCode(c) === 'HRIS_SYNC');
       case 'invalid_phone':
         return allRows.filter((c) => !isPhoneValid(c.telepon_customer));
       default:
@@ -376,6 +446,7 @@ export function CustomerMasterSection() {
         { key: 'nama_customer', header: 'nama_customer' },
         { key: 'telepon_customer', header: 'telepon_customer', accessor: (c) => normalizePhoneWA(c.telepon_customer) },
         { key: 'remark', header: 'divisi_remark', accessor: (c) => c.remark ?? '' },
+        { key: 'acquisition_source', header: 'sumber_akuisisi', accessor: (c) => ACQUISITION_META[getAcquisitionSourceCode(c)].label },
         { key: 'alamat_customer', header: 'alamat_customer', accessor: (c) => c.alamat_customer ?? '' },
         { key: 'is_employee', header: 'karyawan', accessor: (c) => (c.is_employee ? 'Y' : 'N') },
         { key: 'is_member', header: 'member', accessor: (c) => (c.is_member ? 'Y' : 'N') },
@@ -539,6 +610,19 @@ export function CustomerMasterSection() {
       },
     },
     {
+      key: 'acquisition_source',
+      header: 'Sumber Akuisisi',
+      accessor: (c) => ACQUISITION_META[getAcquisitionSourceCode(c)].label,
+      render: (c) => {
+        const meta = ACQUISITION_META[getAcquisitionSourceCode(c)];
+        return (
+          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${meta.badgeClass}`}>
+            {meta.label}
+          </span>
+        );
+      },
+    },
+    {
       key: 'loyalty',
       header: 'Poin / Cashback',
       align: 'right',
@@ -577,6 +661,9 @@ export function CustomerMasterSection() {
     { id: 'institution', label: 'Instansi', count: stats.institution },
     { id: 'employee', label: 'Karyawan', count: stats.employee },
     { id: 'sales', label: 'Sales / PIC', count: stats.sales },
+    { id: 'lp_wisata', label: 'LP Wisata Quran', count: stats.lpWisata },
+    { id: 'lp_rating', label: 'LP Rating & Struk', count: stats.lpRating },
+    { id: 'pos_cashier', label: 'Kasir POS', count: stats.posCashier },
     { id: 'invalid_phone', label: 'WA Belum Valid', count: stats.invalidPhone, warn: stats.invalidPhone > 0 },
   ];
 
@@ -993,8 +1080,13 @@ export function CustomerMasterSection() {
             {/* Blok 4: Ringkasan Loyalty & Membership (Mode Edit) */}
             {editingSource && (
               <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/30 p-3.5">
-                <div className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200 mb-2">
-                  Ringkasan Loyalty & Aktivitas (Read-Only)
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200">
+                    Ringkasan Loyalty & Aktivitas (Read-Only)
+                  </div>
+                  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${ACQUISITION_META[getAcquisitionSourceCode(editingSource)].badgeClass}`}>
+                    Sumber: {ACQUISITION_META[getAcquisitionSourceCode(editingSource)].label}
+                  </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-lg bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-900/60 p-2.5">

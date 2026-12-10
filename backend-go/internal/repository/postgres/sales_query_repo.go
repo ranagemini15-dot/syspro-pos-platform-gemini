@@ -187,16 +187,16 @@ FROM public.t_penjualan_detail d
 			&d.PameranID,
 			&d.PaymentMethod,
 			&d.DeviceID,
-&d.TaxAmount,
-&d.ServiceCharge,
-&d.IsComplimentary,
-&d.ComplimentaryReason,
-&d.CostBearer,
-&d.ComplimentaryApprovedBy,
-&d.ComplimentaryNote,
-&d.HPPSnapshot,
-&d.CreatedAt,
-); err != nil {
+			&d.TaxAmount,
+			&d.ServiceCharge,
+			&d.IsComplimentary,
+			&d.ComplimentaryReason,
+			&d.CostBearer,
+			&d.ComplimentaryApprovedBy,
+			&d.ComplimentaryNote,
+			&d.HPPSnapshot,
+			&d.CreatedAt,
+		); err != nil {
 			return nil, fmt.Errorf("scan sale detail: %w", err)
 		}
 		items = append(items, d)

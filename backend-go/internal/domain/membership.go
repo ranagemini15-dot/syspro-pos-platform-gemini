@@ -56,3 +56,28 @@ func NormalizeMembershipBadgeColor(raw string) string {
 		return "slate"
 	}
 }
+
+// PublicMemberCardInfo summarizes an auto-enrolled or upgraded loyalty member returned to the public E-Receipt portal.
+type PublicMemberCardInfo struct {
+	CustomerID         int64   `json:"customer_id"`
+	KodeCustomer       string  `json:"kode_customer"`
+	NamaCustomer       string  `json:"nama_customer"`
+	TeleponCustomer    string  `json:"telepon_customer"`
+	MembershipID       int64   `json:"membership_id"`
+	TierCode           string  `json:"tier_code"`
+	MembershipName     string  `json:"membership_name"`
+	BadgeColor         string  `json:"badge_color"`
+	DiscountPercentage float64 `json:"discount_percentage"`
+	CashbackPercentage float64 `json:"cashback_percentage"`
+	TotalSpent         float64 `json:"total_spent"`
+	TotalPoints        float64 `json:"total_points"`
+	PointsEarnedNow    float64 `json:"points_earned_now"`
+	CashbackBalance    float64 `json:"cashback_balance"`
+	NextTierName       string  `json:"next_tier_name,omitempty"`
+	NextTierMinSpend   float64 `json:"next_tier_min_spend,omitempty"`
+	NextTierGap        float64 `json:"next_tier_gap,omitempty"`
+	IsNewMember        bool    `json:"is_new_member"`
+	TierUpgraded       bool    `json:"tier_upgraded"`
+	AlreadyClaimed     bool    `json:"already_claimed"`
+	WANotified         bool    `json:"wa_notified"`
+}

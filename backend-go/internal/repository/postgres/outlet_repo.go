@@ -67,11 +67,11 @@ const outletJoinHierarchy = `
 
 // FindAccessibleOutlets resolves active outlets accessible by the user following the strict
 // 4-level NullMeansAll hierarchy (t_org_tenant -> t_org_entity -> t_org_branch -> t_org_outlet):
-// - Super Admin / Developer (role_id = 99 or branch_id = 0) gets full access (Blueprint §4.1).
-// - When t_user_scope rows exist, each NULL in (tenant_id, entity_id, branch_id, outlet_id)
-//   means "all at that level", while non-NULL restricts strictly to that parent tenant/entity/branch/outlet.
-// - When t_user_scope has no rows, falls back to the user's own (tenant_id, entity_id, branch_id, outlet_id)
-//   with the exact same NullMeansAll semantics.
+//   - Super Admin / Developer (role_id = 99 or branch_id = 0) gets full access (Blueprint §4.1).
+//   - When t_user_scope rows exist, each NULL in (tenant_id, entity_id, branch_id, outlet_id)
+//     means "all at that level", while non-NULL restricts strictly to that parent tenant/entity/branch/outlet.
+//   - When t_user_scope has no rows, falls back to the user's own (tenant_id, entity_id, branch_id, outlet_id)
+//     with the exact same NullMeansAll semantics.
 func (r *OutletRepository) FindAccessibleOutlets(ctx context.Context, user *domain.User, scopes []domain.UserScope) ([]domain.Outlet, error) {
 	if user == nil {
 		return []domain.Outlet{}, nil

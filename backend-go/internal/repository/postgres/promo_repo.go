@@ -550,16 +550,16 @@ func (r *PromoRepository) FindActivePromoCodeVoucher(ctx context.Context, asOf t
 // GetCustomerValidPurchasedQty sums historical purchased quantities per product for a customer,
 // strictly excluding cancelled transactions (COALESCE(status, 'N') <> 'C') per README §5.
 func (r *PromoRepository) GetCustomerValidPurchasedQty(ctx context.Context, custKode string, productCodes []string) (map[string]float64, error) {
-out := make(map[string]float64)
-trimmed := strings.TrimSpace(custKode)
-if trimmed == "" || trimmed == "0.00.0000" || len(productCodes) == 0 {
-return out, nil
-}
+	out := make(map[string]float64)
+	trimmed := strings.TrimSpace(custKode)
+	if trimmed == "" || trimmed == "0.00.0000" || len(productCodes) == 0 {
+		return out, nil
+	}
 
-// Hanya hitung qty yang benar-benar memakai diskon karyawan (atau transaksi lama tanpa audit log).
-// Baris yang dimenangkan promo produk lebih besar (mis. 50% vs 40%) dan barang complimentary
-// tidak mengurangi kuota 2 pcs diskon karyawan.
-const employeeAwareQuery = `
+	// Hanya hitung qty yang benar-benar memakai diskon karyawan (atau transaksi lama tanpa audit log).
+	// Baris yang dimenangkan promo produk lebih besar (mis. 50% vs 40%) dan barang complimentary
+	// tidak mengurangi kuota 2 pcs diskon karyawan.
+	const employeeAwareQuery = `
 SELECT d.kode_produk, COALESCE(SUM(d.jumlah), 0)::float8
 FROM public.t_penjualan_detail d
 INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
@@ -599,10 +599,10 @@ WHERE LOWER(COALESCE(m.cust_kode, '')) = LOWER($1)
 GROUP BY d.kode_produk
 `
 
-rows, err := r.pool.Query(ctx, employeeAwareQuery, trimmed, productCodes)
-if err != nil {
-// Fallback aman bila skema DB lama belum memiliki t_penjualan_discount_log / is_complimentary.
-const legacyQuery = `
+	rows, err := r.pool.Query(ctx, employeeAwareQuery, trimmed, productCodes)
+	if err != nil {
+		// Fallback aman bila skema DB lama belum memiliki t_penjualan_discount_log / is_complimentary.
+		const legacyQuery = `
 SELECT d.kode_produk, COALESCE(SUM(d.jumlah), 0)::float8
 FROM public.t_penjualan_detail d
 INNER JOIN public.t_penjualan_master m ON m.kode_penjualan = d.kode_penjualan
@@ -611,22 +611,22 @@ WHERE LOWER(COALESCE(m.cust_kode, '')) = LOWER($1)
   AND d.kode_produk = ANY($2::text[])
 GROUP BY d.kode_produk
 `
-rows, err = r.pool.Query(ctx, legacyQuery, trimmed, productCodes)
-if err != nil {
-return nil, fmt.Errorf("query customer valid purchase history: %w", err)
-}
-}
-defer rows.Close()
+		rows, err = r.pool.Query(ctx, legacyQuery, trimmed, productCodes)
+		if err != nil {
+			return nil, fmt.Errorf("query customer valid purchase history: %w", err)
+		}
+	}
+	defer rows.Close()
 
-for rows.Next() {
-var code string
-var qty float64
-if err := rows.Scan(&code, &qty); err != nil {
-return nil, err
-}
-out[code] = qty
-}
-return out, rows.Err()
+	for rows.Next() {
+		var code string
+		var qty float64
+		if err := rows.Scan(&code, &qty); err != nil {
+			return nil, err
+		}
+		out[code] = qty
+	}
+	return out, rows.Err()
 }
 
 // HasCustomerValidPurchase checks whether the customer already has at least one non-cancelled transaction

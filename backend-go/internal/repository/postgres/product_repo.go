@@ -17,6 +17,7 @@ type ProductRepository struct {
 }
 
 func NewProductRepository(pool *pgxpool.Pool) *ProductRepository {
+	ensureCustomerAcquisitionSchema(context.Background(), pool)
 	return &ProductRepository{pool: pool}
 }
 
@@ -654,7 +655,16 @@ const customerSelectColumns = `
 	COALESCE(cm.cashback_balance, 0)::float8,
 	c.sync_source,
 	c.external_employee_id,
-	c.last_synced_at
+	c.last_synced_at,
+		COALESCE(
+			NULLIF(BTRIM(c.acquisition_source), ''),
+			CASE
+				WHEN NULLIF(BTRIM(COALESCE(c.sync_source, '')), '') IS NOT NULL THEN 'HRIS_SYNC'
+				WHEN UPPER(BTRIM(COALESCE(c.remark, ''))) = 'LP_WISATA_QURAN' OR UPPER(BTRIM(COALESCE(c.created_by, ''))) = 'WISATA_LP' OR UPPER(BTRIM(COALESCE(c.kode_customer, ''))) LIKE 'WQ-%' THEN 'LP_WISATA_QURAN'
+				WHEN UPPER(BTRIM(COALESCE(c.remark, ''))) = 'LP_RATING_ERECEIPT' OR UPPER(BTRIM(COALESCE(c.created_by, ''))) = 'ERECEIPT_LP' OR UPPER(BTRIM(COALESCE(c.kode_customer, ''))) LIKE 'MBR-%' THEN 'LP_RATING_ERECEIPT'
+				ELSE 'BACKOFFICE'
+			END
+		)
 `
 
 // normalizeIndonesianPhoneDigits converts Indonesian phone numbers (e.g. "0812-3456-789") to "628123456789".
@@ -859,6 +869,7 @@ func scanCustomer(scanner interface{ Scan(dest ...any) error }) (domain.Customer
 		&c.SyncSource,
 		&c.ExternalEmployeeID,
 		&c.LastSyncedAt,
+		&c.AcquisitionSource,
 	)
 	if err != nil {
 		return domain.Customer{}, err

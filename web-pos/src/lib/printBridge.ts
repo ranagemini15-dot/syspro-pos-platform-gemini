@@ -331,7 +331,7 @@ export async function printReceipt(
       : API_BASE;
   const qrUrl =
     activeTpl.show_ereceipt_qr && effectiveReceipt.kode_penjualan
-      ? `${appOrigin}/e-receipt/${encodeURIComponent(effectiveReceipt.kode_penjualan)}`
+      ? `${appOrigin}/wisata-quran/struk/${encodeURIComponent(effectiveReceipt.kode_penjualan)}`
       : '';
 
   const bodyObj = {
@@ -482,7 +482,7 @@ export async function printClosingReceipt(
 
 export function getEReceiptUrl(kodePenjualan: string): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  return `${origin}/rate/${encodeURIComponent(kodePenjualan)}`;
+  return `${origin}/wisata-quran/struk/${encodeURIComponent(kodePenjualan)}`;
 }
 
 export async function shareDigitalReceipt(receipt: ReceiptPayload): Promise<string> {
@@ -1280,7 +1280,7 @@ export function resolveReceiptHeaderLines(hw?: Partial<HardwareSettingConfig> | 
 
 // export function getEReceiptUrl(kodePenjualan: string): string {
 //   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-//   return `${origin}/rate/${encodeURIComponent(kodePenjualan)}`;
+//   return `${origin}/wisata-quran/struk/${encodeURIComponent(kodePenjualan)}`;
 // }
 
 // export async function shareDigitalReceipt(receipt: ReceiptPayload): Promise<string> {

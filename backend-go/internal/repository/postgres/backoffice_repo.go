@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ type BackofficeRepository struct {
 }
 
 func NewBackofficeRepository(pool *pgxpool.Pool, salesRepo *SalesRepository) *BackofficeRepository {
+	ensureCustomerAcquisitionSchema(context.Background(), pool)
 	return &BackofficeRepository{pool: pool, salesRepo: salesRepo}
 }
 

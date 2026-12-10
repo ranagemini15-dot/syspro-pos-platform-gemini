@@ -102,6 +102,7 @@ type Customer struct {
 	SyncSource         *string    `json:"sync_source,omitempty"`
 	ExternalEmployeeID *string    `json:"external_employee_id,omitempty"`
 	LastSyncedAt       *time.Time `json:"last_synced_at,omitempty"`
+	AcquisitionSource  *string    `json:"acquisition_source,omitempty"`
 }
 
 // QuickAddMemberInput ports frmMemberQuickAdd.vb for cashier-side CRM member registration.

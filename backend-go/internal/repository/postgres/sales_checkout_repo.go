@@ -228,33 +228,33 @@ func (r *SalesRepository) CreateFinalSale(ctx context.Context, params domain.Sav
 			taxAmt := nonNegative(item.TaxAmount)
 			svcAmt := nonNegative(item.ServiceCharge)
 
-hppSnapshot := item.HPPSnapshot
-if hppSnapshot <= 0 {
-_ = tx.QueryRow(ctx, `
+			hppSnapshot := item.HPPSnapshot
+			if hppSnapshot <= 0 {
+				_ = tx.QueryRow(ctx, `
 SELECT COALESCE(hpp, 0)::float8
 FROM public.t_produk
 WHERE LOWER(BTRIM(kode_produk)) = LOWER($1)
 LIMIT 1
 `, item.KodeProduk).Scan(&hppSnapshot)
-}
+			}
 
-var compReasonPtr, costBearerPtr, compApprovedPtr, compNotePtr *string
-if item.IsComplimentary {
-if v := strings.ToUpper(strings.TrimSpace(item.ComplimentaryReason)); v != "" {
-compReasonPtr = &v
-}
-if v := strings.ToUpper(strings.TrimSpace(item.CostBearer)); v != "" {
-costBearerPtr = &v
-}
-if v := strings.TrimSpace(item.ComplimentaryApprovedBy); v != "" {
-compApprovedPtr = &v
-}
-if v := strings.TrimSpace(item.ComplimentaryNote); v != "" {
-compNotePtr = &v
-}
-}
+			var compReasonPtr, costBearerPtr, compApprovedPtr, compNotePtr *string
+			if item.IsComplimentary {
+				if v := strings.ToUpper(strings.TrimSpace(item.ComplimentaryReason)); v != "" {
+					compReasonPtr = &v
+				}
+				if v := strings.ToUpper(strings.TrimSpace(item.CostBearer)); v != "" {
+					costBearerPtr = &v
+				}
+				if v := strings.TrimSpace(item.ComplimentaryApprovedBy); v != "" {
+					compApprovedPtr = &v
+				}
+				if v := strings.TrimSpace(item.ComplimentaryNote); v != "" {
+					compNotePtr = &v
+				}
+			}
 
-_, err := tx.Exec(ctx, `
+			_, err := tx.Exec(ctx, `
 INSERT INTO public.t_penjualan_detail (
 kode_penjualan,
 kode_produk,
@@ -282,87 +282,87 @@ updated_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, NULLIF($13, ''), $14, $15, $16, $17, $18, $19, $20, $21, $22, $22)
 `,
-invoiceNo,
-item.KodeProduk,
-item.Qty,
-discPct,
-roundCurrency(item.DiskonAngka),
-roundCurrency(item.Harga),
-roundCurrency(item.Total),
-roundCurrency(item.HargaNet),
-seq,
-cashierIDStr,
-pameranIDStr,
-primaryPayMethod,
-truncateString(strings.TrimSpace(params.DeviceID), 50),
-roundCurrency(taxAmt),
-roundCurrency(svcAmt),
-item.IsComplimentary,
-compReasonPtr,
-costBearerPtr,
-compApprovedPtr,
-compNotePtr,
-roundCurrency(hppSnapshot),
-now,
-)
+				invoiceNo,
+				item.KodeProduk,
+				item.Qty,
+				discPct,
+				roundCurrency(item.DiskonAngka),
+				roundCurrency(item.Harga),
+				roundCurrency(item.Total),
+				roundCurrency(item.HargaNet),
+				seq,
+				cashierIDStr,
+				pameranIDStr,
+				primaryPayMethod,
+				truncateString(strings.TrimSpace(params.DeviceID), 50),
+				roundCurrency(taxAmt),
+				roundCurrency(svcAmt),
+				item.IsComplimentary,
+				compReasonPtr,
+				costBearerPtr,
+				compApprovedPtr,
+				compNotePtr,
+				roundCurrency(hppSnapshot),
+				now,
+			)
 			if err != nil {
 				return fmt.Errorf("insert t_penjualan_detail seq %d (%s): %w", seq, item.KodeProduk, err)
 			}
-		if err := persistSaleDetailBundleMetaTx(ctx, tx, invoiceNo, seq, item); err != nil {
-			return err
-		}
+			if err := persistSaleDetailBundleMetaTx(ctx, tx, invoiceNo, seq, item); err != nil {
+				return err
+			}
 
 			var devPtr *string
 			if d := strings.TrimSpace(params.DeviceID); d != "" {
 				devPtr = &d
 			}
 			details = append(details, domain.SaleDetail{
-			IsBundleParent:   item.IsBundleParent,
-			IsBundleChild:    item.IsBundleChild,
-			BundleCode:       strPtrNonEmpty(item.BundleCode),
-			BundleParentSeq:  item.BundleParentSeq,
-			AllocatedRevenue: roundCurrency(item.AllocatedRevenue),
-				KodePenjualan: invoiceNo,
-				KodeProduk:    item.KodeProduk,
-				NamaProduk:    item.NamaProduk,
-				Jumlah:        item.Qty,
-				DiskonPersen:  discPct,
-				DiskonAngka:   roundCurrency(item.DiskonAngka),
-				Harga:         roundCurrency(item.Harga),
-				Total:         roundCurrency(item.Total),
-HargaNet:                roundCurrency(item.HargaNet),
-IsComplimentary:         item.IsComplimentary,
-ComplimentaryReason:     compReasonPtr,
-CostBearer:              costBearerPtr,
-ComplimentaryApprovedBy: compApprovedPtr,
-ComplimentaryNote:       compNotePtr,
-HPPSnapshot:             roundCurrency(hppSnapshot),
-				Seq:           seq,
-				CashierID:     cashierIDStr,
-				PameranID:     pameranIDStr,
-				PaymentMethod: primaryPayMethod,
-				DeviceID:      devPtr,
-				TaxAmount:     roundCurrency(taxAmt),
-				ServiceCharge: roundCurrency(svcAmt),
-				CreatedAt:     now,
+				IsBundleParent:          item.IsBundleParent,
+				IsBundleChild:           item.IsBundleChild,
+				BundleCode:              strPtrNonEmpty(item.BundleCode),
+				BundleParentSeq:         item.BundleParentSeq,
+				AllocatedRevenue:        roundCurrency(item.AllocatedRevenue),
+				KodePenjualan:           invoiceNo,
+				KodeProduk:              item.KodeProduk,
+				NamaProduk:              item.NamaProduk,
+				Jumlah:                  item.Qty,
+				DiskonPersen:            discPct,
+				DiskonAngka:             roundCurrency(item.DiskonAngka),
+				Harga:                   roundCurrency(item.Harga),
+				Total:                   roundCurrency(item.Total),
+				HargaNet:                roundCurrency(item.HargaNet),
+				IsComplimentary:         item.IsComplimentary,
+				ComplimentaryReason:     compReasonPtr,
+				CostBearer:              costBearerPtr,
+				ComplimentaryApprovedBy: compApprovedPtr,
+				ComplimentaryNote:       compNotePtr,
+				HPPSnapshot:             roundCurrency(hppSnapshot),
+				Seq:                     seq,
+				CashierID:               cashierIDStr,
+				PameranID:               pameranIDStr,
+				PaymentMethod:           primaryPayMethod,
+				DeviceID:                devPtr,
+				TaxAmount:               roundCurrency(taxAmt),
+				ServiceCharge:           roundCurrency(svcAmt),
+				CreatedAt:               now,
 			})
 
-stockNote := "Penjualan POS"
-if item.IsComplimentary {
-stockNote = giTruncateString(
-fmt.Sprintf("[HADIAH/FREE GIFT: %s | %s] Approved: %s",
-strings.ToUpper(item.ComplimentaryReason),
-strings.ToUpper(item.CostBearer),
-strings.TrimSpace(item.ComplimentaryApprovedBy),
-),
-180,
-)
-recordGoodsIssueAuditTx(ctx, tx, invoiceNo, "POS_COMPLIMENTARY_ITEM", params.CashierName,
-fmt.Sprintf("SKU %s x%.0f | %s | Bearer=%s | ApprovedBy=%s",
-item.KodeProduk, item.Qty, item.ComplimentaryReason, item.CostBearer, item.ComplimentaryApprovedBy))
-}
-if branchCode != "" && item.Qty > 0 && shouldDeductSaleItemStock(item) {
-if err := adjustStockTx(ctx, tx, branchCode, params.KodePameran, invoiceNo, item.KodeProduk, -item.Qty, stockNote); err != nil {
+			stockNote := "Penjualan POS"
+			if item.IsComplimentary {
+				stockNote = giTruncateString(
+					fmt.Sprintf("[HADIAH/FREE GIFT: %s | %s] Approved: %s",
+						strings.ToUpper(item.ComplimentaryReason),
+						strings.ToUpper(item.CostBearer),
+						strings.TrimSpace(item.ComplimentaryApprovedBy),
+					),
+					180,
+				)
+				recordGoodsIssueAuditTx(ctx, tx, invoiceNo, "POS_COMPLIMENTARY_ITEM", params.CashierName,
+					fmt.Sprintf("SKU %s x%.0f | %s | Bearer=%s | ApprovedBy=%s",
+						item.KodeProduk, item.Qty, item.ComplimentaryReason, item.CostBearer, item.ComplimentaryApprovedBy))
+			}
+			if branchCode != "" && item.Qty > 0 && shouldDeductSaleItemStock(item) {
+				if err := adjustStockTx(ctx, tx, branchCode, params.KodePameran, invoiceNo, item.KodeProduk, -item.Qty, stockNote); err != nil {
 					return err
 				}
 			}

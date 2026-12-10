@@ -854,56 +854,59 @@ func (r *BackofficeRepository) SubmitCFDFeedback(ctx context.Context, in domain.
 	if in.Rating < 1 || in.Rating > 5 {
 		return nil, fmt.Errorf("rating harus antara 1 sampai 5")
 	}
+	r.ensureFeedbackCRMColumns(ctx)
+
 	kode := clampUTF8(in.KodePenjualan, 64)
 	term := clampUTF8(in.TerminalID, 64)
 	comment := clampUTF8(in.Comment, 600)
+	custName := clampUTF8(in.CustomerName, 75)
+	local08, _ := normalizeCRMPhonePair(in.CustomerPhone)
+
 	var out domain.CFDFeedbackRow
 	out.KodePenjualan = kode
 	out.TerminalID = term
 	out.Rating = in.Rating
 	out.Comment = comment
+	out.CustomerName = custName
+	out.CustomerPhone = local08
 
 	if kode != "" {
-		var fbTenant, fbEntity, fbBranch, fbOutlet *int64
-		var tID, eID, bID, oID int64
-		if err := r.pool.QueryRow(ctx, `
-			SELECT COALESCE(tenant_id, 0), COALESCE(entity_id, 0), COALESCE(branch_id, 0), COALESCE(outlet_id, 0)
-			FROM public.t_penjualan_master
-			WHERE kode_penjualan = $1
-			LIMIT 1
-		`, kode).Scan(&tID, &eID, &bID, &oID); err == nil {
-			if tID > 0 {
-				fbTenant = &tID
-			}
-			if eID > 0 {
-				fbEntity = &eID
-			}
-			if bID > 0 {
-				fbBranch = &bID
-			}
-			if oID > 0 {
-				fbOutlet = &oID
-			}
-		}
-		if fbTenant == nil {
-			v := effectiveWriteTenantID(ctx)
-			fbTenant = &v
-		}
 		err := r.pool.QueryRow(ctx, `
-			INSERT INTO public.t_cfd_feedback (kode_penjualan, terminal_id, tenant_id, entity_id, branch_id, outlet_id, rating, comment, created_at)
-			VALUES ($1, NULLIF($2, ''), $3, $4, $5, $6, $7, NULLIF($8, ''), NOW())
-			ON CONFLICT (kode_penjualan) WHERE kode_penjualan IS NOT NULL AND kode_penjualan <> ''
-			DO UPDATE SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, created_at = NOW()
-			RETURNING id, TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI')
-		`, kode, term, fbTenant, fbEntity, fbBranch, fbOutlet, in.Rating, comment).Scan(&out.ID, &out.CreatedAt)
-		return &out, err
+INSERT INTO public.t_cfd_feedback (kode_penjualan, terminal_id, rating, comment, customer_name, customer_phone, created_at)
+VALUES ($1, NULLIF($2, ''), $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NOW())
+ON CONFLICT (kode_penjualan) WHERE kode_penjualan IS NOT NULL AND kode_penjualan <> ''
+DO UPDATE SET
+rating         = EXCLUDED.rating,
+comment        = EXCLUDED.comment,
+customer_name  = COALESCE(EXCLUDED.customer_name, t_cfd_feedback.customer_name),
+customer_phone = COALESCE(EXCLUDED.customer_phone, t_cfd_feedback.customer_phone),
+created_at     = NOW()
+RETURNING id, TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI')
+`, kode, term, in.Rating, comment, custName, local08).Scan(&out.ID, &out.CreatedAt)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		err := r.pool.QueryRow(ctx, `
+INSERT INTO public.t_cfd_feedback (terminal_id, rating, comment, customer_name, customer_phone, created_at)
+VALUES (NULLIF($1, ''), $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NOW())
+RETURNING id, TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI')
+`, term, in.Rating, comment, custName, local08).Scan(&out.ID, &out.CreatedAt)
+		if err != nil {
+			return nil, err
+		}
 	}
-	err := r.pool.QueryRow(ctx, `
-		INSERT INTO public.t_cfd_feedback (terminal_id, tenant_id, rating, comment, created_at)
-		VALUES (NULLIF($1, ''), $2, $3, NULLIF($4, ''), NOW())
-		RETURNING id, TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI')
-	`, term, effectiveWriteTenantID(ctx), in.Rating, comment).Scan(&out.ID, &out.CreatedAt)
-	return &out, err
+
+	if local08 != "" {
+		if card, mErr := r.ProcessFeedbackAutoMember(ctx, kode, custName, local08); mErr == nil && card != nil {
+			out.CustomerID = &card.CustomerID
+			out.CustomerName = card.NamaCustomer
+			out.CustomerPhone = card.TeleponCustomer
+			out.MemberCard = card
+		}
+	}
+
+	return &out, nil
 }
 
 func (r *BackofficeRepository) ListCFDFeedback(ctx context.Context, limit int) (*domain.CFDFeedbackSummary, error) {
@@ -1011,15 +1014,53 @@ func (r *BackofficeRepository) GetPublicReceipt(ctx context.Context, kodePenjual
 		Items:         items,
 	}
 
+	r.ensureFeedbackCRMColumns(ctx)
 	var fb domain.CFDFeedbackRow
+	var fbCustID *int64
 	if err := r.pool.QueryRow(ctx, `
-		SELECT id, COALESCE(kode_penjualan, ''), COALESCE(terminal_id, ''), rating, COALESCE(comment, ''),
-		       TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI')
-		FROM public.t_cfd_feedback
-		WHERE kode_penjualan = $1
-		LIMIT 1
-	`, kode).Scan(&fb.ID, &fb.KodePenjualan, &fb.TerminalID, &fb.Rating, &fb.Comment, &fb.CreatedAt); err == nil {
+SELECT id, COALESCE(kode_penjualan, ''), COALESCE(terminal_id, ''), rating, COALESCE(comment, ''),
+       COALESCE(customer_name, ''), COALESCE(customer_phone, ''), customer_id,
+       TO_CHAR(created_at, 'YYYY-MM-DD HH24:MI')
+FROM public.t_cfd_feedback
+WHERE kode_penjualan = $1
+LIMIT 1
+`, kode).Scan(&fb.ID, &fb.KodePenjualan, &fb.TerminalID, &fb.Rating, &fb.Comment, &fb.CustomerName, &fb.CustomerPhone, &fbCustID, &fb.CreatedAt); err == nil {
+		fb.CustomerID = fbCustID
 		out.ExistingFeedback = &fb
+		if fb.CustomerName != "" {
+			out.CustomerName = fb.CustomerName
+		}
+		if fb.CustomerPhone != "" {
+			out.CustomerPhone = fb.CustomerPhone
+		}
+		if fbCustID != nil && *fbCustID > 0 {
+			if card := r.GetCustomerMemberCardByID(ctx, *fbCustID); card != nil {
+				fb.MemberCard = card
+				out.MemberCard = card
+			}
+		}
+	}
+	// Jika struk sudah tertaut ke customer POS saat checkout, tampilkan nama/telepon & kartu membernya
+	if out.MemberCard == nil {
+		var linkedCustID int64
+		var linkedName, linkedPhone string
+		if err := r.pool.QueryRow(ctx, `
+SELECT c.customer_id, COALESCE(BTRIM(c.nama_customer), ''), COALESCE(BTRIM(c.telepon_customer), '')
+FROM public.t_penjualan_master pm
+INNER JOIN public.t_customer c ON UPPER(BTRIM(c.kode_customer)) = UPPER(BTRIM(pm.cust_kode))
+WHERE pm.kode_penjualan = $1
+LIMIT 1
+`, kode).Scan(&linkedCustID, &linkedName, &linkedPhone); err == nil && linkedCustID > 0 {
+			if out.CustomerName == "" {
+				out.CustomerName = linkedName
+			}
+			if out.CustomerPhone == "" {
+				out.CustomerPhone = linkedPhone
+			}
+			if card := r.GetCustomerMemberCardByID(ctx, linkedCustID); card != nil {
+				out.MemberCard = card
+			}
+		}
 	}
 
 	return out, nil

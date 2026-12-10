@@ -325,44 +325,45 @@ func (r *BackofficeRepository) UpsertBranch(ctx context.Context, in domain.Branc
 // --- Customers, Categories, Suppliers, Banks, Payment Methods & Terminals ---
 
 func (r *BackofficeRepository) ListCustomers(ctx context.Context, q string, limit int) ([]domain.Customer, error) {
-return r.ListCustomersFiltered(ctx, q, limit, false)
+	return r.ListCustomersFiltered(ctx, q, limit, false)
 }
 
 func (r *BackofficeRepository) ListCustomersFiltered(ctx context.Context, q string, limit int, onlyEmployees bool) ([]domain.Customer, error) {
-if limit <= 0 {
-if onlyEmployees {
-limit = 5000
-} else {
-limit = 500
-}
-} else if limit > 5000 {
-limit = 5000
-}
-like := "%" + strings.TrimSpace(q) + "%"
-rows, err := r.pool.Query(ctx, `
+	r.ensureWisataCustomersBackfilled(ctx)
+	if limit <= 0 {
+		if onlyEmployees {
+			limit = 5000
+		} else {
+			limit = 500
+		}
+	} else if limit > 5000 {
+		limit = 5000
+	}
+	like := "%" + strings.TrimSpace(q) + "%"
+	rows, err := r.pool.Query(ctx, `
 SELECT `+customerSelectColumns+`
 FROM public.t_customer c
 LEFT JOIN public.t_customer_membership cm ON cm.customer_id = c.customer_id
 LEFT JOIN public.t_membership m ON m.membership_id = cm.membership_id
 WHERE (NOT $4::boolean OR UPPER(BTRIM(COALESCE(c.is_employee::text, 'N'))) IN ('Y', '1', 'TRUE', 'T'))
-  AND ($1 = '' OR c.kode_customer ILIKE $2 OR c.nama_customer ILIKE $2 OR COALESCE(c.telepon_customer, '') ILIKE $2 OR COALESCE(c.remark, '') ILIKE $2)
+  AND ($1 = '' OR c.kode_customer ILIKE $2 OR c.nama_customer ILIKE $2 OR COALESCE(c.telepon_customer, '') ILIKE $2 OR COALESCE(c.remark, '') ILIKE $2 OR COALESCE(c.acquisition_source, '') ILIKE $2)
 ORDER BY c.nama_customer ASC
 LIMIT $3
 `, strings.TrimSpace(q), like, limit, onlyEmployees)
-if err != nil {
-return nil, err
-}
-defer rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 
-out := make([]domain.Customer, 0)
-for rows.Next() {
-c, err := scanCustomer(rows)
-if err != nil {
-return nil, err
-}
-out = append(out, c)
-}
-return out, rows.Err()
+	out := make([]domain.Customer, 0)
+	for rows.Next() {
+		c, err := scanCustomer(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func (r *BackofficeRepository) UpsertCustomer(ctx context.Context, in domain.CustomerUpsertInput, actor string) (*domain.Customer, error) {
@@ -404,8 +405,8 @@ func (r *BackofficeRepository) UpsertCustomer(ctx context.Context, in domain.Cus
 				tenantID = tc.TenantID
 			}
 			err := tx.QueryRow(ctx, `
-				INSERT INTO public.t_customer (tenant_id, kode_customer, nama_customer, alamat_customer, telepon_customer, is_employee, is_institution, is_member, remark, created_by, created_at)
-				VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), $10, NOW())
+				INSERT INTO public.t_customer (tenant_id, kode_customer, nama_customer, alamat_customer, telepon_customer, is_employee, is_institution, is_member, remark, acquisition_source, created_by, created_at)
+				VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), 'BACKOFFICE', $10, NOW())
 				RETURNING customer_id
 			`, tenantID, strings.TrimSpace(in.KodeCustomer), strings.TrimSpace(in.NamaCustomer),
 				strings.TrimSpace(in.AlamatCustomer), strings.TrimSpace(in.TeleponCustomer),
@@ -535,7 +536,7 @@ func (r *BackofficeRepository) QuickAddMember(ctx context.Context, in domain.Qui
 	err = database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		prefix := "CST-" + timeNowYYMM()
 		if _, lockErr := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "quick_add_"+prefix); lockErr != nil {
-		return fmt.Errorf("lock quick-add t_customer: %w", lockErr)
+			return fmt.Errorf("lock quick-add t_customer: %w", lockErr)
 		}
 		var maxSuffix int
 		if seqErr := tx.QueryRow(ctx, `
@@ -549,24 +550,24 @@ func (r *BackofficeRepository) QuickAddMember(ctx context.Context, in domain.Qui
 		FROM public.t_customer
 		WHERE UPPER(BTRIM(kode_customer)) LIKE $1
 		`, strings.ToUpper(prefix)+"%", len(prefix)+1).Scan(&maxSuffix); seqErr != nil {
-		return fmt.Errorf("sequence quick-add t_customer: %w", seqErr)
+			return fmt.Errorf("sequence quick-add t_customer: %w", seqErr)
 		}
 		newCode := fmt.Sprintf("%s%05d", prefix, maxSuffix+1)
 		for attempt := 1; attempt <= 50; attempt++ {
-		candidate := fmt.Sprintf("%s%05d", prefix, maxSuffix+attempt)
-		var exists bool
-		if chkErr := tx.QueryRow(ctx, `
+			candidate := fmt.Sprintf("%s%05d", prefix, maxSuffix+attempt)
+			var exists bool
+			if chkErr := tx.QueryRow(ctx, `
 		SELECT EXISTS(
 		SELECT 1 FROM public.t_customer
 		WHERE LOWER(BTRIM(kode_customer)) = LOWER($1)
 		)
 		`, candidate).Scan(&exists); chkErr != nil {
-		return fmt.Errorf("check duplicate kode_customer: %w", chkErr)
-		}
-		if !exists {
-		newCode = candidate
-		break
-		}
+				return fmt.Errorf("check duplicate kode_customer: %w", chkErr)
+			}
+			if !exists {
+				newCode = candidate
+				break
+			}
 		}
 
 		var custID int64

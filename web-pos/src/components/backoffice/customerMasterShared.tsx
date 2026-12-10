@@ -3,6 +3,7 @@ import type { PICPayoutMethod, PICRow, PICType } from '../../lib/backofficeApi';
 import type { Customer } from '../../types/pos';
 
 export type CustomerExtended = Customer & {
+  acquisition_source?: string | null;
     remark?: string | null;
     last_trans?: string | null;
     membership_name?: string | null;

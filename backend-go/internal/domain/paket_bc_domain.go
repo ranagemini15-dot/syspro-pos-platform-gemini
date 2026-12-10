@@ -161,12 +161,16 @@ type CFDUpsellItem struct {
 }
 
 type CFDFeedbackRow struct {
-	ID            int64  `json:"id"`
-	KodePenjualan string `json:"kode_penjualan"`
-	TerminalID    string `json:"terminal_id"`
-	Rating        int    `json:"rating"`
-	Comment       string `json:"comment"`
-	CreatedAt     string `json:"created_at"`
+	ID            int64                 `json:"id"`
+	KodePenjualan string                `json:"kode_penjualan"`
+	TerminalID    string                `json:"terminal_id"`
+	Rating        int                   `json:"rating"`
+	Comment       string                `json:"comment"`
+	CreatedAt     string                `json:"created_at"`
+	CustomerName  string                `json:"customer_name,omitempty"`
+	CustomerPhone string                `json:"customer_phone,omitempty"`
+	CustomerID    *int64                `json:"customer_id,omitempty"`
+	MemberCard    *PublicMemberCardInfo `json:"member_card,omitempty"`
 }
 
 type CFDFeedbackSummary struct {
@@ -191,19 +195,22 @@ type PublicReceiptItem struct {
 }
 
 type PublicReceiptPayload struct {
-	KodePenjualan    string              `json:"kode_penjualan"`
-	Tanggal          string              `json:"tanggal"`
-	StoreName        string              `json:"store_name"`
-	StoreAddress     string              `json:"store_address"`
-	LogoURL          string              `json:"logo_url"`
-	ReceiptFooter    string              `json:"receipt_footer"`
-	Subtotal         float64             `json:"subtotal"`
-	Diskon           float64             `json:"diskon"`
-	GrandTotal       float64             `json:"grand_total"`
-	Uang             float64             `json:"uang"`
-	Kembalian        float64             `json:"kembalian"`
-	Items            []PublicReceiptItem `json:"items"`
-	ExistingFeedback *CFDFeedbackRow     `json:"existing_feedback,omitempty"`
+	KodePenjualan    string                `json:"kode_penjualan"`
+	Tanggal          string                `json:"tanggal"`
+	StoreName        string                `json:"store_name"`
+	StoreAddress     string                `json:"store_address"`
+	LogoURL          string                `json:"logo_url"`
+	ReceiptFooter    string                `json:"receipt_footer"`
+	Subtotal         float64               `json:"subtotal"`
+	Diskon           float64               `json:"diskon"`
+	GrandTotal       float64               `json:"grand_total"`
+	Uang             float64               `json:"uang"`
+	Kembalian        float64               `json:"kembalian"`
+	Items            []PublicReceiptItem   `json:"items"`
+	ExistingFeedback *CFDFeedbackRow       `json:"existing_feedback,omitempty"`
+	CustomerName     string                `json:"customer_name,omitempty"`
+	CustomerPhone    string                `json:"customer_phone,omitempty"`
+	MemberCard       *PublicMemberCardInfo `json:"member_card,omitempty"`
 }
 
 type CFDTickerRow struct {

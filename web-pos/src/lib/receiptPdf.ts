@@ -318,7 +318,7 @@ export async function generateReceiptPdfFile(
   const resolvedQrUrl =
     (options.qrUrl ?? '').trim() ||
     (activeTpl.show_ereceipt_qr && effectiveReceipt.kode_penjualan
-      ? `${appOrigin}/e-receipt/${encodeURIComponent(effectiveReceipt.kode_penjualan)}`
+      ? `${appOrigin}/wisata-quran/struk/${encodeURIComponent(effectiveReceipt.kode_penjualan)}`
       : '');
   const qrDrawSize = Math.min(380, Math.round(contentW * 0.52));
   const qrImg = resolvedQrUrl ? await renderQrImageForCanvas(resolvedQrUrl, qrDrawSize) : null;

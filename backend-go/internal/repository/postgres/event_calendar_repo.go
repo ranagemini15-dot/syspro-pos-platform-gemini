@@ -1074,6 +1074,9 @@ func (r *BackofficeRepository) SubmitPublicWisataQuranBooking(ctx context.Contex
 	out.StatusURL = statusURL
 
 	// Kirim notifikasi WhatsApp otomatis berisi link pribadi status reservasi
+	// Otomatis catat nomor telepon & lembaga pendaftar LP Wisata Quran ke public.t_customer
+	r.SyncCustomerFromWisataBooking(ctx, tid, orgName, contactName, originCity, phone)
+
 	publicBase := r.resolveWisataPublicBaseURL(ctx, in.PublicBaseURL)
 	statusURL = buildPublicReservationStatusURL(publicBase, out.BookingCode)
 	commCfg, _ := r.GetCommunicationSettings(ctx)

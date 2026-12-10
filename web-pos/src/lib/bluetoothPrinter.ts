@@ -354,7 +354,7 @@ export function buildBluetoothReceiptBytes(
     }
     if (tpl.show_ereceipt_qr && receipt.kode_penjualan) {
       pushText('Struk Digital / Rating:\n');
-      pushText(`/e-receipt/${receipt.kode_penjualan}\n`.slice(0, width + 1));
+      pushText(`/wisata-quran/struk/${receipt.kode_penjualan}\n`.slice(0, width + 1));
     }
   }
 

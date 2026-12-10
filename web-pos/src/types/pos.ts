@@ -317,6 +317,7 @@ export interface ProductScanResult {
 }
 
 export interface Customer {
+  acquisition_source?: string | null;
   customer_id: number;
   kode_customer: string;
   nama_customer: string;

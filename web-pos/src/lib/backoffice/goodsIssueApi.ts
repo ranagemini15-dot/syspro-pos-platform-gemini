@@ -1,20 +1,20 @@
 import { boFetch } from './client';
 
-export type CostBearer = 'INTERNAL' | 'SUPPLIER';
+export type CostBearer = 'INTERNAL' | 'SUPPLIER' | (string & {});
 
 export type ComplimentaryReason =
   | 'HADIAH_EVENT'
   | 'BONUS_VIP'
   | 'PROMO_GWP'
   | 'KOMPENSASI_KOMPLAIN'
-  | 'SPONSORSHIP';
+  | 'SPONSORSHIP' | (string & {});
 
 export type GoodsIssueType =
   | 'SPONSORSHIP'
   | 'HADIAH_EVENT'
   | 'SAMPLE_DISPLAY'
   | 'WAKAF_CSR'
-  | 'KONSUMSI_INTERNAL';
+  | 'KONSUMSI_INTERNAL' | (string & {});
 
 export type GoodsIssueStatus = 'DRAFT' | 'APPROVED' | 'VOIDED';
 

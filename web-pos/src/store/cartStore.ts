@@ -62,7 +62,7 @@ interface CartState {
     payload: {
       is_complimentary: boolean;
       complimentary_reason: string;
-      cost_bearer: 'INTERNAL' | 'SUPPLIER';
+      cost_bearer: 'INTERNAL' | 'SUPPLIER' | string;
       complimentary_approved_by: string;
       complimentary_note?: string;
     } | null,
@@ -71,7 +71,7 @@ interface CartState {
     payload: {
       is_complimentary: boolean;
       complimentary_reason: string;
-      cost_bearer: 'INTERNAL' | 'SUPPLIER';
+      cost_bearer: 'INTERNAL' | 'SUPPLIER' | string;
       complimentary_approved_by: string;
       complimentary_note?: string;
     } | null,

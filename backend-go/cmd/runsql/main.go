@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -11,7 +12,17 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+func stripUTF8BOM(b []byte) []byte {
+	for bytes.HasPrefix(b, utf8BOM) {
+		b = bytes.TrimPrefix(b, utf8BOM)
+	}
+	return b
+}
 
 func loadDotEnv(paths ...string) map[string]string {
 	env := make(map[string]string)
@@ -21,8 +32,14 @@ func loadDotEnv(paths ...string) map[string]string {
 			continue
 		}
 		sc := bufio.NewScanner(f)
+		firstLine := true
 		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
+			line := sc.Text()
+			if firstLine {
+				line = strings.TrimPrefix(line, "\uFEFF")
+				firstLine = false
+			}
+			line = strings.TrimSpace(line)
 			if line == "" || strings.HasPrefix(line, "#") {
 				continue
 			}
@@ -65,7 +82,7 @@ func resolveDSN(flagDSN string, dotEnv map[string]string) string {
 	port := getEnv(dotEnv, "DB_PORT", "5434")
 	user := getEnv(dotEnv, "DB_USER", "postgres")
 	pass := getEnv(dotEnv, "DB_PASSWORD", "")
-	name := getEnv(dotEnv, "DB_NAME", "db_syaamil_store_20240308_20261130")
+	name := getEnv(dotEnv, "DB_NAME", "db_syaamil_store_20240307_dev")
 	ssl := getEnv(dotEnv, "DB_SSLMODE", "disable")
 
 	u := &url.URL{
@@ -86,13 +103,18 @@ func main() {
 	flag.Parse()
 
 	if strings.TrimSpace(*sqlFile) == "" {
-		fmt.Fprintln(os.Stderr, "Usage: go run ./cmd/runsql -file internal/database/migrations/000019_event_sessions_and_pic_commission.up.sql")
+		fmt.Fprintln(os.Stderr, "Usage: go run ./cmd/runsql -file internal/database/migrations/000089_lookup_code_master_extension.up.sql")
 		os.Exit(1)
 	}
 
 	rawSQL, err := os.ReadFile(*sqlFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Gagal membaca file SQL: %v\n", err)
+		os.Exit(1)
+	}
+	cleanSQL := string(stripUTF8BOM(rawSQL))
+	if strings.TrimSpace(cleanSQL) == "" {
+		fmt.Fprintf(os.Stderr, "File SQL kosong: %s\n", *sqlFile)
 		os.Exit(1)
 	}
 
@@ -106,6 +128,11 @@ func main() {
 	}
 	// Wajib SimpleProtocol agar multi-statement (BEGIN; ... COMMIT;) bisa dieksekusi sekaligus
 	cfg.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	cfg.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
+		if n != nil && strings.TrimSpace(n.Message) != "" {
+			fmt.Printf("NOTICE: %s\n", n.Message)
+		}
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -117,7 +144,7 @@ func main() {
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	if _, err := conn.Exec(ctx, string(rawSQL)); err != nil {
+	if _, err := conn.Exec(ctx, cleanSQL); err != nil {
 		fmt.Fprintf(os.Stderr, "Eksekusi SQL gagal: %v\n", err)
 		os.Exit(1)
 	}

@@ -118,6 +118,9 @@ func main() {
 	giService := service.NewGoodsIssueService(giRepo, authService)
 	giHandler := handler.NewGoodsIssueHandler(giService)
 	repricingEngine.SetBundleProvider(backofficeRepo)
+	accRepo := postgres.NewAccountingRepository(pool)
+	accService := service.NewAccountingService(accRepo)
+	accHandler := handler.NewAccountingHandler(accService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -136,6 +139,7 @@ func main() {
 		PaymentGatewayHandler:    pgHandler,
 		TerminalAllowlistHandler: taHandler,
 		GoodsIssueHandler:        giHandler,
+		AccountingHandler:        accHandler,
 		DisplayWSHandler:         displayWSHandler,
 	})
 

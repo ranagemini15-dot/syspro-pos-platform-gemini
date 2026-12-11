@@ -1,3 +1,4 @@
+import { useDynamicLookup } from '../../../hooks/useDynamicLookup';
 import { RowActionButtons } from '../../common/RowActionButtons';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -75,6 +76,8 @@ function monthStartISO(): string {
 }
 
 export function SCMGoodsIssueTab({ warehouses, org }: SCMGoodsIssueTabProps) {
+  const { options: dynamicIssueTypes } = useDynamicLookup('GI_REASON', GOODS_ISSUE_TYPES);
+  const { options: dynamicBearers } = useDynamicLookup('COST_BEARER', COST_BEARER_OPTIONS);
   const queryClient = useQueryClient();
   const { user, role, scopes } = useAuthStore();
   const sessionRoleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
@@ -505,7 +508,7 @@ export function SCMGoodsIssueTab({ warehouses, org }: SCMGoodsIssueTabProps) {
           className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
         >
           <option value="">Semua Jenis</option>
-          {GOODS_ISSUE_TYPES.map((t) => (
+          {dynamicIssueTypes.map((t) => (
             <option key={t.value} value={t.value}>
               {t.value}
             </option>
@@ -721,7 +724,7 @@ export function SCMGoodsIssueTab({ warehouses, org }: SCMGoodsIssueTabProps) {
                     onChange={(e) => setFormType(e.target.value as GoodsIssueType)}
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-semibold"
                   >
-                    {GOODS_ISSUE_TYPES.map((t) => (
+                    {dynamicIssueTypes.map((t) => (
                       <option key={t.value} value={t.value}>
                         {t.value} — {t.label}
                       </option>
@@ -735,7 +738,7 @@ export function SCMGoodsIssueTab({ warehouses, org }: SCMGoodsIssueTabProps) {
                     onChange={(e) => setFormBearer(e.target.value as CostBearer)}
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-semibold"
                   >
-                    {COST_BEARER_OPTIONS.map((b) => (
+                    {dynamicBearers.map((b) => (
                       <option key={b.value} value={b.value}>
                         {b.label}
                       </option>

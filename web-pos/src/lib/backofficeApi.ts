@@ -17,6 +17,8 @@ import { eventCalendarApi } from './backoffice/eventCalendarApi';
 import { supplierPortalApi } from './backoffice/supplierPortalApi';
 import { documentTemplateApi } from './backoffice/documentTemplateApi';
 import { goodsIssueApi } from './backoffice/goodsIssueApi';
+import { accountingApi } from './backoffice/accountingApi';
+import { lookupApi } from './backoffice/lookupApi';
 
 export * from './backoffice/salesReportApi';
 export * from './backoffice/inventoryMasterApi';
@@ -33,6 +35,8 @@ export * from './backoffice/eventCalendarApi';
 export * from './backoffice/supplierPortalApi';
 export * from './backoffice/documentTemplateApi';
 export * from './backoffice/goodsIssueApi';
+export * from './backoffice/accountingApi';
+export * from './backoffice/lookupApi';
 
 export const backofficeApi = {
   ...paketBomApi,
@@ -52,4 +56,6 @@ export const backofficeApi = {
   ...supplierPortalApi,
   ...documentTemplateApi,
   ...goodsIssueApi,
+  ...accountingApi,
+  ...lookupApi,
 };

@@ -30,17 +30,23 @@ const (
 	GoodsIssueStatusVoided   = "VOIDED"
 )
 
-func IsValidComplimentaryReason(v string) bool {
-	switch strings.ToUpper(strings.TrimSpace(v)) {
-	case ComplimentaryReasonHadiahEvent,
-		ComplimentaryReasonBonusVIP,
-		ComplimentaryReasonPromoGWP,
-		ComplimentaryReasonKompensasiKomplain,
-		ComplimentaryReasonSponsorship:
-		return true
-	default:
+func isValidDynamicLookupCode(v string) bool {
+	s := strings.ToUpper(strings.TrimSpace(v))
+	if len(s) < 2 || len(s) > 40 {
 		return false
 	}
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func IsValidComplimentaryReason(v string) bool {
+	return isValidDynamicLookupCode(v)
 }
 
 func IsValidCostBearer(v string) bool {
@@ -53,16 +59,7 @@ func IsValidCostBearer(v string) bool {
 }
 
 func IsValidGoodsIssueType(v string) bool {
-	switch strings.ToUpper(strings.TrimSpace(v)) {
-	case GoodsIssueTypeSponsorship,
-		GoodsIssueTypeHadiahEvent,
-		GoodsIssueTypeSampleDisplay,
-		GoodsIssueTypeWakafCSR,
-		GoodsIssueTypeKonsumsiInternal:
-		return true
-	default:
-		return false
-	}
+	return isValidDynamicLookupCode(v)
 }
 
 type GoodsIssue struct {

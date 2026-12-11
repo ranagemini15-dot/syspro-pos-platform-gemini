@@ -28,7 +28,8 @@ type RouterDeps struct {
 	IntegrationHandler       *IntegrationHandler
 	PaymentGatewayHandler    *PaymentGatewayHandler
 	TerminalAllowlistHandler *TerminalAllowlistHandler
-GoodsIssueHandler        *GoodsIssueHandler
+	GoodsIssueHandler        *GoodsIssueHandler
+	AccountingHandler        *AccountingHandler
 	DisplayWSHandler         *DisplayWSHandler
 }
 
@@ -434,9 +435,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/paket", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListPaketBundling)
 					bo.POST("/paket", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.UpsertPaketBundling)
 					bo.DELETE("/paket/:code", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.DeletePaketBundling)
-bo.GET("/paket/assemblies", deps.BackofficeHandler.ListPaketAssemblies)
-bo.POST("/paket/:code/assembly-preview", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.PreviewPaketAssembly)
-bo.POST("/paket/:code/assembly", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.ExecutePaketAssembly)
+					bo.GET("/paket/assemblies", deps.BackofficeHandler.ListPaketAssemblies)
+					bo.POST("/paket/:code/assembly-preview", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.PreviewPaketAssembly)
+					bo.POST("/paket/:code/assembly", middleware.RequirePermission("can_manage_inventory"), deps.BackofficeHandler.ExecutePaketAssembly)
 					bo.GET("/cfd", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ManageCFDSignage)
 					bo.POST("/cfd/media", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UploadCFDMedia)
 					bo.POST("/cfd/ads", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertCFDAd)
@@ -494,15 +495,14 @@ bo.POST("/paket/:code/assembly", middleware.RequirePermission("can_manage_invent
 					bo.GET("/reports/supplier-sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesReport)
 					bo.GET("/reports/supplier-sales/:kode_suplier/details", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesDetails)
 
-if deps.GoodsIssueHandler != nil {
-bo.GET("/goods-issues", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.List)
-bo.POST("/goods-issues", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.CreateDraft)
-bo.GET("/goods-issues/sales-grid", middleware.RequirePermission("can_view_reports"), deps.GoodsIssueHandler.SalesGridNonSales)
-bo.GET("/goods-issues/:id", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.GetByID)
-bo.POST("/goods-issues/:id/approve", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.Approve)
-bo.POST("/goods-issues/:id/void", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.Void)
-}
-
+					if deps.GoodsIssueHandler != nil {
+						bo.GET("/goods-issues", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.List)
+						bo.POST("/goods-issues", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.CreateDraft)
+						bo.GET("/goods-issues/sales-grid", middleware.RequirePermission("can_view_reports"), deps.GoodsIssueHandler.SalesGridNonSales)
+						bo.GET("/goods-issues/:id", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.GetByID)
+						bo.POST("/goods-issues/:id/approve", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.Approve)
+						bo.POST("/goods-issues/:id/void", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.Void)
+					}
 					if deps.IntegrationHandler != nil {
 						bo.GET("/integrations/clients", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.ListClients)
 						bo.POST("/integrations/clients", middleware.RequireAdminOrDeveloper(), deps.IntegrationHandler.CreateClient)

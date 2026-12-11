@@ -83,6 +83,27 @@ func (r *GoodsIssueRepository) CreateDraft(
 
 	var createdID int64
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var giLookupCount int
+		if err := tx.QueryRow(ctx, `
+SELECT COUNT(*)
+FROM public.t_lookup
+WHERE LOWER(category) = 'gi_reason'
+  AND COALESCE(is_active, TRUE) = TRUE
+`).Scan(&giLookupCount); err == nil && giLookupCount > 0 {
+			var isValidReason bool
+			if err := tx.QueryRow(ctx, `
+SELECT EXISTS(
+SELECT 1
+FROM public.t_lookup
+WHERE LOWER(category) = 'gi_reason'
+  AND COALESCE(is_active, TRUE) = TRUE
+  AND (UPPER(COALESCE(extra_value, '')) = $1 OR UPPER(lookup_code) = $1)
+)
+`, issueType).Scan(&isValidReason); err == nil && !isValidReason {
+				return fmt.Errorf("%w: jenis pengeluaran %q belum terdaftar atau tidak aktif di Master Kode & Lookup (GI_REASON)", domain.ErrInvalidInput, issueType)
+			}
+		}
+
 		noIssue, err := generateGoodsIssueNumberTx(ctx, tx, docTime)
 		if err != nil {
 			return err

@@ -110,10 +110,18 @@ const DocumentDesignerPage = lazy(() =>
   import('./pages/backoffice/DocumentDesignerPage').then((m) => ({ default: m.DocumentDesignerPage })),
 );
 
+const AccountingHubPage = lazy(() =>
+  import('./pages/backoffice/AccountingHubPage').then((m) => ({ default: m.AccountingHubPage })),
+);
+
 const SupplierSalesReportPage = lazy(() =>
   import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
     default: m.SupplierSalesReportPage,
   })),
+);
+
+const MasterLookupPage = lazy(() =>
+  import('./pages/backoffice/MasterLookupPage').then((m) => ({ default: m.MasterLookupPage })),
 );
 
 const queryClient = new QueryClient({
@@ -128,6 +136,17 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function RequireNonCashier({ children }: { children: ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  const role = useAuthStore((s) => s.role);
+  const scopes = useAuthStore((s) => s.scopes);
+  const roleId = resolveSessionRoleId(user?.role_id, role?.role_id, scopes);
+  if (roleId === ROLE_ID_CASHIER) {
+    return <Navigate to="/pos" replace />;
+  }
+  return <>{children}</>;
+}
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const token = useAuthStore((s) => s.accessToken);
@@ -283,6 +302,8 @@ export function App() {
               <Route path="transaksi/retur" element={<InventoryOpsPage view="retur" />} />
               <Route path="transaksi/stok-opname" element={<InventoryOpsPage view="stok-opname" />} />
               <Route path="transaksi/paket" element={<InventoryOpsPage view="paket" />} />
+          <Route path="accounting" element={<RequireNonCashier><AccountingHubPage /></RequireNonCashier>} />
+          <Route path="master/lookup" element={<RequireNonCashier><MasterLookupPage /></RequireNonCashier>} />
 
               <Route path="reports" element={<SalesReportPage />} />
           <Route path="reports/shifts" element={<ShiftMonitorEODPage />} />

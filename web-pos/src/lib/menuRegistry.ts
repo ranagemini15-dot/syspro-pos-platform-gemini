@@ -84,6 +84,8 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmeventscheduleconfig: '/backoffice/event-calendar?tab=slots',
   frmreleasecontrol: '/backoffice/release-control',
   frmscmhub: '/backoffice/scm',
+  frmmasterlookup: '/backoffice/master/lookup',
+  frmcodemaster: '/backoffice/master/lookup',
   frmreportsuppliersales: '/backoffice/reports/supplier-sales',
   frmmonitorshifteod: '/backoffice/reports/shifts',
   frmreportkomisipic: '/backoffice/reports?tab=commissions',

@@ -1,3 +1,4 @@
+import { useDynamicLookup } from '../../hooks/useDynamicLookup';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Gift, ShieldCheck, X } from 'lucide-react';
 import {
@@ -51,6 +52,8 @@ export function ComplimentaryItemModal({
   onApply,
   onRemoveComplimentary,
 }: ComplimentaryItemModalProps) {
+  const { options: dynamicReasons } = useDynamicLookup('COMP_REASON', COMPLIMENTARY_REASONS, open);
+  const { options: dynamicBearers } = useDynamicLookup('COST_BEARER', COST_BEARER_OPTIONS, open);
   const [reason, setReason] = useState<ComplimentaryReason>('HADIAH_EVENT');
   const [costBearer, setCostBearer] = useState<CostBearer>('INTERNAL');
   const [note, setNote] = useState('');
@@ -61,7 +64,7 @@ export function ComplimentaryItemModal({
   useEffect(() => {
     if (!open) return;
     setReason(
-      (COMPLIMENTARY_REASONS.some((r) => r.value === initialReason)
+      (dynamicReasons.some((r) => r.value === initialReason)
         ? initialReason
         : 'HADIAH_EVENT') as ComplimentaryReason,
     );
@@ -178,14 +181,14 @@ export function ComplimentaryItemModal({
               onChange={(e) => setReason(e.target.value as ComplimentaryReason)}
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100"
             >
-              {COMPLIMENTARY_REASONS.map((opt) => (
+              {dynamicReasons.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.value} - {opt.label}
                 </option>
               ))}
             </select>
             <p className="mt-1 text-[11px] text-slate-500">
-              {COMPLIMENTARY_REASONS.find((r) => r.value === reason)?.desc}
+              {dynamicReasons.find((r) => r.value === reason)?.desc}
             </p>
           </div>
 
@@ -194,7 +197,7 @@ export function ComplimentaryItemModal({
               2. Penanggung Beban HPP (Cost Bearer) *
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {COST_BEARER_OPTIONS.map((opt) => {
+              {dynamicBearers.map((opt) => {
                 const selected = costBearer === opt.value;
                 return (
                   <button

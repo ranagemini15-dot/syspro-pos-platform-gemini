@@ -29,6 +29,8 @@ function consolidateQty(lines: LocalCartLine[], kodeProduk: string, nextQty: num
 
 interface CartState {
   lines: LocalCartLine[];
+  lastScannedCode: string | null;
+  lastScannedAt: number;
   customer: Customer | null;
   isEmployee: boolean;
   employeeDiscountPercent: number;
@@ -97,6 +99,8 @@ export const useCartStore = create<CartState>()(
   persist(
     (set) => ({
       lines: [],
+      lastScannedCode: null,
+      lastScannedAt: 0,
       customer: null,
       isEmployee: false,
       employeeDiscountPercent: 0,
@@ -120,33 +124,36 @@ export const useCartStore = create<CartState>()(
 
       addItem: (kodeProduk, qty, namaProduk, qtyAvailable) =>
         set((state) => {
-          const matching = state.lines.filter((l) => l.kode_produk === kodeProduk && !l.is_promo_bonus);
-          if (matching.length > 0) {
-            const currentTotal = matching.reduce((sum, l) => sum + l.qty, 0);
-            const nextQty = Math.round((currentTotal + qty) * 1000) / 1000;
-            let replaced = false;
-            const next: LocalCartLine[] = [];
-            for (const line of state.lines) {
-              if (line.kode_produk === kodeProduk && !line.is_promo_bonus) {
-                if (!replaced) {
-                  next.push({
-                    ...line,
-                    qty: nextQty,
-                    qty_available: qtyAvailable !== undefined ? qtyAvailable : line.qty_available,
-                  });
-                  replaced = true;
-                }
-              } else {
-                next.push(line);
-              }
-            }
-            return { lines: next };
+          const idx = state.lines.findIndex(
+            (l) => l.kode_produk === kodeProduk && !l.is_promo_bonus,
+          );
+          const nowTs = Date.now();
+          if (idx >= 0) {
+            const existing = state.lines[idx];
+            const updated = {
+              ...existing,
+              qty: existing.qty + qty,
+              nama_produk: namaProduk ?? existing.nama_produk,
+              qty_available: qtyAvailable ?? existing.qty_available,
+            };
+            return {
+              lines: state.lines.map((l, i) => (i === idx ? updated : l)),
+              lastScannedCode: kodeProduk,
+              lastScannedAt: nowTs,
+            };
           }
           return {
             lines: [
               ...state.lines,
-              { kode_produk: kodeProduk, qty, nama_produk: namaProduk, qty_available: qtyAvailable },
+              {
+                kode_produk: kodeProduk,
+                qty,
+                nama_produk: namaProduk,
+                qty_available: qtyAvailable,
+              },
             ],
+            lastScannedCode: kodeProduk,
+            lastScannedAt: nowTs,
           };
         }),
 

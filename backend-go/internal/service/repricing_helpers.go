@@ -203,3 +203,91 @@ func applyCashRounding(rawCashDue float64, mode string, unit float64) (rounded f
 	}
 	return rounded, roundMoney(rounded - rawCashDue)
 }
+
+type compiledDiscountRule struct {
+rule           domain.DiscountRule
+hasLinkedProds bool
+linkedProdSet  map[string]struct{}
+excludedSet    map[string]struct{}
+}
+
+func compileDiscountRules(rules []domain.DiscountRule) []compiledDiscountRule {
+out := make([]compiledDiscountRule, 0, len(rules))
+for _, r := range rules {
+cr := compiledDiscountRule{rule: r}
+if len(r.LinkedProductIDs) > 0 {
+cr.hasLinkedProds = true
+cr.linkedProdSet = make(map[string]struct{}, len(r.LinkedProductIDs))
+for _, pid := range r.LinkedProductIDs {
+if k := strings.ToUpper(strings.TrimSpace(pid)); k != "" {
+cr.linkedProdSet[k] = struct{}{}
+}
+}
+}
+if len(r.ExcludedTargets) > 0 {
+cr.excludedSet = make(map[string]struct{}, len(r.ExcludedTargets))
+for _, ex := range r.ExcludedTargets {
+if k := strings.ToUpper(strings.TrimSpace(ex)); k != "" {
+cr.excludedSet[k] = struct{}{}
+}
+}
+}
+out = append(out, cr)
+}
+return out
+}
+
+func (cr compiledDiscountRule) matchesProduct(prod domain.Product) bool {
+prodUpper := strings.ToUpper(strings.TrimSpace(prod.KodeProduk))
+if len(cr.excludedSet) > 0 {
+if _, excluded := cr.excludedSet[prodUpper]; excluded {
+return false
+}
+if prod.Category != nil {
+if catUpper := strings.ToUpper(strings.TrimSpace(*prod.Category)); catUpper != "" {
+if _, excluded := cr.excludedSet[catUpper]; excluded {
+return false
+}
+}
+}
+}
+if cr.hasLinkedProds {
+if _, ok := cr.linkedProdSet[prodUpper]; !ok {
+return false
+}
+}
+return ruleMatchesProduct(cr.rule, prod)
+}
+
+type compiledPromotionBenefit struct {
+benefit        domain.PromotionBenefit
+hasLinkedProds bool
+linkedProdSet  map[string]struct{}
+}
+
+func compilePromotionBenefits(benefits []domain.PromotionBenefit) []compiledPromotionBenefit {
+out := make([]compiledPromotionBenefit, 0, len(benefits))
+for _, b := range benefits {
+cb := compiledPromotionBenefit{benefit: b}
+if len(b.LinkedProductIDs) > 0 {
+cb.hasLinkedProds = true
+cb.linkedProdSet = make(map[string]struct{}, len(b.LinkedProductIDs))
+for _, pid := range b.LinkedProductIDs {
+if k := strings.ToUpper(strings.TrimSpace(pid)); k != "" {
+cb.linkedProdSet[k] = struct{}{}
+}
+}
+}
+out = append(out, cb)
+}
+return out
+}
+
+func (cb compiledPromotionBenefit) matchesProduct(prod domain.Product) bool {
+if cb.hasLinkedProds {
+if _, ok := cb.linkedProdSet[strings.ToUpper(strings.TrimSpace(prod.KodeProduk))]; !ok {
+return false
+}
+}
+return benefitMatchesProduct(cb.benefit, prod)
+}

@@ -97,30 +97,32 @@ func (r *PromoRepository) FindActiveDiscountRules(
 			COALESCE(dr.tier2_trigger_type, 'none'),
 			COALESCE(dr.tier2_trigger_value, 0)::float8,
 			COALESCE(dr.tier2_apply_mode, 'slab'),
-			COALESCE((
-				SELECT ARRAY_AGG(DISTINCT pp.product_id)
-				FROM public.t_promotion_products pp
-				WHERE pp.discount_id = dr.discount_id
-				   OR (pb.promotion_id IS NOT NULL AND pp.promotion_id = pb.promotion_id AND pp.discount_id IS NULL)
-			), ARRAY[]::varchar[]) AS linked_products,
-			COALESCE(
-				pb.bogo_product_id,
-				(
-					SELECT pb2.bogo_product_id
-					FROM public.t_promotion_benefits pb2
-					WHERE pb.promotion_id IS NOT NULL
-					  AND pb2.promotion_id = pb.promotion_id
-					  AND pb2.benefit_type = 'bogo'
-					  AND pb2.bogo_product_id IS NOT NULL
-					LIMIT 1
-				)
-			) AS bogo_product_id,
+			COALESCE(pp_disc.product_ids, ARRAY[]::varchar[]) || COALESCE(pp_promo.product_ids, ARRAY[]::varchar[]) AS linked_products,
+COALESCE(pb.bogo_product_id, pb_bogo.bogo_product_id) AS bogo_product_id,
 			COALESCE(dr.allowed_payment_rules, '[]'::jsonb)::text,
 			COALESCE(dr.excluded_payment_methods, '[]'::jsonb)::text,
 			COALESCE(dr.payment_match_mode, 'FULL')
-		FROM public.t_discount_rules dr
-		LEFT JOIN public.t_promotion_benefits pb ON pb.discount_id = dr.discount_id
-		LEFT JOIN public.t_promotion p ON p.promotion_id = pb.promotion_id
+FROM public.t_discount_rules dr
+LEFT JOIN public.t_promotion_benefits pb ON pb.discount_id = dr.discount_id
+LEFT JOIN public.t_promotion p ON p.promotion_id = pb.promotion_id
+LEFT JOIN (
+SELECT discount_id, ARRAY_AGG(DISTINCT product_id) AS product_ids
+FROM public.t_promotion_products
+WHERE discount_id IS NOT NULL
+GROUP BY discount_id
+) pp_disc ON pp_disc.discount_id = dr.discount_id
+LEFT JOIN (
+SELECT promotion_id, ARRAY_AGG(DISTINCT product_id) AS product_ids
+FROM public.t_promotion_products
+WHERE promotion_id IS NOT NULL AND discount_id IS NULL
+GROUP BY promotion_id
+) pp_promo ON pp_promo.promotion_id = pb.promotion_id
+LEFT JOIN (
+SELECT DISTINCT ON (promotion_id) promotion_id, bogo_product_id
+FROM public.t_promotion_benefits
+WHERE benefit_type = 'bogo' AND bogo_product_id IS NOT NULL
+ORDER BY promotion_id, benefit_id ASC
+) pb_bogo ON pb_bogo.promotion_id = pb.promotion_id
 		LEFT JOIN LATERAL (
 			SELECT ep.event_id
 			FROM public.t_event_promotion ep
@@ -336,20 +338,24 @@ func (r *PromoRepository) FindActivePromotionBenefits(
 			COALESCE(pb.min_purchase_amount, 0)::float8,
 			COALESCE(pb.max_discount_amount, 0)::float8,
 			pb.remarks,
-			COALESCE((
-				SELECT ARRAY_AGG(DISTINCT pp.product_id)
-				FROM public.t_promotion_products pp
-				WHERE pp.promotion_id = p.promotion_id
-			), ARRAY[]::varchar[]) AS linked_products,
-			COALESCE((
-				SELECT ARRAY_AGG(DISTINCT pc.customer_id)
-				FROM public.t_promotion_customers pc
-				WHERE pc.promotion_id = p.promotion_id
-			), ARRAY[]::varchar[]) AS linked_customers
-		FROM public.t_promotion p
-		INNER JOIN public.t_promotion_benefits pb ON pb.promotion_id = p.promotion_id
-		LEFT JOIN public.t_promotion_type pt ON pt.promotion_type_id = p.promotion_type_id
-		LEFT JOIN public.t_produk bp ON bp.kode_produk = pb.bogo_product_id
+			COALESCE(pp_agg.product_ids, ARRAY[]::varchar[]) AS linked_products,
+COALESCE(pc_agg.customer_ids, ARRAY[]::varchar[]) AS linked_customers
+FROM public.t_promotion p
+INNER JOIN public.t_promotion_benefits pb ON pb.promotion_id = p.promotion_id
+LEFT JOIN public.t_promotion_type pt ON pt.promotion_type_id = p.promotion_type_id
+LEFT JOIN public.t_produk bp ON bp.kode_produk = pb.bogo_product_id
+LEFT JOIN (
+SELECT promotion_id, ARRAY_AGG(DISTINCT product_id) AS product_ids
+FROM public.t_promotion_products
+WHERE promotion_id IS NOT NULL
+GROUP BY promotion_id
+) pp_agg ON pp_agg.promotion_id = p.promotion_id
+LEFT JOIN (
+SELECT promotion_id, ARRAY_AGG(DISTINCT customer_id) AS customer_ids
+FROM public.t_promotion_customers
+WHERE promotion_id IS NOT NULL
+GROUP BY promotion_id
+) pc_agg ON pc_agg.promotion_id = p.promotion_id
 		LEFT JOIN LATERAL (
 			SELECT ep.event_id
 			FROM public.t_event_promotion ep

@@ -2,6 +2,10 @@ import { HeaderHelpButton } from '../common/HelpQuickLauncher';
 import { useNavigate } from 'react-router-dom';
 import { useEffect , useRef, useState} from 'react';
 import {
+  Bell,
+  Tag,
+  Trash2,
+  X,
     ArrowLeftRight,
     Bluetooth,
     Camera,
@@ -37,6 +41,21 @@ import {
 } from '../../lib/whatsappSupport';
 import type { Outlet } from '../../types/pos';
 
+export interface CashierNotificationItem {
+  id: string;
+  type: 'info' | 'error' | 'warning' | 'success';
+  text: string;
+  time: string;
+  read: boolean;
+}
+
+export interface CashierRepricingAlert {
+  type: string;
+  title: string;
+  message: string;
+  kode_produk?: string;
+}
+
 interface CashierTopBarProps {
     terminalId: string;
     accessibleOutlets: Outlet[];
@@ -70,7 +89,11 @@ interface CashierTopBarProps {
     userName?: string;
     roleName?: string;
     onLogout: () => void;
-    onOpenMobileMenuSheet: () => void;
+    notifications?: CashierNotificationItem[];
+  repricingAlerts?: CashierRepricingAlert[];
+  onMarkNotificationsRead?: () => void;
+  onClearNotifications?: () => void;
+  onOpenMobileMenuSheet: () => void;
 }
 
 export function CashierTopBar({
@@ -106,8 +129,28 @@ export function CashierTopBar({
     userName,
     roleName,
     onLogout,
-    onOpenMobileMenuSheet,
+    notifications = [],
+  repricingAlerts = [],
+  onMarkNotificationsRead,
+  onClearNotifications,
+  onOpenMobileMenuSheet,
 }: CashierTopBarProps) {
+  const [showNotifPopover, setShowNotifPopover] = useState(false);
+  const notifRef = useRef<HTMLDivElement>(null);
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const hasUnreadError = notifications.some((n) => !n.read && n.type === 'error');
+  const totalBadgeCount = unreadCount + repricingAlerts.length;
+
+  useEffect(() => {
+    if (!showNotifPopover) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setShowNotifPopover(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [showNotifPopover]);
     const branding = useBrandingStore((s) => s.branding);
     const loaded = useBrandingStore((s) => s.loaded);
     const loadSessionBranding = useBrandingStore((s) => s.loadSessionBranding);
@@ -388,7 +431,133 @@ export function CashierTopBar({
                     )}
                 </button>
 
-                <ThemeMenuDropdown />
+                <div ref={notifRef} className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !showNotifPopover;
+              setShowNotifPopover(next);
+              if (next && unreadCount > 0) onMarkNotificationsRead?.();
+            }}
+            title="Info Promo Keranjang & Riwayat Notifikasi Kasir"
+            aria-label="Info Promo Keranjang & Riwayat Notifikasi Kasir"
+            className={`relative p-2 rounded-lg transition ${
+              showNotifPopover
+                ? 'bg-indigo-600 text-white'
+                : hasUnreadError
+                  ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+            }`}
+          >
+            <Bell className="h-3.5 w-3.5" />
+            {totalBadgeCount > 0 && (
+              <span
+                className={`absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-extrabold leading-4 text-center shadow ${
+                  hasUnreadError
+                    ? 'bg-rose-500 text-white'
+                    : unreadCount > 0
+                      ? 'bg-indigo-500 text-white'
+                      : 'bg-emerald-500 text-slate-950'
+                }`}
+              >
+                {totalBadgeCount > 99 ? '99+' : totalBadgeCount}
+              </span>
+            )}
+          </button>
+
+          {showNotifPopover && (
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 overflow-hidden">
+              <div className="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Bell className="h-3.5 w-3.5 text-indigo-500" />
+                  <span className="text-xs font-bold">Notifikasi &amp; Info Diskon</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {notifications.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onClearNotifications?.()}
+                      className="px-2 py-1 rounded-md text-[11px] font-semibold text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Bersihkan</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowNotifPopover(false)}
+                    className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    aria-label="Tutup panel notifikasi"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                {repricingAlerts.length > 0 && (
+                  <div className="p-2.5 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-1.5">
+                    <div className="px-1 flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                      <Tag className="h-3 w-3" />
+                      <span>Aturan &amp; Diskon Aktif ({repricingAlerts.length})</span>
+                    </div>
+                    {repricingAlerts.map((al, idx) => {
+                      const tone =
+                        al.type === 'EMPLOYEE_QUOTA' || al.type === 'TIER_SPLIT'
+                          ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800 text-sky-900 dark:text-sky-200'
+                          : al.type === 'APPLIED' || al.type === 'CART_BENEFIT'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                            : 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200';
+                      return (
+                        <div
+                          key={`${al.type}-${al.kode_produk ?? idx}`}
+                          className={`rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug ${tone}`}
+                        >
+                          <span className="font-bold mr-1">[{al.type}]</span>
+                          <span className="font-semibold">{al.title}:</span> <span>{al.message}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {notifications.length === 0 && repricingAlerts.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-xs text-slate-400">
+                    Belum ada notifikasi atau aturan diskon aktif.
+                  </div>
+                ) : notifications.length === 0 ? (
+                  <div className="px-4 py-3 text-center text-[11px] text-slate-400">
+                    Belum ada riwayat notifikasi kasir.
+                  </div>
+                ) : (
+                  notifications.map((item) => (
+                    <div key={item.id} className="px-3.5 py-2.5 flex items-start gap-2.5 text-xs">
+                      <span
+                        className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${
+                          item.type === 'error'
+                            ? 'bg-rose-500'
+                            : item.type === 'warning'
+                              ? 'bg-amber-500'
+                              : item.type === 'success'
+                                ? 'bg-emerald-500'
+                                : 'bg-indigo-500'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="leading-snug text-slate-800 dark:text-slate-200 break-words">
+                          {item.text}
+                        </div>
+                        <div className="mt-0.5 text-[10px] font-mono text-slate-400">{item.time}</div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <ThemeMenuDropdown />
 
                 <div ref={userMenuRef} className="hidden lg:block relative pl-2 border-l border-slate-700/80">
           <button

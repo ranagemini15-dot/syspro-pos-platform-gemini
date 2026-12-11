@@ -1,4 +1,4 @@
-import { useEffect, useState, type MutableRefObject } from 'react';
+import { useEffect, useState, type MutableRefObject , useRef} from 'react';
 import {
     Barcode,
     CalendarDays,
@@ -92,6 +92,8 @@ interface CashierCartTablePanelProps {
     onSelectRow: (idx: number) => void;
     qtyInputRefs: MutableRefObject<Record<string, HTMLInputElement | null>>;
     onAdjustQty: (kodeProduk: string, delta: number, namaProduk: string) => void;
+    lastScannedCode?: string | null;
+    lastScannedAt?: number;
     onRemoveItem: (kodeProduk: string) => void;
     onRequestPriceOverride: (kodeProduk: string, currentPrice: number) => void;
     onRequestManualDiscount: (kodeProduk: string, currentPct: number) => void;
@@ -142,6 +144,8 @@ export function CashierCartTablePanel({
     onSelectRow,
     qtyInputRefs,
     onAdjustQty,
+    lastScannedCode,
+    lastScannedAt,
     onRemoveItem,
     onRequestPriceOverride,
     onRequestManualDiscount,
@@ -159,6 +163,26 @@ export function CashierCartTablePanel({
     cartProductCodes,
     onAddPromoProduct,
 }: CashierCartTablePanelProps) {
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!lastScannedCode || !lastScannedAt) return;
+        const rafId = window.requestAnimationFrame(() => {
+            const container = scrollContainerRef.current;
+            if (!container) return;
+            const nodes = container.querySelectorAll<HTMLElement>('[data-cart-code]');
+            const visibleNode = Array.from(nodes).find(
+                (el) => el.dataset.cartCode === lastScannedCode && el.offsetParent !== null,
+            );
+            if (visibleNode) {
+                const rowEl = visibleNode.closest('tr') ?? visibleNode;
+                rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } else {
+                container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+            }
+        });
+        return () => window.cancelAnimationFrame(rafId);
+    }, [lastScannedCode, lastScannedAt, displayItems.length]);
     return (
         <div className="flex-1 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
             <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 font-semibold">
@@ -216,7 +240,7 @@ export function CashierCartTablePanel({
                 </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
                 {displayItems.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-slate-400 p-6 sm:p-8 text-center">
                         <Barcode className="h-12 w-12 mb-3 opacity-30" />
@@ -261,7 +285,7 @@ export function CashierCartTablePanel({
                                                     {item.is_bundle_parent && (
                                                         <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-600 text-white shrink-0">PAKET</span>
                                                     )}
-                                                    <span>{item.nama_produk}</span>
+                                                    <span data-cart-code={item.kode_produk}>{item.nama_produk}</span>{!item.is_promo_bonus && lastScannedCode && item.kode_produk === lastScannedCode && (<span className="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-600 text-white animate-pulse">SCAN TERAKHIR</span>)}
                                                     {item.is_promo_bonus && (
                                                         <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-600 text-white">
                                                             <Gift className="h-2.5 w-2.5" /> {item.promo_label || 'GRATIS'}
@@ -332,7 +356,7 @@ export function CashierCartTablePanel({
                                                     Bonus {item.qty} pcs
                                                 </span>
                                             ) : (
-                                                <div className="inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                                                <div className={`inline-flex items-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 ${!item.is_promo_bonus && lastScannedCode && item.kode_produk === lastScannedCode ? "ring-2 ring-indigo-500 border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/60" : ""}`}>
                                                     <button
                                                         type="button"
                                                         onClick={() => onAdjustQty(item.kode_produk, -1, item.nama_produk)}
@@ -402,7 +426,7 @@ export function CashierCartTablePanel({
                                                     {item.is_bundle_parent && (
                                                         <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-600 text-white shrink-0">PAKET</span>
                                                     )}
-                                                    <span>{item.nama_produk}</span>
+                                                    <span data-cart-code={item.kode_produk}>{item.nama_produk}</span>{!item.is_promo_bonus && lastScannedCode && item.kode_produk === lastScannedCode && (<span className="inline-flex items-center gap-1 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-indigo-600 text-white animate-pulse">SCAN TERAKHIR</span>)}
                                                     {item.is_promo_bonus && (
                                                         <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
                                                             <Gift className="h-3 w-3" /> {item.promo_label || 'GRATIS'}

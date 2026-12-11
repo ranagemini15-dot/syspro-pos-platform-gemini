@@ -35,7 +35,7 @@ import { useCartRepricingSync } from '../hooks/useCartRepricingSync';
 import { BREAKPOINTS, useIsDesktop, useMediaQuery } from '../hooks/useMediaQuery';
 import { useWakeLock } from '../hooks/useWakeLock';
 import type { PromoCatalogItem } from '../components/pos/PromoCatalogStrip';
-import { CashierTopBar } from '../components/pos/CashierTopBar';
+import { CashierTopBar, type CashierNotificationItem } from '../components/pos/CashierTopBar';
 import {
   CashierMobileBottomBar,
   CashierShortcutFooter,
@@ -146,6 +146,8 @@ export function POSCashierPage() {
 
   const {
     lines,
+    lastScannedCode,
+    lastScannedAt,
     customer,
     isEmployee,
     employeeDiscountPercent,
@@ -193,7 +195,27 @@ export function POSCashierPage() {
   const secondDisplayRef = useRef<SecondDisplayStatus | null>(null);
 
   const [scanInput, setScanInput] = useState('');
-  const [toast, setToast] = useState<{ type: 'info' | 'error' | 'success' | 'warning'; text: string } | null>(null);
+  const [notifications, setNotifications] = useState<CashierNotificationItem[]>([]);
+  const setToast = useCallback((next: { type: 'info' | 'error' | 'warning' | 'success'; text: string } | null) => {
+    if (!next || !next.text.trim()) return;
+    const time = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    setNotifications((prev) =>
+      [
+        {
+          id: `{Date.now()}-{Math.random().toString(36).slice(2, 7)}`,
+          type: next.type,
+          text: next.text,
+          time,
+          read: false,
+        },
+        ...prev,
+      ].slice(0, 30),
+    );
+  }, []);
   const [complimentaryTarget, setComplimentaryTarget] = useState<{
     kode_produk: string;
     nama_produk: string;
@@ -325,11 +347,6 @@ export function POSCashierPage() {
     setToast({ type, text });
   }, []);
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 3500);
-    return () => window.clearTimeout(t);
-  }, [toast]);
 
   // Queries
   const { data: sessionInfo, refetch: refetchSession } = useQuery({
@@ -640,9 +657,7 @@ export function POSCashierPage() {
       if (effAvail !== null && effAvail !== undefined && effAvail <= 0) {
         showToast('info', `+${qty} ${namaProduk} (Stok: ${effAvail} pcs)`);
       } else if (effAvail !== null && effAvail !== undefined && effAvail <= 5) {
-        showToast('success', `+${qty} ${namaProduk} (Stok tipis: ${effAvail} pcs)`);
-      } else {
-        showToast('success', `+${qty} ${namaProduk}`);
+        showToast('info', `Stok tipis: ${namaProduk} (sisa ${effAvail} pcs)`);
       }
     },
     [addItem, muted, showToast, allowNegativeStock],
@@ -1454,6 +1469,12 @@ export function POSCashierPage() {
         userName={user?.user_name}
         roleName={role?.role_name}
         onLogout={handleLogout}
+        notifications={notifications}
+        repricingAlerts={priced?.alerts ?? []}
+        onMarkNotificationsRead={() =>
+          setNotifications((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })))
+        }
+        onClearNotifications={() => setNotifications([])}
         onOpenMobileMenuSheet={() => setShowMobileMenuSheet(true)}
       />
 
@@ -1577,21 +1598,6 @@ export function POSCashierPage() {
                 </div>
               )}
 
-            {/* Toast Notification */}
-            {toast && (
-              <div
-                className={`rounded-xl px-4 py-2 text-xs font-semibold shrink-0 flex items-center justify-between border ${toast.type === 'error'
-                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                    : toast.type === 'warning'
-                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-800'
-                      : toast.type === 'success'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                        : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-800'
-                  }`}
-              >
-                <span>{toast.text}</span>
-              </div>
-            )}
 
             {repriceError && (
               <div className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-4 py-2 text-xs text-rose-700 dark:text-rose-300 shrink-0">
@@ -1599,28 +1605,6 @@ export function POSCashierPage() {
               </div>
             )}
 
-            {/* Structured Repricing Alerts */}
-            {priced?.alerts && priced.alerts.length > 0 && (
-              <div className="space-y-1.5 shrink-0 max-h-24 overflow-y-auto">
-                {priced.alerts.map((al, idx) => {
-                  const tone =
-                    al.type === 'EMPLOYEE_QUOTA' || al.type === 'TIER_SPLIT'
-                      ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800 text-sky-900 dark:text-sky-200'
-                      : al.type === 'APPLIED' || al.type === 'CART_BENEFIT'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-                        : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200';
-                  return (
-                    <div
-                      key={`${al.type}-${al.kode_produk ?? idx}`}
-                      className={`rounded-xl border px-3.5 py-2 text-xs ${tone}`}
-                    >
-                      <span className="font-bold mr-1.5">[{al.type}]</span>
-                      <span className="font-semibold">{al.title}:</span> <span>{al.message}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
 
             {/* Interactive Upsell / Promo Prompts */}
             {priced && priced.upsell_prompts.length > 0 && (
@@ -1650,6 +1634,8 @@ export function POSCashierPage() {
             )}
 
             <CashierCartTablePanel
+              lastScannedCode={lastScannedCode}
+              lastScannedAt={lastScannedAt}
               displayItems={displayItems}
               totalQty={totalQty}
               isRepricing={isRepricing}

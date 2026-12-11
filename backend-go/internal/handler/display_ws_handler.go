@@ -79,6 +79,10 @@ func (h *DisplayHub) unregister(terminalID string, client *wsClient) {
 
 // Broadcast publishes a DisplayMessage to all connected customer display clients in terminalID's room.
 func (h *DisplayHub) Broadcast(terminalID, eventType string, payload any) error {
+	if h.RoomClientCount(terminalID) == 0 {
+		return nil
+	}
+
 	var rawPayload json.RawMessage
 	if payload != nil {
 		b, err := json.Marshal(payload)

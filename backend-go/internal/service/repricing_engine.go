@@ -189,6 +189,15 @@ func (e *RepricingEngine) repriceCore(ctx context.Context, input domain.RepriceC
 
 	discountRules, paymentRuleAlerts = filterDiscountRulesByPaymentContext(discountRules, input)
 	for _, r := range discountRules {
+		if !ruleMatchesDay(r.DiscountDay, now) {
+			continue
+		}
+		if r.UsageLimit != nil && *r.UsageLimit > 0 && r.UsedCount >= *r.UsageLimit {
+			continue
+		}
+		if r.IsFirstPurchase && !isFirstPurchase {
+			continue
+		}
 		if strings.EqualFold(strings.TrimSpace(r.AppliesTo), "invoice") {
 			invoiceDiscountRules = append(invoiceDiscountRules, r)
 			if isMember && isMemberOnlyGroup(r.CustomerGroup) &&
@@ -199,6 +208,9 @@ func (e *RepricingEngine) repriceCore(ctx context.Context, input domain.RepriceC
 			itemDiscountRules = append(itemDiscountRules, r)
 		}
 	}
+
+	compiledItemRules := compileDiscountRules(itemDiscountRules)
+	compiledBenefits := compilePromotionBenefits(promoBenefits)
 
 	sort.SliceStable(itemDiscountRules, func(i, j int) bool {
 		pi, pj := effectivePriority(itemDiscountRules[i].Priority), effectivePriority(itemDiscountRules[j].Priority)
@@ -414,7 +426,8 @@ continue
 			rulesByPriority := make(map[int][]domain.DiscountRule)
 			priorityOrder := make([]int, 0)
 
-			for _, rule := range itemDiscountRules {
+			for _, cr := range compiledItemRules {
+				rule := cr.rule
 				if seg.tieredRule != nil && rule.DiscountID == seg.tieredRule.DiscountID {
 					continue
 				}
@@ -433,7 +446,7 @@ continue
 				if rule.IsFirstPurchase && !isFirstPurchase {
 					continue
 				}
-				if !ruleMatchesProduct(rule, prod) {
+				if !cr.matchesProduct(prod) {
 					continue
 				}
 
@@ -580,14 +593,15 @@ continue
 
 			// 5e. Legacy/Direct t_promotion_benefits (where pb.discount_id IS NULL: cross-sell, legacy BOGO/discount).
 			var memberExtraBenefits []domain.PromotionBenefit
-			for _, benefit := range promoBenefits {
+			for _, cb := range compiledBenefits {
+				benefit := cb.benefit
 				crossSell := isCrossSellBenefit(benefit)
 				memberOnly := isMemberBenefit(benefit)
 
 				if crossSell {
 					bogoCode := strings.TrimSpace(*benefit.BogoProductID)
 					bogoKey := strings.ToUpper(bogoCode)
-					isTriggerA := benefitMatchesProduct(benefit, prod)
+					isTriggerA := cb.matchesProduct(prod)
 					isCompanionB := strings.EqualFold(prod.KodeProduk, bogoCode)
 
 					if isTriggerA && seg.evaluateBogo {
@@ -645,7 +659,7 @@ continue
 					continue
 				}
 
-				if !benefitMatchesProduct(benefit, prod) {
+				if !cb.matchesProduct(prod) {
 					continue
 				}
 

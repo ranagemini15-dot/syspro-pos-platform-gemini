@@ -495,6 +495,48 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bo.GET("/reports/supplier-sales", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesReport)
 					bo.GET("/reports/supplier-sales/:kode_suplier/details", middleware.RequirePermission("can_view_reports"), deps.BackofficeHandler.SupplierSalesDetails)
 
+					if deps.AccountingHandler != nil {
+						acc := bo.Group("/accounting")
+						{
+							acc.GET("/coa", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListCOA)
+							acc.POST("/coa", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.UpsertCOA)
+							acc.PATCH("/coa/:id/deactivate", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.DeactivateCOA)
+
+							acc.GET("/mappings", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListMappings)
+							acc.POST("/mappings", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.UpsertMapping)
+
+							acc.GET("/periods", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListPeriods)
+							acc.POST("/periods/ensure-year", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.EnsureYearPeriods)
+							acc.PATCH("/periods/:id/status", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.UpdatePeriodStatus)
+
+							acc.GET("/journals", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListJournals)
+							acc.POST("/journals", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreateManualJournal)
+							acc.GET("/journals/:id", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetJournalByID)
+							acc.POST("/journals/:id/post", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.PostDraftJournal)
+							acc.POST("/journals/:id/reverse", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.ReverseJournal)
+
+							acc.POST("/auto-post/batch", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.AutoPostPendingBatch)
+
+							acc.GET("/reconciliations", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListReconciliations)
+							acc.POST("/reconciliations", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreateReconciliation)
+
+							acc.GET("/open-items", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListOpenItems)
+							acc.GET("/reports/trial-balance", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetTrialBalance)
+							acc.GET("/reports/general-ledger", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetGeneralLedger)
+							acc.GET("/reports/profit-loss", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetProfitLoss)
+							acc.GET("/reports/balance-sheet", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetBalanceSheet)
+							acc.GET("/reports/cash-flow", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetCashFlowSummary)
+							acc.GET("/reports/tax-summary", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetTaxSummary)
+							acc.GET("/reports/pending-cutoff", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetPendingCutOffSummary)
+						}
+					}
+
+					bo.GET("/lookups/categories", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListLookupCategories)
+					bo.GET("/lookups", middleware.RequireBackofficeAccess(), deps.BackofficeHandler.ListBackofficeLookups)
+					bo.POST("/lookups", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.UpsertBackofficeLookup)
+					bo.PATCH("/lookups/:id/toggle", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.ToggleBackofficeLookup)
+					bo.DELETE("/lookups/:id", middleware.RequireAdminOrDeveloper(), deps.BackofficeHandler.DeleteBackofficeLookup)
+
 					if deps.GoodsIssueHandler != nil {
 						bo.GET("/goods-issues", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.List)
 						bo.POST("/goods-issues", middleware.RequirePermission("can_manage_inventory"), deps.GoodsIssueHandler.CreateDraft)
@@ -517,6 +559,8 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 				}
 
 				// Dedicated Hard-Isolated B2B Supplier Portal endpoints (/api/v1/supplier/*, role_id = 10)
+				protected.GET("/lookups", deps.BackofficeHandler.ListActiveLookups)
+
 				sup := protected.Group("/supplier", middleware.RequireSupplierPortal())
 				{
 					sup.GET("/overview", deps.BackofficeHandler.GetSupplierPortalOverview)

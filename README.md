@@ -44,10 +44,10 @@ D:\AntiGravity\syspro-pos-platform-gemini\
 
 ---
 
-## Branch Pengembangan & Review Kode (`accounting`)
+## Branch Pengembangan & Review Kode (`Accounting`)
 
-* **Branch aktif pengembangan, audit kode & pengukuran aplikasi:** `accounting` (`origin/accounting`) — dipakai sebagai patokan utama untuk seluruh fitur Akuntansi Enterprise (`t_acc_*`), *Code Master* dinamis (`public.t_lookup` + `public.t_app_config`), dan integrasi jurnal otomatis lintas modul[cite: 4, 10].
-* **Alur Push Harian:** Pastikan branch aktif berada di `accounting` (`git checkout Accounting`) sebelum menjalankan `.\git-push.ps1` agar perubahan terdorong ke `origin/Accounting` tanpa menyentuh `main` secara prematur.
+* **Branch aktif pengembangan, audit kode & pengukuran aplikasi:** `Accounting` (`origin/Accounting`) — dipakai sebagai patokan utama untuk seluruh fitur Akuntansi Enterprise (`t_acc_*`), *Code Master* dinamis (`public.t_lookup` + `public.t_app_config`), dan integrasi jurnal otomatis lintas modul[cite: 4, 10].
+* **Alur Push Harian:** Pastikan branch aktif berada di `Accounting` (`git checkout Accounting`) sebelum menjalankan `.\git-push.ps1` agar perubahan terdorong ke `origin/Accounting` tanpa menyentuh `main` secara prematur.
 * **Penggabungan ke `main`:** Dilakukan melalui *Pull Request* setelah seluruh verifikasi (`go vet`, `go build`, `go test`, `npm run build`) dan uji alur *Unposted → Posting → Endbook* lulus di lingkungan DEV.
 
 ---
@@ -252,12 +252,3 @@ go -C backend-go test -count=1 ./...
 # Verifikasi Frontend Web POS
 npm --prefix web-pos run build
 ```
-
-<!-- BRANCH_ACCOUNTING_POLICY -->
----
-
-## Branch Pengembangan & Review Kode (`accounting`)
-
-* **Branch aktif pengembangan, audit kode & pengukuran aplikasi:** `accounting` (`origin/accounting`) — dipakai sebagai patokan utama untuk seluruh fitur Akuntansi Enterprise (`t_acc_*`), *Code Master* dinamis (`public.t_lookup` + `public.t_app_config`), dan integrasi jurnal otomatis lintas modul.
-* **Alur Push Harian:** Pastikan branch aktif berada di `accounting` (`git checkout accounting`) sebelum menjalankan `.\git-push.ps1` agar perubahan terdorong ke `origin/accounting` tanpa menyentuh `main` secara prematur.
-* **Penggabungan ke `main`:** Dilakukan melalui *Pull Request* setelah seluruh verifikasi (`go vet`, `go build`, `go test`, `npm run build`) dan uji alur *Unposted -> Posting -> Endbook* lulus di lingkungan DEV.

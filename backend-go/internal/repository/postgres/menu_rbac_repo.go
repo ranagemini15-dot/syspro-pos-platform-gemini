@@ -35,6 +35,8 @@ func ResolveMenuWebRoute(formKey string) string {
 		return ""
 	case "frmdashboard":
 		return "/backoffice"
+	case "frmmasterlookup", "frmcodemaster":
+		return "/backoffice/master/lookup"
 	case "frmaccounting", "frmaccountinggroup", "frmaccountinghub", "frmaccountingcoa":
 		return "/backoffice/accounting"
 	case "frmaccountingmapping":

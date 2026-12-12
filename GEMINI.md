@@ -73,10 +73,10 @@ Tenant (t_org_tenant) ──▶ Entity (t_org_entity) ──▶ Branch (t_org_br
 <!-- BRANCH_ACCOUNTING_POLICY -->
 ---
 
-## Aturan Branch Kerja & Evaluasi (`accounting`)
+## Aturan Branch Kerja & Evaluasi (`Accounting`)
 
-1. **Branch Acuan Utama:** Seluruh proses *review* kode, pengukuran perilaku aplikasi, audit SQL/API, dan *push* GitHub untuk pengembangan modul Akuntansi & *Code Master* (`t_lookup` / `t_app_config`) **wajib merujuk pada branch `accounting` (`origin/accounting`)**.
-2. **Pengecekan Sebelum Eksekusi Git:** Sebelum menjalankan `.\git-push.ps1`, pastikan `git branch --show-current` bernilai `accounting` (bukan `main` maupun variasi kapital `Accounting`).
+1. **Branch Acuan Utama:** Seluruh proses *review* kode, pengukuran perilaku aplikasi, audit SQL/API, dan *push* GitHub untuk pengembangan modul Akuntansi & *Code Master* (`t_lookup` / `t_app_config`) **wajib merujuk pada branch `Accounting` (`origin/Accounting`)**.
+2. **Pengecekan Sebelum Eksekusi Git:** Sebelum menjalankan `.\git-push.ps1`, pastikan `git branch --show-current` bernilai `Accounting` (bukan `main`).
 3. **Referensi Arsitektur Terkait:**
-   * Skema & laporan Akuntansi Enterprise: `docs/01-architecture/accounting-enterprise-schema-and-reports.md`
+   * Skema & laporan Akuntansi Enterprise: `docs/01-architecture/arsitektur_skema_akuntansi_enterprise_syspro_pos.md`
    * Arsitektur Konfigurasi Dinamis & *Code Master*: `docs/01-architecture/dynamic-code-master-architecture.md`

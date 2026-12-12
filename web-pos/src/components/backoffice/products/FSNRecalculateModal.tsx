@@ -1,3 +1,4 @@
+import { formatAppDateTime } from '../../../lib/regional';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -214,7 +215,7 @@ export function FSNRecalculateModal({ open, onClose, onApplied }: FSNRecalculate
                 {cfg.last_recalibrated_at && (
                   <span className="text-[10.5px] text-slate-400">
                     Rekalibrasi terakhir:{' '}
-                    <b>{new Date(cfg.last_recalibrated_at).toLocaleString('id-ID')}</b>
+                    <b>{formatAppDateTime(cfg.last_recalibrated_at, false)}</b>
                     {cfg.last_recalibrated_by ? ` (${cfg.last_recalibrated_by})` : ''}
                   </span>
                 )}

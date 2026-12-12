@@ -640,8 +640,8 @@ export function MasterProductsPage() {
                   {form.kode_barcode.trim().length > 0 && (
                     <span
                       className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${isValidEan8(form.kode_barcode)
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
                         }`}
                     >
                       {isValidEan8(form.kode_barcode) ? 'EAN-8 Valid' : 'Custom / Non-EAN8'}

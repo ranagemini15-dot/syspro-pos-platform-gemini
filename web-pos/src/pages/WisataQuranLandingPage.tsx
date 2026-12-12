@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../lib/regional';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -390,7 +391,7 @@ export function WisataQuranLandingPage() {
 
             <PublicWisataQuranCalendar
               month={month}
-              todayWIB={calQ.data?.today_wib ?? new Date().toISOString().slice(0, 10)}
+              todayWIB={calQ.data?.today_wib ?? getAppTodayIso()}
               minLeadDays={calQ.data?.min_lead_days ?? cms.min_lead_days}
               maxBusParking={calQ.data?.max_bus_parking_per_day ?? cms.max_bus_parking_per_day}
               operationalDays={calQ.data?.operational_days ?? cms.operational_days}
@@ -619,7 +620,7 @@ export function WisataQuranLandingPage() {
         <PublicVisitorCategoryModal
           category={activeCategoryModal}
           tenantId={calQ.data?.tenant_id ?? tenantIdParam}
-          todayWIB={calQ.data?.today_wib ?? new Date().toISOString().slice(0, 10)}
+          todayWIB={calQ.data?.today_wib ?? getAppTodayIso()}
           onClose={() => setActiveCategoryModal(null)}
           onBookNow={() => {
             document.getElementById('kalender-wisata')?.scrollIntoView({ behavior: 'smooth' });

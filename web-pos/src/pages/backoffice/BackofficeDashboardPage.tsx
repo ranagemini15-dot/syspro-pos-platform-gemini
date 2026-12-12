@@ -1,3 +1,5 @@
+import { AppDateInput } from '../../components/ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -20,7 +22,7 @@ import { formatCurrency } from '../../lib/format';
 import { ProductImage } from '../../components/common/ProductImage';
 import { FraudAlertWidget } from '../../components/backoffice/FraudAlertWidget';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => getAppTodayIso();
 const daysAgoStr = (days: number) => {
   const d = new Date();
   d.setDate(d.getDate() - days);
@@ -119,17 +121,15 @@ export function BackofficeDashboardPage() {
             </button>
           </div>
 
-          <input
-            type="date"
+          <AppDateInput
             value={tglAwal}
-            onChange={(e) => setTglAwal(e.target.value)}
+            onChange={(val) => setTglAwal(val)}
             className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
           />
           <span className="text-xs text-slate-400">s/d</span>
-          <input
-            type="date"
+          <AppDateInput
             value={tglAkhir}
-            onChange={(e) => setTglAkhir(e.target.value)}
+            onChange={(val) => setTglAkhir(val)}
             className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-100"
           />
           <select

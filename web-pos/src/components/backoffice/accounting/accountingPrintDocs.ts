@@ -1,3 +1,4 @@
+import { formatAppDate } from '../../../lib/regional';
 import {
   type AccBalanceSheetReport,
   type AccCashFlowRow,
@@ -157,7 +158,7 @@ export function buildAccountingReportPrintableDoc(input: AccountingPrintInput): 
         { key: 'bal', label: 'Saldo Berjalan', align: 'right', width: '115px' },
       ],
       rows: items.map((r) => ({
-        date: r.journal_date,
+        date: formatAppDate(r.journal_date),
         jno: r.journal_no,
         doc: r.source_doc_no || '-',
         desc: r.memo ? `${r.description} (${r.memo})` : r.description,
@@ -376,7 +377,7 @@ export function buildAccountingReportPrintableDoc(input: AccountingPrintInput): 
       cat: it.item_category,
       partner: it.partner_name || it.partner_id,
       doc: it.source_doc_no,
-      due: it.due_date,
+      due: formatAppDate(it.due_date),
       orig: formatCurrency(it.original_amount),
       rem: formatCurrency(it.remaining_amount),
       bucket: it.aging_bucket,

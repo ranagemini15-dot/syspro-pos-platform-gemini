@@ -431,8 +431,8 @@ export function PrintTagPricePage() {
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 font-bold border ${baseCfg.printerName
-                  ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
                 }`}
             >
               <Printer className="h-3.5 w-3.5" />
@@ -480,8 +480,8 @@ export function PrintTagPricePage() {
       {feedback && (
         <div
           className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 ${feedback.type === 'ok'
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+            ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+            : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
             }`}
         >
           <span className="flex items-center gap-2">
@@ -723,8 +723,8 @@ export function PrintTagPricePage() {
                       type="button"
                       onClick={() => setStartSlot(1)}
                       className={`px-3 py-1.5 rounded-xl font-bold border transition ${startSlot === 1
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
+                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
                         }`}
                     >
                       {startSlot === 1 ? '✓ ' : ''}Kiri (Slot 1)
@@ -734,8 +734,8 @@ export function PrintTagPricePage() {
                         type="button"
                         onClick={() => setStartSlot(2)}
                         className={`px-3 py-1.5 rounded-xl font-bold border transition ${startSlot === 2
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
                           }`}
                       >
                         {startSlot === 2 ? '✓ ' : ''}Tengah (Slot 2)
@@ -746,8 +746,8 @@ export function PrintTagPricePage() {
                         type="button"
                         onClick={() => setStartSlot(effectiveCols >= 3 ? 3 : 2)}
                         className={`px-3 py-1.5 rounded-xl font-bold border transition ${startSlot === (effectiveCols >= 3 ? 3 : 2)
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700'
                           }`}
                       >
                         {startSlot === (effectiveCols >= 3 ? 3 : 2) ? '✓ ' : ''}Kanan (Slot {effectiveCols >= 3 ? 3 : 2})

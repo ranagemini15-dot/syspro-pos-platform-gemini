@@ -1,3 +1,5 @@
+import { AppDateInput } from '../ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
@@ -45,7 +47,7 @@ function todayWIB(): string {
       day: '2-digit',
     }).format(new Date());
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return getAppTodayIso();
   }
 }
 
@@ -479,11 +481,10 @@ export function PublicPaymentConfirmationCard({ booking, onUpdated }: PublicPaym
 
             <label className="block space-y-1">
               <span className="font-bold text-slate-700">Tanggal Transfer *</span>
-              <input
-                type="date"
+              <AppDateInput
                 required
                 value={transferDate}
-                onChange={(e) => setTransferDate(e.target.value)}
+                onChange={(val) => setTransferDate(val)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-500 focus:outline-none"
               />
             </label>

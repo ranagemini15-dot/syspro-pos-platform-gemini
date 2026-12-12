@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useMemo, useState } from 'react';
 import { Briefcase, Calendar, CalendarClock, Lock, ShieldAlert, ShieldCheck, UserCheck } from 'lucide-react';
 import type { EventItem } from '../../../lib/backoffice/promoEventApi';
@@ -288,13 +289,12 @@ export function UserTrackSelectorCard({
                                     </span>
                                 )}
                             </label>
-                            <input
-                                type="date"
+                            <AppDateInput
                                 required
                                 readOnly={Boolean(selectedEvent)}
                                 value={validUntil}
-                                onChange={(e) => {
-                                    if (!selectedEvent) onChangeValidUntil(e.target.value);
+                                onChange={(val) => {
+                                    if (!selectedEvent) onChangeValidUntil(val);
                                 }}
                                 className={`mt-1 w-full rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
                                     selectedEvent

@@ -1,3 +1,4 @@
+import { AppDateInput } from '../ui/AppDateInput';
 import { RowActionButtons } from '../common/RowActionButtons';
 import { openCustomerDisplayWindow } from '../../lib/cfdDisplay';
 import { useState } from 'react';
@@ -667,22 +668,20 @@ export function CFDTemplateStudioPanel({
           </div>
           <div>
             <label className="font-semibold text-slate-600 dark:text-slate-300">Tgl Mulai *</label>
-            <input
-              type="date"
+            <AppDateInput
               value={schedStartDate}
-              onChange={(e) => {
-                setSchedStartDate(e.target.value);
-                if (!schedEndDate) setSchedEndDate(e.target.value);
+              onChange={(val) => {
+                setSchedStartDate(val);
+                if (!schedEndDate) setSchedEndDate(val);
               }}
               className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
             />
           </div>
           <div>
             <label className="font-semibold text-slate-600 dark:text-slate-300">Tgl Selesai</label>
-            <input
-              type="date"
+            <AppDateInput
               value={schedEndDate}
-              onChange={(e) => setSchedEndDate(e.target.value)}
+              onChange={(val) => setSchedEndDate(val)}
               className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
             />
           </div>

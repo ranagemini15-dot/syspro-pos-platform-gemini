@@ -1,3 +1,5 @@
+import { AppDateInput } from '../../components/ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -18,7 +20,7 @@ import { ModuleGuideTabPane } from '../../components/common/ModuleGuideTabPane';
 import { PrintDocumentViewer, type PrintableDocument } from '../../components/common/PrintDocumentViewer';
 import { FormBalanceBadge } from '../../components/common/FormBalanceBadge';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => getAppTodayIso();
 
 /**
  * Porting frmPenjualanPameran.vb standardized on FormTemplateMasterDetail (README §7):
@@ -361,19 +363,17 @@ export function PenjualanPameranPage() {
             <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-wrap items-end gap-3">
               <div>
                 <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Tanggal Awal</label>
-                <input
-                  type="date"
+                <AppDateInput
                   value={ext.filter.startDate}
-                  onChange={(e) => ext.setField('startDate', e.target.value)}
+                  onChange={(val) => ext.setField('startDate', val)}
                   className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Tanggal Akhir</label>
-                <input
-                  type="date"
+                <AppDateInput
                   value={ext.filter.endDate}
-                  onChange={(e) => ext.setField('endDate', e.target.value)}
+                  onChange={(val) => ext.setField('endDate', val)}
                   className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs"
                 />
               </div>
@@ -410,8 +410,8 @@ export function PenjualanPameranPage() {
             {feedback && (
               <div
                 className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${feedback.type === 'ok'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                    : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                  : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                   }`}
               >
                 {feedback.text}

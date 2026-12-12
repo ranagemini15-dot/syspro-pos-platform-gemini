@@ -1,3 +1,4 @@
+import { formatAppDateTime } from './regional';
 import type { ClosingReceipt } from '../types/pos';
 
 export interface RenderedThermalLine {
@@ -82,7 +83,7 @@ function payMethodLabel(m: string): string {
 }
 
 function formatShortDateTime(iso?: string): string {
-  if (!iso) return new Date().toLocaleString('id-ID');
+  if (!iso) return formatAppDateTime(new Date(), true);
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString('id-ID', {

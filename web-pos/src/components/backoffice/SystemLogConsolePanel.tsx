@@ -1,3 +1,5 @@
+import { AppDateInput } from '../ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -23,7 +25,7 @@ import type { DataGridColumn } from '../../hooks/useDataGrid';
 import { DataGridTable } from '../common/DataGridTable';
 import { ExportButtons } from '../common/ExportButtons';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => getAppTodayIso();
 const daysAgoStr = (days: number) => {
   const d = new Date();
   d.setDate(d.getDate() - days);
@@ -383,17 +385,15 @@ export function SystemLogConsolePanel() {
                 </button>
               ))}
             </div>
-            <input
-              type="date"
+            <AppDateInput
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(val) => setStartDate(val)}
               className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
             />
             <span className="text-slate-400">s/d</span>
-            <input
-              type="date"
+            <AppDateInput
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(val) => setEndDate(val)}
               className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs"
             />
           </div>

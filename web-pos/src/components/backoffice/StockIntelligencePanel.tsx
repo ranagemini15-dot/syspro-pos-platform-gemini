@@ -1,3 +1,5 @@
+import { AppDateInput } from '../ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -21,7 +23,7 @@ import { ProductImage } from '../common/ProductImage';
 
 type StatusFilter = 'ALL' | 'RESTOCK_ACTION' | 'DEAD_STOCK' | 'SLOW_MOVING' | 'HEALTHY';
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => getAppTodayIso();
 const addDaysStr = (days: number) => {
     const d = new Date();
     d.setDate(d.getDate() + days);
@@ -533,10 +535,9 @@ export function StockIntelligencePanel({ kodeCabang = '' }: { kodeCabang?: strin
                                 </div>
                                 <div>
                                     <label className="font-semibold text-slate-600 dark:text-slate-300">Berlaku Sampai</label>
-                                    <input
-                                        type="date"
+                                    <AppDateInput
                                         value={promoEndDate}
-                                        onChange={(e) => setPromoEndDate(e.target.value)}
+                                        onChange={(val) => setPromoEndDate(val)}
                                         className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                                     />
                                 </div>

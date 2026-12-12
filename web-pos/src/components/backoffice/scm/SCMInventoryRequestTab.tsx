@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -378,10 +379,9 @@ export function SCMInventoryRequestTab({
                   ))}
                 </select>
               ) : (
-                <input
-                  type="date"
+                <AppDateInput
                   value={neededDate}
-                  onChange={(e) => setNeededDate(e.target.value)}
+                  onChange={(val) => setNeededDate(val)}
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
                 />
               )}

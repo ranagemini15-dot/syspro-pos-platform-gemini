@@ -1,3 +1,4 @@
+import { formatAppTime } from '../lib/regional';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -198,11 +199,7 @@ export function POSCashierPage() {
   const [notifications, setNotifications] = useState<CashierNotificationItem[]>([]);
   const setToast = useCallback((next: { type: 'info' | 'error' | 'warning' | 'success'; text: string } | null) => {
     if (!next || !next.text.trim()) return;
-    const time = new Date().toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    const time = formatAppTime(new Date(), true);
     setNotifications((prev) =>
       [
         {

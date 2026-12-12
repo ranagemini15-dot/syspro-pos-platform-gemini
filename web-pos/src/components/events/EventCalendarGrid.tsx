@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../../lib/regional';
 import { useMemo } from 'react';
 import { CalendarClock, CalendarOff, ChevronLeft, ChevronRight, Globe2, Hourglass, Lock, Plus, Tag } from 'lucide-react';
 import type {
@@ -149,7 +150,7 @@ export function EventCalendarGrid({
         day: '2-digit',
       }).format(new Date());
     } catch {
-      today = new Date().toISOString().slice(0, 10);
+      today = getAppTodayIso();
     }
     return { daysInMonth: list, leadingBlanks: blanks, todayStr: today };
   }, [month]);

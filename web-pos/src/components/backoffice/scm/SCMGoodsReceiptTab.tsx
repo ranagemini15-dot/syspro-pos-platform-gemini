@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Camera, Plus, Trash2, Upload } from 'lucide-react';
@@ -882,12 +883,11 @@ export function SCMGoodsReceiptTab({
                       placeholder="Batch"
                       className="col-span-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
                     />
-                    <input
-                      type="date"
+                    <AppDateInput
                       value={ln.expiry_date}
-                      onChange={(e) => {
+                      onChange={(val) => {
                         const next = [...lines];
-                        next[idx] = { ...ln, expiry_date: e.target.value };
+                        next[idx] = { ...ln, expiry_date: val };
                         setLines(next);
                       }}
                       className="col-span-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1 py-1.5 text-[11px]"

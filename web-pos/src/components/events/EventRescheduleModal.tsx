@@ -1,3 +1,4 @@
+import { AppDateInput } from '../ui/AppDateInput';
 import { useState, type FormEvent } from 'react';
 import { CalendarClock, CheckCircle2, ExternalLink, MessageCircle, X } from 'lucide-react';
 import { APIError } from '../../lib/api';
@@ -134,11 +135,10 @@ export function EventRescheduleModal({ event, slots, onDone, onClose }: EventRes
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="font-semibold text-slate-700 dark:text-slate-300">Tanggal Baru *</label>
-                <input
-                  type="date"
+                <AppDateInput
                   required
                   value={newDate}
-                  onChange={(e) => setNewDate(e.target.value)}
+                  onChange={(val) => setNewDate(val)}
                   className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                 />
               </div>

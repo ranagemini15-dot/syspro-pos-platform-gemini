@@ -119,6 +119,7 @@ func main() {
 	giHandler := handler.NewGoodsIssueHandler(giService)
 	repricingEngine.SetBundleProvider(backofficeRepo)
 	accRepo := postgres.NewAccountingRepository(pool)
+	salesService.SetPOSAutoPoster(accRepo)
 	accService := service.NewAccountingService(accRepo)
 	accHandler := handler.NewAccountingHandler(accService)
 	router := handler.NewRouter(handler.RouterDeps{

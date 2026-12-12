@@ -1,3 +1,4 @@
+import { syncRegionalFromPOSSettings } from '../regional';
 import type { CommunicationSettingsConfig, HardwareSettingConfig, POSSettingsConfig } from '../api';
 import { boFetch } from './client';
 
@@ -360,12 +361,8 @@ export const cfdSettingsDevApi = {
     },
 
     // POS, Hardware & Communication Settings
-    getPOSSettings: () => boFetch<POSSettingsConfig>('/api/v1/backoffice/pos-settings'),
-    savePOSSettings: (payload: POSSettingsConfig) =>
-        boFetch<POSSettingsConfig>('/api/v1/backoffice/pos-settings', {
-            method: 'POST',
-            body: JSON.stringify(payload),
-        }),
+    getPOSSettings: async () => { const cfg = await boFetch<POSSettingsConfig>('/api/v1/backoffice/pos-settings'); syncRegionalFromPOSSettings(cfg); return cfg; },
+    savePOSSettings: async (payload: POSSettingsConfig) => { const saved = await boFetch<POSSettingsConfig>('/api/v1/backoffice/pos-settings', { method: 'POST', body: JSON.stringify(payload) }); syncRegionalFromPOSSettings(saved); return saved; },
     listHardwareSettings: () =>
         boFetch<{ items: HardwareSettingConfig[]; count: number }>('/api/v1/backoffice/hardware-settings'),
     saveHardwareSetting: (

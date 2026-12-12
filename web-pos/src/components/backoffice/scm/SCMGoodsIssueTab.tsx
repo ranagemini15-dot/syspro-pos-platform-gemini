@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useDynamicLookup } from '../../../hooks/useDynamicLookup';
 import { RowActionButtons } from '../../common/RowActionButtons';
 import { useMemo, useState, type FormEvent } from 'react';
@@ -467,17 +468,15 @@ export function SCMGoodsIssueTab({ warehouses, org }: SCMGoodsIssueTabProps) {
       </div>
 
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 flex flex-wrap items-center gap-2 text-xs shadow-sm">
-        <input
-          type="date"
+        <AppDateInput
           value={tglAwal}
-          onChange={(e) => setTglAwal(e.target.value)}
+          onChange={(val) => setTglAwal(val)}
           className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
         />
         <span className="text-slate-400">s/d</span>
-        <input
-          type="date"
+        <AppDateInput
           value={tglAkhir}
-          onChange={(e) => setTglAkhir(e.target.value)}
+          onChange={(val) => setTglAkhir(val)}
           className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
         />
         <select
@@ -707,10 +706,9 @@ export function SCMGoodsIssueTab({ warehouses, org }: SCMGoodsIssueTabProps) {
                 </div>
                 <div>
                   <label className="block font-bold text-slate-500 mb-1">Tanggal Dokumen</label>
-                  <input
-                    type="date"
+                  <AppDateInput
                     value={formTanggal}
-                    onChange={(e) => setFormTanggal(e.target.value)}
+                    onChange={(val) => setFormTanggal(val)}
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                   />
                 </div>

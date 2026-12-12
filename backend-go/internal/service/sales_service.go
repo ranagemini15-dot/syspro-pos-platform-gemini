@@ -57,6 +57,9 @@ type DeduksiWebhookDispatcher interface {
 }
 
 type SalesService struct {
+	posAutoPoster interface {
+		AutoPostSingleSaleIfEnabled(ctx context.Context, kodePenjualan, actor string) error
+	}
 	salesRepo         domain.SalesRepository
 	outletRepo        domain.OutletRepository
 	pameranRepo       domain.PameranRepository
@@ -89,6 +92,14 @@ func NewSalesService(
 // strictly for cash payment components (keeping QRIS/Transfer/Card/Deduksi exact to Rp 1),
 // validates payment sufficiency & employee payroll eligibility strictly against DB truth,
 // persists atomically into PostgreSQL, and broadcasts TX_DONE.
+
+// SetPOSAutoPoster memasang hook opsional untuk auto-posting jurnal POS asinkron pasca-checkout
+// (hanya aktif apabila t_app_config 'accounting.auto_post_pos_on_checkout' bernilai true).
+func (s *SalesService) SetPOSAutoPoster(p interface {
+	AutoPostSingleSaleIfEnabled(ctx context.Context, kodePenjualan, actor string) error
+}) {
+	s.posAutoPoster = p
+}
 func (s *SalesService) CreateFinalSale(
 	ctx context.Context,
 	actor *domain.AuthClaims,
@@ -241,26 +252,26 @@ func (s *SalesService) CreateFinalSale(
 		roundingAmount = rDiff
 		finalGrandTotal = roundMoney(exactTotal + rDiff)
 	}
-priced.RoundingAmount = roundingAmount
-priced.GrandTotal = finalGrandTotal
+	priced.RoundingAmount = roundingAmount
+	priced.GrandTotal = finalGrandTotal
 
-// Validasi nominal > 0 hanya berlaku untuk transaksi berbayar (Grand Total > 0).
-// Untuk transaksi 100% Hadiah/Complimentary (Grand Total == Rp 0), pembayaran Rp 0 sah.
-if finalGrandTotal > 0 {
-for i, leg := range paymentsForSave {
-if leg.Amount <= 0 {
-return nil, fmt.Errorf("%w: nominal metode pembayaran ke-%d harus lebih besar dari 0", domain.ErrInvalidInput, i+1)
-}
-}
-} else {
-input.Uang = 0
-if len(paymentsForSave) > 1 {
-paymentsForSave = paymentsForSave[:1]
-}
-if len(paymentsForSave) == 1 {
-paymentsForSave[0].Amount = 0
-}
-}
+	// Validasi nominal > 0 hanya berlaku untuk transaksi berbayar (Grand Total > 0).
+	// Untuk transaksi 100% Hadiah/Complimentary (Grand Total == Rp 0), pembayaran Rp 0 sah.
+	if finalGrandTotal > 0 {
+		for i, leg := range paymentsForSave {
+			if leg.Amount <= 0 {
+				return nil, fmt.Errorf("%w: nominal metode pembayaran ke-%d harus lebih besar dari 0", domain.ErrInvalidInput, i+1)
+			}
+		}
+	} else {
+		input.Uang = 0
+		if len(paymentsForSave) > 1 {
+			paymentsForSave = paymentsForSave[:1]
+		}
+		if len(paymentsForSave) == 1 {
+			paymentsForSave[0].Amount = 0
+		}
+	}
 
 	// Hitung total pembayaran aktual SEBELUM normalisasi leg tunai agar kurang bayar tidak pernah lolos.
 	totalPaid := input.Uang
@@ -406,6 +417,16 @@ paymentsForSave[0].Amount = 0
 			Amount:        roundMoney(deduksiAmt),
 			TimestampWIB:  txResult.Master.Waktu.In(wib).Format(time.RFC3339),
 		})
+	}
+
+	if s.posAutoPoster != nil && txResult != nil && strings.TrimSpace(txResult.Master.KodePenjualan) != "" {
+		kode := txResult.Master.KodePenjualan
+		actorName := actor.UserName
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = s.posAutoPoster.AutoPostSingleSaleIfEnabled(bgCtx, kode, actorName)
+		}()
 	}
 
 	return txResult, nil

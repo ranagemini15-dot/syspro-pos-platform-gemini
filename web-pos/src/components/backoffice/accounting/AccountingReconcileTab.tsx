@@ -1,3 +1,5 @@
+import { formatAppDate, getAppTodayIso } from '../../../lib/regional';
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useDynamicLookup } from '../../../hooks/useDynamicLookup';
 
 const DEFAULT_RECON_TYPES = [
@@ -33,7 +35,7 @@ export function AccountingReconcileTab({
     outlet_id: '',
     clearing_account_id: 0,
     bank_account_id: 0,
-    reconcile_date: new Date().toISOString().slice(0, 10),
+    reconcile_date: getAppTodayIso(),
     bank_ref_no: '',
     expected_amount: 0,
     actual_bank_amount: 0,
@@ -90,7 +92,7 @@ export function AccountingReconcileTab({
               outlet_id: '',
               clearing_account_id: clearingAccs[0]?.account_id ?? 0,
               bank_account_id: bankAccs[0]?.account_id ?? 0,
-              reconcile_date: new Date().toISOString().slice(0, 10),
+              reconcile_date: getAppTodayIso(),
               bank_ref_no: '',
               expected_amount: 0,
               actual_bank_amount: 0,
@@ -128,7 +130,7 @@ export function AccountingReconcileTab({
               (recQ.data?.items ?? []).map((rc) => (
                 <tr key={rc.reconciliation_id}>
                   <td className="px-4 py-2.5 font-mono font-bold text-indigo-700 dark:text-indigo-400">{rc.reconcile_no}</td>
-                  <td className="px-3 py-2.5 font-mono">{rc.reconcile_date}</td>
+                  <td className="px-3 py-2.5 font-mono">{formatAppDate(rc.reconcile_date)}</td>
                   <td className="px-3 py-2.5"><span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold">{rc.reconcile_type}</span></td>
                   <td className="px-3 py-2.5 text-[11px]">{rc.clearing_account_code} / {rc.bank_account_code}</td>
                   <td className="px-3 py-2.5 text-right font-mono tabular-nums">{formatCurrency(rc.expected_amount)}</td>
@@ -169,7 +171,7 @@ export function AccountingReconcileTab({
                 </div>
                 <div>
                   <label className="font-bold block mb-1">Tanggal</label>
-                  <input type="date" value={form.reconcile_date} onChange={(e) => setForm({ ...form, reconcile_date: e.target.value })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2" />
+                  <AppDateInput value={formatAppDate(form.reconcile_date)} onChange={(val) => setForm({ ...form, reconcile_date: val })} className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">

@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../../lib/regional';
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
@@ -302,7 +303,7 @@ export function StoreIdentityAndReceiptPanel({
     if (scenario === 'cc_cimb') {
       return {
         kode_penjualan: 'PJL-261200086',
-        tanggal: new Date().toISOString().slice(0, 10),
+        tanggal: getAppTodayIso(),
         waktu: new Date().toISOString(),
         status: 'N',
         cashier_name: 'Rana (Kasir 1)',
@@ -336,7 +337,7 @@ export function StoreIdentityAndReceiptPanel({
     if (scenario === 'deduksi') {
       return {
         kode_penjualan: 'PJL-261200087',
-        tanggal: new Date().toISOString().slice(0, 10),
+        tanggal: getAppTodayIso(),
         waktu: new Date().toISOString(),
         status: 'N',
         cashier_name: 'Rana (Kasir 1)',
@@ -361,7 +362,7 @@ export function StoreIdentityAndReceiptPanel({
 
     return {
       kode_penjualan: 'PJL-261200088',
-      tanggal: new Date().toISOString().slice(0, 10),
+      tanggal: getAppTodayIso(),
       waktu: new Date().toISOString(),
       status: 'N',
       cashier_name: 'Rana (Kasir 1)',

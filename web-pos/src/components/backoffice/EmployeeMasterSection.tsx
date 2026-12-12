@@ -1,3 +1,4 @@
+import { formatAppDateTime } from '../../lib/regional';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -414,7 +415,7 @@ export function EmployeeMasterSection() {
           <div className="flex flex-wrap gap-1">
             {c.sync_source ? (
               <span
-                title={`Sumber: ${c.sync_source}${c.last_synced_at ? ` • Sinkron: ${new Date(c.last_synced_at).toLocaleString('id-ID')}` : ''}`}
+                title={`Sumber: ${c.sync_source}${c.last_synced_at ? ` • Sinkron: ${formatAppDateTime(c.last_synced_at, false)}` : ''}`}
                 className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[10px] font-bold"
               >
                 <Lock className="h-2.5 w-2.5" />

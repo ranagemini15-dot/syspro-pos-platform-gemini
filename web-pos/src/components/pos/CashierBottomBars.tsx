@@ -1,3 +1,4 @@
+import { formatAppTime } from '../../lib/regional';
 import { PrintBridgeBadge } from '../common/PrintBridgeBadge';
 import { Clock, CreditCard, LayoutGrid, MapPin, Monitor, ShoppingCart, Users } from 'lucide-react';
 import { formatCurrency } from '../../lib/format';
@@ -208,7 +209,7 @@ export function CashierShortcutFooter({
                     className="inline-flex items-center gap-1 rounded-lg bg-slate-300/60 dark:bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-800 dark:text-slate-200 tabular-nums shrink-0"
                 >
                     <Clock className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
-                    {nowClock.toLocaleTimeString('id-ID')}
+                    {formatAppTime(nowClock, true)}
                 </span>
 
                 <PrintBridgeBadge compact />

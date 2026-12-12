@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -114,17 +115,15 @@ export function PromoEventAnalyticsTab({ onFeedback }: PromoEventAnalyticsTabPro
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="date"
+          <AppDateInput
             value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
+            onChange={(val) => setDateFrom(val)}
             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
           />
           <span className="text-slate-400">s/d</span>
-          <input
-            type="date"
+          <AppDateInput
             value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
+            onChange={(val) => setDateTo(val)}
             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
           />
           <button

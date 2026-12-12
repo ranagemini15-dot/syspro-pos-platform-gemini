@@ -189,6 +189,55 @@ export interface AccUnpostedItem {
   journal_id?: number | null;
 }
 
+export interface AccUnpostedTarget {
+  module: string;
+  doc_id: string;
+}
+
+export interface AccUnpostedPreviewLine {
+  line_no: number;
+  account_id: number;
+  account_code: string;
+  account_name: string;
+  debit: number;
+  credit: number;
+  memo?: string;
+  event_code?: string;
+  partner_id?: string;
+}
+
+export interface AccUnpostedPreviewResult {
+  module: string;
+  doc_id: string;
+  doc_no: string;
+  journal_date: string;
+  journal_type: string;
+  description: string;
+  will_skip: boolean;
+  skip_reason?: string;
+  total_debit: number;
+  total_credit: number;
+  is_balanced: boolean;
+  lines: AccUnpostedPreviewLine[];
+}
+
+export interface AccPostSelectedItemResult {
+  module: string;
+  doc_id: string;
+  doc_no?: string;
+  status: 'POSTED' | 'SKIPPED' | 'FAILED' | string;
+  journal_id?: number | null;
+  journal_no?: string;
+  error?: string;
+}
+
+export interface AccPostSelectedResult {
+  posted_count: number;
+  skipped_count: number;
+  failed_count: number;
+  results: AccPostSelectedItemResult[];
+}
+
 export interface AccReconciliation {
   reconciliation_id: number;
   reconcile_no: string;
@@ -513,6 +562,18 @@ export const accountingApi = {
       `/api/v1/backoffice/accounting/unposted${qs ? `?${qs}` : ''}`,
     );
   },
+
+  previewAccUnposted: (payload: { entity_id?: number; module: string; doc_id: string }) =>
+    boFetch<AccUnpostedPreviewResult>('/api/v1/backoffice/accounting/unposted/preview', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  postSelectedAccUnposted: (payload: { entity_id?: number; items: AccUnpostedTarget[] }) =>
+    boFetch<AccPostSelectedResult>('/api/v1/backoffice/accounting/unposted/post-selected', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   getAccPendingCutOff: (entityId?: number) =>
     boFetch<AccPendingCutOffSummary>('/api/v1/backoffice/accounting/reports/pending-cutoff' + accQS({ entity_id: entityId })),

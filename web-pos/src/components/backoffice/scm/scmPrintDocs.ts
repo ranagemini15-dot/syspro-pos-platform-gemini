@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../../../lib/regional';
 import {
   GRN_SOURCE_META,
   type ASNShipment,
@@ -354,7 +355,7 @@ export function buildSupplierSalesHardcopyDocs(
     bySupplier.set(kode, entry);
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getAppTodayIso();
   const docs: PrintableDocument[] = [];
 
   for (const grp of bySupplier.values()) {

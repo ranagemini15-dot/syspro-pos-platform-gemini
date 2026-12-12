@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { RowActionButtons } from '../../common/RowActionButtons';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -921,21 +922,19 @@ export function MasterEventsTab({
                 <div className="grid grid-cols-2 gap-2.5">
                     <div>
                         <label className="font-semibold text-slate-600 dark:text-slate-300">Tanggal Mulai *</label>
-                        <input
-                            type="date"
+                        <AppDateInput
                             required
                             value={eventForm.event_start_date}
-                            onChange={(e) => setEventForm({ ...eventForm, event_start_date: e.target.value })}
+                            onChange={(val) => setEventForm({ ...eventForm, event_start_date: val })}
                             className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
                         />
                     </div>
                     <div>
                         <label className="font-semibold text-slate-600 dark:text-slate-300">Tanggal Berakhir *</label>
-                        <input
-                            type="date"
+                        <AppDateInput
                             required
                             value={eventForm.event_end_date}
-                            onChange={(e) => setEventForm({ ...eventForm, event_end_date: e.target.value })}
+                            onChange={(val) => setEventForm({ ...eventForm, event_end_date: val })}
                             className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
                         />
                     </div>

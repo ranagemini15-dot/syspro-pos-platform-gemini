@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -483,19 +484,17 @@ export function SCMSupplierSettlementTab() {
             <>
               <div>
                 <label className="block text-[11px] font-bold mb-1">Tanggal Mulai (Cut-Off Awal)</label>
-                <input
-                  type="date"
+                <AppDateInput
                   value={periodStart}
-                  onChange={(e) => setPeriodStart(e.target.value)}
+                  onChange={(val) => setPeriodStart(val)}
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-bold mb-1">Tanggal Selesai (Cut-Off Akhir)</label>
-                <input
-                  type="date"
+                <AppDateInput
                   value={periodEnd}
-                  onChange={(e) => setPeriodEnd(e.target.value)}
+                  onChange={(val) => setPeriodEnd(val)}
                   className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
               </div>

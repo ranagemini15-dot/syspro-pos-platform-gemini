@@ -1,3 +1,5 @@
+import { AppDateInput } from '../../components/ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -18,7 +20,7 @@ const PrintDocumentViewer = lazy(() =>
 );
 
 function todayIso(): string {
-    return new Date().toISOString().slice(0, 10);
+    return getAppTodayIso();
 }
 
 export function SupplierSalesReportPage() {
@@ -401,19 +403,17 @@ export function SupplierSalesReportPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs">
                 <div>
                     <label className="block font-semibold text-slate-500 mb-1">Tanggal Awal</label>
-                    <input
-                        type="date"
+                    <AppDateInput
                         value={tglAwal}
-                        onChange={(e) => setTglAwal(e.target.value)}
+                        onChange={(val) => setTglAwal(val)}
                         className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2"
                     />
                 </div>
                 <div>
                     <label className="block font-semibold text-slate-500 mb-1">Tanggal Akhir</label>
-                    <input
-                        type="date"
+                    <AppDateInput
                         value={tglAkhir}
-                        onChange={(e) => setTglAkhir(e.target.value)}
+                        onChange={(val) => setTglAkhir(val)}
                         className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2"
                     />
                 </div>

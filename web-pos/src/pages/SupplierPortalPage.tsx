@@ -1,3 +1,4 @@
+import { AppDateInput } from '../components/ui/AppDateInput';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -262,17 +263,15 @@ export function SupplierPortalPage() {
 
           <div className="flex items-center gap-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-1.5">
             <span className="font-semibold text-slate-500">Periode:</span>
-            <input
-              type="date"
+            <AppDateInput
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(val) => setStartDate(val)}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2 py-1 text-xs font-mono"
             />
             <span className="text-slate-400">s/d</span>
-            <input
-              type="date"
+            <AppDateInput
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(val) => setEndDate(val)}
               className="rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent px-2 py-1 text-xs font-mono"
             />
           </div>

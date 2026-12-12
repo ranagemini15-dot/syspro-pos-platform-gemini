@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../../lib/regional';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { openCustomerDisplayWindow } from '../../lib/cfdDisplay';
 import { useQuery } from '@tanstack/react-query';
@@ -279,7 +280,7 @@ export function HardwareSettingsPanel() {
   const samplePreviewReceipt = useMemo<ReceiptPayload>(
     () => ({
       kode_penjualan: 'PJL-261200086',
-      tanggal: new Date().toISOString().slice(0, 10),
+      tanggal: getAppTodayIso(),
       waktu: new Date().toISOString(),
       status: 'N',
       cashier_name: 'tearans',
@@ -546,7 +547,7 @@ export function HardwareSettingsPanel() {
     const res = await printReceipt(
       {
         ...samplePreviewReceipt,
-        tanggal: new Date().toISOString().slice(0, 10),
+        tanggal: getAppTodayIso(),
         waktu: new Date().toISOString(),
       },
       {

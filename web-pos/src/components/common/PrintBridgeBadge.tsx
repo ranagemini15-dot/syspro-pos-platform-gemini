@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../../lib/regional';
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -397,7 +398,7 @@ export function PrintBridgeBadge({ className = '', compact = false }: PrintBridg
       const res = await printReceipt(
         {
           kode_penjualan: 'TEST-KASIR-001',
-          tanggal: new Date().toISOString().slice(0, 10),
+          tanggal: getAppTodayIso(),
           waktu: new Date().toISOString(),
           status: 'N',
           cashier_name: 'TEST PRINT KASIR',

@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../lib/regional';
 import { getCachedCashierPolicy } from '../lib/cashierPolicyCache';
 import { encodeMasterBankNameForSale } from '../lib/receiptPaymentLabel';
 import type { PaymentContextInput } from '../types/pos';
@@ -711,7 +712,7 @@ export function PaymentModal({
                 const offlineNo = `OFF-${Date.now().toString().slice(-6)}`;
                 const offlineReceipt: ReceiptPayload & { applied_discounts?: AppliedDiscountLog[] } = {
                     kode_penjualan: offlineNo,
-                    tanggal: new Date().toISOString().slice(0, 10),
+                    tanggal: getAppTodayIso(),
                     waktu: new Date().toISOString(),
                     status: 'OFFLINE_QUEUED',
                     cashier_name: 'Kasir (Antrean Offline)',

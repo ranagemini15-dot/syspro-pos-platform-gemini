@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../../lib/regional';
 import type {
   EventCalendarItem,
   OrgHierarchyResult,
@@ -72,7 +73,7 @@ function todayWIB(): string {
       day: '2-digit',
     }).format(new Date());
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return getAppTodayIso();
   }
 }
 

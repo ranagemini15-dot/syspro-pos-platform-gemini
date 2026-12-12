@@ -1,3 +1,4 @@
+import { formatAppDateTime, getTimezoneShortLabel, syncRegionalFromPOSSettings } from '../../lib/regional';
 import { saveCachedCashierPolicy } from '../../lib/cashierPolicyCache';
 import { StoreIdentityAndReceiptPanel } from '../../components/backoffice/StoreIdentityAndReceiptPanel';
 import { saveCachedReceiptTemplate, saveCachedStoreBranding } from '../../lib/receiptTemplate';
@@ -266,11 +267,10 @@ export function SettingsToolsPage() {
               await backofficeApi.setTerminalStatus(t.terminal_id, !t.is_active);
               void terminalsQ.refetch();
             }}
-            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-              t.is_active
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${t.is_active
                 ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
                 : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
-            }`}
+              }`}
           >
             {t.is_active ? 'Aktif' : 'Non-Aktif'}
           </button>
@@ -328,11 +328,10 @@ export function SettingsToolsPage() {
 
         {feedback && (
           <div
-            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
-              feedback.type === 'ok'
+            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${feedback.type === 'ok'
                 ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
                 : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
-            }`}
+              }`}
           >
             {feedback.text}
           </div>
@@ -550,11 +549,16 @@ export function SettingsToolsPage() {
       store_phone: '',
       receipt_header: '',
       receipt_footer: 'Terima kasih telah berbelanja!',
-        store_logo_url: '',
+      store_logo_url: '',
       default_tax_ppn_pct: 0,
       tax_inclusive: true,
       enable_loyalty_points: true,
       cfd_idle_interval_sec: 6,
+      regional_locale: 'id-ID',
+      regional_timezone: 'Asia/Jakarta',
+      regional_date_format: 'DD/MM/YYYY',
+      regional_time_format: '24H',
+      regional_currency_code: 'IDR',
       idle_timeout_cashier_min: 15,
       idle_timeout_backoffice_min: 15,
       idle_warning_sec: 60,
@@ -567,6 +571,7 @@ export function SettingsToolsPage() {
       try {
         const saved = await backofficeApi.savePOSSettings(cfg);
         setCfgDraft(saved);
+        syncRegionalFromPOSSettings(saved);
         saveCachedCashierPolicy(saved);
         if (saved.receipt_template) saveCachedReceiptTemplate(saved.receipt_template);
         saveCachedStoreBranding(saved);
@@ -614,11 +619,10 @@ export function SettingsToolsPage() {
         )}
         {feedback && (
           <div
-            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
-              feedback.type === 'ok'
+            className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${feedback.type === 'ok'
                 ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
                 : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
-            }`}
+              }`}
           >
             {feedback.text}
           </div>
@@ -685,14 +689,105 @@ export function SettingsToolsPage() {
           )}
 
           {section === 'toko' && (
-        <StoreIdentityAndReceiptPanel
-          cfg={cfg}
-          onChangeCfg={(nextCfg) => setCfgDraft(nextCfg)}
-          onFeedback={(fb) => setFeedback(fb)}
-        />
-      )}
+            <StoreIdentityAndReceiptPanel
+              cfg={cfg}
+              onChangeCfg={(nextCfg) => setCfgDraft(nextCfg)}
+              onFeedback={(fb) => setFeedback(fb)}
+            />
+          )}
           {section === 'global' && (
             <div className="space-y-4">
+            <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-extrabold text-indigo-900 dark:text-indigo-200">
+                    Pengaturan Regional Sistem (Format Tanggal, Jam &amp; Zona Waktu)
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    Mengunci standar tampilan Indonesia di seluruh aplikasi walaupun PC/browser kasir memakai regional English.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                  Pratinjau:{' '}
+                  {formatAppDateTime(new Date(), true, {
+                    locale: cfg.regional_locale || 'id-ID',
+                    timezone: cfg.regional_timezone || 'Asia/Jakarta',
+                    dateFormat: (cfg.regional_date_format as 'DD/MM/YYYY') || 'DD/MM/YYYY',
+                    timeFormat: (cfg.regional_time_format as '24H') || '24H',
+                  })}{' '}
+                  {getTimezoneShortLabel(cfg.regional_timezone)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Format Tanggal</span>
+                  <select
+                    value={cfg.regional_date_format || 'DD/MM/YYYY'}
+                    onChange={(e) => setCfgDraft({ ...cfg, regional_date_format: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="DD/MM/YYYY">13/12/2026 (DD/MM/YYYY — Indonesia)</option>
+                    <option value="DD-MM-YYYY">13-12-2026 (DD-MM-YYYY)</option>
+                    <option value="DD MMM YYYY">13 Des 2026 (DD MMM YYYY)</option>
+                    <option value="YYYY-MM-DD">2026-12-13 (YYYY-MM-DD — ISO)</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Format Jam</span>
+                  <select
+                    value={cfg.regional_time_format || '24H'}
+                    onChange={(e) => setCfgDraft({ ...cfg, regional_time_format: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="24H">14:20 (24 Jam — Indonesia)</option>
+                    <option value="12H">02:20 PM (12 Jam AM/PM)</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Zona Waktu</span>
+                  <select
+                    value={cfg.regional_timezone || 'Asia/Jakarta'}
+                    onChange={(e) => setCfgDraft({ ...cfg, regional_timezone: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="Asia/Jakarta">WIB — Asia/Jakarta (UTC+7)</option>
+                    <option value="Asia/Makassar">WITA — Asia/Makassar (UTC+8)</option>
+                    <option value="Asia/Jayapura">WIT — Asia/Jayapura (UTC+9)</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Locale Sistem</span>
+                  <select
+                    value={cfg.regional_locale || 'id-ID'}
+                    onChange={(e) => setCfgDraft({ ...cfg, regional_locale: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="id-ID">Indonesia (id-ID)</option>
+                    <option value="en-GB">English UK (en-GB)</option>
+                    <option value="en-US">English US (en-US)</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Mata Uang Dasar</span>
+                  <select
+                    value={cfg.regional_currency_code || 'IDR'}
+                    onChange={(e) => setCfgDraft({ ...cfg, regional_currency_code: e.target.value })}
+                    className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="IDR">IDR — Rupiah (Rp)</option>
+                    <option value="USD">USD — US Dollar ($)</option>
+                    <option value="SGD">SGD — Singapore Dollar (S$)</option>
+                    <option value="MYR">MYR — Malaysian Ringgit (RM)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="font-semibold">Tarif PPN Default (%)</label>

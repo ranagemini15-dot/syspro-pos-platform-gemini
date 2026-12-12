@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../../lib/regional';
 import { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { CheckCircle2, Download, FileSpreadsheet, Upload, X } from 'lucide-react';
@@ -64,7 +65,7 @@ export function downloadCustomerImportTemplate(filteredRows: CustomerExtended[])
   const ws = XLSX.utils.json_to_sheet(sampleRows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Pelanggan');
-  XLSX.writeFile(wb, `template-update-pelanggan-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  XLSX.writeFile(wb, `template-update-pelanggan-${getAppTodayIso()}.xlsx`);
 }
 
 export function CustomerImportModal({

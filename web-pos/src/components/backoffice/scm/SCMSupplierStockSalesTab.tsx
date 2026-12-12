@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FileCode2 } from 'lucide-react';
@@ -397,17 +398,15 @@ export function SCMSupplierStockSalesTab({ entities, warehouses }: SCMSupplierSt
       >
         <div className="flex items-center gap-1.5 text-xs">
           <span className="font-bold text-slate-500">Periode:</span>
-          <input
-            type="date"
+          <AppDateInput
             value={tglAwal}
-            onChange={(e) => setTglAwal(e.target.value)}
+            onChange={(val) => setTglAwal(val)}
             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
           />
           <span>s/d</span>
-          <input
-            type="date"
+          <AppDateInput
             value={tglAkhir}
-            onChange={(e) => setTglAkhir(e.target.value)}
+            onChange={(val) => setTglAkhir(val)}
             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs"
           />
         </div>

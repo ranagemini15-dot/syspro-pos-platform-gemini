@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -397,12 +398,11 @@ export function SCMDailyStockTab({ entities, warehouses }: SCMDailyStockTabProps
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <input
-              type="date"
+            <AppDateInput
               value={asOfDate}
               max={todayWIB}
-              onChange={(e) => {
-                if (e.target.value) setAsOfDate(e.target.value);
+              onChange={(val) => {
+                if (val) setAsOfDate(val);
               }}
               className="rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />

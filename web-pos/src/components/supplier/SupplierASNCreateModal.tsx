@@ -1,3 +1,5 @@
+import { AppDateInput } from '../ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Send, Truck, X } from 'lucide-react';
@@ -21,7 +23,7 @@ interface DraftASNLine {
 }
 
 export function SupplierASNCreateModal({ po, onClose, onCreated }: SupplierASNCreateModalProps) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getAppTodayIso();
   const [supplierSJNo, setSupplierSJNo] = useState('');
   const [shipDate, setShipDate] = useState(today);
   const [etaDate, setEtaDate] = useState(po.supplier_eta_date || po.expected_date || today);
@@ -143,10 +145,9 @@ export function SupplierASNCreateModal({ po, onClose, onCreated }: SupplierASNCr
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 Tanggal Kirim
               </label>
-              <input
-                type="date"
+              <AppDateInput
                 value={shipDate}
-                onChange={(e) => setShipDate(e.target.value)}
+                onChange={(val) => setShipDate(val)}
                 required
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
               />
@@ -155,10 +156,9 @@ export function SupplierASNCreateModal({ po, onClose, onCreated }: SupplierASNCr
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 Estimasi Tiba (ETA)
               </label>
-              <input
-                type="date"
+              <AppDateInput
                 value={etaDate}
-                onChange={(e) => setEtaDate(e.target.value)}
+                onChange={(val) => setEtaDate(val)}
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
               />
             </div>
@@ -281,12 +281,11 @@ export function SupplierASNCreateModal({ po, onClose, onCreated }: SupplierASNCr
                         />
                       </td>
                       <td className="py-2 px-3">
-                        <input
-                          type="date"
+                        <AppDateInput
                           value={line.expiry_date}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setLines((prev) =>
-                              prev.map((row, i) => (i === idx ? { ...row, expiry_date: e.target.value } : row)),
+                              prev.map((row, i) => (i === idx ? { ...row, expiry_date: val } : row)),
                             )
                           }
                           className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"

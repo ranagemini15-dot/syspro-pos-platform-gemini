@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { PaymentRuleConditionEditor } from './PaymentRuleConditionEditor';
 import type { PaymentRuleCondition } from '../../../types/pos';
 import { useMemo, useState, type FormEvent } from 'react';
@@ -1235,19 +1236,17 @@ export function DiscountRulesTab({
                     <div className="grid grid-cols-2 gap-2">
                         <div>
                             <label className="text-[10px] font-semibold text-slate-500">Tgl Mulai</label>
-                            <input
-                                type="date"
+                            <AppDateInput
                                 value={ruleForm.discount_start_date}
-                                onChange={(e) => setRuleForm({ ...ruleForm, discount_start_date: e.target.value })}
+                                onChange={(val) => setRuleForm({ ...ruleForm, discount_start_date: val })}
                                 className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5"
                             />
                         </div>
                         <div>
                             <label className="text-[10px] font-semibold text-slate-500">Tgl Berakhir</label>
-                            <input
-                                type="date"
+                            <AppDateInput
                                 value={ruleForm.discount_end_date}
-                                onChange={(e) => setRuleForm({ ...ruleForm, discount_end_date: e.target.value })}
+                                onChange={(val) => setRuleForm({ ...ruleForm, discount_end_date: val })}
                                 className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5"
                             />
                         </div>

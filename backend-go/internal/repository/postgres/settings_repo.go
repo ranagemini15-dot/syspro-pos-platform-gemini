@@ -96,6 +96,11 @@ func defaultPOSSettings() domain.POSSettings {
 		IdleTimeoutCashierMin:    15,
 		IdleTimeoutBackofficeMin: 15,
 		IdleWarningSec:           60,
+		RegionalLocale:           "id-ID",
+		RegionalTimezone:         "Asia/Jakarta",
+		RegionalDateFormat:       "DD/MM/YYYY",
+		RegionalTimeFormat:       "24H",
+		RegionalCurrencyCode:     "IDR",
 	}
 }
 
@@ -193,6 +198,26 @@ func (r *BackofficeRepository) GetPOSSettings(ctx context.Context) (*domain.POSS
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n <= 240 {
 				out.IdleTimeoutBackofficeMin = n
 			}
+		case "global.regional_locale":
+			if v = strings.TrimSpace(v); v != "" {
+				out.RegionalLocale = v
+			}
+		case "global.regional_timezone":
+			if v = strings.TrimSpace(v); v != "" {
+				out.RegionalTimezone = v
+			}
+		case "global.regional_date_format":
+			if v = strings.TrimSpace(v); v != "" {
+				out.RegionalDateFormat = v
+			}
+		case "global.regional_time_format":
+			if v = strings.TrimSpace(v); v != "" {
+				out.RegionalTimeFormat = v
+			}
+		case "global.regional_currency_code":
+			if v = strings.TrimSpace(v); v != "" {
+				out.RegionalCurrencyCode = v
+			}
 		case "global.idle_warning_sec":
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 10 && n <= 300 {
 				out.IdleWarningSec = n
@@ -254,10 +279,41 @@ func (r *BackofficeRepository) SavePOSSettings(ctx context.Context, in domain.PO
 		in.IdleWarningSec = 300
 	}
 
+	in.RegionalLocale = strings.TrimSpace(in.RegionalLocale)
+	if in.RegionalLocale == "" {
+		in.RegionalLocale = "id-ID"
+	}
+	switch strings.TrimSpace(in.RegionalTimezone) {
+	case "Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura":
+		in.RegionalTimezone = strings.TrimSpace(in.RegionalTimezone)
+	default:
+		in.RegionalTimezone = "Asia/Jakarta"
+	}
+	switch strings.ToUpper(strings.TrimSpace(in.RegionalDateFormat)) {
+	case "DD/MM/YYYY", "DD-MM-YYYY", "DD MMM YYYY", "YYYY-MM-DD":
+		in.RegionalDateFormat = strings.ToUpper(strings.TrimSpace(in.RegionalDateFormat))
+	default:
+		in.RegionalDateFormat = "DD/MM/YYYY"
+	}
+	if strings.EqualFold(strings.TrimSpace(in.RegionalTimeFormat), "12H") {
+		in.RegionalTimeFormat = "12H"
+	} else {
+		in.RegionalTimeFormat = "24H"
+	}
+	in.RegionalCurrencyCode = strings.ToUpper(strings.TrimSpace(in.RegionalCurrencyCode))
+	if in.RegionalCurrencyCode == "" {
+		in.RegionalCurrencyCode = "IDR"
+	}
+
 	type kv struct {
 		key, val, desc, cat string
 	}
 	entries := []kv{
+		{"global.regional_locale", in.RegionalLocale, "Locale format angka & bahasa sistem (id-ID / en-GB / en-US)", "global"},
+		{"global.regional_timezone", in.RegionalTimezone, "Zona waktu standar sistem (Asia/Jakarta, Asia/Makassar, Asia/Jayapura)", "global"},
+		{"global.regional_date_format", in.RegionalDateFormat, "Format tampilan tanggal sistem (DD/MM/YYYY, DD-MM-YYYY, DD MMM YYYY, YYYY-MM-DD)", "global"},
+		{"global.regional_time_format", in.RegionalTimeFormat, "Format jam sistem (24H atau 12H)", "global"},
+		{"global.regional_currency_code", in.RegionalCurrencyCode, "Kode mata uang dasar sistem (IDR, USD, SGD, MYR)", "global"},
 		{"pos.allow_negative_stock", strconv.FormatBool(in.AllowNegativeStock), "Izinkan transaksi kasir saat stok produk 0 atau minus tanpa PIN supervisor", "pos"},
 		{"pos.require_shift_open", strconv.FormatBool(in.RequireShiftOpen), "Wajibkan kasir membuka shift sebelum transaksi", "pos"},
 		{"pos.auto_print_receipt", strconv.FormatBool(in.AutoPrintReceipt), "Cetak struk otomatis setelah pembayaran berhasil", "pos"},

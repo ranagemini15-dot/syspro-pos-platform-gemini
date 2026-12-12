@@ -1,3 +1,4 @@
+import { getAppTodayIso } from './regional';
 import type {
   OrgAddressItem,
   OrgBranchOption,
@@ -481,7 +482,7 @@ export function buildTablePrintableDoc<T extends Record<string, unknown>>(
     title: opts.title,
     subtitle: opts.subtitle,
     docNumber: opts.docNumber,
-    docDate: opts.docDate || new Date().toISOString().slice(0, 10),
+    docDate: opts.docDate || getAppTodayIso(),
     statusBadge: opts.statusBadge,
     pdfFileName: opts.pdfFileName || sanitizePrintFileName(opts.docNumber || opts.title),
     preferredPaper: opts.preferredPaper ?? (cols.length >= 7 ? 'A4_LANDSCAPE' : 'A4_PORTRAIT'),

@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Award, Clock, Copy, Gift, Globe2, Layers, Monitor } from 'lucide-react';
 import {
@@ -455,11 +456,10 @@ export function PromotionProgramsTab({
                     <div className="grid grid-cols-2 gap-2">
                         <div>
                             <label className="text-[10px] font-semibold text-slate-500">Tanggal Mulai *</label>
-                            <input
-                                type="date"
+                            <AppDateInput
                                 required
                                 value={programForm.start_date}
-                                onChange={(e) => setProgramForm({ ...programForm, start_date: e.target.value })}
+                                onChange={(val) => setProgramForm({ ...programForm, start_date: val })}
                                 className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5"
                             />
                         </div>
@@ -467,12 +467,11 @@ export function PromotionProgramsTab({
                             <label className="text-[10px] font-semibold text-slate-500">
                                 Tanggal Berakhir {programForm.is_evergreen ? '(Evergreen / NULL)' : '*'}
                             </label>
-                            <input
-                                type="date"
+                            <AppDateInput
                                 required={!programForm.is_evergreen}
                                 disabled={programForm.is_evergreen}
                                 value={programForm.is_evergreen ? '' : programForm.end_date}
-                                onChange={(e) => setProgramForm({ ...programForm, end_date: e.target.value })}
+                                onChange={(val) => setProgramForm({ ...programForm, end_date: val })}
                                 className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-40 px-2.5 py-1.5"
                             />
                         </div>

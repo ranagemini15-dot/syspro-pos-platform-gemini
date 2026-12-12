@@ -149,8 +149,8 @@ export function MasterEntitiesPage() {
   const banner = feedback ? (
     <div
       className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${feedback.type === 'ok'
-          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-          : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+        : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
         }`}
     >
       {feedback.text}
@@ -301,250 +301,250 @@ export function MasterEntitiesPage() {
     ];
     return (
       <>
-      <FormTemplateMaster
-        title="Data Supplier"
-        subtitle="Master pemasok & pengaturan akses Portal B2B Supplier (public.t_suplier)."
-        rows={suppliersQ.data?.items ?? []}
-        columns={cols}
-        getRowId={(s) => s.kode_suplier}
-        loading={suppliersQ.isLoading}
-        mode={mode}
-        saving={saving}
-        onAdd={() => {
-          setSupForm({
-            kode_suplier: '',
-            entity_id: null,
-            nama_suplier: '',
-            alamat_suplier: '',
-            telepon_suplier: '',
-            kontak_suplier: '',
-            kota_suplier: '',
-            email_suplier: '',
-            is_active: true,
-            business_model: 'OUTRIGHT',
-            portal_enabled: false,
-            portal_show_retail_price: false,
-            lead_time_days: 7,
-            payment_terms_days: 30,
-            min_order_qty: 1,
-            settlement_calc_basis: 'HPP',
-            consignment_margin_pct: 0,
-          });
-          setMode('form');
-        }}
-        onEdit={(s) => {
-          setSupForm({
-            kode_suplier: s.kode_suplier,
-            entity_id: s.entity_id ?? null,
-            nama_suplier: s.nama_suplier,
-            alamat_suplier: s.alamat_suplier ?? '',
-            telepon_suplier: s.telepon_suplier ?? '',
-            kontak_suplier: s.kontak_suplier ?? '',
-            kota_suplier: s.kota_suplier ?? '',
-            email_suplier: s.email_suplier ?? '',
-            is_active: s.is_active,
-            business_model: s.business_model || 'OUTRIGHT',
-            portal_enabled: Boolean(s.portal_enabled),
-            portal_show_retail_price: Boolean(s.portal_show_retail_price),
-            lead_time_days: s.lead_time_days ?? 7,
-            payment_terms_days: s.payment_terms_days ?? 30,
-            min_order_qty: s.min_order_qty ?? 1,
-            settlement_calc_basis: s.settlement_calc_basis || 'HPP',
-            consignment_margin_pct: s.consignment_margin_pct ?? 0,
-          });
-          setMode('form');
-        }}
-        onSave={async () => {
-          setSaving(true);
-          setFeedback(null);
-          try {
-            await backofficeApi.upsertSupplier(supForm);
-            setFeedback({ type: 'ok', text: `Supplier "${supForm.nama_suplier}" berhasil disimpan.` });
-            setMode('list');
-            void suppliersQ.refetch();
-          } catch (err) {
-            setFeedback({
-              type: 'err',
-              text: err instanceof APIError ? err.message : 'Gagal menyimpan supplier.',
+        <FormTemplateMaster
+          title="Data Supplier"
+          subtitle="Master pemasok & pengaturan akses Portal B2B Supplier (public.t_suplier)."
+          rows={suppliersQ.data?.items ?? []}
+          columns={cols}
+          getRowId={(s) => s.kode_suplier}
+          loading={suppliersQ.isLoading}
+          mode={mode}
+          saving={saving}
+          onAdd={() => {
+            setSupForm({
+              kode_suplier: '',
+              entity_id: null,
+              nama_suplier: '',
+              alamat_suplier: '',
+              telepon_suplier: '',
+              kontak_suplier: '',
+              kota_suplier: '',
+              email_suplier: '',
+              is_active: true,
+              business_model: 'OUTRIGHT',
+              portal_enabled: false,
+              portal_show_retail_price: false,
+              lead_time_days: 7,
+              payment_terms_days: 30,
+              min_order_qty: 1,
+              settlement_calc_basis: 'HPP',
+              consignment_margin_pct: 0,
             });
-          } finally {
-            setSaving(false);
-          }
-        }}
-        onCancel={() => setMode('list')}
-        onRefresh={() => void suppliersQ.refetch()}
-        feedbackBanner={banner}
-        renderForm={() => (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-            <div>
-              <label className="font-semibold">Kode Supplier *</label>
-              <input
-                value={supForm.kode_suplier}
-                onChange={(e) => setSupForm({ ...supForm, kode_suplier: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Nama Supplier *</label>
-              <input
-                value={supForm.nama_suplier}
-                onChange={(e) => setSupForm({ ...supForm, nama_suplier: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Telepon</label>
-              <input
-                value={supForm.telepon_suplier ?? ''}
-                onChange={(e) => setSupForm({ ...supForm, telepon_suplier: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Kota</label>
-              <input
-                value={supForm.kota_suplier ?? ''}
-                onChange={(e) => setSupForm({ ...supForm, kota_suplier: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Kontak PIC</label>
-              <input
-                value={supForm.kontak_suplier ?? ''}
-                onChange={(e) => setSupForm({ ...supForm, kontak_suplier: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Email</label>
-              <input
-                value={supForm.email_suplier ?? ''}
-                onChange={(e) => setSupForm({ ...supForm, email_suplier: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="md:col-span-2">
-              <label className="font-semibold">Alamat</label>
-              <input
-                value={supForm.alamat_suplier ?? ''}
-                onChange={(e) => setSupForm({ ...supForm, alamat_suplier: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <EntityScopeSelector
-              value={supForm.entity_id ?? null}
-              onChange={(entity_id) => setSupForm((prev) => ({ ...prev, entity_id }))}
-              className="md:col-span-2"
-            />
-            <div className="md:col-span-2 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-3.5 space-y-3">
-              <div className="font-bold text-indigo-900 dark:text-indigo-200">
-                Pengaturan Kerjasama &amp; B2B Supplier Portal
+            setMode('form');
+          }}
+          onEdit={(s) => {
+            setSupForm({
+              kode_suplier: s.kode_suplier,
+              entity_id: s.entity_id ?? null,
+              nama_suplier: s.nama_suplier,
+              alamat_suplier: s.alamat_suplier ?? '',
+              telepon_suplier: s.telepon_suplier ?? '',
+              kontak_suplier: s.kontak_suplier ?? '',
+              kota_suplier: s.kota_suplier ?? '',
+              email_suplier: s.email_suplier ?? '',
+              is_active: s.is_active,
+              business_model: s.business_model || 'OUTRIGHT',
+              portal_enabled: Boolean(s.portal_enabled),
+              portal_show_retail_price: Boolean(s.portal_show_retail_price),
+              lead_time_days: s.lead_time_days ?? 7,
+              payment_terms_days: s.payment_terms_days ?? 30,
+              min_order_qty: s.min_order_qty ?? 1,
+              settlement_calc_basis: s.settlement_calc_basis || 'HPP',
+              consignment_margin_pct: s.consignment_margin_pct ?? 0,
+            });
+            setMode('form');
+          }}
+          onSave={async () => {
+            setSaving(true);
+            setFeedback(null);
+            try {
+              await backofficeApi.upsertSupplier(supForm);
+              setFeedback({ type: 'ok', text: `Supplier "${supForm.nama_suplier}" berhasil disimpan.` });
+              setMode('list');
+              void suppliersQ.refetch();
+            } catch (err) {
+              setFeedback({
+                type: 'err',
+                text: err instanceof APIError ? err.message : 'Gagal menyimpan supplier.',
+              });
+            } finally {
+              setSaving(false);
+            }
+          }}
+          onCancel={() => setMode('list')}
+          onRefresh={() => void suppliersQ.refetch()}
+          feedbackBanner={banner}
+          renderForm={() => (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="font-semibold">Kode Supplier *</label>
+                <input
+                  value={supForm.kode_suplier}
+                  onChange={(e) => setSupForm({ ...supForm, kode_suplier: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="font-semibold">Model Kerjasama</label>
-                  <select
-                    value={supForm.business_model || 'OUTRIGHT'}
-                    onChange={(e) => setSupForm({ ...supForm, business_model: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
-                  >
-                    <option value="OUTRIGHT">Beli Putus (Outright)</option>
-                    <option value="CONSIGNMENT">Konsinyasi</option>
-                    <option value="HYBRID">Hybrid</option>
-                  </select>
+              <div>
+                <label className="font-semibold">Nama Supplier *</label>
+                <input
+                  value={supForm.nama_suplier}
+                  onChange={(e) => setSupForm({ ...supForm, nama_suplier: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Telepon</label>
+                <input
+                  value={supForm.telepon_suplier ?? ''}
+                  onChange={(e) => setSupForm({ ...supForm, telepon_suplier: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Kota</label>
+                <input
+                  value={supForm.kota_suplier ?? ''}
+                  onChange={(e) => setSupForm({ ...supForm, kota_suplier: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Kontak PIC</label>
+                <input
+                  value={supForm.kontak_suplier ?? ''}
+                  onChange={(e) => setSupForm({ ...supForm, kontak_suplier: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Email</label>
+                <input
+                  value={supForm.email_suplier ?? ''}
+                  onChange={(e) => setSupForm({ ...supForm, email_suplier: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="font-semibold">Alamat</label>
+                <input
+                  value={supForm.alamat_suplier ?? ''}
+                  onChange={(e) => setSupForm({ ...supForm, alamat_suplier: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <EntityScopeSelector
+                value={supForm.entity_id ?? null}
+                onChange={(entity_id) => setSupForm((prev) => ({ ...prev, entity_id }))}
+                className="md:col-span-2"
+              />
+              <div className="md:col-span-2 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/50 dark:bg-indigo-950/20 p-3.5 space-y-3">
+                <div className="font-bold text-indigo-900 dark:text-indigo-200">
+                  Pengaturan Kerjasama &amp; B2B Supplier Portal
                 </div>
-                <div>
-                  <label className="font-semibold">Lead Time Kirim (Hari)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={supForm.lead_time_days ?? 7}
-                    onChange={(e) => setSupForm({ ...supForm, lead_time_days: Math.max(1, Number(e.target.value) || 7) })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="font-semibold">Model Kerjasama</label>
+                    <select
+                      value={supForm.business_model || 'OUTRIGHT'}
+                      onChange={(e) => setSupForm({ ...supForm, business_model: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                    >
+                      <option value="OUTRIGHT">Beli Putus (Outright)</option>
+                      <option value="CONSIGNMENT">Konsinyasi</option>
+                      <option value="HYBRID">Hybrid</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold">Lead Time Kirim (Hari)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={supForm.lead_time_days ?? 7}
+                      onChange={(e) => setSupForm({ ...supForm, lead_time_days: Math.max(1, Number(e.target.value) || 7) })}
+                      className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold">Termin Bayar / TOP (Hari)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={supForm.payment_terms_days ?? 30}
+                      onChange={(e) => setSupForm({ ...supForm, payment_terms_days: Math.max(0, Number(e.target.value) || 0) })}
+                      className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold">Min. Order Qty (MOQ)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={supForm.min_order_qty ?? 1}
+                      onChange={(e) => setSupForm({ ...supForm, min_order_qty: Math.max(1, Number(e.target.value) || 1) })}
+                      className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-semibold">Dasar Hitung Closing / Pembayaran Supplier</label>
+                    <select
+                      value={supForm.settlement_calc_basis || 'HPP'}
+                      onChange={(e) => setSupForm({ ...supForm, settlement_calc_basis: e.target.value })}
+                      className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                    >
+                      <option value="HPP">Berdasarkan HPP / Harga Beli Produk (Qty × HPP)</option>
+                      <option value="OMZET_MARGIN">Berdasarkan Omzet Retail Bersih − Margin/Komisi Toko (%)</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-semibold">
+                      Margin / Komisi Toko (%) {supForm.settlement_calc_basis === 'OMZET_MARGIN' ? '— Aktif' : '(untuk basis Omzet)'}
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={supForm.consignment_margin_pct ?? 0}
+                      onChange={(e) =>
+                        setSupForm({
+                          ...supForm,
+                          consignment_margin_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                        })
+                      }
+                      placeholder="0% = 100% omzet ke supplier internal; 20% = bagi hasil 80/20"
+                      className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="font-semibold">Termin Bayar / TOP (Hari)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={supForm.payment_terms_days ?? 30}
-                    onChange={(e) => setSupForm({ ...supForm, payment_terms_days: Math.max(0, Number(e.target.value) || 0) })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold">Min. Order Qty (MOQ)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={supForm.min_order_qty ?? 1}
-                    onChange={(e) => setSupForm({ ...supForm, min_order_qty: Math.max(1, Number(e.target.value) || 1) })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="font-semibold">Dasar Hitung Closing / Pembayaran Supplier</label>
-                  <select
-                    value={supForm.settlement_calc_basis || 'HPP'}
-                    onChange={(e) => setSupForm({ ...supForm, settlement_calc_basis: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
-                  >
-                    <option value="HPP">Berdasarkan HPP / Harga Beli Produk (Qty × HPP)</option>
-                    <option value="OMZET_MARGIN">Berdasarkan Omzet Retail Bersih − Margin/Komisi Toko (%)</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="font-semibold">
-                    Margin / Komisi Toko (%) {supForm.settlement_calc_basis === 'OMZET_MARGIN' ? '— Aktif' : '(untuk basis Omzet)'}
+                <div className="flex flex-wrap gap-4 pt-1">
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(supForm.portal_enabled)}
+                      onChange={(e) => setSupForm({ ...supForm, portal_enabled: e.target.checked })}
+                    />
+                    Aktifkan Akses Portal B2B Supplier (/supplier)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.5"
-                    value={supForm.consignment_margin_pct ?? 0}
-                    onChange={(e) =>
-                      setSupForm({
-                        ...supForm,
-                        consignment_margin_pct: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
-                      })
-                    }
-                    placeholder="0% = 100% omzet ke supplier internal; 20% = bagi hasil 80/20"
-                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2"
-                  />
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(supForm.portal_show_retail_price)}
+                      onChange={(e) => setSupForm({ ...supForm, portal_show_retail_price: e.target.checked })}
+                    />
+                    Tampilkan Harga Jual Retail &amp; Omzet Toko (umumnya untuk Konsinyasi)
+                  </label>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-4 pt-1">
-                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(supForm.portal_enabled)}
-                    onChange={(e) => setSupForm({ ...supForm, portal_enabled: e.target.checked })}
-                  />
-                  Aktifkan Akses Portal B2B Supplier (/supplier)
-                </label>
-                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(supForm.portal_show_retail_price)}
-                    onChange={(e) => setSupForm({ ...supForm, portal_show_retail_price: e.target.checked })}
-                  />
-                  Tampilkan Harga Jual Retail &amp; Omzet Toko (umumnya untuk Konsinyasi)
-                </label>
-              </div>
             </div>
-          </div>
-        )}
-      />
-      {b2bAccountSupplier && (
-        <SupplierB2BAccountModal
-          supplier={b2bAccountSupplier}
-          onClose={() => setB2bAccountSupplier(null)}
-          onChanged={() => void suppliersQ.refetch()}
+          )}
         />
-      )}
+        {b2bAccountSupplier && (
+          <SupplierB2BAccountModal
+            supplier={b2bAccountSupplier}
+            onClose={() => setB2bAccountSupplier(null)}
+            onChanged={() => void suppliersQ.refetch()}
+          />
+        )}
       </>
     );
   }
@@ -624,8 +624,8 @@ export function MasterEntitiesPage() {
               void toggleBank(b);
             }}
             className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${b.is_active
-                ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
-                : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-300'
+              ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
+              : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-300'
               }`}
           >
             {b.is_active ? 'Aktif' : 'Nonaktif'}
@@ -933,8 +933,8 @@ export function MasterEntitiesPage() {
             void togglePayment(p);
           }}
           className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition ${p.is_active
-              ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
-              : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-300'
+            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200'
+            : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-300'
             }`}
         >
           {p.is_active ? 'Aktif' : 'Nonaktif'}

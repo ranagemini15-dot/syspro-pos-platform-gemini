@@ -1,3 +1,5 @@
+import { AppDateInput } from '../../components/ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -84,7 +86,7 @@ function todayWIB(): string {
       day: '2-digit',
     }).format(new Date());
   } catch {
-    return new Date().toISOString().slice(0, 10);
+    return getAppTodayIso();
   }
 }
 
@@ -1717,24 +1719,22 @@ export function EventCalendarPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-600 dark:text-slate-300">Tanggal Mulai *</label>
-                  <input
-                    type="date"
+                  <AppDateInput
                     required
                     value={evStartDate}
-                    onChange={(e) => {
-                      setEvStartDate(e.target.value);
-                      if (!evEndDate || evEndDate < e.target.value) setEvEndDate(e.target.value);
+                    onChange={(val) => {
+                      setEvStartDate(val);
+                      if (!evEndDate || evEndDate < val) setEvEndDate(val);
                     }}
                     className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                   />
                 </div>
                 <div>
                   <label className="font-bold text-slate-600 dark:text-slate-300">Tanggal Selesai *</label>
-                  <input
-                    type="date"
+                  <AppDateInput
                     required
                     value={evEndDate}
-                    onChange={(e) => setEvEndDate(e.target.value)}
+                    onChange={(val) => setEvEndDate(val)}
                     className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
                   />
                 </div>

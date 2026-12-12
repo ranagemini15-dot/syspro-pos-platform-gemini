@@ -1,3 +1,4 @@
+import { formatAppDateTime } from '../../lib/regional';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -174,10 +175,10 @@ export function IntegrationHubPanel() {
       {
         key: 'last_used_at',
         header: 'Terakhir Dipakai',
-        accessor: (c) => (c.last_used_at ? new Date(c.last_used_at).toLocaleString('id-ID') : 'Belum pernah'),
+        accessor: (c) => (c.last_used_at ? formatAppDateTime(c.last_used_at, false) : 'Belum pernah'),
         render: (c) => (
           <span className="font-mono text-[11px] text-slate-500">
-            {c.last_used_at ? new Date(c.last_used_at).toLocaleString('id-ID') : 'Belum pernah'}
+            {c.last_used_at ? formatAppDateTime(c.last_used_at, false) : 'Belum pernah'}
           </span>
         ),
       },
@@ -212,10 +213,10 @@ export function IntegrationHubPanel() {
       {
         key: 'created_at',
         header: 'Waktu',
-        accessor: (l) => new Date(l.created_at).toLocaleString('id-ID'),
+        accessor: (l) => formatAppDateTime(l.created_at, false),
         render: (l) => (
           <span className="font-mono text-[11px] whitespace-nowrap">
-            {new Date(l.created_at).toLocaleString('id-ID')}
+            {formatAppDateTime(l.created_at, false)}
           </span>
         ),
       },

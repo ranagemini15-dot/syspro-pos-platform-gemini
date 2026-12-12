@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -484,19 +485,17 @@ export function CFDMediaPlaylistTab({ ads, onChanged, onFeedback }: CFDMediaPlay
                     <div className="grid grid-cols-2 gap-2">
                         <div>
                             <label className="text-[10px] text-slate-500">Mulai Tanggal</label>
-                            <input
-                                type="date"
+                            <AppDateInput
                                 value={startDate}
-                                onChange={(e) => setStartDate(e.target.value)}
+                                onChange={(val) => setStartDate(val)}
                                 className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
                             />
                         </div>
                         <div>
                             <label className="text-[10px] text-slate-500">Sampai Tanggal</label>
-                            <input
-                                type="date"
+                            <AppDateInput
                                 value={endDate}
-                                onChange={(e) => setEndDate(e.target.value)}
+                                onChange={(val) => setEndDate(val)}
                                 className="mt-0.5 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[11px]"
                             />
                         </div>
@@ -717,16 +716,14 @@ export function CFDMediaPlaylistTab({ ads, onChanged, onFeedback }: CFDMediaPlay
                                             {isEditingSched && (
                                                 <div className="mt-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/50 dark:bg-indigo-950/30 p-2.5 space-y-2">
                                                     <div className="grid grid-cols-2 gap-1.5">
-                                                        <input
-                                                            type="date"
+                                                        <AppDateInput
                                                             value={schedDraft.start_date}
-                                                            onChange={(e) => setSchedDraft((s) => ({ ...s, start_date: e.target.value }))}
+                                                            onChange={(val) => setSchedDraft((s) => ({ ...s, start_date: val }))}
                                                             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10px]"
                                                         />
-                                                        <input
-                                                            type="date"
+                                                        <AppDateInput
                                                             value={schedDraft.end_date}
-                                                            onChange={(e) => setSchedDraft((s) => ({ ...s, end_date: e.target.value }))}
+                                                            onChange={(val) => setSchedDraft((s) => ({ ...s, end_date: val }))}
                                                             className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-[10px]"
                                                         />
                                                         <input

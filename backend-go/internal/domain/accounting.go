@@ -444,6 +444,66 @@ type AccPeriodCloseResult struct {
 	Readiness            AccPeriodCloseReadiness `json:"readiness"`
 }
 
+type AccUnpostedTarget struct {
+	Module string `json:"module" binding:"required"`
+	DocID  string `json:"doc_id" binding:"required"`
+}
+
+type AccUnpostedPreviewInput struct {
+	EntityID int64  `json:"entity_id"`
+	Module   string `json:"module" binding:"required"`
+	DocID    string `json:"doc_id" binding:"required"`
+}
+
+type AccUnpostedPreviewLine struct {
+	LineNo      int     `json:"line_no"`
+	AccountID   int64   `json:"account_id"`
+	AccountCode string  `json:"account_code"`
+	AccountName string  `json:"account_name"`
+	Debit       float64 `json:"debit"`
+	Credit      float64 `json:"credit"`
+	Memo        string  `json:"memo,omitempty"`
+	EventCode   string  `json:"event_code,omitempty"`
+	PartnerID   string  `json:"partner_id,omitempty"`
+}
+
+type AccUnpostedPreviewResult struct {
+	Module      string                   `json:"module"`
+	DocID       string                   `json:"doc_id"`
+	DocNo       string                   `json:"doc_no"`
+	JournalDate string                   `json:"journal_date"`
+	JournalType string                   `json:"journal_type"`
+	Description string                   `json:"description"`
+	WillSkip    bool                     `json:"will_skip"`
+	SkipReason  string                   `json:"skip_reason,omitempty"`
+	TotalDebit  float64                  `json:"total_debit"`
+	TotalCredit float64                  `json:"total_credit"`
+	IsBalanced  bool                     `json:"is_balanced"`
+	Lines       []AccUnpostedPreviewLine `json:"lines"`
+}
+
+type AccPostSelectedInput struct {
+	EntityID int64               `json:"entity_id"`
+	Items    []AccUnpostedTarget `json:"items" binding:"required,min=1"`
+}
+
+type AccPostSelectedItemResult struct {
+	Module    string `json:"module"`
+	DocID     string `json:"doc_id"`
+	DocNo     string `json:"doc_no,omitempty"`
+	Status    string `json:"status"` // POSTED, SKIPPED, FAILED
+	JournalID *int64 `json:"journal_id,omitempty"`
+	JournalNo string `json:"journal_no,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+type AccPostSelectedResult struct {
+	PostedCount  int                         `json:"posted_count"`
+	SkippedCount int                         `json:"skipped_count"`
+	FailedCount  int                         `json:"failed_count"`
+	Results      []AccPostSelectedItemResult `json:"results"`
+}
+
 type AccountingRepository interface {
 	ListCOA(ctx context.Context, tenantID *int64, entityID int64, accountType, search string, includeInactive bool) ([]AccCOA, error)
 	UpsertCOA(ctx context.Context, tenantID *int64, in AccCOAUpsertInput, actor string) (*AccCOA, error)
@@ -462,6 +522,8 @@ type AccountingRepository interface {
 	ReverseJournal(ctx context.Context, tenantID *int64, journalID int64, in AccJournalReverseInput, actor string) (*AccJournalEntry, error)
 	AutoPostPendingBatch(ctx context.Context, tenantID *int64, in AccAutoPostBatchInput, actor string) (*AccAutoPostBatchResult, error)
 	ListUnpostedQueue(ctx context.Context, tenantID *int64, entityID int64, module string, limit int) ([]AccUnpostedItem, error)
+	PreviewUnpostedItem(ctx context.Context, tenantID *int64, in AccUnpostedPreviewInput) (*AccUnpostedPreviewResult, error)
+	PostSelectedUnposted(ctx context.Context, tenantID *int64, in AccPostSelectedInput, actor string) (*AccPostSelectedResult, error)
 	ListReconciliations(ctx context.Context, tenantID *int64, entityID int64) ([]AccReconciliation, error)
 	CreateReconciliation(ctx context.Context, tenantID *int64, in AccReconcileCreateInput, actor string) (*AccReconciliation, error)
 	ListOpenItems(ctx context.Context, tenantID *int64, entityID int64, category, status string) ([]AccOpenItem, error)

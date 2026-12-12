@@ -351,6 +351,12 @@ type POSSettings struct {
 	IdleWarningSec           int     `json:"idle_warning_sec"`
 	// Global audit-compliant receipt layout template (t_app_config: receipt.template_json)
 	ReceiptTemplate *ReceiptTemplateConfig `json:"receipt_template,omitempty"`
+	// Regional system policy (frmSettingGlobal)
+	RegionalLocale       string `json:"regional_locale"`
+	RegionalTimezone     string `json:"regional_timezone"`
+	RegionalDateFormat   string `json:"regional_date_format"`
+	RegionalTimeFormat   string `json:"regional_time_format"`
+	RegionalCurrencyCode string `json:"regional_currency_code"`
 }
 
 type TerminalUpsertInput struct {

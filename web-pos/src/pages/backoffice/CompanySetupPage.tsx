@@ -269,38 +269,34 @@ export function CompanySetupPage() {
       <button
         type="button"
         onClick={() => switchLevel('tenant')}
-        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-          level === 'tenant' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-        }`}
+        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${level === 'tenant' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+          }`}
       >
         <Building2 className="h-3.5 w-3.5" /> 1. Tenant ({tenants.length})
       </button>
       <button
         type="button"
         onClick={() => switchLevel('entity')}
-        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-          level === 'entity' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-        }`}
+        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${level === 'entity' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+          }`}
       >
         <Layers className="h-3.5 w-3.5" /> 2. Entitas ({entities.length})
       </button>
       <button
         type="button"
         onClick={() => switchLevel('branch')}
-        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-          level === 'branch' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-        }`}
+        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${level === 'branch' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+          }`}
       >
         <FolderKanban className="h-3.5 w-3.5" /> 3. Cabang ({branches.length})
       </button>
       <button
         type="button"
         onClick={() => switchLevel('outlet')}
-        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-          level === 'outlet'
+        className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${level === 'outlet'
             ? 'bg-indigo-600 text-white'
             : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-        }`}
+          }`}
       >
         <Store className="h-3.5 w-3.5" /> 4. Outlet &amp; Pameran ({outlets.length})
       </button>
@@ -319,11 +315,10 @@ export function CompanySetupPage() {
       {levelTabs}
       {feedback && (
         <div
-          className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${
-            feedback.type === 'ok'
+          className={`rounded-xl px-4 py-2.5 text-xs font-semibold border ${feedback.type === 'ok'
               ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
               : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-          }`}
+            }`}
         >
           {feedback.text}
         </div>
@@ -394,31 +389,31 @@ export function CompanySetupPage() {
         onAdd={
           isDev
             ? () => {
-                setTenantForm({
-                  tenant_id: 0,
-                  tenant_code: '',
-                  tenant_name: '',
-                  legal_name: '',
-                  brand_name: '',
-                  alamat: '',
-                  kota: '',
-                  provinsi: '',
-                  kode_pos: '',
-                  phone: '',
-                  email: '',
-                  website: '',
-                  npwp: '',
-                  default_timezone: 'Asia/Jakarta',
-                  app_title: '',
-                  app_subtitle: 'SYSPro Point of Sales',
-                  logo_url: '/syaamil-group-logo.svg',
-                  default_theme_mode: 'dark',
-                  default_theme_preset: 'syaamil',
-                  base_currency_code: 'IDR',
-                  is_active: true,
-                });
-                setMode('form');
-              }
+              setTenantForm({
+                tenant_id: 0,
+                tenant_code: '',
+                tenant_name: '',
+                legal_name: '',
+                brand_name: '',
+                alamat: '',
+                kota: '',
+                provinsi: '',
+                kode_pos: '',
+                phone: '',
+                email: '',
+                website: '',
+                npwp: '',
+                default_timezone: 'Asia/Jakarta',
+                app_title: '',
+                app_subtitle: 'SYSPro Point of Sales',
+                logo_url: '/syaamil-group-logo.svg',
+                default_theme_mode: 'dark',
+                default_theme_preset: 'syaamil',
+                base_currency_code: 'IDR',
+                is_active: true,
+              });
+              setMode('form');
+            }
             : undefined
         }
         onEdit={(t) => {
@@ -622,11 +617,10 @@ export function CompanySetupPage() {
                           key={m.id}
                           type="button"
                           onClick={() => setTenantForm({ ...tenantForm, default_theme_mode: m.id })}
-                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                            active
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${active
                               ? 'bg-indigo-600 text-white shadow-xs'
                               : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                          }`}
+                            }`}
                         >
                           <Icon className="h-3 w-3" /> {m.label}
                         </button>
@@ -643,11 +637,10 @@ export function CompanySetupPage() {
                         key={p.id}
                         type="button"
                         onClick={() => setTenantForm({ ...tenantForm, default_theme_preset: p.id })}
-                        className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${
-                          selected
+                        className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${selected
                             ? 'border-indigo-500 bg-white dark:bg-slate-900 ring-2 ring-indigo-500/30 shadow-xs'
                             : 'border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 hover:bg-white dark:hover:bg-slate-900'
-                        }`}
+                          }`}
                       >
                         <span
                           className="relative h-10 w-10 rounded-xl shrink-0 flex items-center justify-center border border-black/15 shadow-xs"
@@ -946,259 +939,259 @@ export function CompanySetupPage() {
         renderForm={() => {
           const parentTenant = tenants.find((t) => t.tenant_id === entityForm.tenant_id);
           return (
-          <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="font-semibold">Tenant (Holding) *</label>
-                <select
-                  value={entityForm.tenant_id}
-                  onChange={(e) => setEntityForm({ ...entityForm, tenant_id: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                >
-                  <option value={0}>-- Pilih Tenant --</option>
-                  {tenants.map((t) => (
-                    <option key={t.tenant_id} value={t.tenant_id}>
-                      {t.tenant_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="font-semibold">Kode Entitas *</label>
-                <input
-                  value={entityForm.entity_code}
-                  onChange={(e) => setEntityForm({ ...entityForm, entity_code: e.target.value.toUpperCase() })}
-                  placeholder="SYG-RTL"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Nama Entitas *</label>
-                <input
-                  value={entityForm.entity_name}
-                  onChange={(e) => setEntityForm({ ...entityForm, entity_name: e.target.value })}
-                  placeholder="PT Syaamil Retail Indonesia"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Nama Legal (Akta / Faktur Pajak)</label>
-                <input
-                  value={entityForm.legal_name}
-                  onChange={(e) => setEntityForm({ ...entityForm, legal_name: e.target.value })}
-                  placeholder="PT Sygma Daya Insani"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">NPWP (Otomatis cetak di Kop Surat &amp; Struk PKP)</label>
-                <input
-                  value={entityForm.npwp}
-                  onChange={(e) => setEntityForm({ ...entityForm, npwp: e.target.value })}
-                  placeholder="00.000.000.0-000.000"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">NIB (Nomor Induk Berusaha)</label>
-                <input
-                  value={entityForm.nib}
-                  onChange={(e) => setEntityForm({ ...entityForm, nib: e.target.value })}
-                  placeholder="1234567890123"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Telepon Kantor PT</label>
-                <input
-                  value={entityForm.phone}
-                  onChange={(e) => setEntityForm({ ...entityForm, phone: e.target.value })}
-                  placeholder="022-7208298"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Email Resmi PT</label>
-                <input
-                  type="email"
-                  value={entityForm.email}
-                  onChange={(e) => setEntityForm({ ...entityForm, email: e.target.value })}
-                  placeholder="finance@syaamil.co.id"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Website PT</label>
-                <input
-                  value={entityForm.website}
-                  onChange={(e) => setEntityForm({ ...entityForm, website: e.target.value })}
-                  placeholder="https://syaamilquran.com"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">PIC Legal / Pimpinan PT</label>
-                <input
-                  value={entityForm.pic_name}
-                  onChange={(e) => setEntityForm({ ...entityForm, pic_name: e.target.value })}
-                  placeholder="Nama Direktur / Manager"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="md:col-span-3">
-                <label className="font-semibold">Alamat Kantor PT (Fallback Kop Surat jika Cabang belum mengisi alamat)</label>
-                <input
-                  value={entityForm.alamat}
-                  onChange={(e) => setEntityForm({ ...entityForm, alamat: e.target.value })}
-                  placeholder="Jl. Babakan Sari I No. 71, Kiaracondong"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Kota / Kabupaten</label>
-                <input
-                  value={entityForm.kota}
-                  onChange={(e) => setEntityForm({ ...entityForm, kota: e.target.value })}
-                  placeholder="Bandung"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Provinsi</label>
-                <input
-                  value={entityForm.provinsi}
-                  onChange={(e) => setEntityForm({ ...entityForm, provinsi: e.target.value })}
-                  placeholder="Jawa Barat"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Kode Pos</label>
-                <input
-                  value={entityForm.kode_pos}
-                  onChange={(e) => setEntityForm({ ...entityForm, kode_pos: e.target.value })}
-                  placeholder="40283"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Nama Bank Rekening PT</label>
-                <input
-                  value={entityForm.bank_name}
-                  onChange={(e) => setEntityForm({ ...entityForm, bank_name: e.target.value })}
-                  placeholder="BSI / Bank Mandiri / BCA"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">No. Rekening PT</label>
-                <input
-                  value={entityForm.bank_account_no}
-                  onChange={(e) => setEntityForm({ ...entityForm, bank_account_no: e.target.value })}
-                  placeholder="700-xxxx-xxxx"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Atas Nama Rekening</label>
-                <input
-                  value={entityForm.bank_account_holder}
-                  onChange={(e) => setEntityForm({ ...entityForm, bank_account_holder: e.target.value })}
-                  placeholder="PT Sygma Daya Insani"
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="font-semibold">Mata Uang Dasar</label>
-                <input
-                  value={entityForm.base_currency_code}
-                  onChange={(e) => setEntityForm({ ...entityForm, base_currency_code: e.target.value.toUpperCase() })}
-                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-                />
-              </div>
-              <div className="flex items-end pb-2">
-                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={entityForm.is_pkp}
-                    onChange={(e) => setEntityForm({ ...entityForm, is_pkp: e.target.checked })}
-                  />
-                  Status Entitas PKP (Pengusaha Kena Pajak)
-                </label>
-              </div>
-            </div>
-
-            {/* Logo PT (Entity Branding) */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 flex flex-wrap items-center gap-4">
-              <TenantBrandLogo
-                src={entityForm.logo_url || parentTenant?.logo_url}
-                alt={entityForm.entity_name || 'Logo PT'}
-                size="lg"
-                className="bg-slate-900"
-              />
-              <div className="flex-1 min-w-[220px] space-y-2">
-                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <ImageIcon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                  Logo Entitas / PT
-                  <span className="rounded-full bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                    {entityForm.logo_url ? 'Logo Khusus PT' : 'Warisan Logo Holding (Tenant)'}
-                  </span>
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="font-semibold">Tenant (Holding) *</label>
+                  <select
+                    value={entityForm.tenant_id}
+                    onChange={(e) => setEntityForm({ ...entityForm, tenant_id: Number(e.target.value) })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  >
+                    <option value={0}>-- Pilih Tenant --</option>
+                    {tenants.map((t) => (
+                      <option key={t.tenant_id} value={t.tenant_id}>
+                        {t.tenant_name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Dipakai pada dokumen legal PT &amp; otomatis diwarisi seluruh Outlet/Store di bawah PT ini yang belum memiliki Logo Store sendiri.
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
+                <div>
+                  <label className="font-semibold">Kode Entitas *</label>
                   <input
-                    ref={entityLogoInputRef}
-                    type="file"
-                    accept=".png,.jpg,.jpeg,.webp,.svg"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) void handleUploadEntityLogo(file);
-                      e.target.value = '';
-                    }}
+                    value={entityForm.entity_code}
+                    onChange={(e) => setEntityForm({ ...entityForm, entity_code: e.target.value.toUpperCase() })}
+                    placeholder="SYG-RTL"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
                   />
-                  <button
-                    type="button"
-                    disabled={uploadingLogo || !entityForm.entity_id}
-                    onClick={() => entityLogoInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold transition"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    {uploadingLogo ? 'Mengunggah...' : 'Upload Logo PT'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!entityForm.logo_url}
-                    onClick={() => setEntityForm({ ...entityForm, logo_url: '' })}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" /> Reset Default (Ikuti Holding)
-                  </button>
-                  {!entityForm.entity_id && (
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400">Simpan PT terlebih dahulu untuk upload file logo.</span>
-                  )}
+                </div>
+                <div>
+                  <label className="font-semibold">Nama Entitas *</label>
+                  <input
+                    value={entityForm.entity_name}
+                    onChange={(e) => setEntityForm({ ...entityForm, entity_name: e.target.value })}
+                    placeholder="PT Syaamil Retail Indonesia"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Nama Legal (Akta / Faktur Pajak)</label>
+                  <input
+                    value={entityForm.legal_name}
+                    onChange={(e) => setEntityForm({ ...entityForm, legal_name: e.target.value })}
+                    placeholder="PT Sygma Daya Insani"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">NPWP (Otomatis cetak di Kop Surat &amp; Struk PKP)</label>
+                  <input
+                    value={entityForm.npwp}
+                    onChange={(e) => setEntityForm({ ...entityForm, npwp: e.target.value })}
+                    placeholder="00.000.000.0-000.000"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">NIB (Nomor Induk Berusaha)</label>
+                  <input
+                    value={entityForm.nib}
+                    onChange={(e) => setEntityForm({ ...entityForm, nib: e.target.value })}
+                    placeholder="1234567890123"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Telepon Kantor PT</label>
+                  <input
+                    value={entityForm.phone}
+                    onChange={(e) => setEntityForm({ ...entityForm, phone: e.target.value })}
+                    placeholder="022-7208298"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Email Resmi PT</label>
+                  <input
+                    type="email"
+                    value={entityForm.email}
+                    onChange={(e) => setEntityForm({ ...entityForm, email: e.target.value })}
+                    placeholder="finance@syaamil.co.id"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Website PT</label>
+                  <input
+                    value={entityForm.website}
+                    onChange={(e) => setEntityForm({ ...entityForm, website: e.target.value })}
+                    placeholder="https://syaamilquran.com"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">PIC Legal / Pimpinan PT</label>
+                  <input
+                    value={entityForm.pic_name}
+                    onChange={(e) => setEntityForm({ ...entityForm, pic_name: e.target.value })}
+                    placeholder="Nama Direktur / Manager"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="font-semibold">Alamat Kantor PT (Fallback Kop Surat jika Cabang belum mengisi alamat)</label>
+                  <input
+                    value={entityForm.alamat}
+                    onChange={(e) => setEntityForm({ ...entityForm, alamat: e.target.value })}
+                    placeholder="Jl. Babakan Sari I No. 71, Kiaracondong"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Kota / Kabupaten</label>
+                  <input
+                    value={entityForm.kota}
+                    onChange={(e) => setEntityForm({ ...entityForm, kota: e.target.value })}
+                    placeholder="Bandung"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Provinsi</label>
+                  <input
+                    value={entityForm.provinsi}
+                    onChange={(e) => setEntityForm({ ...entityForm, provinsi: e.target.value })}
+                    placeholder="Jawa Barat"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Kode Pos</label>
+                  <input
+                    value={entityForm.kode_pos}
+                    onChange={(e) => setEntityForm({ ...entityForm, kode_pos: e.target.value })}
+                    placeholder="40283"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Nama Bank Rekening PT</label>
+                  <input
+                    value={entityForm.bank_name}
+                    onChange={(e) => setEntityForm({ ...entityForm, bank_name: e.target.value })}
+                    placeholder="BSI / Bank Mandiri / BCA"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">No. Rekening PT</label>
+                  <input
+                    value={entityForm.bank_account_no}
+                    onChange={(e) => setEntityForm({ ...entityForm, bank_account_no: e.target.value })}
+                    placeholder="700-xxxx-xxxx"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Atas Nama Rekening</label>
+                  <input
+                    value={entityForm.bank_account_holder}
+                    onChange={(e) => setEntityForm({ ...entityForm, bank_account_holder: e.target.value })}
+                    placeholder="PT Sygma Daya Insani"
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold">Mata Uang Dasar</label>
+                  <input
+                    value={entityForm.base_currency_code}
+                    onChange={(e) => setEntityForm({ ...entityForm, base_currency_code: e.target.value.toUpperCase() })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                  />
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={entityForm.is_pkp}
+                      onChange={(e) => setEntityForm({ ...entityForm, is_pkp: e.target.checked })}
+                    />
+                    Status Entitas PKP (Pengusaha Kena Pajak)
+                  </label>
                 </div>
               </div>
-            </div>
 
-            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-              <input
-                type="checkbox"
-                checked={entityForm.is_active}
-                onChange={(e) => setEntityForm({ ...entityForm, is_active: e.target.checked })}
+              {/* Logo PT (Entity Branding) */}
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 flex flex-wrap items-center gap-4">
+                <TenantBrandLogo
+                  src={entityForm.logo_url || parentTenant?.logo_url}
+                  alt={entityForm.entity_name || 'Logo PT'}
+                  size="lg"
+                  className="bg-slate-900"
+                />
+                <div className="flex-1 min-w-[220px] space-y-2">
+                  <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <ImageIcon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    Logo Entitas / PT
+                    <span className="rounded-full bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                      {entityForm.logo_url ? 'Logo Khusus PT' : 'Warisan Logo Holding (Tenant)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Dipakai pada dokumen legal PT &amp; otomatis diwarisi seluruh Outlet/Store di bawah PT ini yang belum memiliki Logo Store sendiri.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={entityLogoInputRef}
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp,.svg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleUploadEntityLogo(file);
+                        e.target.value = '';
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingLogo || !entityForm.entity_id}
+                      onClick={() => entityLogoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold transition"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {uploadingLogo ? 'Mengunggah...' : 'Upload Logo PT'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!entityForm.logo_url}
+                      onClick={() => setEntityForm({ ...entityForm, logo_url: '' })}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Reset Default (Ikuti Holding)
+                    </button>
+                    {!entityForm.entity_id && (
+                      <span className="text-[11px] text-amber-600 dark:text-amber-400">Simpan PT terlebih dahulu untuk upload file logo.</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={entityForm.is_active}
+                  onChange={(e) => setEntityForm({ ...entityForm, is_active: e.target.checked })}
+                />
+                Entitas Aktif
+              </label>
+
+              <OrgAddressBookPanel
+                ownerLevel="ENTITY"
+                ownerId={entityForm.entity_id}
+                ownerLabel={`Entitas ${entityForm.entity_name || ''}`}
+                onSynced={() => void refetch()}
               />
-              Entitas Aktif
-            </label>
-
-            <OrgAddressBookPanel
-              ownerLevel="ENTITY"
-              ownerId={entityForm.entity_id}
-              ownerLabel={`Entitas ${entityForm.entity_name || ''}`}
-              onSynced={() => void refetch()}
-            />
-          </div>
+            </div>
           );
         }}
       />
@@ -1370,221 +1363,221 @@ export function CompanySetupPage() {
         const parentEntity = entities.find((e) => e.entity_id === branchForm.entity_id);
         const parentTenant = tenants.find((t) => t.tenant_id === parentEntity?.tenant_id) ?? tenants[0];
         return (
-        <div className="space-y-4 text-xs">
-          <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200">
-            <strong>Prioritas Kop Surat Dokumen Resmi:</strong> Alamat, telepon, email, dan logo Cabang akan{' '}
-            <strong>diutamakan pertama</strong> pada Kop Surat cetak dokumen (Dokumen Atasan, Surat Permohonan GA/Security, SCM, Laporan). Jika dikosongkan, otomatis fallback ke <em>Entitas (PT) → Tenant (Holding)</em>.
-          </div>
+          <div className="space-y-4 text-xs">
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-[11px] text-amber-900 dark:text-amber-200">
+              <strong>Prioritas Kop Surat Dokumen Resmi:</strong> Alamat, telepon, email, dan logo Cabang akan{' '}
+              <strong>diutamakan pertama</strong> pada Kop Surat cetak dokumen (Dokumen Atasan, Surat Permohonan GA/Security, SCM, Laporan). Jika dikosongkan, otomatis fallback ke <em>Entitas (PT) → Tenant (Holding)</em>.
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="font-semibold">Entitas Induk *</label>
-              <select
-                value={branchForm.entity_id}
-                onChange={(e) => setBranchForm({ ...branchForm, entity_id: Number(e.target.value) })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              >
-                <option value={0}>-- Pilih Entitas --</option>
-                {entities.map((e) => (
-                  <option key={e.entity_id} value={e.entity_id}>
-                    {e.entity_code} — {e.entity_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="font-semibold">Kode Cabang *</label>
-              <input
-                value={branchForm.branch_code}
-                onChange={(e) => setBranchForm({ ...branchForm, branch_code: e.target.value.toUpperCase() })}
-                placeholder="BDG-01"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Nama Cabang *</label>
-              <input
-                value={branchForm.branch_name}
-                onChange={(e) => setBranchForm({ ...branchForm, branch_name: e.target.value })}
-                placeholder="Cabang Bandung"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Tipe Cabang</label>
-              <select
-                value={branchForm.branch_type}
-                onChange={(e) => setBranchForm({ ...branchForm, branch_type: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              >
-                <option value="RETAIL">RETAIL — Operasional Toko</option>
-                <option value="DISTRIBUTION">DISTRIBUTION — Distribusi / Sales</option>
-                <option value="EXHIBITION">EXHIBITION — Tim Event / Pameran</option>
-                <option value="REGIONAL">REGIONAL — Kantor Wilayah</option>
-                <option value="WAREHOUSE">WAREHOUSE — Logistik / Gudang</option>
-              </select>
-            </div>
-            <div>
-              <label className="font-semibold">Kode Cost Center</label>
-              <input
-                value={branchForm.cost_center_code}
-                onChange={(e) => setBranchForm({ ...branchForm, cost_center_code: e.target.value.toUpperCase() })}
-                placeholder="CC-BDG-01"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Zona Waktu Cabang</label>
-              <select
-                value={branchForm.timezone}
-                onChange={(e) => setBranchForm({ ...branchForm, timezone: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              >
-                <option value="Asia/Jakarta">WIB — Asia/Jakarta</option>
-                <option value="Asia/Makassar">WITA — Asia/Makassar</option>
-                <option value="Asia/Jayapura">WIT — Asia/Jayapura</option>
-              </select>
-            </div>
-            <div className="md:col-span-3">
-              <label className="font-semibold">Alamat Lengkap Cabang (Prioritas 1 pada Kop Surat)</label>
-              <input
-                value={branchForm.alamat}
-                onChange={(e) => setBranchForm({ ...branchForm, alamat: e.target.value })}
-                placeholder="Jl. Babakan Sari I No. 71, Kiaracondong"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Kota / Kabupaten</label>
-              <input
-                value={branchForm.kota}
-                onChange={(e) => setBranchForm({ ...branchForm, kota: e.target.value })}
-                placeholder="Bandung"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Provinsi</label>
-              <input
-                value={branchForm.provinsi}
-                onChange={(e) => setBranchForm({ ...branchForm, provinsi: e.target.value })}
-                placeholder="Jawa Barat"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Kode Pos</label>
-              <input
-                value={branchForm.kode_pos}
-                onChange={(e) => setBranchForm({ ...branchForm, kode_pos: e.target.value })}
-                placeholder="40283"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Telepon Cabang</label>
-              <input
-                value={branchForm.phone}
-                onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })}
-                placeholder="022-7208298"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Email Cabang</label>
-              <input
-                type="email"
-                value={branchForm.email}
-                onChange={(e) => setBranchForm({ ...branchForm, email: e.target.value })}
-                placeholder="bandung@syaamil.co.id"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">Nama Kepala Cabang / Manager</label>
-              <input
-                value={branchForm.manager_name}
-                onChange={(e) => setBranchForm({ ...branchForm, manager_name: e.target.value })}
-                placeholder="Nama Kepala Cabang"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="font-semibold">No. HP / WA Kepala Cabang</label>
-              <input
-                value={branchForm.manager_phone}
-                onChange={(e) => setBranchForm({ ...branchForm, manager_phone: e.target.value })}
-                placeholder="0812-xxxx-xxxx"
-                className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          {/* Logo Cabang (Opsional - Warisi Entity -> Tenant jika kosong) */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 flex flex-wrap items-center gap-4">
-            <TenantBrandLogo
-              src={branchForm.logo_url || parentEntity?.logo_url || parentTenant?.logo_url}
-              alt={branchForm.branch_name || 'Logo Cabang'}
-              size="lg"
-              className="bg-slate-900"
-            />
-            <div className="flex-1 min-w-[220px] space-y-2">
-              <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <ImageIcon className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                Logo Cabang (Kop Surat)
-                <span className="rounded-full bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                  {branchForm.logo_url ? 'Logo Khusus Cabang' : 'Warisan Logo PT / Holding'}
-                </span>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="font-semibold">Entitas Induk *</label>
+                <select
+                  value={branchForm.entity_id}
+                  onChange={(e) => setBranchForm({ ...branchForm, entity_id: Number(e.target.value) })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                >
+                  <option value={0}>-- Pilih Entitas --</option>
+                  {entities.map((e) => (
+                    <option key={e.entity_id} value={e.entity_id}>
+                      {e.entity_code} — {e.entity_name}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div>
+                <label className="font-semibold">Kode Cabang *</label>
                 <input
-                  ref={branchLogoInputRef}
-                  type="file"
-                  accept=".png,.jpg,.jpeg,.webp,.svg"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void handleUploadBranchLogo(file);
-                    e.target.value = '';
-                  }}
+                  value={branchForm.branch_code}
+                  onChange={(e) => setBranchForm({ ...branchForm, branch_code: e.target.value.toUpperCase() })}
+                  placeholder="BDG-01"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
                 />
-                <button
-                  type="button"
-                  disabled={uploadingLogo || !branchForm.branch_id}
-                  onClick={() => branchLogoInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold transition"
+              </div>
+              <div>
+                <label className="font-semibold">Nama Cabang *</label>
+                <input
+                  value={branchForm.branch_name}
+                  onChange={(e) => setBranchForm({ ...branchForm, branch_name: e.target.value })}
+                  placeholder="Cabang Bandung"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Tipe Cabang</label>
+                <select
+                  value={branchForm.branch_type}
+                  onChange={(e) => setBranchForm({ ...branchForm, branch_type: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
                 >
-                  <Upload className="h-3.5 w-3.5" />
-                  {uploadingLogo ? 'Mengunggah...' : 'Upload Logo Cabang'}
-                </button>
-                <button
-                  type="button"
-                  disabled={!branchForm.logo_url}
-                  onClick={() => setBranchForm({ ...branchForm, logo_url: '' })}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                  <option value="RETAIL">RETAIL — Operasional Toko</option>
+                  <option value="DISTRIBUTION">DISTRIBUTION — Distribusi / Sales</option>
+                  <option value="EXHIBITION">EXHIBITION — Tim Event / Pameran</option>
+                  <option value="REGIONAL">REGIONAL — Kantor Wilayah</option>
+                  <option value="WAREHOUSE">WAREHOUSE — Logistik / Gudang</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold">Kode Cost Center</label>
+                <input
+                  value={branchForm.cost_center_code}
+                  onChange={(e) => setBranchForm({ ...branchForm, cost_center_code: e.target.value.toUpperCase() })}
+                  placeholder="CC-BDG-01"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Zona Waktu Cabang</label>
+                <select
+                  value={branchForm.timezone}
+                  onChange={(e) => setBranchForm({ ...branchForm, timezone: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset Default
-                </button>
+                  <option value="Asia/Jakarta">WIB — Asia/Jakarta</option>
+                  <option value="Asia/Makassar">WITA — Asia/Makassar</option>
+                  <option value="Asia/Jayapura">WIT — Asia/Jayapura</option>
+                </select>
+              </div>
+              <div className="md:col-span-3">
+                <label className="font-semibold">Alamat Lengkap Cabang (Prioritas 1 pada Kop Surat)</label>
+                <input
+                  value={branchForm.alamat}
+                  onChange={(e) => setBranchForm({ ...branchForm, alamat: e.target.value })}
+                  placeholder="Jl. Babakan Sari I No. 71, Kiaracondong"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Kota / Kabupaten</label>
+                <input
+                  value={branchForm.kota}
+                  onChange={(e) => setBranchForm({ ...branchForm, kota: e.target.value })}
+                  placeholder="Bandung"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Provinsi</label>
+                <input
+                  value={branchForm.provinsi}
+                  onChange={(e) => setBranchForm({ ...branchForm, provinsi: e.target.value })}
+                  placeholder="Jawa Barat"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Kode Pos</label>
+                <input
+                  value={branchForm.kode_pos}
+                  onChange={(e) => setBranchForm({ ...branchForm, kode_pos: e.target.value })}
+                  placeholder="40283"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Telepon Cabang</label>
+                <input
+                  value={branchForm.phone}
+                  onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })}
+                  placeholder="022-7208298"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Email Cabang</label>
+                <input
+                  type="email"
+                  value={branchForm.email}
+                  onChange={(e) => setBranchForm({ ...branchForm, email: e.target.value })}
+                  placeholder="bandung@syaamil.co.id"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">Nama Kepala Cabang / Manager</label>
+                <input
+                  value={branchForm.manager_name}
+                  onChange={(e) => setBranchForm({ ...branchForm, manager_name: e.target.value })}
+                  placeholder="Nama Kepala Cabang"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="font-semibold">No. HP / WA Kepala Cabang</label>
+                <input
+                  value={branchForm.manager_phone}
+                  onChange={(e) => setBranchForm({ ...branchForm, manager_phone: e.target.value })}
+                  placeholder="0812-xxxx-xxxx"
+                  className="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                />
               </div>
             </div>
-          </div>
 
-          <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={branchForm.is_active}
-              onChange={(e) => setBranchForm({ ...branchForm, is_active: e.target.checked })}
+            {/* Logo Cabang (Opsional - Warisi Entity -> Tenant jika kosong) */}
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 flex flex-wrap items-center gap-4">
+              <TenantBrandLogo
+                src={branchForm.logo_url || parentEntity?.logo_url || parentTenant?.logo_url}
+                alt={branchForm.branch_name || 'Logo Cabang'}
+                size="lg"
+                className="bg-slate-900"
+              />
+              <div className="flex-1 min-w-[220px] space-y-2">
+                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ImageIcon className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  Logo Cabang (Kop Surat)
+                  <span className="rounded-full bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                    {branchForm.logo_url ? 'Logo Khusus Cabang' : 'Warisan Logo PT / Holding'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={branchLogoInputRef}
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.webp,.svg"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleUploadBranchLogo(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingLogo || !branchForm.branch_id}
+                    onClick={() => branchLogoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold transition"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingLogo ? 'Mengunggah...' : 'Upload Logo Cabang'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!branchForm.logo_url}
+                    onClick={() => setBranchForm({ ...branchForm, logo_url: '' })}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" /> Reset Default
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={branchForm.is_active}
+                onChange={(e) => setBranchForm({ ...branchForm, is_active: e.target.checked })}
+              />
+              Cabang Aktif
+            </label>
+
+            <OrgAddressBookPanel
+              ownerLevel="BRANCH"
+              ownerId={branchForm.branch_id}
+              ownerLabel={`Cabang ${branchForm.branch_name || ''}`}
+              onSynced={() => void refetch()}
             />
-            Cabang Aktif
-          </label>
-
-          <OrgAddressBookPanel
-            ownerLevel="BRANCH"
-            ownerId={branchForm.branch_id}
-            ownerLabel={`Cabang ${branchForm.branch_name || ''}`}
-            onSynced={() => void refetch()}
-          />
-        </div>
+          </div>
         );
       }}
     />

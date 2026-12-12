@@ -1,3 +1,4 @@
+import { formatAppTime } from '../../lib/regional';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -62,11 +63,7 @@ interface VersionPillProps {
 }
 
 function formatClockID(date: Date): string {
-  return date.toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  return formatAppTime(date, true);
 }
 
 function CompactVersionBadge({ dark = false }: VersionPillProps) {

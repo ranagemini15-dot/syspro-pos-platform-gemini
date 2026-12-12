@@ -1,3 +1,4 @@
+import { formatAppTime } from '../lib/regional';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
@@ -662,7 +663,7 @@ export function CustomerDisplayPage() {
     return all.filter((p) => !inCart.has(p.kode_produk)).slice(0, 3);
   }, [signage?.upsell_products, cart?.items]);
 
-  const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const timeStr = formatAppTime(now, true);
   const dateStr = now.toLocaleDateString('id-ID', {
     weekday: 'long',
     day: 'numeric',
@@ -1366,7 +1367,7 @@ export function CustomerDisplayPage() {
                 {tpl.show_clock && (
                   <div className="rounded-3xl bg-slate-950/75 border border-white/15 p-6 text-center space-y-1">
                     <div className="text-5xl font-extrabold font-mono tabular-nums tracking-tight text-white">
-                      {now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                      {formatAppTime(now, true)}
                     </div>
                     <div className="text-xs font-semibold" style={{ color: tpl.accent_color }}>
                       {dateStr}

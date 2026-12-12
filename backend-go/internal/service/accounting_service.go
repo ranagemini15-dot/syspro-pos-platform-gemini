@@ -258,3 +258,17 @@ func (s *AccountingService) ExecutePeriodClose(ctx context.Context, claims *doma
 	}
 	return s.repo.ExecutePeriodClose(ctx, accResolveTenantScope(claims), periodID, in, accActorName(claims))
 }
+
+func (s *AccountingService) PreviewUnpostedItem(ctx context.Context, claims *domain.AuthClaims, in domain.AccUnpostedPreviewInput) (*domain.AccUnpostedPreviewResult, error) {
+	if err := accGuardNonCashier(claims); err != nil {
+		return nil, err
+	}
+	return s.repo.PreviewUnpostedItem(ctx, accResolveTenantScope(claims), in)
+}
+
+func (s *AccountingService) PostSelectedUnposted(ctx context.Context, claims *domain.AuthClaims, in domain.AccPostSelectedInput) (*domain.AccPostSelectedResult, error) {
+	if err := accGuardNonCashier(claims); err != nil {
+		return nil, err
+	}
+	return s.repo.PostSelectedUnposted(ctx, accResolveTenantScope(claims), in, accActorName(claims))
+}

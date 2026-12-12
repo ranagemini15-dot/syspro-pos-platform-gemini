@@ -1,3 +1,5 @@
+import { AppDateInput } from '../ui/AppDateInput';
+import { getAppTodayIso } from '../../lib/regional';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -105,7 +107,7 @@ export function SupplierOrderWorkspace({ posList, grnList }: SupplierOrderWorksp
           ? detail.supplier_ack_status
           : 'ACKNOWLEDGED') as 'ACKNOWLEDGED' | 'PARTIAL_ACK' | 'REJECTED',
       );
-      setAckETA(detail.supplier_eta_date || detail.expected_date || new Date().toISOString().slice(0, 10));
+      setAckETA(detail.supplier_eta_date || detail.expected_date || getAppTodayIso());
       setAckNote(detail.supplier_ack_note || '');
     } catch (e) {
       setFeedback({ type: 'err', text: e instanceof Error ? e.message : 'Gagal memuat detail PO' });
@@ -457,10 +459,9 @@ export function SupplierOrderWorkspace({ posList, grnList }: SupplierOrderWorksp
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold mb-1">Komitmen Tanggal Tiba (ETA)</label>
-                  <input
-                    type="date"
+                  <AppDateInput
                     value={ackETA}
-                    onChange={(e) => setAckETA(e.target.value)}
+                    onChange={(val) => setAckETA(val)}
                     className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                   />
                 </div>

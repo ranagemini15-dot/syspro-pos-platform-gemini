@@ -1,3 +1,4 @@
+import { AppDateInput } from '../ui/AppDateInput';
 import { useState, type FormEvent } from 'react';
 import {
   CalendarClock,
@@ -564,11 +565,10 @@ export function PublicBookingActionsCard({
             </div>
             <div>
               <label className="font-bold text-slate-700">Tanggal Baru *</label>
-              <input
-                type="date"
+              <AppDateInput
                 required
                 value={reqDate}
-                onChange={(e) => setReqDate(e.target.value)}
+                onChange={(val) => setReqDate(val)}
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
               />
             </div>

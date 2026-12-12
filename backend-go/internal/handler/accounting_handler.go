@@ -395,3 +395,33 @@ func (h *AccountingHandler) ExecutePeriodClose(c *gin.Context) {
 	}
 	respondOK(c, res)
 }
+
+func (h *AccountingHandler) PreviewUnpostedItem(c *gin.Context) {
+	var req domain.AccUnpostedPreviewInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	res, err := h.svc.PreviewUnpostedItem(c.Request.Context(), claims, req)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, res)
+}
+
+func (h *AccountingHandler) PostSelectedUnposted(c *gin.Context) {
+	var req domain.AccPostSelectedInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	res, err := h.svc.PostSelectedUnposted(c.Request.Context(), claims, req)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, res)
+}

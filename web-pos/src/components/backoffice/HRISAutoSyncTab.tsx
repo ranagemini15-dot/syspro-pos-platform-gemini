@@ -1,3 +1,4 @@
+import { formatAppDateTime } from '../../lib/regional';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -154,7 +155,7 @@ export function HRISAutoSyncTab({ onSyncCompleted }: Props) {
           <div className="rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 px-3 py-2 text-[11px] shrink-0">
             <div className="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
               <Clock className="h-3.5 w-3.5 text-indigo-500" />
-              Sinkron Terakhir: {new Date(cfg.last_sync_at).toLocaleString('id-ID')}
+              Sinkron Terakhir: {formatAppDateTime(cfg.last_sync_at, false)}
             </div>
             <div className={`mt-0.5 font-mono ${cfg.last_sync_status === 'OK' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
               {cfg.last_sync_message || cfg.last_sync_status}

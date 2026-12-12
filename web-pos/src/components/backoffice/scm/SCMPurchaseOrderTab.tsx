@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { backofficeApi, type PurchaseOrder, type WarehouseItem } from '../../../lib/backofficeApi';
@@ -341,10 +342,9 @@ export function SCMPurchaseOrderTab({ warehouses, onStartGRNFromPO }: SCMPurchas
             </div>
             <div>
               <label className="block text-[11px] font-bold mb-1">Estimasi Tiba</label>
-              <input
-                type="date"
+              <AppDateInput
                 value={expectedDate}
-                onChange={(e) => setExpectedDate(e.target.value)}
+                onChange={(val) => setExpectedDate(val)}
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs"
               />
             </div>

@@ -628,6 +628,11 @@ export interface POSSettingsConfig {
   idle_timeout_cashier_min?: number;
   idle_timeout_backoffice_min?: number;
   idle_warning_sec?: number;
+  regional_locale?: string;
+  regional_timezone?: string;
+  regional_date_format?: string;
+  regional_time_format?: string;
+  regional_currency_code?: string;
 }
 
 export function getDisplayWSUrl(terminalId: string): string {

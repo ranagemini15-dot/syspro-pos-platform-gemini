@@ -1,3 +1,4 @@
+import { formatAppDate } from '../../../lib/regional';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -184,7 +185,7 @@ export function AccountingPeriodsTab({ entityId }: { entityId: number }) {
                     {p.period_code}
                   </td>
                   <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
-                    {p.start_date} s/d {p.end_date}
+                    {formatAppDate(p.start_date)} s/d {formatAppDate(p.end_date)}
                   </td>
                   <td className="py-2.5 px-3 text-center">
                     <span
@@ -259,7 +260,7 @@ export function AccountingPeriodsTab({ entityId }: { entityId: number }) {
                 <div>
                   <h3 className="text-sm font-extrabold">Endbook / Tutup Buku Periode {closingTarget.period_code}</h3>
                   <p className="text-[11px] text-slate-400">
-                    {closingTarget.start_date} s/d {closingTarget.end_date}
+                    {formatAppDate(closingTarget.start_date)} s/d {formatAppDate(closingTarget.end_date)}
                   </p>
                 </div>
               </div>

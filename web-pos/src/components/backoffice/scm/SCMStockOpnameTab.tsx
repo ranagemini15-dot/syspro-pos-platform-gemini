@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../ui/AppDateInput';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -515,10 +516,9 @@ export function SCMStockOpnameTab({ warehouses }: SCMStockOpnameTabProps) {
               <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 Tanggal Opname (WIB)
               </label>
-              <input
-                type="date"
+              <AppDateInput
                 value={formDate}
-                onChange={(e) => setFormDate(e.target.value)}
+                onChange={(val) => setFormDate(val)}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold"
               />
             </div>

@@ -1,3 +1,5 @@
+import { formatAppDate, getAppTodayIso, getAppMonthStartIso } from '../../../lib/regional';
+import { AppDateInput } from '../../ui/AppDateInput';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Printer } from 'lucide-react';
@@ -32,8 +34,8 @@ export function AccountingReportsTab({
   org?: Partial<OrgHierarchyResult> | null;
 }) {
   const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
-  const today = new Date().toISOString().slice(0, 10);
-  const firstDay = today.slice(0, 8) + '01';
+  const today = getAppTodayIso();
+  const firstDay = getAppMonthStartIso();
 
   const [subTab, setSubTab] = useState<ReportSubTab>('tb');
   const [startDate, setStartDate] = useState(firstDay);
@@ -215,12 +217,12 @@ export function AccountingReportsTab({
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 p-3 text-xs">
         {subTab !== 'bs' && subTab !== 'aging' && (
           <>
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5" />
+            <AppDateInput value={startDate} onChange={(val) => setStartDate(val)} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5" />
             <span className="text-slate-400">s/d</span>
           </>
         )}
         {subTab !== 'aging' && (
-          <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5" />
+          <AppDateInput value={endDate} onChange={(val) => setEndDate(val)} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5" />
         )}
         {(subTab === 'tb' || subTab === 'pl') && (
           <select value={outletId} onChange={(e) => setOutletId(e.target.value)} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5">
@@ -297,7 +299,7 @@ export function AccountingReportsTab({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {(glQ.data?.items ?? []).map((r, i) => (
                 <tr key={String(r.journal_id) + '-' + i}>
-                  <td className="px-4 py-2 font-mono">{r.journal_date}</td>
+                  <td className="px-4 py-2 font-mono">{formatAppDate(r.journal_date)}</td>
                   <td className="px-3 py-2 font-mono font-bold text-indigo-600">{r.journal_no}</td>
                   <td className="px-3 py-2 font-mono text-slate-500">{r.source_doc_no || '-'}</td>
                   <td className="px-3 py-2">{r.memo || r.description}</td>
@@ -490,7 +492,7 @@ export function AccountingReportsTab({
                     <td className="px-4 py-2 font-bold">{it.item_category}</td>
                     <td className="px-3 py-2">{it.partner_name || it.partner_id}</td>
                     <td className="px-3 py-2 font-mono">{it.source_doc_no}</td>
-                    <td className="px-3 py-2 font-mono">{it.due_date}</td>
+                    <td className="px-3 py-2 font-mono">{formatAppDate(it.due_date)}</td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums">{formatCurrency(it.original_amount)}</td>
                     <td className="px-3 py-2 text-right font-mono font-bold tabular-nums text-rose-600">{formatCurrency(it.remaining_amount)}</td>
                     <td className="px-4 py-2 text-center">

@@ -1,3 +1,4 @@
+import { formatAppDateTime, getAppTodayIso } from './regional';
 import type { DataGridColumn } from '../hooks/useDataGrid';
 
 import { formatPrintTimestampWIB } from './documentPrintStandard';
@@ -41,7 +42,7 @@ function slugifyFileName(raw: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64);
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = getAppTodayIso();
   return `${clean || 'export-data'}_${stamp}`;
 }
 
@@ -243,13 +244,7 @@ export function exportToExcel<T>(opts: ExportTableOptions<T>): boolean {
   if (cols.length === 0) return false;
 
   const sheetName = sanitizeSheetName(opts.sheetName || opts.title);
-  const printedAt = new Date().toLocaleString('id-ID', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const printedAt = formatAppDateTime(new Date(), false);
 
   // Track max character length per column for auto-fit width
   const colWidths = cols.map((c) => Math.max(12, c.header.length + 4));

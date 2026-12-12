@@ -1,3 +1,4 @@
+import { getAppTodayIso } from '../../lib/regional';
 import { useMemo, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -90,7 +91,7 @@ export function ReceiptTemplateEditor({
     if (scenario === 'cc_cimb') {
       return {
         kode_penjualan: 'PJL-261200086',
-        tanggal: new Date().toISOString().slice(0, 10),
+        tanggal: getAppTodayIso(),
         waktu: new Date().toISOString(),
         status: 'N',
         cashier_name: 'Rana (Kasir 1)',
@@ -124,7 +125,7 @@ export function ReceiptTemplateEditor({
     if (scenario === 'deduksi') {
       return {
         kode_penjualan: 'PJL-261200087',
-        tanggal: new Date().toISOString().slice(0, 10),
+        tanggal: getAppTodayIso(),
         waktu: new Date().toISOString(),
         status: 'N',
         cashier_name: 'Rana (Kasir 1)',
@@ -149,7 +150,7 @@ export function ReceiptTemplateEditor({
 
     return {
       kode_penjualan: 'PJL-261200088',
-      tanggal: new Date().toISOString().slice(0, 10),
+      tanggal: getAppTodayIso(),
       waktu: new Date().toISOString(),
       status: 'N',
       cashier_name: 'Rana (Kasir 1)',

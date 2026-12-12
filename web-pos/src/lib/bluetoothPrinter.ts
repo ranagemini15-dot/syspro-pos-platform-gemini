@@ -1,3 +1,4 @@
+import { formatAppTime } from './regional';
 import { getCachedReceiptTemplate, getSeparatorChar, normalizeReceiptTemplate, type ReceiptTemplateConfig } from './receiptTemplate';
 import { buildReceiptPaymentRows, formatThermalPaymentPairLines } from './receiptPaymentLabel';
 import { buildClosingReceiptLines } from './closingReceiptLayout';
@@ -418,7 +419,7 @@ export async function printBluetoothTestPage(): Promise<string> {
   pushText('Test Printer Bluetooth Berhasil!\n');
   pushText('-'.repeat(width) + '\n');
   pushText(`Ukuran Kertas : ${pref.paperSize}\n`);
-  pushText(`Waktu         : ${new Date().toLocaleTimeString('id-ID')}\n`);
+  pushText(`Waktu         : ${formatAppTime(new Date(), true)}\n`);
   pushText('\n'.repeat(Math.max(3, pref.feedLines)));
   if (pref.autoCut) buf.push(GS, 0x56, 0x41, 0x03);
   return writeEscPosBytes(new Uint8Array(buf), true);

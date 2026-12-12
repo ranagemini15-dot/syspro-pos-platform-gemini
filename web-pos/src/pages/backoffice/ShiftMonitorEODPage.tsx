@@ -1,3 +1,4 @@
+import { AppDateInput } from '../../components/ui/AppDateInput';
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -396,19 +397,17 @@ export function ShiftMonitorEODPage() {
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-end gap-3 text-xs">
             <div>
               <label className="block font-bold text-slate-500 mb-1">Tanggal Awal</label>
-              <input
-                type="date"
+              <AppDateInput
                 value={tglAwal}
-                onChange={(e) => setTglAwal(e.target.value)}
+                onChange={(val) => setTglAwal(val)}
                 className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
               />
             </div>
             <div>
               <label className="block font-bold text-slate-500 mb-1">Tanggal Akhir</label>
-              <input
-                type="date"
+              <AppDateInput
                 value={tglAkhir}
-                onChange={(e) => setTglAkhir(e.target.value)}
+                onChange={(val) => setTglAkhir(val)}
                 className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
               />
             </div>
@@ -580,10 +579,9 @@ export function ShiftMonitorEODPage() {
               <label className="block font-bold text-slate-500 mb-1 flex items-center gap-1">
                 <Calendar className="h-3.5 w-3.5" /> Tanggal Bisnis (WIB)
               </label>
-              <input
-                type="date"
+              <AppDateInput
                 value={eodDate}
-                onChange={(e) => setEodDate(e.target.value)}
+                onChange={(val) => setEodDate(val)}
                 className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2"
               />
             </div>

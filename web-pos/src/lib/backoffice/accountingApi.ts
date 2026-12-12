@@ -126,8 +126,28 @@ export interface AccAutoPostBatchResult {
   sales_skipped_void: number;
   goods_issues_posted: number;
   goods_issues_exempt: number;
+  eod_posted?: number;
+  eod_zero?: number;
+  grn_posted?: number;
+  grn_exempt?: number;
+  supplier_settlements_posted?: number;
+  supplier_payments_posted?: number;
+  event_dp_posted?: number;
+  pic_commissions_posted?: number;
+  pic_commission_payments_posted?: number;
   failed_count: number;
   errors?: string[];
+}
+
+export interface AccUnpostedItem {
+  module: string;
+  doc_id: string;
+  doc_no: string;
+  doc_date: string;
+  description: string;
+  amount: number;
+  status: string;
+  journal_id?: number | null;
 }
 
 export interface AccReconciliation {
@@ -265,10 +285,22 @@ export interface AccTaxSummaryRow {
 }
 
 export interface AccPendingCutOffSummary {
+  draft_journals_count?: number;
+  draft_journals_amount?: number;
   pending_sales_count: number;
   pending_sales_amount: number;
   pending_goods_issue_count: number;
   pending_goods_issue_hpp: number;
+  pending_eod_count?: number;
+  pending_eod_amount?: number;
+  pending_grn_count?: number;
+  pending_grn_amount?: number;
+  pending_settlement_count?: number;
+  pending_settlement_amount?: number;
+  pending_event_dp_count?: number;
+  pending_event_dp_amount?: number;
+  pending_commission_count?: number;
+  pending_commission_amount?: number;
   open_items_count: number;
   open_items_remaining: number;
   unreconciled_lines_count: number;
@@ -422,6 +454,17 @@ export const accountingApi = {
 
   getAccTaxSummary: (params?: { entity_id?: number; tgl_awal?: string; tgl_akhir?: string }) =>
     boFetch<{ items: AccTaxSummaryRow[]; count: number }>('/api/v1/backoffice/accounting/reports/tax-summary' + accQS(params ?? {})),
+
+  listAccUnposted: (params?: { entity_id?: number; module?: string; limit?: number }) => {
+    const sp = new URLSearchParams();
+    if (params?.entity_id) sp.set('entity_id', String(params.entity_id));
+    if (params?.module) sp.set('module', params.module);
+    if (params?.limit) sp.set('limit', String(params.limit));
+    const qs = sp.toString();
+    return boFetch<{ items: AccUnpostedItem[]; count: number }>(
+      `/api/v1/backoffice/accounting/unposted${qs ? `?${qs}` : ''}`,
+    );
+  },
 
   getAccPendingCutOff: (entityId?: number) =>
     boFetch<AccPendingCutOffSummary>('/api/v1/backoffice/accounting/reports/pending-cutoff' + accQS({ entity_id: entityId })),

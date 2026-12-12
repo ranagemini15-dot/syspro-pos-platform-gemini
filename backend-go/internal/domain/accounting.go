@@ -204,12 +204,32 @@ type AccAutoPostBatchInput struct {
 }
 
 type AccAutoPostBatchResult struct {
-	SalesPosted       int      `json:"sales_posted"`
-	SalesSkippedVoid  int      `json:"sales_skipped_void"`
-	GoodsIssuesPosted int      `json:"goods_issues_posted"`
-	GoodsIssuesExempt int      `json:"goods_issues_exempt"`
-	FailedCount       int      `json:"failed_count"`
-	Errors            []string `json:"errors,omitempty"`
+	SalesPosted                 int      `json:"sales_posted"`
+	SalesSkippedVoid            int      `json:"sales_skipped_void"`
+	GoodsIssuesPosted           int      `json:"goods_issues_posted"`
+	GoodsIssuesExempt           int      `json:"goods_issues_exempt"`
+	EODPosted                   int      `json:"eod_posted"`
+	EODZero                     int      `json:"eod_zero"`
+	GRNPosted                   int      `json:"grn_posted"`
+	GRNExempt                   int      `json:"grn_exempt"`
+	SupplierSettlementsPosted   int      `json:"supplier_settlements_posted"`
+	SupplierPaymentsPosted      int      `json:"supplier_payments_posted"`
+	EventDPPosted               int      `json:"event_dp_posted"`
+	PICCommissionsPosted        int      `json:"pic_commissions_posted"`
+	PICCommissionPaymentsPosted int      `json:"pic_commission_payments_posted"`
+	FailedCount                 int      `json:"failed_count"`
+	Errors                      []string `json:"errors,omitempty"`
+}
+
+type AccUnpostedItem struct {
+	Module      string  `json:"module"`
+	DocID       string  `json:"doc_id"`
+	DocNo       string  `json:"doc_no"`
+	DocDate     string  `json:"doc_date"`
+	Description string  `json:"description"`
+	Amount      float64 `json:"amount"`
+	Status      string  `json:"status"`
+	JournalID   *int64  `json:"journal_id,omitempty"`
 }
 
 type AccOpenItem struct {
@@ -363,10 +383,22 @@ type AccTaxSummaryRow struct {
 }
 
 type AccPendingCutOffSummary struct {
+	DraftJournalsCount      int64   `json:"draft_journals_count"`
+	DraftJournalsAmount     float64 `json:"draft_journals_amount"`
 	PendingSalesCount       int64   `json:"pending_sales_count"`
 	PendingSalesAmount      float64 `json:"pending_sales_amount"`
 	PendingGoodsIssueCount  int64   `json:"pending_goods_issue_count"`
 	PendingGoodsIssueHPP    float64 `json:"pending_goods_issue_hpp"`
+	PendingEODCount         int64   `json:"pending_eod_count"`
+	PendingEODAmount        float64 `json:"pending_eod_amount"`
+	PendingGRNCount         int64   `json:"pending_grn_count"`
+	PendingGRNAmount        float64 `json:"pending_grn_amount"`
+	PendingSettlementCount  int64   `json:"pending_settlement_count"`
+	PendingSettlementAmount float64 `json:"pending_settlement_amount"`
+	PendingEventDPCount     int64   `json:"pending_event_dp_count"`
+	PendingEventDPAmount    float64 `json:"pending_event_dp_amount"`
+	PendingCommissionCount  int64   `json:"pending_commission_count"`
+	PendingCommissionAmount float64 `json:"pending_commission_amount"`
 	OpenItemsCount          int64   `json:"open_items_count"`
 	OpenItemsRemaining      float64 `json:"open_items_remaining"`
 	UnreconciledLinesCount  int64   `json:"unreconciled_lines_count"`
@@ -388,6 +420,7 @@ type AccountingRepository interface {
 	PostDraftJournal(ctx context.Context, tenantID *int64, journalID int64, actor string) (*AccJournalEntry, error)
 	ReverseJournal(ctx context.Context, tenantID *int64, journalID int64, in AccJournalReverseInput, actor string) (*AccJournalEntry, error)
 	AutoPostPendingBatch(ctx context.Context, tenantID *int64, in AccAutoPostBatchInput, actor string) (*AccAutoPostBatchResult, error)
+	ListUnpostedQueue(ctx context.Context, tenantID *int64, entityID int64, module string, limit int) ([]AccUnpostedItem, error)
 	ListReconciliations(ctx context.Context, tenantID *int64, entityID int64) ([]AccReconciliation, error)
 	CreateReconciliation(ctx context.Context, tenantID *int64, in AccReconcileCreateInput, actor string) (*AccReconciliation, error)
 	ListOpenItems(ctx context.Context, tenantID *int64, entityID int64, category, status string) ([]AccOpenItem, error)

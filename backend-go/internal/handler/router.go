@@ -516,6 +516,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 							acc.POST("/journals/:id/reverse", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.ReverseJournal)
 
 							acc.POST("/auto-post/batch", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.AutoPostPendingBatch)
+							acc.GET("/unposted", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListUnpostedQueue)
 
 							acc.GET("/reconciliations", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListReconciliations)
 							acc.POST("/reconciliations", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreateReconciliation)

@@ -349,3 +349,14 @@ func (h *AccountingHandler) GetPendingCutOffSummary(c *gin.Context) {
 	}
 	respondOK(c, res)
 }
+
+func (h *AccountingHandler) ListUnpostedQueue(c *gin.Context) {
+	claims, _ := middleware.GetAuthClaims(c)
+	limit := int(accQueryInt64(c, "limit"))
+	items, err := h.svc.ListUnpostedQueue(c.Request.Context(), claims, accQueryInt64(c, "entity_id"), c.Query("module"), limit)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"items": items, "count": len(items)})
+}

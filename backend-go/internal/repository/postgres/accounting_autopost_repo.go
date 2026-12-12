@@ -446,5 +446,11 @@ WHERE issue_id = $1
 		}
 	}
 
+	r.autoPostEODClosings(ctx, tID, entID, in, limit, actor, res)
+	r.autoPostGoodsReceipts(ctx, tID, entID, in, limit, actor, res)
+	r.autoPostSupplierSettlements(ctx, tID, entID, in, limit, actor, res)
+	r.autoPostEventDeposits(ctx, tID, entID, in, limit, actor, res)
+	r.autoPostPICCommissions(ctx, tID, entID, in, limit, actor, res)
+
 	return res, nil
 }

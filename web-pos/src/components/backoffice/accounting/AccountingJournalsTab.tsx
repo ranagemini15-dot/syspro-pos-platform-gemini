@@ -1,3 +1,4 @@
+import { AccountingUnpostedPanel } from './AccountingUnpostedPanel';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Eye, Plus, RotateCcw, Search, Sparkles, Trash2, X } from 'lucide-react';
@@ -64,8 +65,9 @@ export function AccountingJournalsTab({ entityId, coaList }: { entityId: number;
           res.failed_count +
           ' gagal.',
       );
-      void qc.invalidateQueries({ queryKey: ['acc-journals'] });
+      void qc.invalidateQueries({ queryKey: ['acc-journals'] }); void qc.invalidateQueries({ queryKey: ['acc-pending-cutoff'] }); void qc.invalidateQueries({ queryKey: ['acc-unposted-queue'] });
       void qc.invalidateQueries({ queryKey: ['acc-pending-cutoff'] });
+      void qc.invalidateQueries({ queryKey: ['acc-unposted-queue'] });
     },
     onError: (e: Error) => setBanner('Gagal Auto-Post: ' + e.message),
   });
@@ -84,7 +86,7 @@ export function AccountingJournalsTab({ entityId, coaList }: { entityId: number;
     onSuccess: () => {
       setCreateOpen(false);
       setErrMsg('');
-      void qc.invalidateQueries({ queryKey: ['acc-journals'] });
+      void qc.invalidateQueries({ queryKey: ['acc-journals'] }); void qc.invalidateQueries({ queryKey: ['acc-pending-cutoff'] }); void qc.invalidateQueries({ queryKey: ['acc-unposted-queue'] });
     },
     onError: (e: Error) => setErrMsg(e.message),
   });
@@ -93,7 +95,7 @@ export function AccountingJournalsTab({ entityId, coaList }: { entityId: number;
     mutationFn: (id: number) => backofficeApi.postAccJournal(id),
     onSuccess: (doc) => {
       setSelectedJournal(doc);
-      void qc.invalidateQueries({ queryKey: ['acc-journals'] });
+      void qc.invalidateQueries({ queryKey: ['acc-journals'] }); void qc.invalidateQueries({ queryKey: ['acc-pending-cutoff'] }); void qc.invalidateQueries({ queryKey: ['acc-unposted-queue'] });
     },
   });
 
@@ -101,7 +103,7 @@ export function AccountingJournalsTab({ entityId, coaList }: { entityId: number;
     mutationFn: (p: { id: number; reason: string }) => backofficeApi.reverseAccJournal(p.id, { reason: p.reason }),
     onSuccess: (doc) => {
       setSelectedJournal(doc);
-      void qc.invalidateQueries({ queryKey: ['acc-journals'] });
+      void qc.invalidateQueries({ queryKey: ['acc-journals'] }); void qc.invalidateQueries({ queryKey: ['acc-pending-cutoff'] }); void qc.invalidateQueries({ queryKey: ['acc-unposted-queue'] });
     },
   });
 
@@ -112,6 +114,12 @@ export function AccountingJournalsTab({ entityId, coaList }: { entityId: number;
 
   return (
     <div className="space-y-4">
+      <AccountingUnpostedPanel
+        entityId={entityId}
+        onAutoPost={() => autoPostMut.mutate()}
+        isAutoPosting={autoPostMut.isPending}
+        onPostDraft={(id) => postDraftMut.mutate(id)}
+      />
       {banner && (
         <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/40 px-4 py-2.5 text-xs font-semibold text-indigo-800 dark:text-indigo-200 flex items-center justify-between">
           <span>{banner}</span>

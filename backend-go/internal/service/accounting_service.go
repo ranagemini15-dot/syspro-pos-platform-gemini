@@ -231,3 +231,10 @@ func (s *AccountingService) GetPendingCutOffSummary(ctx context.Context, claims 
 	}
 	return s.repo.GetPendingCutOffSummary(ctx, accResolveTenantScope(claims), entityID)
 }
+
+func (s *AccountingService) ListUnpostedQueue(ctx context.Context, claims *domain.AuthClaims, entityID int64, module string, limit int) ([]domain.AccUnpostedItem, error) {
+	if err := accGuardNonCashier(claims); err != nil {
+		return nil, err
+	}
+	return s.repo.ListUnpostedQueue(ctx, accResolveTenantScope(claims), entityID, module, limit)
+}

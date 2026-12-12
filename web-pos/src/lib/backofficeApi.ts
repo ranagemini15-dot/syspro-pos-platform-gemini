@@ -1,3 +1,5 @@
+import { financeApi } from './backoffice/financeApi';
+export * from './backoffice/financeApi';
 import { paketBomApi } from './backoffice/paketBomApi';
 export * from './backoffice/paketBomApi';
 import { shiftEodApi } from './backoffice/shiftEodApi';
@@ -39,6 +41,7 @@ export * from './backoffice/accountingApi';
 export * from './backoffice/lookupApi';
 
 export const backofficeApi = {
+  ...financeApi,
   ...paketBomApi,
   ...shiftEodApi,
   ...salesReportApi,

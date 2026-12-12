@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Calculator, CalendarRange, FileSpreadsheet, GitBranch, Landmark, Scale } from 'lucide-react';
+import { BookOpen, Calculator, CalendarRange, FileSpreadsheet, GitBranch, Landmark, Scale, Coins, Wallet } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
 import { AccountingCOATab } from '../../components/backoffice/accounting/AccountingCOATab';
@@ -10,10 +10,12 @@ import { AccountingPeriodsTab } from '../../components/backoffice/accounting/Acc
 import { AccountingJournalsTab } from '../../components/backoffice/accounting/AccountingJournalsTab';
 import { AccountingReconcileTab } from '../../components/backoffice/accounting/AccountingReconcileTab';
 import { AccountingReportsTab } from '../../components/backoffice/accounting/AccountingReportsTab';
+import { FinanceCashbookTab } from '../../components/backoffice/accounting/FinanceCashbookTab';
+import { FinanceCurrencyTab } from '../../components/backoffice/accounting/FinanceCurrencyTab';
 
-type AccTab = 'coa' | 'mapping' | 'periods' | 'journals' | 'reconciliation' | 'reports';
+type AccTab = 'coa' | 'mapping' | 'periods' | 'journals' | 'cashbook' | 'currencies' | 'reconciliation' | 'reports';
 
-const VALID_TABS: AccTab[] = ['coa', 'mapping', 'periods', 'journals', 'reconciliation', 'reports'];
+const VALID_TABS: AccTab[] = ['coa', 'mapping', 'periods', 'journals', 'cashbook', 'currencies', 'reconciliation', 'reports'];
 
 export function AccountingHubPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -60,6 +62,8 @@ export function AccountingHubPage() {
     { id: 'mapping', label: 'Account Mapping', icon: GitBranch },
     { id: 'periods', label: 'Periode & Lock', icon: CalendarRange },
     { id: 'journals', label: 'Jurnal & Auto-Post', icon: FileSpreadsheet },
+    { id: 'cashbook', label: 'Kas & Bank', icon: Wallet },
+    { id: 'currencies', label: 'Kurs & Valas', icon: Coins },
     { id: 'reconciliation', label: 'Rekonsiliasi & MDR', icon: Landmark },
     { id: 'reports', label: 'Laporan Enterprise', icon: Scale },
   ];
@@ -167,6 +171,15 @@ export function AccountingHubPage() {
       {activeTab === 'mapping' && <AccountingMappingTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />}
       {activeTab === 'periods' && <AccountingPeriodsTab entityId={entityId} />}
       {activeTab === 'journals' && <AccountingJournalsTab entityId={entityId} coaList={coaQ.data?.items ?? []} />}
+      {activeTab === 'cashbook' && (
+        <FinanceCashbookTab
+          entityId={entityId}
+          entityName={entities.find((e) => e.entity_id === entityId)?.entity_name}
+          coaList={coaQ.data?.items ?? []}
+          outlets={outlets}
+        />
+      )}
+      {activeTab === 'currencies' && <FinanceCurrencyTab entityId={entityId} />}
       {activeTab === 'reconciliation' && <AccountingReconcileTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />}
       {activeTab === 'reports' && <AccountingReportsTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} org={orgQ.data} />}
     </div>

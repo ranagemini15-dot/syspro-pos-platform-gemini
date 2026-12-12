@@ -37,27 +37,35 @@ partner_type, partner_id, partner_name,
 source_module, source_doc_no, journal_id,
 doc_date, due_date, original_amount
 )
-SELECT $1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11::date, $12::date, $13
+SELECT
+$1::bigint, $2::bigint, $3::varchar, $4::bigint,
+$5::varchar, $6::varchar, NULLIF($7::text, '')::varchar,
+$8::varchar, $9::varchar, $10::bigint,
+$11::date, $12::date, $13::numeric(18,2)
 WHERE NOT EXISTS (
 SELECT 1 FROM public.t_acc_open_item
-WHERE entity_id = $2 AND source_module = $8 AND source_doc_no = $9 AND status <> 'VOID'
+WHERE entity_id = $2::bigint
+  AND source_module = $8::varchar
+  AND source_doc_no = $9::varchar
+  AND status <> 'VOID'
 )
 `, tenantID, entityID, itemCategory, accountID, partnerType, pID, strings.TrimSpace(partnerName),
 		sourceModule, sourceDocNo, journalID, docDate, dueDate, accRound2(amount))
 	return err
 }
 
-func accSettleOpenItemTx(ctx context.Context, tx pgx.Tx, entityID int64, sourceModule, sourceDocNo string) {
-	_, _ = tx.Exec(ctx, `
+func accSettleOpenItemTx(ctx context.Context, tx pgx.Tx, entityID int64, sourceModule, sourceDocNo string) error {
+	_, err := tx.Exec(ctx, `
 UPDATE public.t_acc_open_item
 SET settled_amount = original_amount,
     status = 'SETTLED',
     last_settled_at = NOW()
-WHERE entity_id = $1
-  AND source_module = $2
-  AND source_doc_no = $3
+WHERE entity_id = $1::bigint
+  AND source_module = $2::varchar
+  AND source_doc_no = $3::varchar
   AND status IN ('OPEN', 'PARTIAL')
 `, entityID, sourceModule, sourceDocNo)
+	return err
 }
 
 func accDueDateFromDays(docDate string, days int) string {
@@ -363,7 +371,9 @@ WHERE grn_id = $1
 			}
 
 			dueDate := accDueDateFromDays(g.grnDate, g.termDays)
-			_ = accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "AP_SUPPLIER", apAcc, "SUPPLIER", g.kodeSuplier, g.namaSuplier, "PURCHASE_GRN", g.grnNo, jID, g.grnDate, dueDate, totalAmt)
+			if err := accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "AP_SUPPLIER", apAcc, "SUPPLIER", g.kodeSuplier, g.namaSuplier, "PURCHASE_GRN", g.grnNo, jID, g.grnDate, dueDate, totalAmt); err != nil {
+				return fmt.Errorf("insert open item: %w", err)
+			}
 
 			_, err = tx.Exec(ctx, `
 UPDATE public.t_scm_goods_receipt
@@ -514,7 +524,9 @@ WHERE settlement_id = $1
 						return err
 					}
 					dueDate := accDueDateFromDays(s.docDate, 14)
-					_ = accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, openCat, apAcc, "SUPPLIER", s.kodeSuplier, s.supplierName, "SUPPLIER_SETTLEMENT", s.settlementNo, jID, s.docDate, dueDate, amt)
+					if err := accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, openCat, apAcc, "SUPPLIER", s.kodeSuplier, s.supplierName, "SUPPLIER_SETTLEMENT", s.settlementNo, jID, s.docDate, dueDate, amt); err != nil {
+						return fmt.Errorf("insert open item: %w", err)
+					}
 					_, err = tx.Exec(ctx, `
 UPDATE public.t_scm_supplier_settlement
 SET gl_journal_id = $2, gl_posting_status = 'POSTED', gl_posted_at = NOW()
@@ -531,7 +543,13 @@ WHERE settlement_id = $1
 			}
 		}
 
-		if s.status == "PAID" && s.glPayStatus == "PENDING" && amt > 0 {
+		if s.status == "PAID" && s.glPayStatus == "PENDING" && amt <= 0 {
+			_, _ = r.pool.Exec(ctx, `
+UPDATE public.t_scm_supplier_settlement
+SET gl_pay_posting_status = 'POSTED_ZERO', gl_pay_posted_at = NOW()
+WHERE settlement_id = $1
+`, s.settlementID)
+		} else if s.status == "PAID" && s.glPayStatus == "PENDING" && amt > 0 {
 			errP := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 				apAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, apKey, "")
 				if err != nil {
@@ -565,7 +583,9 @@ WHERE settlement_id = $1
 				if err != nil {
 					return err
 				}
-				accSettleOpenItemTx(ctx, tx, entID, "SUPPLIER_SETTLEMENT", s.settlementNo)
+				if err := accSettleOpenItemTx(ctx, tx, entID, "SUPPLIER_SETTLEMENT", s.settlementNo); err != nil {
+					return fmt.Errorf("settle open item: %w", err)
+				}
 				_, err = tx.Exec(ctx, `
 UPDATE public.t_scm_supplier_settlement
 SET gl_pay_journal_id = $2, gl_pay_posting_status = 'POSTED', gl_pay_posted_at = NOW()
@@ -693,7 +713,9 @@ WHERE confirmation_id = $1
 			if err != nil {
 				return err
 			}
-			_ = accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "EVENT_DP", dpAcc, "CUSTOMER", d.bookingCode, d.senderName, "EVENT_DP", docNo, jID, d.txDate, accDueDateFromDays(d.txDate, 30), amt)
+			if err := accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "EVENT_DP", dpAcc, "CUSTOMER", d.bookingCode, d.senderName, "EVENT_DP", docNo, jID, d.txDate, accDueDateFromDays(d.txDate, 30), amt); err != nil {
+				return fmt.Errorf("insert open item: %w", err)
+			}
 			_, err = tx.Exec(ctx, `
 UPDATE public.t_event_payment_confirmation
 SET gl_journal_id = $2, gl_posting_status = 'POSTED', gl_posted_at = NOW()
@@ -829,7 +851,9 @@ WHERE settlement_id = $1
 					if err != nil {
 						return err
 					}
-					_ = accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "AP_PIC_COMMISSION", apAcc, "PIC", picID, c.picName, "PIC_COMMISSION", c.settlementNo, jID, c.docDate, accDueDateFromDays(c.docDate, 7), amt)
+					if err := accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "AP_PIC_COMMISSION", apAcc, "PIC", picID, c.picName, "PIC_COMMISSION", c.settlementNo, jID, c.docDate, accDueDateFromDays(c.docDate, 7), amt); err != nil {
+						return fmt.Errorf("insert open item: %w", err)
+					}
 					_, err = tx.Exec(ctx, `
 UPDATE public.t_pic_commission_settlement
 SET gl_journal_id = $2, gl_posting_status = 'POSTED', gl_posted_at = NOW()
@@ -846,7 +870,13 @@ WHERE settlement_id = $1
 			}
 		}
 
-		if c.status == "PAID" && c.glPayStatus == "PENDING" && amt > 0 {
+		if c.status == "PAID" && c.glPayStatus == "PENDING" && amt <= 0 {
+			_, _ = r.pool.Exec(ctx, `
+UPDATE public.t_pic_commission_settlement
+SET gl_pay_posting_status = 'POSTED_ZERO', gl_pay_posted_at = NOW()
+WHERE settlement_id = $1
+`, c.settlementID)
+		} else if c.status == "PAID" && c.glPayStatus == "PENDING" && amt > 0 {
 			errP := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 				apAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "AP_PIC_COMMISSION", "")
 				if err != nil {
@@ -876,7 +906,9 @@ WHERE settlement_id = $1
 				if err != nil {
 					return err
 				}
-				accSettleOpenItemTx(ctx, tx, entID, "PIC_COMMISSION", c.settlementNo)
+				if err := accSettleOpenItemTx(ctx, tx, entID, "PIC_COMMISSION", c.settlementNo); err != nil {
+					return fmt.Errorf("settle open item: %w", err)
+				}
 				_, err = tx.Exec(ctx, `
 UPDATE public.t_pic_commission_settlement
 SET gl_pay_journal_id = $2, gl_pay_posting_status = 'POSTED', gl_pay_posted_at = NOW()

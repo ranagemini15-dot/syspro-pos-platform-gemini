@@ -69,3 +69,14 @@ Tenant (t_org_tenant) ──▶ Entity (t_org_entity) ──▶ Branch (t_org_br
 * **Verifikasi Wajib Sebelum Selesai:**
   * Backend Go: `go vet ./...`, `go build ./...`, `go test -count=1 ./...`
   * Frontend Web POS: `npm run build`
+
+<!-- BRANCH_ACCOUNTING_POLICY -->
+---
+
+## Aturan Branch Kerja & Evaluasi (`accounting`)
+
+1. **Branch Acuan Utama:** Seluruh proses *review* kode, pengukuran perilaku aplikasi, audit SQL/API, dan *push* GitHub untuk pengembangan modul Akuntansi & *Code Master* (`t_lookup` / `t_app_config`) **wajib merujuk pada branch `accounting` (`origin/accounting`)**.
+2. **Pengecekan Sebelum Eksekusi Git:** Sebelum menjalankan `.\git-push.ps1`, pastikan `git branch --show-current` bernilai `accounting` (bukan `main` maupun variasi kapital `Accounting`).
+3. **Referensi Arsitektur Terkait:**
+   * Skema & laporan Akuntansi Enterprise: `docs/01-architecture/accounting-enterprise-schema-and-reports.md`
+   * Arsitektur Konfigurasi Dinamis & *Code Master*: `docs/01-architecture/dynamic-code-master-architecture.md`

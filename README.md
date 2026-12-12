@@ -7,6 +7,7 @@
 ## 1. Struktur Monorepo, Sumber Referensi & Indeks Dokumentasi
 
 ### A. Struktur Workspace
+
 ```text
 D:\AntiGravity\syspro-pos-platform-gemini\
 ├── README.md                                      # Panduan utama, standar bisnis & standar UI/UX proyek
@@ -22,6 +23,7 @@ D:\AntiGravity\syspro-pos-platform-gemini\
 ```
 
 ### B. Sumber Referensi Legacy Desktop (`syspro_net`)
+
 * **Lokasi Kode Referensi:**
   * `D:\Rana Nugraha\Documents\Visual Studio 2022\PointOfSales2022WebApiCorlabVer2NullMeansAll` *(acuan utama aturan POS & semantik `NullMeansAll`)*
   * `D:\Rana Nugraha\Documents\Visual Studio 2022\SYSPro_Manufacturing_WebAPI_de24_2026116` *(acuan standar ERP, template form & laporan)*
@@ -29,6 +31,7 @@ D:\AntiGravity\syspro-pos-platform-gemini\
 * **Peran:** Sumber rujukan *business logic*, rumus kalkulasi, alur approval dokumen, query SQL asli, dan tata letak struk/laporan.
 
 ### C. Indeks Dokumentasi Teknis (`docs/`)
+
 | Kategori | Dokumen | Cakupan Utama |
 | :--- | :--- | :--- |
 | **Arsitektur & Skema** | [`docs/01-architecture/system-blueprint-and-migration.md`](docs/01-architecture/system-blueprint-and-migration.md) | Blueprint migrasi, peta menu `t_menu`, catatan tipe data PostgreSQL, & migrasi aditif `000001`–`000024` |
@@ -41,20 +44,31 @@ D:\AntiGravity\syspro-pos-platform-gemini\
 
 ---
 
+## Branch Pengembangan & Review Kode (`accounting`)
+
+* **Branch aktif pengembangan, audit kode & pengukuran aplikasi:** `accounting` (`origin/accounting`) — dipakai sebagai patokan utama untuk seluruh fitur Akuntansi Enterprise (`t_acc_*`), *Code Master* dinamis (`public.t_lookup` + `public.t_app_config`), dan integrasi jurnal otomatis lintas modul[cite: 4, 10].
+* **Alur Push Harian:** Pastikan branch aktif berada di `accounting` (`git checkout Accounting`) sebelum menjalankan `.\git-push.ps1` agar perubahan terdorong ke `origin/Accounting` tanpa menyentuh `main` secara prematur.
+* **Penggabungan ke `main`:** Dilakukan melalui *Pull Request* setelah seluruh verifikasi (`go vet`, `go build`, `go test`, `npm run build`) dan uji alur *Unposted → Posting → Endbook* lulus di lingkungan DEV.
+
+---
+
 ## 2. Arsitektur Multi-Tenant & Konfigurasi Database
 
 ### A. Hierarki Multi-Tenant 4 Tingkat & `NullMeansAll`
+
 ```text
 Tenant (t_org_tenant) ──▶ Entity (t_org_entity) ──▶ Branch (t_org_branch) ──▶ Outlet / Pameran (t_org_outlet / t_pameran)
 ```
+
 * Setiap entitas bisnis dan kredensial integrasi eksternal (`t_integration_clients`) wajib terisolasi per `tenant_id`.
 * Dalam `public.t_user_scope`, nilai `NULL` pada `entity_id`, `branch_id`, atau `outlet_id` berarti akses penuh ke seluruh sub-unit di bawah level induknya **di dalam `tenant_id` yang sama** (*NullMeansAll*).
 
 ### B. Konfigurasi Database Pengembangan Lokal (`backend-go/.env`)
+
 | Parameter | Nilai Konfigurasi (`DEV`) | Keterangan |
 | :--- | :--- | :--- |
 | **DB Host / Port** | `localhost` : `5434` *(atau `5449`)* | Server PostgreSQL lokal |
-| **DB Name** | `db_syaamil_store_20240308_20260520` | Database target pengembangan (`PROD`: `db_syaamil_store_20240307_comp`) |
+| **DB Name** | `db_syaamil_store_20240307_dev` | Database target pengembangan (`PROD`: `db_syaamil_store_20240307_comp`) |
 | **Username / Password** | `postgres` / `bangkar` | Kredensial database lokal |
 | **SSL Mode** | `disable` | Khusus lingkungan pengembangan lokal |
 
@@ -65,11 +79,12 @@ DB_HOST=localhost
 DB_PORT=5434
 DB_USER=postgres
 DB_PASSWORD=bangkar
-DB_NAME=db_syaamil_store_20240308_20260520
-DATABASE_URL=postgres://postgres:bangkar@localhost:5434/db_syaamil_store_20240308_20260520?sslmode=disable
+DB_NAME=db_syaamil_store_20240307_dev
+DATABASE_URL=postgres://postgres:bangkar@localhost:5434/db_syaamil_store_20240307_dev?sslmode=disable
 ```
 
 > **Catatan Keselarasan Skema PostgreSQL:**
+>
 > * `t_user.user_id` dan `t_user_scope.user_id` bertipe `INTEGER`, sedangkan `t_sesi_kasir.user_id` bertipe `VARCHAR(50)` (wajib konversi eksplisit ke string saat query/insert sesi kasir).
 > * `t_pameran` menggunakan `kode_pameran` (`VARCHAR(50)`) sebagai `PRIMARY KEY` dan `pameran_id` (`INTEGER`) sebagai *unique index*.
 > * `t_promotion_assignment` menyimpan `promotion_id` pada kolom `kode_pameran` dan kode lokasi/cabang pada kolom `location_code`.
@@ -104,11 +119,13 @@ Setiap endpoint API dan antarmuka Web/Mobile wajib memisahkan level otoritas sec
 Evaluasi harga keranjang (`POST /api/v1/pos/cart/reprice`) bersifat **idempoten** dan **order-independent** menggunakan arsitektur **Bottom-Up Modular 3-Level**:
 
 ### A. Hierarki 3-Level (Bottom-Up Flow)
+
 1. **Level 1 — Aturan Diskon (`t_discount_rules`):** Mesin kalkulasi murni (*reusable*) berisi rumus potongan, syarat minimal belanja/kuantitas, target (`applies_to`: `'product'`, `'category'`, `'all'`, atau `'invoice'`), pemicu Tier 2, dan segmen pelanggan (`customer_group`). Tanggal/jam bersifat *nullable* (diisi hanya untuk diskon mandiri berbatas waktu).
 2. **Level 2 — Program Promo (`t_promotion` + `t_promotion_benefits`):** Wadah penawaran yang membungkus satu atau lebih aturan diskon via `t_promotion_benefits.discount_id`, mengatur jadwal *evergreen* (`end_date` nullable), hari berulang (`active_days` JSONB), jam *Flash Sale/Happy Hour* (`start_time`/`end_time`), dan lokasi via `t_promotion_assignment`.
 3. **Level 3 — Event (`t_event` + `t_event_promotion`):** Wadah kampanye dengan `event_start_date` dan `event_end_date` wajib (`NOT NULL`). Berlaku **Pewarisan Jadwal Mutlak (*Date Inheritance*)**: jika event berakhir atau nonaktif, promo di dalamnya otomatis berhenti meskipun `end_date` promo masih panjang.
 
 ### B. Penyesuaian Skema DDL PostgreSQL (Acuan 3-Level Modular)
+
 ```sql
 -- 1. Primary Key & Mandatory Dates pada Event
 ALTER TABLE public.t_event
@@ -154,6 +171,7 @@ ALTER TABLE public.t_event_promotion
 ```
 
 ### C. Urutan Evaluasi & Kalkulasi Keranjang (`cart/reprice`)
+
 1. **Profil Pelanggan & Riwayat Valid:** Memuat `t_customer` + `t_customer_membership` (`is_employee`, `is_member`, `customer_group`, `total_points`, `cashback_balance`). Penghitungan kuota wajib mengecualikan transaksi batal (`COALESCE(status, 'N') <> 'C'`).
 2. **Tahap 1 — Diskon Level Item (`applies_to IN ('product', 'category', 'all')`):**
    * **Auto-Split Kuota Karyawan:** Maksimal **2 pcs per produk @ 40%**, selebihnya **> 2 pcs @ 30%** (otomatis memecah baris jika melewati sisa kuota dan menggabungkannya kembali bila pelanggan diubah ke `Umum / 0.00.0000`).
@@ -168,6 +186,7 @@ ALTER TABLE public.t_event_promotion
 ## 6. Standar Cetak Label Barcode TSPL (2 Kolom 33×15 mm)
 
 Untuk cetak label rak/produk menggunakan printer thermal TSPL (203 DPI):
+
 * **Judul Produk Maksimal 2 Baris:** Judul panjang otomatis dibungkus (*word-wrap*) maksimal **2 baris**; teks berlebih dipotong aman agar tidak menyeberang ke kolom sebelahnya atau menabrak barcode.
 * **Proporsi Vertikal Seimbang:**
   * *Judul 1 Baris:* Judul `Y = 6`, Barcode `Y = 21` (tinggi `50` dot), Kode `Y = 74`, Harga `Y = 89`.
@@ -180,11 +199,13 @@ Untuk cetak label rak/produk menggunakan printer thermal TSPL (203 DPI):
 Seluruh modul frontend di `web-pos/` dibangun menggunakan **3 Template Utama**, standar performa grid, dukungan **Light & Dark Mode**, dan **Custom Hooks**:
 
 ### A. 3 Template Utama (`web-pos/src/components/templates/`)
+
 1. **`FormTemplateMaster`:** Form master data tunggal tanpa sub-tabel bersarang (CRUD lifecycle, *inline filter*, pagination/virtual scroll, export, keyboard shortcuts).
 2. **`FormTemplateMasterDetail`:** Form transaksi operasional berjenjang header + detail rows (multi-sub-tab, auto-kalkulasi subtotal/diskon/PPN/grand total, inline editing detail grid, panel status/approval).
 3. **`FormTemplateMasterDetailListNoDetail`:** Modul transaksi/monitoring terpadu dalam satu grid tanpa panel sub-detail terpisah.
 
 ### B. Daftar Komponen Reusable (`web-pos/src/components/common/` & `layout/`)
+
 | Komponen | Lokasi File | Kegunaan & Peran Utama |
 | :--- | :--- | :--- |
 | **`DataGridTable`** | `common/DataGridTable` | Grid data berperforma tinggi (*inline filter row*, resizable/sortable, virtual scroll, multi-select, sub-row expansion). |
@@ -211,6 +232,7 @@ Seluruh modul frontend di `web-pos/` dibangun menggunakan **3 Template Utama**, 
 | **`UserMenuDropdown`** | `layout/UserMenuDropdown` | Profil user, hak akses grup/area, dan logout aman. |
 
 ### C. Standar Performa Grid & Custom Hooks (`web-pos/src/hooks/`)
+
 * **Performa & Tema:** Wajib menyediakan *Inline Column Filter Row* di baris pertama grid, *Lazy Load & Virtual Scrolling* untuk ribuan baris data, serta dukungan penuh **Light & Dark Mode**.
 * **Custom Hooks:** `useFormShortcuts` (`Ctrl+S`, `F2`–`F4`, `Esc`), `useDataGrid` (sorting, filtering, multi-row selection, pagination), `useExternalFilter` (sinkronisasi pencarian/filter lintas komponen), dan `useCartRepricingSync`.
 
@@ -230,3 +252,12 @@ go -C backend-go test -count=1 ./...
 # Verifikasi Frontend Web POS
 npm --prefix web-pos run build
 ```
+
+<!-- BRANCH_ACCOUNTING_POLICY -->
+---
+
+## Branch Pengembangan & Review Kode (`accounting`)
+
+* **Branch aktif pengembangan, audit kode & pengukuran aplikasi:** `accounting` (`origin/accounting`) — dipakai sebagai patokan utama untuk seluruh fitur Akuntansi Enterprise (`t_acc_*`), *Code Master* dinamis (`public.t_lookup` + `public.t_app_config`), dan integrasi jurnal otomatis lintas modul.
+* **Alur Push Harian:** Pastikan branch aktif berada di `accounting` (`git checkout accounting`) sebelum menjalankan `.\git-push.ps1` agar perubahan terdorong ke `origin/accounting` tanpa menyentuh `main` secara prematur.
+* **Penggabungan ke `main`:** Dilakukan melalui *Pull Request* setelah seluruh verifikasi (`go vet`, `go build`, `go test`, `npm run build`) dan uji alur *Unposted -> Posting -> Endbook* lulus di lingkungan DEV.

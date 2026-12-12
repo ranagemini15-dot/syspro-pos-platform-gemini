@@ -911,136 +911,203 @@ func (r *AccountingRepository) ListUnpostedQueue(
 	}
 	mod := strings.ToUpper(strings.TrimSpace(module))
 	out := make([]domain.AccUnpostedItem, 0, 32)
-	appendRows := func(rows pgx.Rows) {
+	appendRows := func(rows pgx.Rows) error {
 		defer rows.Close()
 		for rows.Next() {
 			var it domain.AccUnpostedItem
-			if rows.Scan(&it.Module, &it.DocID, &it.DocNo, &it.DocDate, &it.Description, &it.Amount, &it.Status, &it.JournalID) == nil {
-				out = append(out, it)
+			if scanErr := rows.Scan(
+				&it.Module, &it.DocID, &it.DocNo, &it.DocDate,
+				&it.Description, &it.Amount, &it.Status, &it.JournalID,
+			); scanErr != nil {
+				return scanErr
 			}
+			out = append(out, it)
 		}
+		return rows.Err()
 	}
 
 	if mod == "" || mod == "JOURNAL_DRAFT" {
-		if rows, qErr := r.pool.Query(ctx, `
-SELECT 'JOURNAL_DRAFT', journal_id::text, journal_no, TO_CHAR(journal_date, 'YYYY-MM-DD'),
-       description, GREATEST(total_debit, total_credit)::float8, status, journal_id
-FROM public.t_acc_journal_entry
-WHERE entity_id = $1 AND status = 'DRAFT'
-ORDER BY journal_date DESC, journal_id DESC
+		rows, qErr := r.pool.Query(ctx, `
+SELECT 'JOURNAL_DRAFT'::text AS module_name,
+       j.journal_id::text AS doc_id,
+       COALESCE(j.journal_no, '')::text AS doc_no,
+       TO_CHAR(j.journal_date, 'YYYY-MM-DD')::text AS doc_date,
+       COALESCE(j.description, '')::text AS doc_desc,
+       GREATEST(COALESCE(j.total_debit, 0), COALESCE(j.total_credit, 0))::float8 AS doc_amount,
+       COALESCE(j.status, 'DRAFT')::text AS doc_status,
+       j.journal_id AS ref_journal_id
+FROM public.t_acc_journal_entry j
+WHERE j.entity_id = $1 AND j.status = 'DRAFT'
+ORDER BY j.journal_date DESC, j.journal_id DESC
 LIMIT $2
-`, entID, limit); qErr == nil {
-			appendRows(rows)
+`, entID, limit)
+		if qErr != nil {
+			return nil, fmt.Errorf("list unposted JOURNAL_DRAFT: %w", qErr)
+		}
+		if sErr := appendRows(rows); sErr != nil {
+			return nil, fmt.Errorf("scan unposted JOURNAL_DRAFT: %w", sErr)
 		}
 	}
 	if mod == "" || mod == "POS_SALE" {
 		if rows, qErr := r.pool.Query(ctx, `
-SELECT 'POS_SALE', penjualan_id::text, kode_penjualan,
-       TO_CHAR(COALESCE(tanggal, (waktu AT TIME ZONE 'Asia/Jakarta')::date), 'YYYY-MM-DD'),
-       'Penjualan POS ' || COALESCE(NULLIF(cust_name, ''), 'Umum'),
-       COALESCE(grand_total, 0)::float8, 'PENDING', NULL::bigint
-FROM public.t_penjualan_master
-WHERE gl_posting_status = 'PENDING' AND UPPER(COALESCE(status, 'N')) = 'N'
-ORDER BY COALESCE(tanggal, CURRENT_DATE) DESC, penjualan_id DESC
+SELECT 'POS_SALE'::text AS module_name,
+       m.penjualan_id::text AS doc_id,
+       COALESCE(m.kode_penjualan, '')::text AS doc_no,
+       TO_CHAR(COALESCE(m.tanggal, (m.waktu AT TIME ZONE 'Asia/Jakarta')::date), 'YYYY-MM-DD')::text AS doc_date,
+       ('Penjualan POS ' || COALESCE(NULLIF(m.cust_name, ''), 'Umum'))::text AS doc_desc,
+       COALESCE(m.grand_total, 0)::float8 AS doc_amount,
+       'PENDING'::text AS doc_status,
+       NULL::bigint AS ref_journal_id
+FROM public.t_penjualan_master m
+WHERE m.gl_posting_status = 'PENDING' AND UPPER(COALESCE(m.status, 'N')) = 'N'
+ORDER BY COALESCE(m.tanggal, CURRENT_DATE) DESC, m.penjualan_id DESC
 LIMIT $1
 `, limit); qErr == nil {
-			appendRows(rows)
+			if sErr := appendRows(rows); sErr != nil {
+				return nil, fmt.Errorf("scan unposted POS_SALE: %w", sErr)
+			}
+		} else if mod == "POS_SALE" {
+			return nil, fmt.Errorf("list unposted POS_SALE: %w", qErr)
 		}
 	}
 	if mod == "" || mod == "GOODS_ISSUE" {
 		if rows, qErr := r.pool.Query(ctx, `
-SELECT 'GOODS_ISSUE', issue_id::text, no_issue,
-       TO_CHAR((tanggal AT TIME ZONE 'Asia/Jakarta')::date, 'YYYY-MM-DD'),
-       'Goods Issue (' || issue_type || ' / ' || COALESCE(cost_bearer, 'INTERNAL') || ')',
-       COALESCE(total_hpp, 0)::float8, 'PENDING', NULL::bigint
-FROM public.t_goods_issue_master
-WHERE status = 'APPROVED' AND gl_posting_status = 'PENDING'
-ORDER BY issue_id DESC
+SELECT 'GOODS_ISSUE'::text AS module_name,
+       g.issue_id::text AS doc_id,
+       COALESCE(g.no_issue, '')::text AS doc_no,
+       TO_CHAR((g.tanggal AT TIME ZONE 'Asia/Jakarta')::date, 'YYYY-MM-DD')::text AS doc_date,
+       ('Goods Issue (' || COALESCE(g.issue_type, '') || ' / ' || COALESCE(g.cost_bearer, 'INTERNAL') || ')')::text AS doc_desc,
+       COALESCE(g.total_hpp, 0)::float8 AS doc_amount,
+       'PENDING'::text AS doc_status,
+       NULL::bigint AS ref_journal_id
+FROM public.t_goods_issue_master g
+WHERE g.status = 'APPROVED' AND g.gl_posting_status = 'PENDING'
+ORDER BY g.issue_id DESC
 LIMIT $1
 `, limit); qErr == nil {
-			appendRows(rows)
+			if sErr := appendRows(rows); sErr != nil {
+				return nil, fmt.Errorf("scan unposted GOODS_ISSUE: %w", sErr)
+			}
+		} else if mod == "GOODS_ISSUE" {
+			return nil, fmt.Errorf("list unposted GOODS_ISSUE: %w", qErr)
 		}
 	}
 	if mod == "" || mod == "SHIFT_EOD" {
 		if rows, qErr := r.pool.Query(ctx, `
-SELECT 'SHIFT_EOD', eod_id::text, 'EOD-' || TO_CHAR(business_date, 'YYYYMMDD') || '-' || eod_id::text,
-       TO_CHAR(business_date, 'YYYY-MM-DD'),
-       'EOD Outlet ' || COALESCE(kode_cabang, ''),
-       (COALESCE(total_safe_drop, 0) + COALESCE(total_cash_to_deposit, 0))::float8, 'PENDING', NULL::bigint
-FROM public.t_store_eod_closings
-WHERE COALESCE(gl_posting_status, 'PENDING') = 'PENDING'
-ORDER BY business_date DESC, eod_id DESC
+SELECT 'SHIFT_EOD'::text AS module_name,
+       e.eod_id::text AS doc_id,
+       ('EOD-' || TO_CHAR(e.business_date, 'YYYYMMDD') || '-' || e.eod_id::text)::text AS doc_no,
+       TO_CHAR(e.business_date, 'YYYY-MM-DD')::text AS doc_date,
+       ('EOD Outlet ' || COALESCE(e.kode_cabang, ''))::text AS doc_desc,
+       (COALESCE(e.total_safe_drop, 0) + COALESCE(e.total_cash_to_deposit, 0))::float8 AS doc_amount,
+       'PENDING'::text AS doc_status,
+       NULL::bigint AS ref_journal_id
+FROM public.t_store_eod_closings e
+WHERE COALESCE(e.gl_posting_status, 'PENDING') = 'PENDING'
+ORDER BY e.business_date DESC, e.eod_id DESC
 LIMIT $1
 `, limit); qErr == nil {
-			appendRows(rows)
+			if sErr := appendRows(rows); sErr != nil {
+				return nil, fmt.Errorf("scan unposted SHIFT_EOD: %w", sErr)
+			}
+		} else if mod == "SHIFT_EOD" {
+			return nil, fmt.Errorf("list unposted SHIFT_EOD: %w", qErr)
 		}
 	}
 	if mod == "" || mod == "PURCHASE_GRN" {
 		if rows, qErr := r.pool.Query(ctx, `
-SELECT 'PURCHASE_GRN', grn_id::text, COALESCE(grn_no, 'GRN-' || grn_id::text),
-       TO_CHAR(COALESCE(grn_date, CURRENT_DATE), 'YYYY-MM-DD'),
-       'GRN Pembelian Supplier ' || COALESCE(kode_suplier, '-'),
-       (COALESCE(total_cost, 0) + COALESCE(landed_cost_add, 0))::float8, 'PENDING', NULL::bigint
-FROM public.t_scm_goods_receipt
-WHERE COALESCE(gl_posting_status, 'PENDING') = 'PENDING'
-  AND UPPER(COALESCE(status, 'POSTED')) IN ('POSTED', 'RECEIVED', 'COMPLETED', 'APPROVED')
-  AND (entity_id IS NULL OR entity_id = $1)
-ORDER BY grn_date DESC, grn_id DESC
+SELECT 'PURCHASE_GRN'::text AS module_name,
+       g.grn_id::text AS doc_id,
+       COALESCE(g.grn_no, 'GRN-' || g.grn_id::text)::text AS doc_no,
+       TO_CHAR(COALESCE(g.grn_date, CURRENT_DATE), 'YYYY-MM-DD')::text AS doc_date,
+       ('GRN Pembelian Supplier ' || COALESCE(g.kode_suplier, '-'))::text AS doc_desc,
+       (COALESCE(g.total_cost, 0) + COALESCE(g.landed_cost_add, 0))::float8 AS doc_amount,
+       'PENDING'::text AS doc_status,
+       NULL::bigint AS ref_journal_id
+FROM public.t_scm_goods_receipt g
+WHERE COALESCE(g.gl_posting_status, 'PENDING') = 'PENDING'
+  AND UPPER(COALESCE(g.status, 'POSTED')) IN ('POSTED', 'RECEIVED', 'COMPLETED', 'APPROVED')
+  AND (g.entity_id IS NULL OR g.entity_id = $1)
+ORDER BY g.grn_date DESC, g.grn_id DESC
 LIMIT $2
 `, entID, limit); qErr == nil {
-			appendRows(rows)
+			if sErr := appendRows(rows); sErr != nil {
+				return nil, fmt.Errorf("scan unposted PURCHASE_GRN: %w", sErr)
+			}
+		} else if mod == "PURCHASE_GRN" {
+			return nil, fmt.Errorf("list unposted PURCHASE_GRN: %w", qErr)
 		}
 	}
 	if mod == "" || mod == "SUPPLIER_SETTLEMENT" {
 		if rows, qErr := r.pool.Query(ctx, `
-SELECT 'SUPPLIER_SETTLEMENT', settlement_id::text, COALESCE(settlement_no, 'STL-' || settlement_id::text),
-       TO_CHAR(COALESCE(period_end, CURRENT_DATE), 'YYYY-MM-DD'),
-       'Settlement ' || COALESCE(supplier_name, kode_suplier, '') || ' (' || UPPER(COALESCE(status, '')) || ')',
-       COALESCE(NULLIF(net_payable_amount, 0), total_hpp_payable, 0)::float8,
-       CASE WHEN gl_posting_status = 'PENDING' THEN 'PENDING_ACCRUAL' ELSE 'PENDING_PAYMENT' END,
-       NULL::bigint
-FROM public.t_scm_supplier_settlement
-WHERE UPPER(COALESCE(status, '')) IN ('CLOSED', 'SUPPLIER_CONFIRMED', 'PAID')
-  AND (COALESCE(gl_posting_status, 'PENDING') = 'PENDING'
-    OR (UPPER(COALESCE(status, '')) = 'PAID' AND COALESCE(gl_pay_posting_status, 'PENDING') = 'PENDING'))
-ORDER BY settlement_id DESC
+SELECT 'SUPPLIER_SETTLEMENT'::text AS module_name,
+       s.settlement_id::text AS doc_id,
+       COALESCE(s.settlement_no, 'STL-' || s.settlement_id::text)::text AS doc_no,
+       TO_CHAR(COALESCE(s.period_end, CURRENT_DATE), 'YYYY-MM-DD')::text AS doc_date,
+       ('Settlement ' || COALESCE(s.supplier_name, s.kode_suplier, '') || ' (' || UPPER(COALESCE(s.status, '')) || ')')::text AS doc_desc,
+       COALESCE(NULLIF(s.net_payable_amount, 0), s.total_hpp_payable, 0)::float8 AS doc_amount,
+       (CASE WHEN s.gl_posting_status = 'PENDING' THEN 'PENDING_ACCRUAL' ELSE 'PENDING_PAYMENT' END)::text AS doc_status,
+       NULL::bigint AS ref_journal_id
+FROM public.t_scm_supplier_settlement s
+WHERE UPPER(COALESCE(s.status, '')) IN ('CLOSED', 'SUPPLIER_CONFIRMED', 'PAID')
+  AND (COALESCE(s.gl_posting_status, 'PENDING') = 'PENDING'
+    OR (UPPER(COALESCE(s.status, '')) = 'PAID' AND COALESCE(s.gl_pay_posting_status, 'PENDING') = 'PENDING'))
+ORDER BY s.settlement_id DESC
 LIMIT $1
 `, limit); qErr == nil {
-			appendRows(rows)
+			if sErr := appendRows(rows); sErr != nil {
+				return nil, fmt.Errorf("scan unposted SUPPLIER_SETTLEMENT: %w", sErr)
+			}
+		} else if mod == "SUPPLIER_SETTLEMENT" {
+			return nil, fmt.Errorf("list unposted SUPPLIER_SETTLEMENT: %w", qErr)
 		}
 	}
 	if mod == "" || mod == "EVENT_DP" {
 		if rows, qErr := r.pool.Query(ctx, `
-SELECT 'EVENT_DP', confirmation_id::text, 'DP-' || COALESCE(booking_code, confirmation_id::text),
-       TO_CHAR(COALESCE(transfer_date, CURRENT_DATE), 'YYYY-MM-DD'),
-       'DP Event ' || COALESCE(booking_code, '') || ' — ' || COALESCE(sender_name, ''),
-       COALESCE(amount, 0)::float8, 'PENDING', NULL::bigint
-FROM public.t_event_payment_confirmation
-WHERE COALESCE(gl_posting_status, 'PENDING') = 'PENDING'
-  AND UPPER(COALESCE(verification_status, '')) IN ('VERIFIED', 'APPROVED', 'PAID')
-  AND (entity_id IS NULL OR entity_id = $1)
-ORDER BY confirmation_id DESC
+SELECT 'EVENT_DP'::text AS module_name,
+       c.confirmation_id::text AS doc_id,
+       ('DP-' || COALESCE(c.booking_code, c.confirmation_id::text))::text AS doc_no,
+       TO_CHAR(COALESCE(c.transfer_date, CURRENT_DATE), 'YYYY-MM-DD')::text AS doc_date,
+       ('DP Event ' || COALESCE(c.booking_code, '') || ' - ' || COALESCE(c.sender_name, ''))::text AS doc_desc,
+       COALESCE(c.amount, 0)::float8 AS doc_amount,
+       'PENDING'::text AS doc_status,
+       NULL::bigint AS ref_journal_id
+FROM public.t_event_payment_confirmation c
+WHERE COALESCE(c.gl_posting_status, 'PENDING') = 'PENDING'
+  AND UPPER(COALESCE(c.verification_status, '')) IN ('VERIFIED', 'APPROVED', 'PAID')
+  AND (c.entity_id IS NULL OR c.entity_id = $1)
+ORDER BY c.confirmation_id DESC
 LIMIT $2
 `, entID, limit); qErr == nil {
-			appendRows(rows)
+			if sErr := appendRows(rows); sErr != nil {
+				return nil, fmt.Errorf("scan unposted EVENT_DP: %w", sErr)
+			}
+		} else if mod == "EVENT_DP" {
+			return nil, fmt.Errorf("list unposted EVENT_DP: %w", qErr)
 		}
 	}
 	if mod == "" || mod == "PIC_COMMISSION" {
 		if rows, qErr := r.pool.Query(ctx, `
-SELECT 'PIC_COMMISSION', settlement_id::text, COALESCE(settlement_no, 'KOM-' || settlement_id::text),
-       TO_CHAR(COALESCE(period_end, CURRENT_DATE), 'YYYY-MM-DD'),
-       'Komisi PIC Event (' || UPPER(COALESCE(status, '')) || ')',
-       COALESCE(commission_amount, 0)::float8,
-       CASE WHEN gl_posting_status = 'PENDING' THEN 'PENDING_ACCRUAL' ELSE 'PENDING_PAYMENT' END,
-       NULL::bigint
-FROM public.t_pic_commission_settlement
-WHERE UPPER(COALESCE(status, '')) IN ('ACCRUED', 'APPROVED', 'PAID')
-  AND (COALESCE(gl_posting_status, 'PENDING') = 'PENDING'
-    OR (UPPER(COALESCE(status, '')) = 'PAID' AND COALESCE(gl_pay_posting_status, 'PENDING') = 'PENDING'))
-ORDER BY settlement_id DESC
+SELECT 'PIC_COMMISSION'::text AS module_name,
+       p.settlement_id::text AS doc_id,
+       COALESCE(p.settlement_no, 'KOM-' || p.settlement_id::text)::text AS doc_no,
+       TO_CHAR(COALESCE(p.period_end, CURRENT_DATE), 'YYYY-MM-DD')::text AS doc_date,
+       ('Komisi PIC Event (' || UPPER(COALESCE(p.status, '')) || ')')::text AS doc_desc,
+       COALESCE(p.commission_amount, 0)::float8 AS doc_amount,
+       (CASE WHEN p.gl_posting_status = 'PENDING' THEN 'PENDING_ACCRUAL' ELSE 'PENDING_PAYMENT' END)::text AS doc_status,
+       NULL::bigint AS ref_journal_id
+FROM public.t_pic_commission_settlement p
+WHERE UPPER(COALESCE(p.status, '')) IN ('ACCRUED', 'APPROVED', 'PAID')
+  AND (COALESCE(p.gl_posting_status, 'PENDING') = 'PENDING'
+    OR (UPPER(COALESCE(p.status, '')) = 'PAID' AND COALESCE(p.gl_pay_posting_status, 'PENDING') = 'PENDING'))
+ORDER BY p.settlement_id DESC
 LIMIT $1
 `, limit); qErr == nil {
-			appendRows(rows)
+			if sErr := appendRows(rows); sErr != nil {
+				return nil, fmt.Errorf("scan unposted PIC_COMMISSION: %w", sErr)
+			}
+		} else if mod == "PIC_COMMISSION" {
+			return nil, fmt.Errorf("list unposted PIC_COMMISSION: %w", qErr)
 		}
 	}
 

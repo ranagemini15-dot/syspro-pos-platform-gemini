@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Printer } from 'lucide-react';
-import { backofficeApi, type AccCOA, type OrgOutletOption } from '../../../lib/backofficeApi';
+import { backofficeApi, type AccCOA, type OrgHierarchyResult, type OrgOutletOption } from '../../../lib/backofficeApi';
+import { useDocumentPrintStudio } from '../../../hooks/useDocumentPrintStudio';
+import { buildAccountingReportPrintableDoc, readCashFlowField, readCashFlowStr } from './accountingPrintDocs';
 import { formatCurrency } from '../../../lib/format';
 
 type ReportSubTab = 'tb' | 'gl' | 'pl' | 'bs' | 'cf' | 'tax' | 'aging';
@@ -22,11 +24,14 @@ export function AccountingReportsTab({
   entityId,
   coaList,
   outlets,
+  org,
 }: {
   entityId: number;
   coaList: AccCOA[];
   outlets: OrgOutletOption[];
+  org?: Partial<OrgHierarchyResult> | null;
 }) {
+  const { openPrintStudio, PrintStudioPortal } = useDocumentPrintStudio();
   const today = new Date().toISOString().slice(0, 10);
   const firstDay = today.slice(0, 8) + '01';
 
@@ -89,10 +94,67 @@ export function AccountingReportsTab({
     } else if (subTab === 'gl') {
       const rows = (glQ.data?.items ?? []).map((r) => [r.journal_date, r.journal_no, r.source_doc_no, r.description, r.debit, r.credit, r.running_balance]);
       downloadCsv('buku-besar-' + startDate + '_' + endDate + '.csv', ['Tanggal', 'No Jurnal', 'Dok Asal', 'Keterangan', 'Debit', 'Kredit', 'Saldo'], rows);
+    } else if (subTab === 'pl' && plQ.data) {
+      const pl = plQ.data;
+      const rows: Array<Array<string | number>> = [
+        ...(pl.revenues ?? []).map((r) => ['PENDAPATAN', r.account_code, r.account_name, r.amount]),
+        ...(pl.cogs ?? []).map((r) => ['HPP', r.account_code, r.account_name, r.amount]),
+        ...(pl.expenses ?? []).map((r) => ['BEBAN', r.account_code, r.account_name, r.amount]),
+        ...(pl.others ?? []).map((r) => ['LAIN-LAIN', r.account_code, r.account_name, r.amount]),
+        ['TOTAL', '', 'LABA / (RUGI) BERSIH', pl.net_profit],
+      ];
+      downloadCsv('laba-rugi-' + startDate + '_' + endDate + '.csv', ['Kelompok', 'Kode', 'Nama Akun', 'Nominal'], rows);
+    } else if (subTab === 'bs' && bsQ.data) {
+      const bs = bsQ.data;
+      const rows: Array<Array<string | number>> = [
+        ...(bs.assets ?? []).map((r) => ['ASET', r.account_code, r.account_name, r.amount]),
+        ...(bs.liabilities ?? []).map((r) => ['KEWAJIBAN', r.account_code, r.account_name, r.amount]),
+        ...(bs.equities ?? []).map((r) => ['EKUITAS', r.account_code, r.account_name, r.amount]),
+        ['EKUITAS', '3299.00', 'Laba/(Rugi) Berjalan', bs.current_period_profit],
+      ];
+      downloadCsv('neraca-' + endDate + '.csv', ['Klasifikasi', 'Kode', 'Nama Akun', 'Saldo'], rows);
+    } else if (subTab === 'cf') {
+      const rows = (cfQ.data?.items ?? []).map((r) => [
+        readCashFlowStr(r, ['cashflow_category', 'category'], 'OPERATING'),
+        readCashFlowStr(r, ['account_code']),
+        readCashFlowStr(r, ['account_name']),
+        readCashFlowField(r, ['cash_in', 'inflow', 'total_inflow', 'debit']),
+        readCashFlowField(r, ['cash_out', 'outflow', 'total_outflow', 'credit']),
+        readCashFlowField(r, ['net_cash', 'net_flow', 'net_amount']),
+      ]);
+      downloadCsv('arus-kas-' + startDate + '_' + endDate + '.csv', ['Aktivitas', 'Kode', 'Akun', 'Masuk', 'Keluar', 'Bersih'], rows);
+    } else if (subTab === 'tax') {
+      const rows = (taxQ.data?.items ?? []).map((r) => [r.tax_code, r.tax_rate, r.tx_count, r.tax_base_amount, r.tax_amount]);
+      downloadCsv('rekap-pajak-' + startDate + '_' + endDate + '.csv', ['Kode Pajak', 'Tarif %', 'Transaksi', 'DPP', 'Pajak'], rows);
     } else if (subTab === 'aging') {
       const rows = (agingQ.data?.items ?? []).map((r) => [r.item_category, r.partner_id, r.partner_name ?? '', r.source_doc_no, r.due_date, r.remaining_amount, r.aging_bucket]);
       downloadCsv('aging-open-items-' + endDate + '.csv', ['Kategori', 'ID Pihak', 'Nama', 'Dokumen', 'Jatuh Tempo', 'Sisa', 'Bucket'], rows);
     }
+  };
+
+  const handlePrint = () => {
+    const selectedOutlet = outletId ? outlets.find((o) => String(o.outlet_id) === outletId) : undefined;
+    const selectedAcc = postableCOA.find((a) => a.account_id === effectiveAccId) ?? null;
+    const doc = buildAccountingReportPrintableDoc({
+      subTab,
+      entityId,
+      startDate,
+      endDate,
+      outletId: outletId ? Number(outletId) : null,
+      outletLabel: selectedOutlet ? `${selectedOutlet.outlet_code} - ${selectedOutlet.outlet_name}` : undefined,
+      eventCode: eventCode || undefined,
+      selectedAccount: selectedAcc,
+      org,
+      tbItems: tbQ.data?.items,
+      glOpening: glQ.data?.opening_balance,
+      glItems: glQ.data?.items,
+      plReport: plQ.data,
+      bsReport: bsQ.data,
+      cfItems: cfQ.data?.items,
+      taxItems: taxQ.data?.items,
+      agingItems: agingQ.data?.items,
+    });
+    openPrintStudio(doc);
   };
 
   const tabs: Array<{ id: ReportSubTab; label: string }> = [
@@ -144,7 +206,7 @@ export function AccountingReportsTab({
               <Download className="h-3.5 w-3.5" /> CSV
             </button>
           )}
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 text-white px-3 py-1.5 text-xs font-bold hover:bg-slate-900">
+          <button type="button" onClick={handlePrint} className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 text-white px-3 py-1.5 text-xs font-bold hover:bg-slate-900">
             <Printer className="h-3.5 w-3.5" /> Cetak
           </button>
         </div>
@@ -441,6 +503,7 @@ export function AccountingReportsTab({
           </table>
         </div>
       )}
+      {PrintStudioPortal}
     </div>
   );
 }

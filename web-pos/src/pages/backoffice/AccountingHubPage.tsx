@@ -65,6 +65,15 @@ export function AccountingHubPage() {
   ];
 
   const cut = cutOffQ.data;
+  const totalUnpostedAll =
+    (cut?.draft_journals_count ?? 0) +
+    (cut?.pending_sales_count ?? 0) +
+    (cut?.pending_goods_issue_count ?? 0) +
+    (cut?.pending_eod_count ?? 0) +
+    (cut?.pending_grn_count ?? 0) +
+    (cut?.pending_settlement_count ?? 0) +
+    (cut?.pending_event_dp_count ?? 0) +
+    (cut?.pending_commission_count ?? 0);
 
   return (
     <div className="space-y-5">
@@ -102,9 +111,9 @@ export function AccountingHubPage() {
       {cut && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
-            <div className="text-[11px] font-bold text-slate-500">POS Pending Auto-Post</div>
+            <div className="text-[11px] font-bold text-slate-500">Total Unposted (7 Modul + Draft)</div>
             <div className="mt-1 text-base font-black font-mono tabular-nums text-amber-600">
-              {cut.pending_sales_count} faktur
+              {totalUnpostedAll} dok (POS {cut.pending_sales_count})
             </div>
             <div className="text-[11px] font-mono text-slate-500">{formatCurrency(cut.pending_sales_amount)}</div>
           </div>
@@ -159,7 +168,7 @@ export function AccountingHubPage() {
       {activeTab === 'periods' && <AccountingPeriodsTab entityId={entityId} />}
       {activeTab === 'journals' && <AccountingJournalsTab entityId={entityId} coaList={coaQ.data?.items ?? []} />}
       {activeTab === 'reconciliation' && <AccountingReconcileTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />}
-      {activeTab === 'reports' && <AccountingReportsTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />}
+      {activeTab === 'reports' && <AccountingReportsTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} org={orgQ.data} />}
     </div>
   );
 }

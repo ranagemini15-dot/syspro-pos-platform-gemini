@@ -15,7 +15,20 @@ func (r *AccountingRepository) GetTrialBalance(ctx context.Context, tenantID *in
 		return nil, err
 	}
 	rows, err := r.pool.Query(ctx, `
-WITH opening AS (
+WITH period_open AS (
+SELECT b.account_id, (b.opening_debit - b.opening_credit)::float8 AS open_net
+FROM public.t_acc_period_balance b
+INNER JOIN public.t_acc_period p ON p.period_id = b.period_id
+WHERE $4::bigint IS NULL
+  AND b.entity_id = $1
+  AND b.outlet_id = 0
+  AND p.start_date = $2::date
+  AND (b.opening_debit <> 0 OR b.opening_credit <> 0)
+),
+has_po AS (
+SELECT EXISTS(SELECT 1 FROM period_open) AS ok
+),
+journal_open AS (
 SELECT l.account_id, COALESCE(SUM(l.debit - l.credit), 0)::float8 AS open_net
 FROM public.t_acc_journal_line l
 INNER JOIN public.t_acc_journal_entry j ON j.journal_id = l.journal_id
@@ -23,6 +36,18 @@ WHERE j.entity_id = $1 AND j.status IN ('POSTED', 'REVERSED')
   AND j.journal_date < $2::date
   AND ($4::bigint IS NULL OR l.outlet_id = $4::bigint)
 GROUP BY l.account_id
+),
+opening AS (
+SELECT
+c.account_id,
+CASE WHEN (SELECT ok FROM has_po)
+     THEN COALESCE(po.open_net, 0)::float8
+     ELSE COALESCE(jo.open_net, 0)::float8
+END AS open_net
+FROM public.t_acc_coa c
+LEFT JOIN period_open po ON po.account_id = c.account_id
+LEFT JOIN journal_open jo ON jo.account_id = c.account_id
+WHERE c.entity_id = $1 AND c.is_header = FALSE
 ),
 period_mv AS (
 SELECT l.account_id, COALESCE(SUM(l.debit), 0)::float8 AS p_debit, COALESCE(SUM(l.credit), 0)::float8 AS p_credit
@@ -78,13 +103,34 @@ func (r *AccountingRepository) GetGeneralLedger(ctx context.Context, tenantID *i
 		return 0, nil, domain.ErrNotFound
 	}
 	var openingNet float64
+	var hasPeriodOpening bool
 	_ = r.pool.QueryRow(ctx, `
+SELECT EXISTS(
+SELECT 1
+FROM public.t_acc_period_balance b
+INNER JOIN public.t_acc_period p ON p.period_id = b.period_id
+WHERE b.entity_id = $1 AND b.outlet_id = 0 AND p.start_date = $2::date
+  AND (b.opening_debit <> 0 OR b.opening_credit <> 0)
+)
+`, entID, startDate).Scan(&hasPeriodOpening)
+
+	if hasPeriodOpening {
+		_ = r.pool.QueryRow(ctx, `
+SELECT COALESCE(b.opening_debit - b.opening_credit, 0)::float8
+FROM public.t_acc_period_balance b
+INNER JOIN public.t_acc_period p ON p.period_id = b.period_id
+WHERE b.entity_id = $1 AND b.account_id = $2 AND b.outlet_id = 0 AND p.start_date = $3::date
+LIMIT 1
+`, entID, accountID, startDate).Scan(&openingNet)
+	} else {
+		_ = r.pool.QueryRow(ctx, `
 SELECT COALESCE(SUM(l.debit - l.credit), 0)::float8
 FROM public.t_acc_journal_line l
 INNER JOIN public.t_acc_journal_entry j ON j.journal_id = l.journal_id
 WHERE j.entity_id = $1 AND l.account_id = $2
   AND j.status IN ('POSTED', 'REVERSED') AND j.journal_date < $3::date
 `, entID, accountID, startDate).Scan(&openingNet)
+	}
 
 	if normalBal == "CREDIT" {
 		openingNet = accRound2(-openingNet)
@@ -144,6 +190,8 @@ FROM public.t_acc_journal_line l
 INNER JOIN public.t_acc_journal_entry j ON j.journal_id = l.journal_id
 INNER JOIN public.t_acc_coa c ON c.account_id = l.account_id
 WHERE j.entity_id = $1 AND j.status IN ('POSTED', 'REVERSED')
+  AND j.journal_type <> 'CLOSING'
+  AND COALESCE(j.source_module, '') <> 'PERIOD_REOPEN'
   AND j.journal_date BETWEEN $2::date AND $3::date
   AND c.account_type IN ('REVENUE', 'COGS', 'EXPENSE', 'OTHER_INCOME', 'OTHER_EXPENSE')
   AND ($4::bigint IS NULL OR l.outlet_id = $4::bigint)

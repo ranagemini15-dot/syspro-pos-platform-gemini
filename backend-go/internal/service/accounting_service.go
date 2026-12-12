@@ -107,6 +107,9 @@ func (s *AccountingService) UpdatePeriodStatus(ctx context.Context, claims *doma
 	if err := accGuardNonCashier(claims); err != nil {
 		return nil, err
 	}
+	if strings.EqualFold(strings.TrimSpace(in.Status), "OPEN") && strings.TrimSpace(in.Reason) == "" {
+		return nil, fmt.Errorf("%w: alasan audit wajib diisi saat membuka kembali periode", domain.ErrInvalidInput)
+	}
 	return s.repo.UpdatePeriodStatus(ctx, accResolveTenantScope(claims), periodID, in.Status, in.Reason, accActorName(claims))
 }
 
@@ -237,4 +240,21 @@ func (s *AccountingService) ListUnpostedQueue(ctx context.Context, claims *domai
 		return nil, err
 	}
 	return s.repo.ListUnpostedQueue(ctx, accResolveTenantScope(claims), entityID, module, limit)
+}
+
+func (s *AccountingService) GetPeriodCloseReadiness(ctx context.Context, claims *domain.AuthClaims, periodID int64) (*domain.AccPeriodCloseReadiness, error) {
+	if err := accGuardNonCashier(claims); err != nil {
+		return nil, err
+	}
+	return s.repo.GetPeriodCloseReadiness(ctx, accResolveTenantScope(claims), periodID)
+}
+
+func (s *AccountingService) ExecutePeriodClose(ctx context.Context, claims *domain.AuthClaims, periodID int64, in domain.AccPeriodCloseInput) (*domain.AccPeriodCloseResult, error) {
+	if err := accGuardNonCashier(claims); err != nil {
+		return nil, err
+	}
+	if in.ForceIgnorePending && (claims == nil || !claims.IsDeveloper()) {
+		return nil, fmt.Errorf("%w: opsi force_ignore_pending hanya diizinkan untuk Super Developer (role_id = 99)", domain.ErrForbidden)
+	}
+	return s.repo.ExecutePeriodClose(ctx, accResolveTenantScope(claims), periodID, in, accActorName(claims))
 }

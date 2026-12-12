@@ -360,3 +360,38 @@ func (h *AccountingHandler) ListUnpostedQueue(c *gin.Context) {
 	}
 	respondOK(c, gin.H{"items": items, "count": len(items)})
 }
+
+func (h *AccountingHandler) GetPeriodCloseReadiness(c *gin.Context) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_ID", "period_id tidak valid")
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	res, err := h.svc.GetPeriodCloseReadiness(c.Request.Context(), claims, id)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, res)
+}
+
+func (h *AccountingHandler) ExecutePeriodClose(c *gin.Context) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		respondError(c, http.StatusBadRequest, "INVALID_ID", "period_id tidak valid")
+		return
+	}
+	var req domain.AccPeriodCloseInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondError(c, http.StatusBadRequest, "INVALID_PAYLOAD", err.Error())
+		return
+	}
+	claims, _ := middleware.GetAuthClaims(c)
+	res, err := h.svc.ExecutePeriodClose(c.Request.Context(), claims, id, req)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, res)
+}

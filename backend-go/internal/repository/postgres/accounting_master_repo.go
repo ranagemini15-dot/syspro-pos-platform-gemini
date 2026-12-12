@@ -368,49 +368,6 @@ ON CONFLICT (entity_id, fiscal_year, period_month) DO NOTHING
 	return r.ListPeriods(ctx, tenantID, entID, fiscalYear)
 }
 
-func (r *AccountingRepository) UpdatePeriodStatus(ctx context.Context, tenantID *int64, periodID int64, status, reason, actor string) (*domain.AccPeriod, error) {
-	st := strings.ToUpper(strings.TrimSpace(status))
-	if st != "OPEN" && st != "SOFT_LOCKED" && st != "CLOSED" {
-		return nil, fmt.Errorf("%w: status periode harus OPEN, SOFT_LOCKED, atau CLOSED", domain.ErrInvalidInput)
-	}
-	var p domain.AccPeriod
-	var err error
-	if st == "OPEN" {
-		err = r.pool.QueryRow(ctx, `
-UPDATE public.t_acc_period
-SET status = 'OPEN', reopened_at = NOW(), reopened_by = $2, reopen_reason = NULLIF($3, '')
-WHERE period_id = $1 AND ($4::bigint IS NULL OR tenant_id = $4::bigint)
-RETURNING period_id, tenant_id, entity_id, fiscal_year, period_month, period_code,
-          TO_CHAR(start_date, 'YYYY-MM-DD'), TO_CHAR(end_date, 'YYYY-MM-DD'),
-          status, closed_at, closed_by, reopened_at, reopened_by, reopen_reason, closing_journal_id
-`, periodID, truncateString(actor, 50), strings.TrimSpace(reason), tenantID).Scan(
-			&p.PeriodID, &p.TenantID, &p.EntityID, &p.FiscalYear, &p.PeriodMonth, &p.PeriodCode,
-			&p.StartDate, &p.EndDate, &p.Status, &p.ClosedAt, &p.ClosedBy,
-			&p.ReopenedAt, &p.ReopenedBy, &p.ReopenReason, &p.ClosingJournalID,
-		)
-	} else {
-		err = r.pool.QueryRow(ctx, `
-UPDATE public.t_acc_period
-SET status = $5, closed_at = NOW(), closed_by = $2
-WHERE period_id = $1 AND ($4::bigint IS NULL OR tenant_id = $4::bigint)
-RETURNING period_id, tenant_id, entity_id, fiscal_year, period_month, period_code,
-          TO_CHAR(start_date, 'YYYY-MM-DD'), TO_CHAR(end_date, 'YYYY-MM-DD'),
-          status, closed_at, closed_by, reopened_at, reopened_by, reopen_reason, closing_journal_id
-`, periodID, truncateString(actor, 50), strings.TrimSpace(reason), tenantID, st).Scan(
-			&p.PeriodID, &p.TenantID, &p.EntityID, &p.FiscalYear, &p.PeriodMonth, &p.PeriodCode,
-			&p.StartDate, &p.EndDate, &p.Status, &p.ClosedAt, &p.ClosedBy,
-			&p.ReopenedAt, &p.ReopenedBy, &p.ReopenReason, &p.ClosingJournalID,
-		)
-	}
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrNotFound
-		}
-		return nil, err
-	}
-	return &p, nil
-}
-
 func accResolveOpenPeriodTx(ctx context.Context, tx pgx.Tx, tenantID, entityID int64, dateStr string) (int64, error) {
 	t, err := time.Parse("2006-01-02", strings.TrimSpace(dateStr))
 	if err != nil {

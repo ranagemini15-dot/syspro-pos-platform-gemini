@@ -405,6 +405,45 @@ type AccPendingCutOffSummary struct {
 	UnreconciledLinesAmount float64 `json:"unreconciled_lines_amount"`
 }
 
+type AccPeriodCloseReadiness struct {
+	PeriodID                  int64    `json:"period_id"`
+	EntityID                  int64    `json:"entity_id"`
+	PeriodCode                string   `json:"period_code"`
+	StartDate                 string   `json:"start_date"`
+	EndDate                   string   `json:"end_date"`
+	Status                    string   `json:"status"`
+	DraftJournalsCount        int64    `json:"draft_journals_count"`
+	UnbalancedJournalsCount   int64    `json:"unbalanced_journals_count"`
+	PendingSalesCount         int64    `json:"pending_sales_count"`
+	PendingGoodsIssueCount    int64    `json:"pending_goods_issue_count"`
+	PendingEODCount           int64    `json:"pending_eod_count"`
+	PendingGRNCount           int64    `json:"pending_grn_count"`
+	PendingSettlementCount    int64    `json:"pending_settlement_count"`
+	PendingEventDPCount       int64    `json:"pending_event_dp_count"`
+	PendingCommissionCount    int64    `json:"pending_commission_count"`
+	TotalBlockers             int64    `json:"total_blockers"`
+	IsReady                   bool     `json:"is_ready"`
+	BlockingDetails           []string `json:"blocking_details,omitempty"`
+	EstimatedNetIncome        float64  `json:"estimated_net_income"`
+	HasExistingClosingJournal bool     `json:"has_existing_closing_journal"`
+}
+
+type AccPeriodCloseInput struct {
+	GenerateClosingJournal bool `json:"generate_closing_journal"`
+	CarryForwardBalances   bool `json:"carry_forward_balances"`
+	ForceIgnorePending     bool `json:"force_ignore_pending"`
+}
+
+type AccPeriodCloseResult struct {
+	Period               AccPeriod               `json:"period"`
+	ClosingJournalID     *int64                  `json:"closing_journal_id,omitempty"`
+	ClosingJournalNo     string                  `json:"closing_journal_no,omitempty"`
+	NetIncome            float64                 `json:"net_income"`
+	CarriedAccountsCount int                     `json:"carried_accounts_count"`
+	NextPeriodCode       string                  `json:"next_period_code,omitempty"`
+	Readiness            AccPeriodCloseReadiness `json:"readiness"`
+}
+
 type AccountingRepository interface {
 	ListCOA(ctx context.Context, tenantID *int64, entityID int64, accountType, search string, includeInactive bool) ([]AccCOA, error)
 	UpsertCOA(ctx context.Context, tenantID *int64, in AccCOAUpsertInput, actor string) (*AccCOA, error)
@@ -414,6 +453,8 @@ type AccountingRepository interface {
 	ListPeriods(ctx context.Context, tenantID *int64, entityID int64, fiscalYear int) ([]AccPeriod, error)
 	EnsureYearPeriods(ctx context.Context, tenantID *int64, entityID int64, fiscalYear int) ([]AccPeriod, error)
 	UpdatePeriodStatus(ctx context.Context, tenantID *int64, periodID int64, status, reason, actor string) (*AccPeriod, error)
+	GetPeriodCloseReadiness(ctx context.Context, tenantID *int64, periodID int64) (*AccPeriodCloseReadiness, error)
+	ExecutePeriodClose(ctx context.Context, tenantID *int64, periodID int64, in AccPeriodCloseInput, actor string) (*AccPeriodCloseResult, error)
 	ListJournals(ctx context.Context, f AccJournalFilter) ([]AccJournalEntry, error)
 	GetJournalByID(ctx context.Context, tenantID *int64, journalID int64) (*AccJournalEntry, error)
 	CreateManualJournal(ctx context.Context, tenantID *int64, in AccJournalCreateInput, actor string) (*AccJournalEntry, error)

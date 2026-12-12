@@ -57,6 +57,45 @@ export interface AccPeriod {
   closing_journal_id?: number | null;
 }
 
+export interface AccPeriodCloseReadiness {
+  period_id: number;
+  entity_id: number;
+  period_code: string;
+  start_date: string;
+  end_date: string;
+  status: string;
+  draft_journals_count: number;
+  unbalanced_journals_count: number;
+  pending_sales_count: number;
+  pending_goods_issue_count: number;
+  pending_eod_count: number;
+  pending_grn_count: number;
+  pending_settlement_count: number;
+  pending_event_dp_count: number;
+  pending_commission_count: number;
+  total_blockers: number;
+  is_ready: boolean;
+  blocking_details?: string[];
+  estimated_net_income: number;
+  has_existing_closing_journal: boolean;
+}
+
+export interface AccPeriodCloseInput {
+  generate_closing_journal: boolean;
+  carry_forward_balances: boolean;
+  force_ignore_pending?: boolean;
+}
+
+export interface AccPeriodCloseResult {
+  period: AccPeriod;
+  closing_journal_id?: number | null;
+  closing_journal_no?: string;
+  net_income: number;
+  carried_accounts_count: number;
+  next_period_code?: string;
+  readiness: AccPeriodCloseReadiness;
+}
+
 export interface AccJournalLine {
   line_id: number;
   journal_id: number;
@@ -369,6 +408,15 @@ export const accountingApi = {
   updateAccPeriodStatus: (periodId: number, payload: { status: 'OPEN' | 'SOFT_LOCKED' | 'CLOSED'; reason?: string }) =>
     boFetch<AccPeriod>('/api/v1/backoffice/accounting/periods/' + periodId + '/status', {
       method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  getAccPeriodReadiness: (periodId: number) =>
+    boFetch<AccPeriodCloseReadiness>(`/api/v1/backoffice/accounting/periods/${periodId}/readiness`),
+
+  executeAccPeriodClose: (periodId: number, payload: AccPeriodCloseInput) =>
+    boFetch<AccPeriodCloseResult>(`/api/v1/backoffice/accounting/periods/${periodId}/close`, {
+      method: 'POST',
       body: JSON.stringify(payload),
     }),
 

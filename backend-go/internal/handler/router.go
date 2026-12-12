@@ -508,6 +508,8 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 							acc.GET("/periods", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListPeriods)
 							acc.POST("/periods/ensure-year", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.EnsureYearPeriods)
 							acc.PATCH("/periods/:id/status", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.UpdatePeriodStatus)
+							acc.GET("/periods/:id/readiness", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetPeriodCloseReadiness)
+							acc.POST("/periods/:id/close", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.ExecutePeriodClose)
 
 							acc.GET("/journals", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListJournals)
 							acc.POST("/journals", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreateManualJournal)

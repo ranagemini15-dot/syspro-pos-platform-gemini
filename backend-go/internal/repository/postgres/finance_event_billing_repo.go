@@ -96,14 +96,17 @@ FROM public.t_event e
 LEFT JOIN public.t_customer c ON c.customer_id = e.event_cst_id
 WHERE (e.tenant_id IS NULL OR e.tenant_id = $2)
   AND (e.entity_id IS NULL OR e.entity_id = $1)
-  AND UPPER(COALESCE(e.approval_status, 'APPROVED')) NOT IN ('REJECTED', 'CANCELLED')
+  AND `+sqlEventActiveOrUpcomingCond("e")+`
   AND ($3 = ''
        OR e.kode_event ILIKE '%' || $3 || '%'
        OR COALESCE(e.booking_code, '') ILIKE '%' || $3 || '%'
        OR COALESCE(e.nama_event, '') ILIKE '%' || $3 || '%'
        OR COALESCE(e.visitor_org_name, '') ILIKE '%' || $3 || '%'
        OR COALESCE(c.nama_customer, '') ILIKE '%' || $3 || '%')
-ORDER BY e.event_start_date DESC, e.event_id DESC
+ORDER BY
+         CASE WHEN (e.event_start_date IS NULL OR e.event_start_date <= `+sqlLocalDateWIB+`) THEN 0 ELSE 1 END ASC,
+         e.event_start_date ASC NULLS LAST,
+         e.event_id DESC
 LIMIT $4
 `, entID, tID, q, limit)
 	if err != nil {

@@ -33,10 +33,23 @@ const (
 // sqlEventActiveStatusCond memvalidasi event aktif (belum ditutup/dibatalkan).
 func sqlEventActiveStatusCond(alias string) string {
 	return fmt.Sprintf(`(
-		COALESCE(%[1]s.is_active, true) = true
-		AND %[1]s.event_closed_at IS NULL
-		AND LOWER(COALESCE(%[1]s.event_status, 'Aktif')) NOT IN ('closed', 'selesai', 'batal', 'cancelled', 'nonaktif')
-	)`, alias)
+COALESCE(%[1]s.is_active, true) = true
+AND %[1]s.event_closed_at IS NULL
+AND LOWER(COALESCE(%[1]s.event_status, 'Aktif')) NOT IN ('closed', 'selesai', 'batal', 'dibatalkan', 'cancelled', 'canceled', 'nonaktif')
+)`, alias)
+}
+
+// sqlEventActiveOrUpcomingCond memvalidasi event yang masih aktif berjalan atau akan diselenggarakan (WIB),
+// mengecualikan event yang sudah selesai, ditutup dini, ditolak, maupun dibatalkan.
+func sqlEventActiveOrUpcomingCond(alias string) string {
+	return fmt.Sprintf(`(
+%s
+AND UPPER(COALESCE(%[2]s.approval_status, 'APPROVED')) NOT IN ('REJECTED', 'CANCELLED')
+AND (
+COALESCE(%[2]s.event_end_date, %[2]s.event_start_date) IS NULL
+OR COALESCE(%[2]s.event_end_date, %[2]s.event_start_date) >= %[3]s
+)
+)`, sqlEventActiveStatusCond(alias), alias, sqlLocalDateWIB)
 }
 
 // sqlEventWithinDateAndSlotCond menegakkan pewarisan tanggal & slot jam sesi Event (All Day / jam tertentu).
@@ -60,10 +73,7 @@ func sqlEventWithinDateAndSlotCond(alias, dateExpr, timeExpr string) string {
 
 // Konstanta standar untuk tabel t_event (dipakai oleh backoffice_repo.go & menu_modules_repo.go).
 var (
-	sqlEventOngoingExpr = fmt.Sprintf(`(
-		%s
-		AND COALESCE(t_event.event_end_date, t_event.event_start_date) >= %s
-	)`, sqlEventActiveStatusCond("t_event"), sqlLocalDateWIB)
+	sqlEventOngoingExpr = sqlEventActiveOrUpcomingCond("t_event")
 
 	sqlEventLiveNowExpr = sqlEventWithinDateAndSlotCond("t_event", sqlLocalDateWIB, sqlLocalTimeWIB)
 )

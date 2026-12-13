@@ -597,8 +597,10 @@ func normalizeEventVehicles(items []domain.EventVehicleItem, fallbackType string
 
 func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool) ([]domain.EventItem, error) {
 	whereClause := ""
+	orderClause := "ORDER BY " + sqlEventLiveNowExpr + " DESC, " + sqlEventOngoingExpr + " DESC, t_event.event_start_date DESC NULLS LAST, t_event.event_start_time ASC NULLS FIRST, t_event.event_id DESC"
 	if ongoingOnly {
-		whereClause = "WHERE " + sqlEventOngoingExpr + " AND COALESCE(t_event.approval_status, 'APPROVED') = 'APPROVED'"
+		whereClause = "WHERE " + sqlEventOngoingExpr + " AND UPPER(COALESCE(t_event.approval_status, 'APPROVED')) IN ('APPROVED', 'WAITING_PAYMENT', 'PAYMENT_SUBMITTED')"
+		orderClause = "ORDER BY " + sqlEventLiveNowExpr + " DESC, t_event.event_start_date ASC NULLS LAST, t_event.event_start_time ASC NULLS FIRST, t_event.event_id DESC"
 	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT
@@ -664,8 +666,7 @@ func (r *BackofficeRepository) ListEvents(ctx context.Context, ongoingOnly bool)
 		LEFT JOIN public.t_sales s ON s.sales_id = t_event.event_sls_id
 		LEFT JOIN public.t_customer c ON c.customer_id = s.customer_id
 		`+whereClause+`
-		ORDER BY `+sqlEventLiveNowExpr+` DESC, `+sqlEventOngoingExpr+` DESC,
-		         t_event.event_start_date DESC NULLS LAST, t_event.event_start_time ASC NULLS FIRST, t_event.event_id DESC
+		`+orderClause+`
 		LIMIT 200
 	`)
 	if err != nil {

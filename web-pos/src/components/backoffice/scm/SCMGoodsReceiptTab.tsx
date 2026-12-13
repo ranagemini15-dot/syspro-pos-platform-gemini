@@ -126,7 +126,7 @@ export function SCMGoodsReceiptTab({
   });
   const { data: eventsRes } = useQuery({
     queryKey: ['bo-events-scm-pick'],
-    queryFn: () => backofficeApi.listEvents(),
+    queryFn: () => backofficeApi.listEvents({ ongoing: true }),
     staleTime: 60_000,
   });
   const { data: productsRes } = useQuery({

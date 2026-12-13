@@ -102,7 +102,7 @@ export function UsersRbacPage() {
 
   const { data: eventsData } = useQuery({
     queryKey: ['bo-active-events-for-users'],
-    queryFn: () => backofficeApi.listEvents(),
+    queryFn: () => backofficeApi.listEvents({ ongoing: true }),
     staleTime: 60_000,
   });
 

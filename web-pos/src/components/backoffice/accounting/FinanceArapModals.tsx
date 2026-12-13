@@ -59,7 +59,7 @@ export function CreateARInvoiceModal({
 
   const eventsQ = useQuery({
     queryKey: ['fin-ar-events-lookup'],
-    queryFn: () => backofficeApi.listEvents(),
+    queryFn: () => backofficeApi.listEvents({ ongoing: true }),
     staleTime: 60_000,
   });
   const eventCandidatesQ = useQuery({

@@ -585,6 +585,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 							acc.POST("/finance/fx-revaluation/execute", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.ExecuteFXRevaluation)
 							acc.GET("/finance/fx-revaluation", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListFXRevaluations)
 							acc.POST("/finance/fx-revaluation/:id/void", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.VoidFXRevaluation)
+
+							// Product Line Maintenance (Config-Driven Consignment vs Outright Accounting)
+							acc.GET("/product-lines", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListProductLines)
+							acc.POST("/product-lines", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.UpsertProductLine)
+							acc.POST("/product-lines/bulk-assign", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.BulkAssignProductLine)
 						}
 					}
 

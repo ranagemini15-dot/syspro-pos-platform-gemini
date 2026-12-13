@@ -68,6 +68,13 @@ export function FinanceAllocationModal({
     enabled: mode === 'AP_PAYMENT',
     staleTime: 60_000,
   });
+
+  const customersQ = useQuery({
+    queryKey: ['fin-alloc-customers-lookup'],
+    queryFn: () => backofficeApi.listCustomers(''),
+    enabled: mode === 'AR_RECEIPT',
+    staleTime: 60_000,
+  });
   const [errMsg, setErrMsg] = useState('');
 
   const openItemsQ = useQuery({
@@ -304,7 +311,7 @@ export function FinanceAllocationModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {mode === 'AP_PAYMENT' && (
+            {mode === 'AP_PAYMENT' ? (
               <select
                 value={supplierFilter}
                 onChange={(e) => setSupplierFilter(e.target.value)}
@@ -316,6 +323,23 @@ export function FinanceAllocationModal({
                   .map((s) => (
                     <option key={s.kode_suplier} value={s.kode_suplier}>
                       {s.kode_suplier} — {s.nama_suplier}
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <select
+                value={supplierFilter}
+                onChange={(e) => setSupplierFilter(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold min-w-[220px]"
+              >
+                <option value="">-- Filter Semua Pelanggan / Institusi --</option>
+                {[...(customersQ.data?.items ?? [])]
+                  .sort((a, b) => Number(Boolean(b.is_institution)) - Number(Boolean(a.is_institution)))
+                  .slice(0, 200)
+                  .map((c) => (
+                    <option key={`${c.customer_id ?? c.kode_customer}`} value={c.kode_customer}>
+                      {c.kode_customer} — {c.nama_customer}
+                      {c.is_institution ? ' [Institusi]' : ''}
                     </option>
                   ))}
               </select>

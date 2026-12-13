@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, X } from 'lucide-react';
+import { GitBranch, Layers, Pencil, Plus, X } from 'lucide-react';
 import { backofficeApi, type AccCOA, type AccMapping, type OrgOutletOption } from '../../../lib/backofficeApi';
+import { AccountingProductLinePanel } from './AccountingProductLinePanel';
 
 export function AccountingMappingTab({
   entityId,
@@ -13,6 +14,7 @@ export function AccountingMappingTab({
   outlets: OrgOutletOption[];
 }) {
   const qc = useQueryClient();
+  const [subTab, setSubTab] = useState<'product_lines' | 'mappings'>('product_lines');
   const [modalOpen, setModalOpen] = useState(false);
   const [errMsg, setErrMsg] = useState('');
   const [form, setForm] = useState({
@@ -65,6 +67,35 @@ export function AccountingMappingTab({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2">
+        <button
+          type="button"
+          onClick={() => setSubTab('product_lines')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+            subTab === 'product_lines'
+              ? 'bg-slate-900 dark:bg-indigo-600 text-white shadow-sm'
+              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <Layers className="h-3.5 w-3.5" /> Product Line &amp; Akun (Konsinyasi / Putus)
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('mappings')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+            subTab === 'mappings'
+              ? 'bg-slate-900 dark:bg-indigo-600 text-white shadow-sm'
+              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <GitBranch className="h-3.5 w-3.5" /> Mapping Event &amp; Global
+        </button>
+      </div>
+
+      {subTab === 'product_lines' ? (
+        <AccountingProductLinePanel entityId={entityId} coaList={coaList} />
+      ) : (
+        <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-xs text-slate-600 dark:text-slate-400">
           Aturan <strong>Auto-Posting</strong> (pola <em>NullMeansAll</em>): jika Outlet kosong, mapping berlaku default untuk seluruh outlet pada Entitas ini.
@@ -213,6 +244,8 @@ export function AccountingMappingTab({
             </div>
           </div>
         </div>
+      )}
+    </div>
       )}
     </div>
   );

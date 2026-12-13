@@ -72,6 +72,7 @@ export function CreateARInvoiceModal({
   const [bookingCode, setBookingCode] = useState('');
   const [dpAppliedForeign, setDpAppliedForeign] = useState<number>(0);
   const [pulledEvent, setPulledEvent] = useState<FinEventBillingCandidate | null>(null);
+  const [eventCandSearch, setEventCandSearch] = useState('');
 
   const filteredCustomers = useMemo(() => {
     const items = customersQ.data?.items ?? [];
@@ -209,7 +210,29 @@ export function CreateARInvoiceModal({
   const dpAppliedBase = Math.round(dpAppliedClamped * effRate * 100) / 100;
   const netARBase = Math.max(0, Math.round((totalBase - dpAppliedBase) * 100) / 100);
 
-  const eventCandidates: FinEventBillingCandidate[] = eventCandidatesQ.data?.items ?? [];
+  const eventCandidates: FinEventBillingCandidate[] = useMemo(
+    () => eventCandidatesQ.data?.items ?? [],
+    [eventCandidatesQ.data?.items],
+  );
+  const filteredEventCandidates = useMemo(() => {
+    const q = eventCandSearch.trim().toLowerCase();
+    const cCode = customerCode.trim().toLowerCase();
+    const cName = customerName.trim().toLowerCase();
+    const list = q
+      ? eventCandidates.filter(
+          (ev) =>
+            (ev.booking_code || '').toLowerCase().includes(q) ||
+            (ev.kode_event || '').toLowerCase().includes(q) ||
+            (ev.nama_event || '').toLowerCase().includes(q) ||
+            (ev.customer_name || '').toLowerCase().includes(q),
+        )
+      : eventCandidates;
+    if (!cCode && !cName) return list;
+    const isMatchCust = (ev: FinEventBillingCandidate) =>
+      (cCode && (ev.customer_code || '').toLowerCase() === cCode) ||
+      (cName && (ev.customer_name || '').toLowerCase().includes(cName));
+    return [...list].sort((a, b) => Number(isMatchCust(b)) - Number(isMatchCust(a)));
+  }, [eventCandidates, eventCandSearch, customerCode, customerName]);
   const selectedEventCandidate = eventCandidates.find((x) => x.event_id === selectedEventId) ?? null;
 
   const pullFromEventBooking = (ev: FinEventBillingCandidate) => {
@@ -296,17 +319,34 @@ export function CreateARInvoiceModal({
             </div>
 
             <div className="flex flex-wrap gap-2 items-center">
+              <input
+                value={eventCandSearch}
+                onChange={(e) => setEventCandSearch(e.target.value)}
+                placeholder="Cari kode booking / event / instansi..."
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-[11px] w-48"
+              />
               <select
                 value={selectedEventId}
-                onChange={(e) => setSelectedEventId(Number(e.target.value))}
+                onChange={(e) => {
+                  const id = Number(e.target.value);
+                  setSelectedEventId(id);
+                  if (id <= 0) {
+                    setBookingCode('');
+                    setDpAppliedForeign(0);
+                    setPulledEvent(null);
+                    return;
+                  }
+                  const found = eventCandidates.find((x) => x.event_id === id);
+                  if (found) pullFromEventBooking(found);
+                }}
                 className="flex-1 min-w-[240px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold"
               >
                 <option value={0}>
                   {eventCandidatesQ.isLoading
                     ? '-- Memuat Booking Event... --'
-                    : `-- Pilih Booking Event (${eventCandidates.length} tersedia) --`}
+                    : `-- Pilih Booking Event (${filteredEventCandidates.length} aktif/akan datang) --`}
                 </option>
-                {eventCandidates.map((ev) => (
+                {filteredEventCandidates.map((ev) => (
                   <option key={ev.event_id} value={ev.event_id}>
                     {ev.booking_code || ev.kode_event} — {ev.customer_name} · {ev.nama_event} (
                     {formatAppDate(ev.event_start_date)})
@@ -746,7 +786,7 @@ export function CreateAPBillModal({
     staleTime: 30_000,
   });
 
-  const [category, setCategory] = useState<FinAPBillCategory>('SUPPLIER_PO');
+  const [category, setCategory] = useState<FinAPBillCategory>('OPEX');
   const [poIdRaw, setPoIdRaw] = useState('');
   const [grnIdRaw, setGrnIdRaw] = useState('');
   const [matchPreview, setMatchPreview] = useState<FinThreeWayMatchPreview | null>(null);
@@ -763,7 +803,7 @@ export function CreateAPBillModal({
   const [description, setDescription] = useState('');
   const [postImmediate, setPostImmediate] = useState(true);
   const [lines, setLines] = useState<FinBillingLineInput[]>([
-    { account_id: defaultInventoryAcc, item_desc: '', qty: 1, unit_price: 0 },
+    { account_id: defaultExpenseAcc, item_desc: '', qty: 1, unit_price: 0 },
   ]);
   const [errMsg, setErrMsg] = useState('');
 

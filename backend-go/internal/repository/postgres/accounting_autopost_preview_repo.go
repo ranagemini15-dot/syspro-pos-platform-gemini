@@ -331,39 +331,18 @@ HAVING COALESCE(SUM(COALESCE(jumlah, 0) * COALESCE(hpp_snapshot, 0)), 0) > 0
 	}
 
 	if regHPP > 0 {
-		cogsAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "COGS_REGULAR", "")
-		if err != nil {
-			return nil, err
+		var plErr error
+		lines, plErr = accAppendSaleCOGSByProductLineTx(ctx, tx, 0, entID, kode, eventCode, regHPP, lines)
+		if plErr != nil {
+			return nil, plErr
 		}
-		invAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "INVENTORY_OWNED", "")
-		if err != nil {
-			return nil, err
-		}
-		lines = append(lines,
-			domain.AccJournalLineInput{AccountID: cogsAcc, Debit: regHPP, EventCode: eventCode, Memo: "HPP Penjualan " + kode},
-			domain.AccJournalLineInput{AccountID: invAcc, Credit: regHPP, EventCode: eventCode, Memo: "Pengurangan Persediaan " + kode},
-		)
 	}
 
 	if len(compGroups) > 0 {
-		invAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "INVENTORY_OWNED", "")
-		if err != nil {
-			return nil, err
-		}
-		for _, cg := range compGroups {
-			mappingKey := accResolveLookupMappingKeyTx(ctx, tx, "COMP_REASON", cg.reason, "PROMO_GIFT_EXPENSE")
-			promoAcc, err := accResolveAccountWithFallbackTx(ctx, tx, entID, nil, mappingKey, "PROMO_GIFT_EXPENSE", cg.reason)
-			if err != nil {
-				return nil, err
-			}
-			rLabel := cg.reason
-			if rLabel == "" {
-				rLabel = "COMPLIMENTARY"
-			}
-			lines = append(lines,
-				domain.AccJournalLineInput{AccountID: promoAcc, Debit: cg.hpp, EventCode: eventCode, Memo: fmt.Sprintf("Beban Hadiah %s (%s) %s", rLabel, mappingKey, kode)},
-				domain.AccJournalLineInput{AccountID: invAcc, Credit: cg.hpp, EventCode: eventCode, Memo: fmt.Sprintf("Persediaan Hadiah %s %s", rLabel, kode)},
-			)
+		var plErr error
+		lines, plErr = accAppendSaleCompByProductLineTx(ctx, tx, 0, entID, kode, eventCode, lines)
+		if plErr != nil {
+			return nil, plErr
 		}
 	}
 
@@ -410,14 +389,11 @@ WHERE issue_id = $1
 	if err != nil {
 		return nil, err
 	}
-	invAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "INVENTORY_OWNED", "")
+	giLines, err := accBuildGoodsIssueLinesByProductLineTx(ctx, tx, 0, entID, idNum, noIssue, issueType, mappingKey, promoAcc, eventCode, costCenter, hpp)
 	if err != nil {
 		return nil, err
 	}
-	b.Lines = []domain.AccJournalLineInput{
-		{AccountID: promoAcc, Debit: hpp, EventCode: eventCode, CostCenter: costCenter, Memo: fmt.Sprintf("Beban %s (%s) %s", issueType, mappingKey, noIssue)},
-		{AccountID: invAcc, Credit: hpp, EventCode: eventCode, CostCenter: costCenter, Memo: "Pengeluaran Persediaan " + noIssue},
-	}
+	b.Lines = giLines
 	return b, nil
 }
 
@@ -527,21 +503,20 @@ WHERE g.grn_id = $1
 		b.WillSkip, b.SkipStatus, b.SkipReason = true, "POSTED_ZERO", "Nilai GRN Rp 0"
 		return b, nil
 	}
-	invAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "INVENTORY_OWNED", "")
+	grnLines, recAmt, apAcc, isConsignOnly, err := accBuildGRNLinesByProductLineTx(ctx, tx, 0, entID, idNum, grnNo, kodeSup, 0, amt)
 	if err != nil {
 		return nil, err
 	}
-	apAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "AP_SUPPLIER_OUTRIGHT", "")
-	if err != nil {
-		return nil, err
+	if isConsignOnly || recAmt <= 0.005 || len(grnLines) < 2 {
+		b.WillSkip = true
+		b.SkipStatus = "EXEMPT_CONSIGNMENT"
+		b.SkipReason = "Seluruh item GRN bertipe Konsinyasi/Titipan (Product Line) — tidak membentuk utang supplier maupun 1301.01"
+		return b, nil
 	}
-	b.Lines = []domain.AccJournalLineInput{
-		{AccountID: invAcc, Debit: amt, PartnerType: "SUPPLIER", PartnerID: kodeSup, Memo: "Persediaan Masuk GRN " + grnNo},
-		{AccountID: apAcc, Credit: amt, PartnerType: "SUPPLIER", PartnerID: kodeSup, Memo: "Utang Supplier Pembelian " + grnNo},
-	}
+	b.Lines = grnLines
 	b.OpenItemCat, b.OpenItemAccID = "AP_SUPPLIER", apAcc
 	b.OpenPartnerTyp, b.OpenPartnerID, b.OpenPartnerNm = "SUPPLIER", kodeSup, namaSup
-	b.OpenDueDays, b.OpenAmt = termDays, amt
+	b.OpenDueDays, b.OpenAmt = termDays, recAmt
 	return b, nil
 }
 

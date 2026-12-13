@@ -583,4 +583,8 @@ type AccountingRepository interface {
 	ListFXRevaluations(ctx context.Context, tenantID *int64, entityID int64) ([]FinFXRevaluation, error)
 	GetFXRevaluationByID(ctx context.Context, tenantID *int64, revalID int64) (*FinFXRevaluation, error)
 	VoidFXRevaluation(ctx context.Context, tenantID *int64, revalID int64, reason, actor string) (*FinFXRevaluation, error)
+	// Product Line Maintenance (Config-Driven Consignment vs Outright Accounting)
+	ListProductLines(ctx context.Context, tenantID *int64, entityID int64, includeInactive bool) ([]AccProductLine, error)
+	UpsertProductLine(ctx context.Context, tenantID *int64, in AccProductLineUpsertInput, actor string) (*AccProductLine, error)
+	BulkAssignProductLine(ctx context.Context, tenantID *int64, in AccProductLineBulkAssignInput, actor string) (*AccProductLineBulkAssignResult, error)
 }

@@ -487,6 +487,70 @@ function accScopeQS(params: Record<string, string | number | boolean | undefined
   const s = qs.toString();
   return s ? `?${s}` : '';
 }
+export interface AccProductLine {
+  product_line_id: number;
+  tenant_id: number;
+  entity_id: number;
+  product_line_code: string;
+  product_line_name: string;
+  inventory_ownership: 'CONSIGNMENT' | 'OWNED' | 'NON_INVENTORY' | string;
+  recognize_ap_on_grn: boolean;
+  cogs_recognition: 'ON_SALE' | 'ON_SETTLEMENT' | 'NONE' | string;
+  is_default: boolean;
+  is_active: boolean;
+  description?: string | null;
+  product_count: number;
+  inventory_account_id?: number | null;
+  inventory_account_code?: string | null;
+  sales_account_id?: number | null;
+  sales_account_code?: string | null;
+  discount_account_id?: number | null;
+  discount_account_code?: string | null;
+  return_account_id?: number | null;
+  return_account_code?: string | null;
+  cogs_account_id?: number | null;
+  cogs_account_code?: string | null;
+  ap_account_id?: number | null;
+  ap_account_code?: string | null;
+  opname_variance_account_id?: number | null;
+  opname_variance_account_code?: string | null;
+  promo_expense_account_id?: number | null;
+  promo_expense_account_code?: string | null;
+  updated_at: string;
+}
+
+export interface AccProductLineUpsertInput {
+  entity_id?: number;
+  product_line_id?: number;
+  product_line_code: string;
+  product_line_name: string;
+  inventory_ownership: 'CONSIGNMENT' | 'OWNED' | 'NON_INVENTORY' | string;
+  recognize_ap_on_grn: boolean;
+  cogs_recognition: 'ON_SALE' | 'ON_SETTLEMENT' | 'NONE' | string;
+  is_default: boolean;
+  is_active: boolean;
+  description?: string;
+  inventory_account_id?: number | null;
+  sales_account_id?: number | null;
+  discount_account_id?: number | null;
+  return_account_id?: number | null;
+  cogs_account_id?: number | null;
+  ap_account_id?: number | null;
+  opname_variance_account_id?: number | null;
+  promo_expense_account_id?: number | null;
+}
+
+export interface AccProductLineBulkAssignInput {
+  product_line_code: string;
+  product_codes?: string[];
+  kode_suplier?: string;
+  category?: string;
+}
+
+export interface AccProductLineBulkAssignResult {
+  product_line_code: string;
+  updated_count: number;
+}
 export const accountingApi = {
   listAccCOA: (params?: { entity_id?: number; account_type?: string; q?: string; include_inactive?: boolean }) =>
     boFetch<{ items: AccCOA[]; count: number }>('/api/v1/backoffice/accounting/coa' + accQS(params ?? {})),
@@ -511,6 +575,26 @@ export const accountingApi = {
   deactivateAccCOA: (accountId: number) =>
     boFetch<{ account_id: number; is_active: boolean }>('/api/v1/backoffice/accounting/coa/' + accountId + '/deactivate', {
       method: 'PATCH',
+    }),
+
+  listAccProductLines: (params?: { entity_id?: number; include_inactive?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (params?.entity_id) qs.set('entity_id', String(params.entity_id));
+    if (params?.include_inactive) qs.set('include_inactive', 'true');
+    const q = qs.toString();
+    return boFetch<{ items: AccProductLine[]; count: number }>(
+      `/api/v1/backoffice/accounting/product-lines${q ? `?${q}` : ''}`,
+    );
+  },
+  upsertAccProductLine: (payload: AccProductLineUpsertInput) =>
+    boFetch<AccProductLine>('/api/v1/backoffice/accounting/product-lines', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  bulkAssignAccProductLine: (payload: AccProductLineBulkAssignInput) =>
+    boFetch<AccProductLineBulkAssignResult>('/api/v1/backoffice/accounting/product-lines/bulk-assign', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 
   listAccMappings: (entityId?: number) =>

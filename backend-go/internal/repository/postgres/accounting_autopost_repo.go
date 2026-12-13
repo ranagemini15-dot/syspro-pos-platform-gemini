@@ -255,45 +255,18 @@ HAVING COALESCE(SUM(COALESCE(jumlah, 0) * COALESCE(hpp_snapshot, 0)), 0) > 0
 			}
 
 			if regHPP > 0 {
-				cogsAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "COGS_REGULAR", "")
-				if err != nil {
-					return err
+				var plErr error
+				lines, plErr = accAppendSaleCOGSByProductLineTx(ctx, tx, tID, entID, sc.kode, sc.eventCode, regHPP, lines)
+				if plErr != nil {
+					return plErr
 				}
-				invAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "INVENTORY_OWNED", "")
-				if err != nil {
-					return err
-				}
-				lines = append(lines,
-					domain.AccJournalLineInput{AccountID: cogsAcc, Debit: regHPP, EventCode: sc.eventCode, Memo: "HPP Penjualan " + sc.kode},
-					domain.AccJournalLineInput{AccountID: invAcc, Credit: regHPP, EventCode: sc.eventCode, Memo: "Pengurangan Persediaan " + sc.kode},
-				)
 			}
 
 			if len(compGroups) > 0 {
-				invAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "INVENTORY_OWNED", "")
-				if err != nil {
-					return err
-				}
-				for _, cg := range compGroups {
-					mappingKey := accResolveLookupMappingKeyTx(ctx, tx, "COMP_REASON", cg.reason, "PROMO_GIFT_EXPENSE")
-					promoAcc, err := accResolveAccountWithFallbackTx(ctx, tx, entID, nil, mappingKey, "PROMO_GIFT_EXPENSE", cg.reason)
-					if err != nil {
-						return err
-					}
-					rLabel := cg.reason
-					if rLabel == "" {
-						rLabel = "COMPLIMENTARY"
-					}
-					lines = append(lines,
-						domain.AccJournalLineInput{
-							AccountID: promoAcc, Debit: cg.hpp, EventCode: sc.eventCode,
-							Memo: fmt.Sprintf("Beban Hadiah %s (%s) %s", rLabel, mappingKey, sc.kode),
-						},
-						domain.AccJournalLineInput{
-							AccountID: invAcc, Credit: cg.hpp, EventCode: sc.eventCode,
-							Memo: fmt.Sprintf("Persediaan Hadiah %s %s", rLabel, sc.kode),
-						},
-					)
+				var plErr error
+				lines, plErr = accAppendSaleCompByProductLineTx(ctx, tx, tID, entID, sc.kode, sc.eventCode, lines)
+				if plErr != nil {
+					return plErr
 				}
 			}
 
@@ -405,9 +378,13 @@ WHERE issue_id = $1
 					if err != nil {
 						return err
 					}
-					invAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "INVENTORY_OWNED", "")
+					giLines, err := accBuildGoodsIssueLinesByProductLineTx(ctx, tx, tID, entID, g.issueID, g.noIssue, g.issueType, mappingKey, promoAcc, g.eventCode, g.costCenter, hpp)
 					if err != nil {
 						return err
+					}
+					if len(giLines) < 2 {
+						_, uErr := tx.Exec(ctx, `UPDATE public.t_goods_issue_master SET gl_posting_status = 'POSTED_ZERO', gl_posted_at = NOW() WHERE issue_id = $1`, g.issueID)
+						return uErr
 					}
 					jID, err := accCreateJournalTx(ctx, tx, accInternalJournalParams{
 						TenantID:       tID,
@@ -421,10 +398,7 @@ WHERE issue_id = $1
 						IdempotencyKey: "GOODS_ISSUE:" + g.noIssue,
 						Actor:          actor,
 						PostImmediate:  true,
-						Lines: []domain.AccJournalLineInput{
-							{AccountID: promoAcc, Debit: hpp, EventCode: g.eventCode, CostCenter: g.costCenter, Memo: fmt.Sprintf("Beban %s (%s) %s", g.issueType, mappingKey, g.noIssue)},
-							{AccountID: invAcc, Credit: hpp, EventCode: g.eventCode, CostCenter: g.costCenter, Memo: "Pengeluaran Persediaan " + g.noIssue},
-						},
+						Lines:          giLines,
 					})
 					if err != nil {
 						return err

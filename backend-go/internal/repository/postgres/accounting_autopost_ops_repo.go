@@ -339,13 +339,21 @@ WHERE grn_id = $1
 			continue
 		}
 
+		wasExempt := false
 		postErr := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-			invAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "INVENTORY_OWNED", "")
+			grnLines, recAmt, apAcc, isConsignOnly, err := accBuildGRNLinesByProductLineTx(
+				ctx, tx, tID, entID, g.grnID, g.grnNo, g.kodeSuplier, g.landedCostAdd, totalAmt,
+			)
 			if err != nil {
 				return err
 			}
-			apAcc, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "AP_SUPPLIER_OUTRIGHT", "")
-			if err != nil {
+			if isConsignOnly || recAmt <= 0.005 || len(grnLines) < 2 {
+				wasExempt = true
+				_, err = tx.Exec(ctx, `
+UPDATE public.t_scm_goods_receipt
+SET gl_posting_status = 'EXEMPT_CONSIGNMENT', gl_posted_at = NOW()
+WHERE grn_id = $1
+`, g.grnID)
 				return err
 			}
 
@@ -361,17 +369,14 @@ WHERE grn_id = $1
 				IdempotencyKey: "PURCHASE_GRN:" + g.grnNo,
 				Actor:          actor,
 				PostImmediate:  true,
-				Lines: []domain.AccJournalLineInput{
-					{AccountID: invAcc, Debit: totalAmt, PartnerType: "SUPPLIER", PartnerID: g.kodeSuplier, Memo: "Persediaan Masuk GRN " + g.grnNo},
-					{AccountID: apAcc, Credit: totalAmt, PartnerType: "SUPPLIER", PartnerID: g.kodeSuplier, Memo: "Utang Supplier Pembelian " + g.grnNo},
-				},
+				Lines:          grnLines,
 			})
 			if err != nil {
 				return err
 			}
 
 			dueDate := accDueDateFromDays(g.grnDate, g.termDays)
-			if err := accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "AP_SUPPLIER", apAcc, "SUPPLIER", g.kodeSuplier, g.namaSuplier, "PURCHASE_GRN", g.grnNo, jID, g.grnDate, dueDate, totalAmt); err != nil {
+			if err := accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "AP_SUPPLIER", apAcc, "SUPPLIER", g.kodeSuplier, g.namaSuplier, "PURCHASE_GRN", g.grnNo, jID, g.grnDate, dueDate, recAmt); err != nil {
 				return fmt.Errorf("insert open item: %w", err)
 			}
 
@@ -385,6 +390,8 @@ WHERE grn_id = $1
 		if postErr != nil {
 			res.FailedCount++
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", g.grnNo, postErr))
+		} else if wasExempt {
+			res.GRNExempt++
 		} else {
 			res.GRNPosted++
 		}
@@ -486,6 +493,14 @@ WHERE settlement_id = $1 AND gl_posting_status = 'PENDING'
 			openCat = "AP_SUPPLIER"
 		}
 
+		if s.glStatus == "PENDING" && !isOutright && r.isConsignmentAccruedOnSale(ctx, tID, entID) && (s.status == "CLOSED" || s.status == "SUPPLIER_CONFIRMED" || s.status == "PAID") {
+			_, _ = r.pool.Exec(ctx, `
+UPDATE public.t_scm_supplier_settlement
+SET gl_posting_status = 'POSTED', gl_posted_at = NOW()
+WHERE settlement_id = $1 AND COALESCE(gl_posting_status, 'PENDING') = 'PENDING'
+`, s.settlementID)
+			s.glStatus = "POSTED"
+		}
 		if s.glStatus == "PENDING" && (s.status == "CLOSED" || s.status == "SUPPLIER_CONFIRMED" || s.status == "PAID") {
 			if amt <= 0 {
 				_, _ = r.pool.Exec(ctx, `

@@ -548,6 +548,27 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 							// Org Scope 4-Level & Lazy Drill-Down (Holding -> Entity -> Branch -> Outlet)
 							acc.GET("/org-scope", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetScopedOrgHierarchy)
 							acc.GET("/reports/scope-drilldown", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetFinancialScopeDrilldown)
+							// Finance Phase 2: AR Invoice B2B, AP Vendor Bill (3-Way Match), Partial Allocation & HRIS 1202.01
+							acc.GET("/finance/ar-invoices", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListARInvoices)
+							acc.GET("/finance/ar-invoices/:id", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetARInvoiceByID)
+							acc.POST("/finance/ar-invoices", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreateARInvoice)
+							acc.POST("/finance/ar-invoices/:id/post", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.PostARInvoice)
+							acc.POST("/finance/ar-invoices/:id/void", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.VoidARInvoice)
+
+							acc.GET("/finance/ap-bills/3way-preview", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.PreviewAPBillThreeWayMatch)
+							acc.GET("/finance/ap-bills", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListAPBills)
+							acc.GET("/finance/ap-bills/:id", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetAPBillByID)
+							acc.POST("/finance/ap-bills", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreateAPBill)
+							acc.POST("/finance/ap-bills/:id/post", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.PostAPBill)
+							acc.POST("/finance/ap-bills/:id/void", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.VoidAPBill)
+
+							acc.GET("/finance/allocations", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListPaymentAllocations)
+							acc.GET("/finance/allocations/:id", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetPaymentAllocationByID)
+							acc.POST("/finance/allocations", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreatePaymentAllocation)
+							acc.POST("/finance/allocations/:id/void", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.VoidPaymentAllocation)
+
+							acc.GET("/finance/hris-deductions/batches", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListHRISDeductionBatches)
+							acc.POST("/finance/hris-deductions/settle", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.SettleHRISDeductionBatch)
 						}
 					}
 

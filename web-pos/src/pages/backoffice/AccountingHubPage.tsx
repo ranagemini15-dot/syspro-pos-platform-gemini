@@ -10,8 +10,7 @@ import {
   GitBranch,
   Landmark,
   Scale,
-  Wallet,
-} from 'lucide-react';
+  Wallet, ReceiptText } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
 import { OrgScopeBar, type OrgScopeSelection } from '../../components/common/OrgScopeBar';
@@ -24,19 +23,11 @@ import { AccountingReconcileTab } from '../../components/backoffice/accounting/A
 import { AccountingReportsTab } from '../../components/backoffice/accounting/AccountingReportsTab';
 import { FinanceCashbookTab } from '../../components/backoffice/accounting/FinanceCashbookTab';
 import { FinanceCurrencyTab } from '../../components/backoffice/accounting/FinanceCurrencyTab';
+import { FinanceArapTab } from '../../components/backoffice/accounting/FinanceArapTab';
 
-type AccTab = 'coa' | 'mapping' | 'periods' | 'journals' | 'cashbook' | 'currencies' | 'reconciliation' | 'reports';
+type AccTab = 'coa' | 'mapping' | 'periods' | 'journals' | 'cashbook' | 'arap' | 'currencies' | 'reconciliation' | 'reports';
 
-const VALID_TABS: AccTab[] = [
-  'coa',
-  'mapping',
-  'periods',
-  'journals',
-  'cashbook',
-  'currencies',
-  'reconciliation',
-  'reports',
-];
+const VALID_TABS: AccTab[] = ['coa', 'mapping', 'periods', 'journals', 'cashbook', 'arap', 'currencies', 'reconciliation', 'reports'];
 
 export function AccountingHubPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -110,6 +101,7 @@ export function AccountingHubPage() {
     { id: 'periods', label: 'Periode & Lock', icon: CalendarRange },
     { id: 'journals', label: 'Jurnal & Auto-Post', icon: FileSpreadsheet },
     { id: 'cashbook', label: 'Kas & Bank', icon: Wallet },
+    { id: 'arap', label: 'AR / AP & HRIS', icon: ReceiptText },
     { id: 'currencies', label: 'Kurs & Valas', icon: Coins },
     { id: 'reconciliation', label: 'Rekonsiliasi & MDR', icon: Landmark },
     { id: 'reports', label: 'Laporan Enterprise', icon: Scale },
@@ -217,7 +209,15 @@ export function AccountingHubPage() {
           outlets={outlets}
         />
       )}
-      {activeTab === 'currencies' && <FinanceCurrencyTab entityId={effectiveEntityId} />}
+            {activeTab === 'arap' && (
+        <FinanceArapTab
+          entityId={effectiveEntityId}
+          entityName={entities.find((e) => e.entity_id === effectiveEntityId)?.entity_name}
+          scope={scope}
+          coaList={coaQ.data?.items ?? []}
+        />
+      )}
+{activeTab === 'currencies' && <FinanceCurrencyTab entityId={effectiveEntityId} />}
       {activeTab === 'reconciliation' && (
         <AccountingReconcileTab entityId={effectiveEntityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />
       )}

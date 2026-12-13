@@ -351,8 +351,13 @@ export function FinanceArapTab({
                       <div className="font-bold text-slate-900 dark:text-white">{d.customer_name}</div>
                       <div className="text-[10px] text-slate-500 truncate max-w-xs">{d.description}</div>
                     </td>
-                    <td className="py-2 px-3 text-right font-mono font-bold tabular-nums">
-                      {formatCurrency(d.total_base)}
+                    <td className="py-2 px-3 text-right font-mono tabular-nums">
+                      <div className="font-bold">{formatCurrency(d.total_base)}</div>
+                      {d.dp_applied_base > 0 && (
+                        <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                          DP: -{formatCurrency(d.dp_applied_base)}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 px-3 text-right font-mono font-extrabold tabular-nums text-rose-600">
                       {formatCurrency(d.remaining_base)}

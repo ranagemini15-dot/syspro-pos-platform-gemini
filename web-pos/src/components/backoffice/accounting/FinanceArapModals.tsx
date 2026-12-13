@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { CheckCircle2, Plus, Search, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { AlertTriangle, CalendarCheck, CheckCircle2, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import {
   backofficeApi,
   type AccCOA,
@@ -9,11 +9,12 @@ import {
   type FinARInvoice,
   type FinBillingLineInput,
   type FinCurrency,
+  type FinEventBillingCandidate,
   type FinThreeWayMatchPreview,
   type FinWHTCode,
 } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
-import { getAppTodayIso } from '../../../lib/regional';
+import { formatAppDate, getAppTodayIso } from '../../../lib/regional';
 import { AppDateInput } from '../../ui/AppDateInput';
 
 export function CreateARInvoiceModal({
@@ -34,11 +35,73 @@ export function CreateARInvoiceModal({
   onCreated: (doc: FinARInvoice) => void;
 }) {
   const revCOAs = useMemo(
-    () => coaList.filter((a) => !a.is_header && a.is_active && (a.account_type === 'REVENUE' || a.account_type === 'OTHER_INCOME' || a.account_type === 'LIABILITY')),
+    () =>
+      coaList.filter(
+        (a) =>
+          !a.is_header &&
+          a.is_active &&
+          (a.account_type === 'REVENUE' || a.account_type === 'OTHER_INCOME' || a.account_type === 'LIABILITY'),
+      ),
     [coaList],
   );
   const allPostable = useMemo(() => coaList.filter((a) => !a.is_header && a.is_active), [coaList]);
   const lineAccounts = revCOAs.length > 0 ? revCOAs : allPostable;
+
+  // Lookup Master Pelanggan & Master Event
+  const [custSearch, setCustSearch] = useState('');
+  const [eventSearch, setEventSearch] = useState('');
+
+  const customersQ = useQuery({
+    queryKey: ['fin-ar-customers-lookup'],
+    queryFn: () => backofficeApi.listCustomers(''),
+    staleTime: 60_000,
+  });
+
+  const eventsQ = useQuery({
+    queryKey: ['fin-ar-events-lookup'],
+    queryFn: () => backofficeApi.listEvents(),
+    staleTime: 60_000,
+  });
+  const eventCandidatesQ = useQuery({
+    queryKey: ['fin-ar-event-candidates', entityId],
+    queryFn: () => backofficeApi.listFinEventBillingCandidates({ entity_id: entityId || undefined, limit: 100 }),
+    staleTime: 30_000,
+  });
+
+  const [selectedEventId, setSelectedEventId] = useState<number>(0);
+  const [bookingCode, setBookingCode] = useState('');
+  const [dpAppliedForeign, setDpAppliedForeign] = useState<number>(0);
+  const [pulledEvent, setPulledEvent] = useState<FinEventBillingCandidate | null>(null);
+
+  const filteredCustomers = useMemo(() => {
+    const items = customersQ.data?.items ?? [];
+    const q = custSearch.trim().toLowerCase();
+    const matched = q
+      ? items.filter(
+          (c) =>
+            (c.kode_customer || '').toLowerCase().includes(q) ||
+            (c.nama_customer || '').toLowerCase().includes(q),
+        )
+      : items;
+    // Prioritaskan pelanggan Institusi (B2B) di atas
+    return [...matched]
+      .sort((a, b) => Number(Boolean(b.is_institution)) - Number(Boolean(a.is_institution)))
+      .slice(0, 120);
+  }, [customersQ.data?.items, custSearch]);
+
+  const filteredEvents = useMemo(() => {
+    const items = eventsQ.data?.items ?? [];
+    const q = eventSearch.trim().toLowerCase();
+    const matched = q
+      ? items.filter(
+          (ev) =>
+            (ev.kode_event || '').toLowerCase().includes(q) ||
+            (ev.nama_event || '').toLowerCase().includes(q) ||
+            (ev.pic_name || '').toLowerCase().includes(q),
+        )
+      : items;
+    return matched.slice(0, 120);
+  }, [eventsQ.data?.items, eventSearch]);
 
   const [customerCode, setCustomerCode] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -56,6 +119,17 @@ export function CreateARInvoiceModal({
   ]);
   const [errMsg, setErrMsg] = useState('');
 
+  // Pastikan default account_id otomatis terisi bila coaList baru selesai dimuat
+  useEffect(() => {
+    const firstAcc = lineAccounts[0]?.account_id ?? 0;
+    if (firstAcc <= 0) return;
+    setLines((prev) =>
+      prev.some((l) => l.account_id === 0)
+        ? prev.map((l) => (l.account_id === 0 ? { ...l, account_id: firstAcc } : l))
+        : prev,
+    );
+  }, [lineAccounts]);
+
   const rateMut = useMutation({
     mutationFn: () =>
       backofficeApi.resolveFinExchangeRate({
@@ -72,7 +146,7 @@ export function CreateARInvoiceModal({
   });
 
   const saveMut = useMutation({
-    mutationFn: () =>
+    mutationFn: (validLines: FinBillingLineInput[]) =>
       backofficeApi.createFinARInvoice({
         entity_id: entityId || undefined,
         branch_id: branchId,
@@ -84,22 +158,97 @@ export function CreateARInvoiceModal({
         currency_code: currencyCode,
         exchange_rate: currencyCode === 'IDR' ? 1 : Number(exchangeRate) || 0,
         tax_rate: Number(taxRate) || 0,
+        event_id: selectedEventId > 0 ? selectedEventId : null,
+        booking_code: bookingCode.trim(),
+        dp_applied_foreign: Number(dpAppliedForeign) || 0,
         event_code: eventCode.trim(),
         reference_no: referenceNo.trim(),
         description: description.trim(),
         post_immediate: postImmediate,
-        lines: lines
-          .filter((l) => l.account_id > 0 && Number(l.unit_price) > 0 && l.item_desc.trim())
-          .map((l) => ({ ...l, qty: Number(l.qty) || 1, unit_price: Number(l.unit_price) || 0 })),
+        lines: validLines,
       }),
     onSuccess: (doc) => onCreated(doc),
     onError: (e: Error) => setErrMsg(e.message),
   });
 
+  const handleSubmit = () => {
+    if (!customerCode.trim() || !customerName.trim()) {
+      setErrMsg('Kode dan Nama Pelanggan / Institusi wajib diisi (pilih dari Lookup atau ketik manual).');
+      return;
+    }
+    if (!description.trim()) {
+      setErrMsg('Uraian Faktur wajib diisi.');
+      return;
+    }
+    const prepared = lines
+      .map((l) => ({
+        ...l,
+        account_id: Number(l.account_id) || 0,
+        item_desc: l.item_desc.trim() || description.trim(),
+        qty: Number(l.qty) > 0 ? Number(l.qty) : 1,
+        unit_price: Number(l.unit_price) || 0,
+      }))
+      .filter((l) => l.account_id > 0 && l.unit_price > 0);
+
+    if (prepared.length === 0) {
+      setErrMsg(
+        'Minimal 1 baris rincian pendapatan wajib memiliki Akun COA terpilih dan Harga Satuan lebih besar dari 0.',
+      );
+      return;
+    }
+    setErrMsg('');
+    saveMut.mutate(prepared);
+  };
+
   const effRate = currencyCode === 'IDR' ? 1 : Number(exchangeRate) || 0;
   const subForeign = lines.reduce((s, l) => s + (Number(l.qty) || 1) * (Number(l.unit_price) || 0), 0);
   const taxForeign = Math.round(subForeign * (Number(taxRate) || 0)) / 100;
-  const totalBase = Math.round((subForeign + taxForeign) * effRate * 100) / 100;
+  const grossForeign = Math.round((subForeign + taxForeign) * 100) / 100;
+  const totalBase = Math.round(grossForeign * effRate * 100) / 100;
+  const dpAppliedClamped = Math.min(grossForeign, Math.max(0, Number(dpAppliedForeign) || 0));
+  const dpAppliedBase = Math.round(dpAppliedClamped * effRate * 100) / 100;
+  const netARBase = Math.max(0, Math.round((totalBase - dpAppliedBase) * 100) / 100);
+
+  const eventCandidates: FinEventBillingCandidate[] = eventCandidatesQ.data?.items ?? [];
+  const selectedEventCandidate = eventCandidates.find((x) => x.event_id === selectedEventId) ?? null;
+
+  const pullFromEventBooking = (ev: FinEventBillingCandidate) => {
+    const defaultRevAcc =
+      lineAccounts.find((a) => a.account_code === '4101.01')?.account_id ?? lineAccounts[0]?.account_id ?? 0;
+
+    setSelectedEventId(ev.event_id);
+    setBookingCode(ev.booking_code || '');
+    setEventCode(ev.kode_event || '');
+    setCustomerCode(ev.customer_code || ev.booking_code || ev.kode_event);
+    setCustomerName(ev.customer_name || ev.nama_event);
+    setReferenceNo(ev.booking_code || ev.kode_event);
+    setDescription(
+      `Tagihan Paket Event ${ev.nama_event}${ev.visitor_count > 0 ? ` (${ev.visitor_count} pax)` : ''}`,
+    );
+    setCurrencyCode('IDR');
+    setExchangeRate(1);
+    setTaxRate(0);
+
+    if (ev.suggested_lines && ev.suggested_lines.length > 0) {
+      setLines(
+        ev.suggested_lines.map((sl) => ({
+          account_id: defaultRevAcc,
+          item_desc: sl.item_desc,
+          qty: sl.qty > 0 ? sl.qty : 1,
+          unit_price: sl.unit_price,
+          event_code: ev.kode_event,
+        })),
+      );
+      const grossEst = ev.suggested_lines.reduce((s, sl) => s + sl.qty * sl.unit_price, 0);
+      const bestDP = ev.gl_open_dp_amount > 0 ? ev.gl_open_dp_amount : ev.verified_dp_amount;
+      setDpAppliedForeign(Math.min(grossEst, bestDP));
+    } else {
+      const bestDP = ev.gl_open_dp_amount > 0 ? ev.gl_open_dp_amount : ev.verified_dp_amount;
+      setDpAppliedForeign(bestDP);
+    }
+    setPulledEvent(ev);
+    setErrMsg('');
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
@@ -123,25 +272,171 @@ export function CreateARInvoiceModal({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="space-y-1">
-              <span className="font-bold">Kode Pelanggan / Institusi *</span>
+          {/* Integrasi Penjualan Event: Tarik Booking, Paket & Auto-Offset DP 2202.01 */}
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-extrabold text-emerald-900 dark:text-emerald-200">
+                <CalendarCheck className="h-4 w-4 text-emerald-600"/>
+                <span>Tarik dari Booking Event (Otomatis Paket &amp; Potong DP 2202.01)</span>
+              </div>
+              {pulledEvent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEventId(0);
+                    setBookingCode('');
+                    setDpAppliedForeign(0);
+                    setPulledEvent(null);
+                  }}
+                  className="text-[10px] font-bold text-rose-600 hover:underline"
+                >
+                  Lepas Tautan Event
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2 items-center">
+              <select
+                value={selectedEventId}
+                onChange={(e) => setSelectedEventId(Number(e.target.value))}
+                className="flex-1 min-w-[240px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold"
+              >
+                <option value={0}>
+                  {eventCandidatesQ.isLoading
+                    ? '-- Memuat Booking Event... --'
+                    : `-- Pilih Booking Event (${eventCandidates.length} tersedia) --`}
+                </option>
+                {eventCandidates.map((ev) => (
+                  <option key={ev.event_id} value={ev.event_id}>
+                    {ev.booking_code || ev.kode_event} — {ev.customer_name} · {ev.nama_event} (
+                    {formatAppDate(ev.event_start_date)})
+                    {ev.estimated_package_total > 0 ? ` · Paket ${formatCurrency(ev.estimated_package_total)}` : ''}
+                    {ev.verified_dp_amount > 0 ? ` · DP ${formatCurrency(ev.verified_dp_amount)}` : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!selectedEventCandidate}
+                onClick={() => {
+                  if (selectedEventCandidate) pullFromEventBooking(selectedEventCandidate);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white px-3.5 py-1.5 text-xs font-bold shrink-0"
+              >
+                <Sparkles className="h-3.5 w-3.5"/> Tarik dari Booking Event
+              </button>
+            </div>
+
+            {pulledEvent && (
+              <div className="rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 p-2.5 space-y-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 dark:text-slate-100">
+                    Terhubung:{' '}
+                    <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                      {pulledEvent.booking_code || pulledEvent.kode_event}
+                    </span>{' '}
+                    · {pulledEvent.visitor_count} pax · Status Bayar: {pulledEvent.payment_status}
+                  </span>
+                  {pulledEvent.already_billed_base > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
+                      Sudah pernah ditagih: {formatCurrency(pulledEvent.already_billed_base)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                  <div className="rounded-lg bg-slate-50 dark:bg-slate-950 p-2">
+                    <div className="text-[10px] text-slate-500">DP Terverifikasi / Saldo GL 2202.01</div>
+                    <div className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                      {formatCurrency(pulledEvent.verified_dp_amount)} / {formatCurrency(pulledEvent.gl_open_dp_amount)}
+                    </div>
+                  </div>
+                  <label className="space-y-0.5 sm:col-span-2">
+                    <span className="font-bold text-slate-700 dark:text-slate-300">
+                      Potongan Down Payment (Dr 2202.01 EVENT_DP_LIABILITY) [{currencyCode}]
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={grossForeign}
+                      step="0.01"
+                      value={dpAppliedForeign || ''}
+                      onChange={(e) => setDpAppliedForeign(Number(e.target.value) || 0)}
+                      placeholder="0"
+                      className="w-full rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono font-bold text-right text-emerald-700 dark:text-emerald-300"
+                    />
+                  </label>
+                </div>
+
+                {pulledEvent.pending_gl_dp_amount > 0.01 && (
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0"/>
+                    <span>
+                      Terdapat DP terverifikasi sebesar {formatCurrency(pulledEvent.pending_gl_dp_amount)} yang belum di-Auto-Post ke GL (2202.01). Jalankan Auto-Post Unposted agar saldo 2202.01 menutup bersih ke Rp 0.
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Lookup Master Pelanggan / Institusi */}
+          <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-extrabold text-indigo-900 dark:text-indigo-200">
+                1. Pilih dari Master Pelanggan / Institusi
+              </span>
               <input
-                value={customerCode}
-                onChange={(e) => setCustomerCode(e.target.value)}
-                placeholder="B2B-001"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
+                value={custSearch}
+                onChange={(e) => setCustSearch(e.target.value)}
+                placeholder="Cari kode / nama pelanggan..."
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] w-56"
               />
-            </label>
-            <label className="space-y-1 sm:col-span-2">
-              <span className="font-bold">Nama Pelanggan / Institusi *</span>
-              <input
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Yayasan / PT / Sekolah Mitra"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-              />
-            </label>
+            </div>
+            <select
+              value={customerCode}
+              onChange={(e) => {
+                const kode = e.target.value;
+                const found = (customersQ.data?.items ?? []).find((c) => c.kode_customer === kode);
+                if (found) {
+                  setCustomerCode(found.kode_customer);
+                  setCustomerName(found.nama_customer);
+                }
+              }}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-semibold"
+            >
+              <option value="">
+                {customersQ.isLoading
+                  ? '-- Memuat Master Pelanggan... --'
+                  : `-- Pilih Pelanggan (${filteredCustomers.length} tersedia) atau isi manual di bawah --`}
+              </option>
+              {filteredCustomers.map((c) => (
+                <option key={`${c.customer_id ?? c.kode_customer}`} value={c.kode_customer}>
+                  {c.kode_customer} — {c.nama_customer}
+                  {c.is_institution ? ' [Institusi]' : c.is_employee ? ' [Karyawan]' : c.is_member ? ' [Member]' : ''}
+                </option>
+              ))}
+            </select>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <span className="font-bold">Kode Pelanggan *</span>
+                <input
+                  value={customerCode}
+                  onChange={(e) => setCustomerCode(e.target.value)}
+                  placeholder="B2B-001"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
+                <span className="font-bold">Nama Pelanggan / Institusi *</span>
+                <input
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Yayasan / PT / Sekolah Mitra"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5"
+                />
+              </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -186,6 +481,7 @@ export function CreateARInvoiceModal({
             </label>
           </div>
 
+          {/* Mata Uang, Kurs & Lookup Event */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="space-y-1">
               <span className="font-bold">Mata Uang</span>
@@ -228,15 +524,37 @@ export function CreateARInvoiceModal({
                 )}
               </div>
             </div>
-            <label className="space-y-1">
-              <span className="font-bold">Kode Event (Opsional)</span>
-              <input
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-bold">Kode Event (Opsional)</span>
+                <input
+                  value={eventSearch}
+                  onChange={(e) => setEventSearch(e.target.value)}
+                  placeholder="Filter event..."
+                  className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 py-0.5 text-[10px] w-24"
+                />
+              </div>
+              <select
                 value={eventCode}
-                onChange={(e) => setEventCode(e.target.value)}
-                placeholder="PMR-..."
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
-              />
-            </label>
+                onChange={(e) => {
+                  const code = e.target.value;
+                  setEventCode(code);
+                  const ev = (eventsQ.data?.items ?? []).find((x) => x.kode_event === code);
+                  if (ev && !description.trim()) {
+                    setDescription(`Tagihan Event ${ev.kode_event} — ${ev.nama_event}`);
+                  }
+                }}
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-semibold"
+              >
+                <option value="">-- Tanpa Event / Pilih dari Master Event --</option>
+                {filteredEvents.map((ev) => (
+                  <option key={ev.event_id} value={ev.kode_event}>
+                    {ev.kode_event} — {ev.nama_event}
+                    {ev.event_start_date ? ` (${formatAppDate(ev.event_start_date)})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <label className="block space-y-1">
@@ -251,11 +569,14 @@ export function CreateARInvoiceModal({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-extrabold">Rincian Baris Pendapatan</span>
+              <span className="font-extrabold">Rincian Baris Pendapatan (Wajib min. 1 baris dengan Harga &gt; 0)</span>
               <button
                 type="button"
                 onClick={() =>
-                  setLines([...lines, { account_id: lineAccounts[0]?.account_id ?? 0, item_desc: '', qty: 1, unit_price: 0 }])
+                  setLines([
+                    ...lines,
+                    { account_id: lineAccounts[0]?.account_id ?? 0, item_desc: '', qty: 1, unit_price: 0 },
+                  ])
                 }
                 className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-bold"
               >
@@ -287,7 +608,7 @@ export function CreateARInvoiceModal({
                     next[idx] = { ...next[idx], item_desc: e.target.value };
                     setLines(next);
                   }}
-                  placeholder="Deskripsi item..."
+                  placeholder="Deskripsi item (default: Uraian Faktur)"
                   className="col-span-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
                 />
                 <input
@@ -337,18 +658,32 @@ export function CreateARInvoiceModal({
                 />
                 Langsung Post ke GL &amp; Sub-Ledger Piutang
               </label>
-              <div className="font-mono font-extrabold text-indigo-700 dark:text-indigo-400">
-                Total Tagihan (IDR): {formatCurrency(totalBase)}
+              <div className="font-mono text-[11px] space-y-0.5">
+                <div className="font-bold text-slate-700 dark:text-slate-300">
+                  Total Tagihan Bruto (IDR): {formatCurrency(totalBase)}
+                  {dpAppliedBase > 0 && (
+                    <span className="ml-2 text-emerald-700 dark:text-emerald-400">
+                      − DP (2202.01): {formatCurrency(dpAppliedBase)}
+                    </span>
+                  )}
+                </div>
+                <div className="font-extrabold text-indigo-700 dark:text-indigo-400">
+                  Sisa Piutang AR (1201.02): {formatCurrency(netARBase)}
+                </div>
               </div>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={onClose} className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-bold">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-bold"
+              >
                 Batal
               </button>
               <button
                 type="button"
                 disabled={saveMut.isPending}
-                onClick={() => saveMut.mutate()}
+                onClick={handleSubmit}
                 className="rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-4 py-2 font-bold"
               >
                 {saveMut.isPending ? 'Menyimpan...' : postImmediate ? 'Simpan & Post AR' : 'Simpan Draft'}
@@ -401,6 +736,16 @@ export function CreateAPBillModal({
   ]);
   const [errMsg, setErrMsg] = useState('');
 
+  useEffect(() => {
+    const firstAcc = postableCOAs[0]?.account_id ?? 0;
+    if (firstAcc <= 0) return;
+    setLines((prev) =>
+      prev.some((l) => l.account_id === 0)
+        ? prev.map((l) => (l.account_id === 0 ? { ...l, account_id: firstAcc } : l))
+        : prev,
+    );
+  }, [postableCOAs]);
+
   const effRate = currencyCode === 'IDR' ? 1 : Number(exchangeRate) || 0;
   const subForeign = lines.reduce((s, l) => s + (Number(l.qty) || 1) * (Number(l.unit_price) || 0), 0);
   const taxForeign = Math.round(subForeign * (Number(taxRate) || 0)) / 100;
@@ -442,7 +787,7 @@ export function CreateAPBillModal({
   });
 
   const saveMut = useMutation({
-    mutationFn: () =>
+    mutationFn: (validLines: FinBillingLineInput[]) =>
       backofficeApi.createFinAPBill({
         entity_id: entityId || undefined,
         branch_id: branchId,
@@ -462,13 +807,38 @@ export function CreateAPBillModal({
         wht_rate: whtCode === 'NONE' ? 0 : Number(whtRate) || 0,
         description: description.trim(),
         post_immediate: postImmediate,
-        lines: lines
-          .filter((l) => l.account_id > 0 && Number(l.unit_price) > 0 && l.item_desc.trim())
-          .map((l) => ({ ...l, qty: Number(l.qty) || 1, unit_price: Number(l.unit_price) || 0 })),
+        lines: validLines,
       }),
     onSuccess: (doc) => onCreated(doc),
     onError: (e: Error) => setErrMsg(e.message),
   });
+
+  const handleSubmit = () => {
+    if (!vendorCode.trim() || !vendorName.trim()) {
+      setErrMsg('Kode dan Nama Vendor / Supplier wajib diisi.');
+      return;
+    }
+    if (!description.trim()) {
+      setErrMsg('Uraian Tagihan wajib diisi.');
+      return;
+    }
+    const prepared = lines
+      .map((l) => ({
+        ...l,
+        account_id: Number(l.account_id) || 0,
+        item_desc: l.item_desc.trim() || description.trim(),
+        qty: Number(l.qty) > 0 ? Number(l.qty) : 1,
+        unit_price: Number(l.unit_price) || 0,
+      }))
+      .filter((l) => l.account_id > 0 && l.unit_price > 0);
+
+    if (prepared.length === 0) {
+      setErrMsg('Minimal 1 baris rincian wajib memiliki Akun COA terpilih dan Harga Satuan lebih besar dari 0.');
+      return;
+    }
+    setErrMsg('');
+    saveMut.mutate(prepared);
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
@@ -730,7 +1100,10 @@ export function CreateAPBillModal({
               <button
                 type="button"
                 onClick={() =>
-                  setLines([...lines, { account_id: postableCOAs[0]?.account_id ?? 0, item_desc: '', qty: 1, unit_price: 0 }])
+                  setLines([
+                    ...lines,
+                    { account_id: postableCOAs[0]?.account_id ?? 0, item_desc: '', qty: 1, unit_price: 0 },
+                  ])
                 }
                 className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-bold"
               >
@@ -762,7 +1135,7 @@ export function CreateAPBillModal({
                     next[idx] = { ...next[idx], item_desc: e.target.value };
                     setLines(next);
                   }}
-                  placeholder="Deskripsi item..."
+                  placeholder="Deskripsi item (default: Uraian Tagihan)"
                   className="col-span-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5"
                 />
                 <input
@@ -817,13 +1190,17 @@ export function CreateAPBillModal({
               </div>
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={onClose} className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-bold">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 font-bold"
+              >
                 Batal
               </button>
               <button
                 type="button"
                 disabled={saveMut.isPending}
-                onClick={() => saveMut.mutate()}
+                onClick={handleSubmit}
                 className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-4 py-2 font-bold"
               >
                 {saveMut.isPending ? 'Menyimpan...' : postImmediate ? 'Simpan & Post AP' : 'Simpan Draft'}

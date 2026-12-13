@@ -6,6 +6,12 @@ import (
 	"syspro-pos/backend/internal/domain"
 )
 
+func (s *AccountingService) ListEventBillingCandidates(ctx context.Context, claims *domain.AuthClaims, entityID int64, search string, limit int) ([]domain.FinEventBillingCandidate, error) {
+	if err := accGuardNonCashier(claims); err != nil {
+		return nil, err
+	}
+	return s.repo.ListEventBillingCandidates(ctx, accResolveTenantScope(claims), entityID, search, limit)
+}
 func (s *AccountingService) ListARInvoices(ctx context.Context, claims *domain.AuthClaims, f domain.FinDocListFilter) ([]domain.FinARInvoice, error) {
 	if err := accGuardNonCashier(claims); err != nil {
 		return nil, err

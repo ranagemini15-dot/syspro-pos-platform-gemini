@@ -23,7 +23,7 @@ export function buildARInvoicePrintableDoc(
     { label: 'Status / Jurnal GL', value: `${doc.status}${doc.journal_no ? ` · ${doc.journal_no}` : ''}` },
   ];
   if (doc.reference_no) meta.push({ label: 'No. PO / Referensi', value: doc.reference_no });
-  if (doc.event_code) meta.push({ label: 'Event / Pameran', value: doc.event_code });
+  if (doc.event_code || doc.booking_code) meta.push({ label: 'Event / Booking', value: [doc.event_code, doc.booking_code].filter(Boolean).join(' · ') });
   if (isForeign) {
     meta.push({
       label: 'Valas & Kurs',
@@ -37,7 +37,11 @@ export function buildARInvoicePrintableDoc(
   if (doc.tax_base > 0) {
     totals.push({ label: `PPN Keluaran (${doc.tax_code} ${doc.tax_rate}%)`, value: formatCurrency(doc.tax_base) });
   }
-  totals.push({ label: 'TOTAL TAGIHAN (IDR)', value: formatCurrency(doc.total_base), bold: true });
+  totals.push({ label: 'TOTAL TAGIHAN BRUTO (IDR)', value: formatCurrency(doc.total_base), bold: true });
+  if (doc.dp_applied_base > 0) {
+    totals.push({ label: 'Potongan Uang Muka / DP Event (2202.01)', value: `-${formatCurrency(doc.dp_applied_base)}` });
+    totals.push({ label: 'SISA TAGIHAN AR BERSIH (1201.02)', value: formatCurrency(doc.net_ar_base), bold: true });
+  }
   if (isForeign) {
     totals.push({ label: `Total Valas (${doc.currency_code})`, value: fmtCur(doc.currency_code, doc.total_foreign) });
   }

@@ -548,9 +548,9 @@ WHERE open_item_id = $1
 			if rl.sourceModule == "FIN_AR_INVOICE" {
 				_, _ = tx.Exec(ctx, `
 UPDATE public.t_fin_ar_invoice
-SET paid_base_amount = LEAST(total_base, ROUND(paid_base_amount + $3, 2)),
-    paid_foreign_amount = LEAST(total_foreign, ROUND(paid_foreign_amount + $4, 2)),
-    status = CASE WHEN total_base - ROUND(paid_base_amount + $3, 2) <= 0.01 THEN 'PAID' ELSE 'PARTIAL' END,
+SET paid_base_amount = LEAST(GREATEST(0, total_base - dp_applied_base), ROUND(paid_base_amount + $3, 2)),
+    paid_foreign_amount = LEAST(GREATEST(0, total_foreign - dp_applied_foreign), ROUND(paid_foreign_amount + $4, 2)),
+    status = CASE WHEN GREATEST(0, total_base - dp_applied_base) - ROUND(paid_base_amount + $3, 2) <= 0.01 THEN 'PAID' ELSE 'PARTIAL' END,
     updated_at = NOW()
 WHERE entity_id = $1 AND invoice_no = $2
 `, entID, rl.sourceDocNo, rl.origBase, rl.allocForeign)

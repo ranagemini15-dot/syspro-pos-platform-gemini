@@ -24,6 +24,21 @@ func finDocFilterFromQuery(c *gin.Context) domain.FinDocListFilter {
 	}
 }
 
+func (h *AccountingHandler) ListEventBillingCandidates(c *gin.Context) {
+	claims, _ := middleware.GetAuthClaims(c)
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	items, err := h.svc.ListEventBillingCandidates(
+		c.Request.Context(), claims,
+		accQueryInt64(c, "entity_id"),
+		c.Query("q"),
+		limit,
+	)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, gin.H{"items": items, "count": len(items)})
+}
 func (h *AccountingHandler) ListARInvoices(c *gin.Context) {
 	claims, _ := middleware.GetAuthClaims(c)
 	items, err := h.svc.ListARInvoices(c.Request.Context(), claims, finDocFilterFromQuery(c))

@@ -549,6 +549,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 							acc.GET("/org-scope", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetScopedOrgHierarchy)
 							acc.GET("/reports/scope-drilldown", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetFinancialScopeDrilldown)
 							// Finance Phase 2: AR Invoice B2B, AP Vendor Bill (3-Way Match), Partial Allocation & HRIS 1202.01
+							acc.GET("/finance/ar-invoices/event-candidates", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListEventBillingCandidates)
 							acc.GET("/finance/ar-invoices", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListARInvoices)
 							acc.GET("/finance/ar-invoices/:id", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetARInvoiceByID)
 							acc.POST("/finance/ar-invoices", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreateARInvoice)

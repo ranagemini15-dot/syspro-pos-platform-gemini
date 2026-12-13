@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -84,6 +85,9 @@ i.currency_code, i.exchange_rate::float8,
 i.subtotal_foreign::float8, i.tax_foreign::float8, i.total_foreign::float8,
 i.subtotal_base::float8, i.tax_base::float8, i.total_base::float8,
 i.paid_foreign_amount::float8, i.paid_base_amount::float8,
+i.event_id, i.booking_code, i.dp_applied_foreign::float8, i.dp_applied_base::float8,
+GREATEST(0, i.total_foreign - i.dp_applied_foreign)::float8,
+GREATEST(0, i.total_base - i.dp_applied_base)::float8,
 i.tax_code, i.tax_rate::float8, i.event_code, i.reference_no, i.description, i.status,
 i.journal_id, je.journal_no, i.reversal_journal_id, i.void_reason,
 i.created_by, i.posted_by, i.posted_at, i.created_at
@@ -98,6 +102,7 @@ WHERE i.entity_id = $1
   AND ($7 = '' OR i.invoice_no ILIKE '%' || $7 || '%'
        OR i.customer_name ILIKE '%' || $7 || '%'
        OR i.customer_code ILIKE '%' || $7 || '%'
+       OR COALESCE(i.booking_code, '') ILIKE '%' || $7 || '%'
        OR i.description ILIKE '%' || $7 || '%')
 ORDER BY i.invoice_date DESC, i.invoice_id DESC
 LIMIT $8
@@ -119,13 +124,14 @@ LIMIT $8
 			&d.SubtotalForeign, &d.TaxForeign, &d.TotalForeign,
 			&d.SubtotalBase, &d.TaxBase, &d.TotalBase,
 			&d.PaidForeignAmount, &d.PaidBaseAmount,
+			&d.EventID, &d.BookingCode, &d.DPAppliedForeign, &d.DPAppliedBase, &d.NetARForeign, &d.NetARBase,
 			&d.TaxCode, &d.TaxRate, &d.EventCode, &d.ReferenceNo, &d.Description, &d.Status,
 			&d.JournalID, &d.JournalNo, &d.ReversalJournalID, &d.VoidReason,
 			&d.CreatedBy, &d.PostedBy, &d.PostedAt, &d.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
-		d.RemainingBase = accRound2(math.Max(0, d.TotalBase-d.PaidBaseAmount))
+		d.RemainingBase = accRound2(math.Max(0, d.NetARBase-d.PaidBaseAmount))
 		out = append(out, d)
 	}
 	return out, rows.Err()
@@ -142,6 +148,9 @@ i.currency_code, i.exchange_rate::float8,
 i.subtotal_foreign::float8, i.tax_foreign::float8, i.total_foreign::float8,
 i.subtotal_base::float8, i.tax_base::float8, i.total_base::float8,
 i.paid_foreign_amount::float8, i.paid_base_amount::float8,
+i.event_id, i.booking_code, i.dp_applied_foreign::float8, i.dp_applied_base::float8,
+GREATEST(0, i.total_foreign - i.dp_applied_foreign)::float8,
+GREATEST(0, i.total_base - i.dp_applied_base)::float8,
 i.tax_code, i.tax_rate::float8, i.event_code, i.reference_no, i.description, i.status,
 i.journal_id, je.journal_no, i.reversal_journal_id, i.void_reason,
 i.created_by, i.posted_by, i.posted_at, i.created_at
@@ -156,6 +165,7 @@ WHERE i.invoice_id = $1 AND ($2::bigint IS NULL OR i.tenant_id = $2::bigint)
 		&d.SubtotalForeign, &d.TaxForeign, &d.TotalForeign,
 		&d.SubtotalBase, &d.TaxBase, &d.TotalBase,
 		&d.PaidForeignAmount, &d.PaidBaseAmount,
+		&d.EventID, &d.BookingCode, &d.DPAppliedForeign, &d.DPAppliedBase, &d.NetARForeign, &d.NetARBase,
 		&d.TaxCode, &d.TaxRate, &d.EventCode, &d.ReferenceNo, &d.Description, &d.Status,
 		&d.JournalID, &d.JournalNo, &d.ReversalJournalID, &d.VoidReason,
 		&d.CreatedBy, &d.PostedBy, &d.PostedAt, &d.CreatedAt,
@@ -166,7 +176,7 @@ WHERE i.invoice_id = $1 AND ($2::bigint IS NULL OR i.tenant_id = $2::bigint)
 		}
 		return nil, err
 	}
-	d.RemainingBase = accRound2(math.Max(0, d.TotalBase-d.PaidBaseAmount))
+	d.RemainingBase = accRound2(math.Max(0, d.NetARBase-d.PaidBaseAmount))
 
 	lRows, err := r.pool.Query(ctx, `
 SELECT l.line_id, l.line_no, l.account_id, c.account_code, c.account_name,
@@ -250,6 +260,20 @@ func (r *AccountingRepository) CreateARInvoice(ctx context.Context, tenantID *in
 		taxBase := accRound2(taxForeign * rate)
 		totBase := accRound2(subBase + taxBase)
 
+		dpForeign := accRound2(math.Max(0, in.DPAppliedForeign))
+		if dpForeign > totForeign+0.01 {
+			return fmt.Errorf("%w: potongan DP Event (%.2f) tidak boleh melebihi total tagihan (%.2f)", domain.ErrInvalidInput, dpForeign, totForeign)
+		}
+		if dpForeign > totForeign {
+			dpForeign = totForeign
+		}
+		dpBase := accRound2(dpForeign * rate)
+		if dpBase > totBase {
+			dpBase = totBase
+		}
+		netARForeign := accRound2(math.Max(0, totForeign-dpForeign))
+		netARBase := accRound2(math.Max(0, totBase-dpBase))
+
 		invNo, err := finGenerateDocNoTx(ctx, tx, "public.t_fin_ar_invoice", "invoice_no", entID, "INV", invDate)
 		if err != nil {
 			return err
@@ -258,26 +282,32 @@ func (r *AccountingRepository) CreateARInvoice(ctx context.Context, tenantID *in
 		if err := tx.QueryRow(ctx, `
 INSERT INTO public.t_fin_ar_invoice (
 invoice_no, tenant_id, entity_id, branch_id, outlet_id,
+event_id, booking_code,
 customer_code, customer_name, invoice_date, due_date, payment_term_days,
 currency_code, exchange_rate,
 subtotal_foreign, tax_foreign, total_foreign,
 subtotal_base, tax_base, total_base,
+dp_applied_foreign, dp_applied_base, net_ar_foreign, net_ar_base,
 tax_code, tax_rate, event_code, reference_no, description, status, created_by
 )
 VALUES (
 $1, $2, $3, $4, $5,
-$6, $7, $8::date, $9::date, $10,
-$11, $12,
-$13, $14, $15,
-$16, $17, $18,
-$19, $20, NULLIF($21, ''), NULLIF($22, ''), $23, 'DRAFT', $24
+$6, NULLIF($7, ''),
+$8, $9, $10::date, $11::date, $12,
+$13, $14,
+$15, $16, $17,
+$18, $19, $20,
+$21, $22, $23, $24,
+$25, $26, NULLIF($27, ''), NULLIF($28, ''), $29, 'DRAFT', $30
 )
 RETURNING invoice_id
 `, invNo, tID, entID, brID, in.OutletID,
+			in.EventID, strings.TrimSpace(in.BookingCode),
 			strings.TrimSpace(in.CustomerCode), strings.TrimSpace(in.CustomerName), invDate, dueDate, termDays,
 			cc, rate,
 			subForeign, taxForeign, totForeign,
 			subBase, taxBase, totBase,
+			dpForeign, dpBase, netARForeign, netARBase,
 			taxCode, taxRate, strings.TrimSpace(in.EventCode), strings.TrimSpace(in.ReferenceNo), strings.TrimSpace(in.Description), actor,
 		).Scan(&invID); err != nil {
 			return fmt.Errorf("insert ar invoice: %w", err)
@@ -326,25 +356,35 @@ func (r *AccountingRepository) PostARInvoice(ctx context.Context, tenantID *int6
 	return r.GetARInvoiceByID(ctx, tenantID, invoiceID)
 }
 
+type finDPOffsetItem struct {
+	OpenItemID int64   `json:"open_item_id"`
+	Amount     float64 `json:"amount"`
+}
+
 func postARInvoiceTx(ctx context.Context, tx pgx.Tx, invoiceID int64, actor string) error {
 	var tID, entID int64
-	var brID, outID *int64
-	var invNo, custCode, custName, invDate, dueDate, cc, taxCode, eventCode, desc, status string
+	var brID, outID, evID *int64
+	var invNo, custCode, custName, invDate, dueDate, cc, taxCode, eventCode, bookingCode, desc, status string
 	var rate, subBase, taxBase, totForeign, totBase, taxRate float64
+	var dpForeign, dpBase, netARForeign, netARBase float64
 
 	if err := tx.QueryRow(ctx, `
-SELECT tenant_id, entity_id, branch_id, outlet_id, invoice_no,
-       customer_code, customer_name, TO_CHAR(invoice_date, 'YYYY-MM-DD'), TO_CHAR(due_date, 'YYYY-MM-DD'),
+SELECT tenant_id, entity_id, branch_id, outlet_id, event_id, COALESCE(booking_code, ''),
+       invoice_no, customer_code, customer_name, TO_CHAR(invoice_date, 'YYYY-MM-DD'), TO_CHAR(due_date, 'YYYY-MM-DD'),
        currency_code, exchange_rate::float8,
        subtotal_base::float8, tax_base::float8, total_foreign::float8, total_base::float8,
+       dp_applied_foreign::float8, dp_applied_base::float8,
+       GREATEST(0, total_foreign - dp_applied_foreign)::float8,
+       GREATEST(0, total_base - dp_applied_base)::float8,
        tax_code, tax_rate::float8, COALESCE(event_code, ''), description, status
 FROM public.t_fin_ar_invoice
 WHERE invoice_id = $1 FOR UPDATE
 `, invoiceID).Scan(
-		&tID, &entID, &brID, &outID, &invNo,
-		&custCode, &custName, &invDate, &dueDate,
+		&tID, &entID, &brID, &outID, &evID, &bookingCode,
+		&invNo, &custCode, &custName, &invDate, &dueDate,
 		&cc, &rate,
 		&subBase, &taxBase, &totForeign, &totBase,
+		&dpForeign, &dpBase, &netARForeign, &netARBase,
 		&taxCode, &taxRate, &eventCode, &desc, &status,
 	); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -361,12 +401,28 @@ WHERE invoice_id = $1 FOR UPDATE
 		return err
 	}
 
-	jLines := []domain.AccJournalLineInput{
-		{
-			AccountID: arAccID, Debit: accRound2(totBase), BranchID: brID, OutletID: outID,
+	jLines := make([]domain.AccJournalLineInput, 0, 8)
+	if dpBase > 0.005 {
+		dpAccID, err := accResolveMappedAccountTx(ctx, tx, entID, nil, "EVENT_DP_LIABILITY", "")
+		if err != nil {
+			return err
+		}
+		refDP := bookingCode
+		if refDP == "" {
+			refDP = eventCode
+		}
+		jLines = append(jLines, domain.AccJournalLineInput{
+			AccountID: dpAccID, Debit: accRound2(dpBase), BranchID: brID, OutletID: outID,
+			EventCode: eventCode, PartnerType: "CUSTOMER", PartnerID: custCode,
+			Memo: fmt.Sprintf("Kompensasi Uang Muka DP Event %s (%s)", invNo, refDP),
+		})
+	}
+	if netARBase > 0.005 {
+		jLines = append(jLines, domain.AccJournalLineInput{
+			AccountID: arAccID, Debit: accRound2(netARBase), BranchID: brID, OutletID: outID,
 			EventCode: eventCode, PartnerType: "CUSTOMER", PartnerID: custCode,
 			Memo: fmt.Sprintf("Piutang AR B2B %s — %s", invNo, custName),
-		},
+		})
 	}
 
 	lRows, err := tx.Query(ctx, `
@@ -434,21 +490,97 @@ FROM public.t_fin_ar_invoice_line WHERE invoice_id = $1 ORDER BY line_no ASC
 	_, _ = tx.Exec(ctx, `UPDATE public.t_acc_journal_entry SET currency_code = $2, exchange_rate = $3 WHERE journal_id = $1`, jID, cc, rate)
 	_, _ = tx.Exec(ctx, `UPDATE public.t_acc_journal_line SET currency_code = $2, exchange_rate = $3, foreign_debit = ROUND(debit / $3, 2), foreign_credit = ROUND(credit / $3, 2) WHERE journal_id = $1`, jID, cc, rate)
 
-	if err := accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "AR_TRADE", arAccID,
-		"CUSTOMER", custCode, custName, "FIN_AR_INVOICE", invNo, jID, invDate, dueDate, accRound2(totBase)); err != nil {
-		return err
+	offsetRecords := make([]finDPOffsetItem, 0)
+	if dpBase > 0.005 {
+		remOffset := accRound2(dpBase)
+		keys := make([]string, 0, 3)
+		for _, k := range []string{strings.ToUpper(strings.TrimSpace(bookingCode)), strings.ToUpper(strings.TrimSpace(eventCode)), strings.ToUpper(strings.TrimSpace(custCode))} {
+			if k != "" {
+				keys = append(keys, k)
+			}
+		}
+		var evIDVal int64
+		if evID != nil {
+			evIDVal = *evID
+		}
+		dpRows, dpErr := tx.Query(ctx, `
+SELECT oi.open_item_id, oi.remaining_amount::float8
+FROM public.t_acc_open_item oi
+WHERE oi.entity_id = $1
+  AND oi.item_category = 'EVENT_DP'
+  AND oi.status IN ('OPEN', 'PARTIAL')
+  AND oi.remaining_amount > 0
+  AND (
+      UPPER(oi.source_doc_no) = ANY($2::text[])
+      OR UPPER(oi.partner_id) = ANY($2::text[])
+      OR ($3::bigint > 0 AND oi.source_doc_no IN (
+          SELECT 'EVTDP-' || pc.confirmation_id::text
+          FROM public.t_event_payment_confirmation pc
+          WHERE pc.event_id = $3::bigint
+      ))
+  )
+ORDER BY oi.doc_date ASC, oi.open_item_id ASC
+FOR UPDATE
+`, entID, keys, evIDVal)
+		if dpErr == nil {
+			type dpCand struct {
+				id  int64
+				rem float64
+			}
+			var cands []dpCand
+			for dpRows.Next() {
+				var x dpCand
+				if dpRows.Scan(&x.id, &x.rem) == nil && x.rem > 0 {
+					cands = append(cands, x)
+				}
+			}
+			dpRows.Close()
+			for _, c := range cands {
+				if remOffset <= 0.005 {
+					break
+				}
+				take := accRound2(math.Min(remOffset, c.rem))
+				if take <= 0 {
+					continue
+				}
+				_, _ = tx.Exec(ctx, `
+UPDATE public.t_acc_open_item
+SET settled_amount = LEAST(original_amount, ROUND(settled_amount + $2, 2)),
+    foreign_settled_amount = LEAST(GREATEST(foreign_original_amount, original_amount), ROUND(foreign_settled_amount + $2, 2)),
+    status = CASE WHEN original_amount - ROUND(settled_amount + $2, 2) <= 0.01 THEN 'SETTLED' ELSE 'PARTIAL' END,
+    last_settled_at = NOW()
+WHERE open_item_id = $1
+`, c.id, take)
+				offsetRecords = append(offsetRecords, finDPOffsetItem{OpenItemID: c.id, Amount: take})
+				remOffset = accRound2(remOffset - take)
+			}
+		}
 	}
-	_, _ = tx.Exec(ctx, `
+
+	if netARBase > 0.005 {
+		if err := accInsertOpenItemIfMissingTx(ctx, tx, tID, entID, "AR_TRADE", arAccID,
+			"CUSTOMER", custCode, custName, "FIN_AR_INVOICE", invNo, jID, invDate, dueDate, accRound2(netARBase)); err != nil {
+			return err
+		}
+		_, _ = tx.Exec(ctx, `
 UPDATE public.t_acc_open_item
 SET branch_id = $2, outlet_id = $3, currency_code = $4, exchange_rate = $5, foreign_original_amount = $6
 WHERE entity_id = $1 AND source_module = 'FIN_AR_INVOICE' AND source_doc_no = $7
-`, entID, brID, outID, cc, rate, accRound2(totForeign), invNo)
+`, entID, brID, outID, cc, rate, accRound2(netARForeign), invNo)
+	}
+
+	nextStatus := "POSTED"
+	if netARBase <= 0.005 {
+		nextStatus = "PAID"
+	}
+	offsetJSON, _ := json.Marshal(offsetRecords)
 
 	_, err = tx.Exec(ctx, `
 UPDATE public.t_fin_ar_invoice
-SET status = 'POSTED', journal_id = $2, posted_by = $3, posted_at = NOW(), updated_at = NOW()
+SET status = $2, journal_id = $3, dp_offset_detail = $4::jsonb,
+    posted_by = $5, posted_at = NOW(), updated_at = NOW()
 WHERE invoice_id = $1
-`, invoiceID, jID, actor)
+`, invoiceID, nextStatus, jID, string(offsetJSON), actor)
 	return err
 }
 
@@ -469,7 +601,7 @@ func (r *AccountingRepository) VoidARInvoice(ctx context.Context, tenantID *int6
 	}
 
 	var revID *int64
-	if cur.Status == "POSTED" && cur.JournalID != nil && *cur.JournalID > 0 {
+	if (cur.Status == "POSTED" || cur.Status == "PAID") && cur.JournalID != nil && *cur.JournalID > 0 {
 		rev, err := r.ReverseJournal(ctx, tenantID, *cur.JournalID, domain.AccJournalReverseInput{
 			Reason: fmt.Sprintf("Void AR Invoice %s: %s", cur.InvoiceNo, rsn),
 		}, actor)
@@ -482,6 +614,25 @@ func (r *AccountingRepository) VoidARInvoice(ctx context.Context, tenantID *int6
 	}
 
 	err = database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var rawOffset []byte
+		_ = tx.QueryRow(ctx, `SELECT COALESCE(dp_offset_detail, '[]'::jsonb) FROM public.t_fin_ar_invoice WHERE invoice_id = $1`, invoiceID).Scan(&rawOffset)
+		if len(rawOffset) > 0 {
+			var offs []finDPOffsetItem
+			if json.Unmarshal(rawOffset, &offs) == nil {
+				for _, of := range offs {
+					if of.OpenItemID > 0 && of.Amount > 0 {
+						_, _ = tx.Exec(ctx, `
+UPDATE public.t_acc_open_item
+SET settled_amount = GREATEST(0, ROUND(settled_amount - $2, 2)),
+    foreign_settled_amount = GREATEST(0, ROUND(foreign_settled_amount - $2, 2)),
+    status = CASE WHEN GREATEST(0, ROUND(settled_amount - $2, 2)) <= 0.01 THEN 'OPEN' ELSE 'PARTIAL' END
+WHERE open_item_id = $1
+`, of.OpenItemID, of.Amount)
+					}
+				}
+			}
+		}
+
 		_, _ = tx.Exec(ctx, `UPDATE public.t_acc_open_item SET status = 'VOID' WHERE entity_id = $1 AND source_module = 'FIN_AR_INVOICE' AND source_doc_no = $2`, cur.EntityID, cur.InvoiceNo)
 		_, err := tx.Exec(ctx, `
 UPDATE public.t_fin_ar_invoice
@@ -496,11 +647,6 @@ WHERE invoice_id = $1
 	}
 	return r.GetARInvoiceByID(ctx, tenantID, invoiceID)
 }
-
-// ============================================================================
-// AP VENDOR BILL + 3-WAY MATCH (PO / GRN / VENDOR BILL)
-// ============================================================================
-
 func (r *AccountingRepository) PreviewAPBillThreeWayMatch(
 	ctx context.Context,
 	tenantID *int64,

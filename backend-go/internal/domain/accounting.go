@@ -551,6 +551,7 @@ type AccountingRepository interface {
 	GetTaxSummary(ctx context.Context, tenantID *int64, entityID int64, startDate, endDate string) ([]AccTaxSummaryRow, error)
 	GetPendingCutOffSummary(ctx context.Context, tenantID *int64, entityID int64) (*AccPendingCutOffSummary, error)
 	// Finance Phase 2: AR Invoice B2B, AP Vendor Bill (3-Way Match), Partial Payment Allocation & HRIS 1202.01
+	ListEventBillingCandidates(ctx context.Context, tenantID *int64, entityID int64, search string, limit int) ([]FinEventBillingCandidate, error)
 	ListARInvoices(ctx context.Context, f FinDocListFilter) ([]FinARInvoice, error)
 	GetARInvoiceByID(ctx context.Context, tenantID *int64, invoiceID int64) (*FinARInvoice, error)
 	CreateARInvoice(ctx context.Context, tenantID *int64, in FinARInvoiceCreateInput, actor string) (*FinARInvoice, error)

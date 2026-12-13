@@ -49,6 +49,12 @@ export interface FinARInvoice {
   remaining_base: number;
   tax_code: string;
   tax_rate: number;
+  event_id?: number | null;
+  booking_code?: string | null;
+  dp_applied_foreign: number;
+  dp_applied_base: number;
+  net_ar_foreign: number;
+  net_ar_base: number;
   event_code?: string | null;
   reference_no?: string | null;
   description: string;
@@ -76,6 +82,9 @@ export interface FinARInvoiceCreateInput {
   exchange_rate?: number;
   tax_code?: string;
   tax_rate?: number;
+  event_id?: number | null;
+  booking_code?: string;
+  dp_applied_foreign?: number;
   event_code?: string;
   reference_no?: string;
   description: string;
@@ -314,7 +323,45 @@ export interface FinDocListQueryParams {
   limit?: number;
 }
 
+export interface FinEventBillingLinePreview {
+  source: 'EVENT_BOOKING' | 'T_PAKET' | string;
+  package_code?: string;
+  item_desc: string;
+  qty: number;
+  unit_price: number;
+  line_total: number;
+}
+
+export interface FinEventBillingCandidate {
+  event_id: number;
+  kode_event: string;
+  booking_code?: string;
+  nama_event: string;
+  event_category: string;
+  event_start_date: string;
+  event_end_date: string;
+  customer_code: string;
+  customer_name: string;
+  visitor_count: number;
+  package_code?: string;
+  package_name?: string;
+  package_price_per_pax: number;
+  estimated_package_total: number;
+  payment_status: string;
+  dp_amount: number;
+  paid_amount: number;
+  verified_dp_amount: number;
+  gl_open_dp_amount: number;
+  pending_gl_dp_amount: number;
+  already_billed_base: number;
+  suggested_lines: FinEventBillingLinePreview[];
+}
 export const financeArapApi = {
+  listFinEventBillingCandidates: (params?: { entity_id?: number; q?: string; limit?: number }) =>
+    boFetch<{ items: FinEventBillingCandidate[]; count: number }>(
+      `/api/v1/backoffice/accounting/finance/ar-invoices/event-candidates${arapQS(params ?? {})}`,
+    ),
+
   listFinARInvoices: (params?: FinDocListQueryParams) =>
     boFetch<{ items: FinARInvoice[]; count: number }>(
       `/api/v1/backoffice/accounting/finance/ar-invoices${arapQS({ ...(params ?? {}) })}`,

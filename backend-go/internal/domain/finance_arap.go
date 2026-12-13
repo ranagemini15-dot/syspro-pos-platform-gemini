@@ -51,6 +51,12 @@ type FinARInvoice struct {
 	RemainingBase     float64          `json:"remaining_base"`
 	TaxCode           string           `json:"tax_code"`
 	TaxRate           float64          `json:"tax_rate"`
+	EventID           *int64           `json:"event_id,omitempty"`
+	BookingCode       *string          `json:"booking_code,omitempty"`
+	DPAppliedForeign  float64          `json:"dp_applied_foreign"`
+	DPAppliedBase     float64          `json:"dp_applied_base"`
+	NetARForeign      float64          `json:"net_ar_foreign"`
+	NetARBase         float64          `json:"net_ar_base"`
 	EventCode         *string          `json:"event_code,omitempty"`
 	ReferenceNo       *string          `json:"reference_no,omitempty"`
 	Description       string           `json:"description"`
@@ -67,22 +73,25 @@ type FinARInvoice struct {
 }
 
 type FinARInvoiceCreateInput struct {
-	EntityID        int64                 `json:"entity_id"`
-	BranchID        *int64                `json:"branch_id,omitempty"`
-	OutletID        *int64                `json:"outlet_id,omitempty"`
-	CustomerCode    string                `json:"customer_code" binding:"required"`
-	CustomerName    string                `json:"customer_name" binding:"required"`
-	InvoiceDate     string                `json:"invoice_date" binding:"required"`
-	PaymentTermDays int                   `json:"payment_term_days"`
-	CurrencyCode    string                `json:"currency_code"`
-	ExchangeRate    float64               `json:"exchange_rate"`
-	TaxCode         string                `json:"tax_code"`
-	TaxRate         float64               `json:"tax_rate"`
-	EventCode       string                `json:"event_code"`
-	ReferenceNo     string                `json:"reference_no"`
-	Description     string                `json:"description" binding:"required"`
-	PostImmediate   bool                  `json:"post_immediate"`
-	Lines           []FinBillingLineInput `json:"lines" binding:"required,min=1"`
+	EntityID         int64                 `json:"entity_id"`
+	BranchID         *int64                `json:"branch_id,omitempty"`
+	OutletID         *int64                `json:"outlet_id,omitempty"`
+	CustomerCode     string                `json:"customer_code" binding:"required"`
+	CustomerName     string                `json:"customer_name" binding:"required"`
+	InvoiceDate      string                `json:"invoice_date" binding:"required"`
+	PaymentTermDays  int                   `json:"payment_term_days"`
+	CurrencyCode     string                `json:"currency_code"`
+	ExchangeRate     float64               `json:"exchange_rate"`
+	TaxCode          string                `json:"tax_code"`
+	TaxRate          float64               `json:"tax_rate"`
+	EventID          *int64                `json:"event_id,omitempty"`
+	BookingCode      string                `json:"booking_code,omitempty"`
+	DPAppliedForeign float64               `json:"dp_applied_foreign,omitempty"`
+	EventCode        string                `json:"event_code"`
+	ReferenceNo      string                `json:"reference_no"`
+	Description      string                `json:"description" binding:"required"`
+	PostImmediate    bool                  `json:"post_immediate"`
+	Lines            []FinBillingLineInput `json:"lines" binding:"required,min=1"`
 }
 
 type FinAPBill struct {
@@ -301,4 +310,38 @@ type FinHRISBatchSettleInput struct {
 	BankAdminFeeBase float64 `json:"bank_admin_fee_base"`
 	ReferenceNo      string  `json:"reference_no"`
 	Description      string  `json:"description"`
+}
+
+type FinEventBillingLinePreview struct {
+	Source      string  `json:"source"` // EVENT_BOOKING | T_PAKET
+	PackageCode string  `json:"package_code,omitempty"`
+	ItemDesc    string  `json:"item_desc"`
+	Qty         float64 `json:"qty"`
+	UnitPrice   float64 `json:"unit_price"`
+	LineTotal   float64 `json:"line_total"`
+}
+
+type FinEventBillingCandidate struct {
+	EventID               int64                        `json:"event_id"`
+	KodeEvent             string                       `json:"kode_event"`
+	BookingCode           string                       `json:"booking_code,omitempty"`
+	NamaEvent             string                       `json:"nama_event"`
+	EventCategory         string                       `json:"event_category"`
+	EventStartDate        string                       `json:"event_start_date"`
+	EventEndDate          string                       `json:"event_end_date"`
+	CustomerCode          string                       `json:"customer_code"`
+	CustomerName          string                       `json:"customer_name"`
+	VisitorCount          int                          `json:"visitor_count"`
+	PackageCode           string                       `json:"package_code,omitempty"`
+	PackageName           string                       `json:"package_name,omitempty"`
+	PackagePricePerPax    float64                      `json:"package_price_per_pax"`
+	EstimatedPackageTotal float64                      `json:"estimated_package_total"`
+	PaymentStatus         string                       `json:"payment_status"`
+	DPAmount              float64                      `json:"dp_amount"`
+	PaidAmount            float64                      `json:"paid_amount"`
+	VerifiedDPAmount      float64                      `json:"verified_dp_amount"`
+	GLOpenDPAmount        float64                      `json:"gl_open_dp_amount"`
+	PendingGLDPAmount     float64                      `json:"pending_gl_dp_amount"`
+	AlreadyBilledBase     float64                      `json:"already_billed_base"`
+	SuggestedLines        []FinEventBillingLinePreview `json:"suggested_lines"`
 }

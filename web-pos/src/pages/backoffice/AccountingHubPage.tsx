@@ -1,9 +1,21 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen, Calculator, CalendarRange, FileSpreadsheet, GitBranch, Landmark, Scale, Coins, Wallet } from 'lucide-react';
+import {
+  BookOpen,
+  Calculator,
+  CalendarRange,
+  Coins,
+  FileSpreadsheet,
+  GitBranch,
+  Landmark,
+  Scale,
+  Wallet,
+} from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
+import { OrgScopeBar, type OrgScopeSelection } from '../../components/common/OrgScopeBar';
+import { AccountingScopeDrilldownPanel } from '../../components/accounting/AccountingScopeDrilldownPanel';
 import { AccountingCOATab } from '../../components/backoffice/accounting/AccountingCOATab';
 import { AccountingMappingTab } from '../../components/backoffice/accounting/AccountingMappingTab';
 import { AccountingPeriodsTab } from '../../components/backoffice/accounting/AccountingPeriodsTab';
@@ -15,7 +27,16 @@ import { FinanceCurrencyTab } from '../../components/backoffice/accounting/Finan
 
 type AccTab = 'coa' | 'mapping' | 'periods' | 'journals' | 'cashbook' | 'currencies' | 'reconciliation' | 'reports';
 
-const VALID_TABS: AccTab[] = ['coa', 'mapping', 'periods', 'journals', 'cashbook', 'currencies', 'reconciliation', 'reports'];
+const VALID_TABS: AccTab[] = [
+  'coa',
+  'mapping',
+  'periods',
+  'journals',
+  'cashbook',
+  'currencies',
+  'reconciliation',
+  'reports',
+];
 
 export function AccountingHubPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -30,23 +51,40 @@ export function AccountingHubPage() {
 
   const entities = orgQ.data?.entities ?? [];
   const outlets = orgQ.data?.outlets ?? [];
-  const [entityId, setEntityId] = useState<number>(0);
+
+  const [scope, setScope] = useState<OrgScopeSelection>({
+    level: 'ENTITY',
+    entityId: 0,
+    branchId: null,
+    outletId: null,
+  });
 
   useEffect(() => {
-    if (entityId === 0 && entities.length > 0) {
-      setEntityId(entities[0].entity_id);
+    if ((scope.entityId === null || scope.entityId === 0) && scope.level !== 'HOLDING' && entities.length > 0) {
+      setScope((prev) => ({
+        ...prev,
+        level: 'ENTITY',
+        entityId: entities[0].entity_id,
+      }));
     }
-  }, [entities, entityId]);
+  }, [entities, scope.entityId, scope.level]);
+
+  const effectiveEntityId = scope.entityId && scope.entityId > 0 ? scope.entityId : 0;
+  const scopeMode: 'read' | 'write' = activeTab === 'reports' ? 'read' : 'write';
 
   const coaQ = useQuery({
-    queryKey: ['acc-coa-shared', entityId],
-    queryFn: () => backofficeApi.listAccCOA({ entity_id: entityId || undefined, include_inactive: false }),
+    queryKey: ['acc-coa-shared', effectiveEntityId],
+    queryFn: () =>
+      backofficeApi.listAccCOA({
+        entity_id: effectiveEntityId || undefined,
+        include_inactive: false,
+      }),
     staleTime: 30_000,
   });
 
   const cutOffQ = useQuery({
-    queryKey: ['acc-pending-cutoff', entityId],
-    queryFn: () => backofficeApi.getAccPendingCutOff(entityId || undefined),
+    queryKey: ['acc-pending-cutoff', effectiveEntityId],
+    queryFn: () => backofficeApi.getAccPendingCutOff(effectiveEntityId || undefined),
     staleTime: 20_000,
   });
 
@@ -55,6 +93,15 @@ export function AccountingHubPage() {
     if (tab === 'coa') next.delete('tab');
     else next.set('tab', tab);
     setSearchParams(next, { replace: true });
+    if (tab !== 'reports' && (!scope.entityId || scope.entityId <= 0) && entities.length > 0) {
+      setScope((prev) => ({
+        ...prev,
+        level: 'ENTITY',
+        entityId: entities[0].entity_id,
+        branchId: null,
+        outletId: null,
+      }));
+    }
   };
 
   const navItems: Array<{ id: AccTab; label: string; icon: typeof BookOpen }> = [
@@ -88,28 +135,15 @@ export function AccountingHubPage() {
           </div>
           <div>
             <h1 className="text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Akuntansi & Keuangan Enterprise
+              Akuntansi &amp; Keuangan Enterprise
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Buku Besar Berpasangan (GL), Auto-Posting POS/Goods Issue, Period Lock, Rekonsiliasi & Laporan Keuangan per Entitas
+              Buku Besar Berpasangan (GL), Auto-Posting POS/Goods Issue, Period Lock, Rekonsiliasi &amp; Laporan Keuangan
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-slate-500">Entitas (PT/CV):</span>
-          <select
-            value={entityId}
-            onChange={(e) => setEntityId(Number(e.target.value))}
-            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold"
-          >
-            {entities.map((ent) => (
-              <option key={ent.entity_id} value={ent.entity_id}>
-                {ent.entity_code} - {ent.entity_name}
-              </option>
-            ))}
-          </select>
-        </div>
+        <OrgScopeBar mode={scopeMode} value={scope} onChange={setScope} />
       </div>
 
       {cut && (
@@ -167,21 +201,37 @@ export function AccountingHubPage() {
         })}
       </div>
 
-      {activeTab === 'coa' && <AccountingCOATab entityId={entityId} />}
-      {activeTab === 'mapping' && <AccountingMappingTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />}
-      {activeTab === 'periods' && <AccountingPeriodsTab entityId={entityId} />}
-      {activeTab === 'journals' && <AccountingJournalsTab entityId={entityId} coaList={coaQ.data?.items ?? []} />}
+      {activeTab === 'coa' && <AccountingCOATab entityId={effectiveEntityId} />}
+      {activeTab === 'mapping' && (
+        <AccountingMappingTab entityId={effectiveEntityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />
+      )}
+      {activeTab === 'periods' && <AccountingPeriodsTab entityId={effectiveEntityId} />}
+      {activeTab === 'journals' && (
+        <AccountingJournalsTab entityId={effectiveEntityId} coaList={coaQ.data?.items ?? []} />
+      )}
       {activeTab === 'cashbook' && (
         <FinanceCashbookTab
-          entityId={entityId}
-          entityName={entities.find((e) => e.entity_id === entityId)?.entity_name}
+          entityId={effectiveEntityId}
+          entityName={entities.find((e) => e.entity_id === effectiveEntityId)?.entity_name}
           coaList={coaQ.data?.items ?? []}
           outlets={outlets}
         />
       )}
-      {activeTab === 'currencies' && <FinanceCurrencyTab entityId={entityId} />}
-      {activeTab === 'reconciliation' && <AccountingReconcileTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />}
-      {activeTab === 'reports' && <AccountingReportsTab entityId={entityId} coaList={coaQ.data?.items ?? []} outlets={outlets} org={orgQ.data} />}
+      {activeTab === 'currencies' && <FinanceCurrencyTab entityId={effectiveEntityId} />}
+      {activeTab === 'reconciliation' && (
+        <AccountingReconcileTab entityId={effectiveEntityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />
+      )}
+      {activeTab === 'reports' && (
+        <div className="space-y-5">
+          <AccountingScopeDrilldownPanel scope={scope} onSelectScope={setScope} />
+          <AccountingReportsTab
+            entityId={effectiveEntityId}
+            coaList={coaQ.data?.items ?? []}
+            outlets={outlets}
+            org={orgQ.data}
+          />
+        </div>
+      )}
     </div>
   );
 }

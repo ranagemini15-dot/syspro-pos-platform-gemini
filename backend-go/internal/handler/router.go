@@ -545,6 +545,9 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 							acc.GET("/reports/cash-flow", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetCashFlowSummary)
 							acc.GET("/reports/tax-summary", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetTaxSummary)
 							acc.GET("/reports/pending-cutoff", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetPendingCutOffSummary)
+							// Org Scope 4-Level & Lazy Drill-Down (Holding -> Entity -> Branch -> Outlet)
+							acc.GET("/org-scope", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetScopedOrgHierarchy)
+							acc.GET("/reports/scope-drilldown", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetFinancialScopeDrilldown)
 						}
 					}
 

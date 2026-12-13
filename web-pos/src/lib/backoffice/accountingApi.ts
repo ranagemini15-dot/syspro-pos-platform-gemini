@@ -406,6 +406,87 @@ function accQS(params: Record<string, string | number | boolean | undefined | nu
   return s ? '?' + s : '';
 }
 
+export interface OrgScopeGrant {
+  tenant_id?: number | null;
+  entity_id?: number | null;
+  branch_id?: number | null;
+  outlet_id?: number | null;
+}
+
+export interface EffectiveOrgScope {
+  ceiling_level: 'HOLDING' | 'ENTITY' | 'BRANCH' | 'OUTLET' | string;
+  can_consolidate: boolean;
+  tenant_id?: number | null;
+  locked_entity_id?: number | null;
+  locked_branch_id?: number | null;
+  locked_outlet_id?: number | null;
+  allowed_entity_ids: number[];
+  allowed_branch_ids: number[];
+  allowed_outlet_ids: number[];
+  grants?: OrgScopeGrant[];
+}
+
+export interface ScopedOrgHierarchyResponse {
+  effective_scope: EffectiveOrgScope;
+  tenants: Array<{ tenant_id: number; tenant_code: string; tenant_name: string }>;
+  entities: Array<{ entity_id: number; tenant_id: number; entity_code: string; entity_name: string }>;
+  branches: Array<{ branch_id: number; entity_id: number; branch_code: string; branch_name: string }>;
+  outlets: Array<{ outlet_id: number; branch_id: number; entity_id?: number; outlet_code: string; outlet_name: string }>;
+}
+
+export interface AccScopeDrilldownNode {
+  node_level: 'ENTITY' | 'BRANCH' | 'OUTLET' | string;
+  node_id: number;
+  node_code: string;
+  node_name: string;
+  entity_id?: number | null;
+  branch_id?: number | null;
+  outlet_id?: number | null;
+  has_children: boolean;
+  is_unallocated?: boolean;
+  IsUnallocated?: boolean;
+  revenue: number;
+  cogs: number;
+  gross_profit: number;
+  expense: number;
+  other_net: number;
+  net_profit: number;
+  cash_balance: number;
+}
+
+export interface AccScopeDrilldownSummary {
+  revenue: number;
+  cogs: number;
+  gross_profit: number;
+  expense: number;
+  other_net: number;
+  net_profit: number;
+  cash_balance: number;
+}
+
+export interface AccScopeDrilldownResponse {
+  current_level: string;
+  child_level: string;
+  scope_label: string;
+  start_date: string;
+  end_date: string;
+  as_of_date: string;
+  is_consolidated: boolean;
+  consolidation_note?: string;
+  effective_scope: EffectiveOrgScope;
+  summary: AccScopeDrilldownSummary;
+  nodes: AccScopeDrilldownNode[];
+}
+function accScopeQS(params: Record<string, string | number | boolean | undefined | null>): string {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v) !== '') {
+      qs.set(k, String(v));
+    }
+  });
+  const s = qs.toString();
+  return s ? `?${s}` : '';
+}
 export const accountingApi = {
   listAccCOA: (params?: { entity_id?: number; account_type?: string; q?: string; include_inactive?: boolean }) =>
     boFetch<{ items: AccCOA[]; count: number }>('/api/v1/backoffice/accounting/coa' + accQS(params ?? {})),
@@ -574,6 +655,22 @@ export const accountingApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  getAccScopedOrgHierarchy: () =>
+    boFetch<ScopedOrgHierarchyResponse>('/api/v1/backoffice/accounting/org-scope'),
+
+  getAccScopeDrilldown: (params?: {
+    level?: 'HOLDING' | 'ENTITY' | 'BRANCH' | 'OUTLET' | string;
+    entity_id?: number | null;
+    branch_id?: number | null;
+    outlet_id?: number | null;
+    tgl_awal?: string;
+    tgl_akhir?: string;
+    as_of_date?: string;
+  }) =>
+    boFetch<AccScopeDrilldownResponse>(
+      `/api/v1/backoffice/accounting/reports/scope-drilldown${accScopeQS(params ?? {})}`,
+    ),
 
   getAccPendingCutOff: (entityId?: number) =>
     boFetch<AccPendingCutOffSummary>('/api/v1/backoffice/accounting/reports/pending-cutoff' + accQS({ entity_id: entityId })),

@@ -570,6 +570,20 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 							acc.GET("/finance/hris-deductions/batches", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListHRISDeductionBatches)
 							acc.POST("/finance/hris-deductions/settle", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.SettleHRISDeductionBatch)
+
+							// Finance Phase 3: Fixed Assets (PSAK 216) & Month-End FX Revaluation (PSAK 221)
+							acc.GET("/finance/fixed-assets", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListFixedAssets)
+							acc.GET("/finance/fixed-assets/:id", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetFixedAssetByID)
+							acc.POST("/finance/fixed-assets", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.CreateFixedAsset)
+							acc.GET("/finance/fixed-assets/depreciation/preview", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.PreviewMonthlyDepreciation)
+							acc.POST("/finance/fixed-assets/depreciation/run", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.RunMonthlyDepreciation)
+							acc.GET("/finance/fixed-assets/depreciation/history", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListDepreciationHistory)
+							acc.POST("/finance/fixed-assets/:id/dispose", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.DisposeFixedAsset)
+
+							acc.GET("/finance/fx-revaluation/preview", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.PreviewFXRevaluation)
+							acc.POST("/finance/fx-revaluation/execute", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.ExecuteFXRevaluation)
+							acc.GET("/finance/fx-revaluation", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListFXRevaluations)
+							acc.POST("/finance/fx-revaluation/:id/void", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.VoidFXRevaluation)
 						}
 					}
 

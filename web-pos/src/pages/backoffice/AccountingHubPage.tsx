@@ -10,7 +10,7 @@ import {
   GitBranch,
   Landmark,
   Scale,
-  Wallet, ReceiptText } from 'lucide-react';
+  Wallet, ReceiptText, Boxes } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { formatCurrency } from '../../lib/format';
 import { OrgScopeBar, type OrgScopeSelection } from '../../components/common/OrgScopeBar';
@@ -24,10 +24,12 @@ import { AccountingReportsTab } from '../../components/backoffice/accounting/Acc
 import { FinanceCashbookTab } from '../../components/backoffice/accounting/FinanceCashbookTab';
 import { FinanceCurrencyTab } from '../../components/backoffice/accounting/FinanceCurrencyTab';
 import { FinanceArapTab } from '../../components/backoffice/accounting/FinanceArapTab';
+import { FinanceFixedAssetsTab } from '../../components/backoffice/accounting/FinanceFixedAssetsTab';
+import { FinanceFXRevalPanel } from '../../components/backoffice/accounting/FinanceFXRevalPanel';
 
-type AccTab = 'coa' | 'mapping' | 'periods' | 'journals' | 'cashbook' | 'arap' | 'currencies' | 'reconciliation' | 'reports';
+type AccTab = 'coa' | 'mapping' | 'periods' | 'journals' | 'cashbook' | 'arap' | 'assets' | 'currencies' | 'reconciliation' | 'reports';
 
-const VALID_TABS: AccTab[] = ['coa', 'mapping', 'periods', 'journals', 'cashbook', 'arap', 'currencies', 'reconciliation', 'reports'];
+const VALID_TABS: AccTab[] = ['coa', 'mapping', 'periods', 'journals', 'cashbook', 'arap', 'assets', 'currencies', 'reconciliation', 'reports'];
 
 export function AccountingHubPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -102,6 +104,7 @@ export function AccountingHubPage() {
     { id: 'journals', label: 'Jurnal & Auto-Post', icon: FileSpreadsheet },
     { id: 'cashbook', label: 'Kas & Bank', icon: Wallet },
     { id: 'arap', label: 'AR / AP & HRIS', icon: ReceiptText },
+    { id: 'assets', label: 'Aset Tetap', icon: Boxes },
     { id: 'currencies', label: 'Kurs & Valas', icon: Coins },
     { id: 'reconciliation', label: 'Rekonsiliasi & MDR', icon: Landmark },
     { id: 'reports', label: 'Laporan Enterprise', icon: Scale },
@@ -217,7 +220,23 @@ export function AccountingHubPage() {
           coaList={coaQ.data?.items ?? []}
         />
       )}
-{activeTab === 'currencies' && <FinanceCurrencyTab entityId={effectiveEntityId} />}
+{activeTab === 'assets' && (
+        <FinanceFixedAssetsTab
+          entityId={effectiveEntityId}
+          entityName={entities.find((e) => e.entity_id === effectiveEntityId)?.entity_name}
+          scope={scope}
+          coaList={coaQ.data?.items ?? []}
+        />
+      )}
+      {activeTab === 'currencies' && (
+        <div className="space-y-5">
+          <FinanceCurrencyTab entityId={effectiveEntityId} />
+          <FinanceFXRevalPanel
+            entityId={effectiveEntityId}
+            entityName={entities.find((e) => e.entity_id === effectiveEntityId)?.entity_name}
+          />
+        </div>
+      )}
       {activeTab === 'reconciliation' && (
         <AccountingReconcileTab entityId={effectiveEntityId} coaList={coaQ.data?.items ?? []} outlets={outlets} />
       )}

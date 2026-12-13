@@ -322,6 +322,7 @@ export const inventoryMasterApi = {
         diskon: number;
         hpp: number;
         category?: string;
+        product_line_code?: string;
         stock_classification?: string;
         classification_locked?: boolean;
         kode_suplier?: string;

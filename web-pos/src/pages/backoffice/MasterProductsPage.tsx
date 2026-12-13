@@ -90,6 +90,7 @@ export function MasterProductsPage() {
     diskon: 0,
     hpp: 0,
     category: '',
+    product_line_code: 'PL_CONSIGNMENT',
     stock_classification: 'REGULAR',
     classification_locked: false,
     kode_suplier: '',
@@ -130,6 +131,97 @@ export function MasterProductsPage() {
     });
   }, [suppliersQ.data, supplierSearch, showInactiveSuppliers]);
 
+  const [productLineFilter, setProductLineFilter] = useState('');
+  const productLinesQ = useQuery({
+    queryKey: ['bo-product-lines-master'],
+    queryFn: () => backofficeApi.listAccProductLines({ include_inactive: false }),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const productLineOptions = useMemo(() => {
+    const items = productLinesQ.data?.items ?? [];
+    if (items.length > 0) {
+      return items.map((pl) => ({
+        code: pl.product_line_code,
+        name: pl.product_line_name,
+        ownership: pl.inventory_ownership,
+        recognizeApOnGrn: pl.recognize_ap_on_grn,
+        cogsRecognition: pl.cogs_recognition,
+        isDefault: pl.is_default,
+      }));
+    }
+    return [
+      {
+        code: 'PL_CONSIGNMENT',
+        name: 'Barang Konsinyasi / Titipan Stakeholder',
+        ownership: 'CONSIGNMENT',
+        recognizeApOnGrn: false,
+        cogsRecognition: 'ON_SALE',
+        isDefault: true,
+      },
+      {
+        code: 'PL_OUTRIGHT',
+        name: 'Barang Dagang Beli Putus (Milik Sendiri)',
+        ownership: 'OWNED',
+        recognizeApOnGrn: true,
+        cogsRecognition: 'ON_SALE',
+        isDefault: false,
+      },
+      {
+        code: 'PL_EVENT_PKG',
+        name: 'Paket Wisata Quran & Program Event',
+        ownership: 'NON_INVENTORY',
+        recognizeApOnGrn: false,
+        cogsRecognition: 'NONE',
+        isDefault: false,
+      },
+      {
+        code: 'PL_NON_INV',
+        name: 'Jasa, Layanan & Non-Persediaan',
+        ownership: 'NON_INVENTORY',
+        recognizeApOnGrn: false,
+        cogsRecognition: 'NONE',
+        isDefault: false,
+      },
+    ];
+  }, [productLinesQ.data?.items]);
+
+  const defaultProductLineCode = useMemo(
+    () => productLineOptions.find((x) => x.isDefault)?.code || 'PL_CONSIGNMENT',
+    [productLineOptions],
+  );
+
+  const getProductLineBadge = (code?: string | null) => {
+    const c = (code || 'PL_CONSIGNMENT').toUpperCase();
+    const found = productLineOptions.find((x) => x.code.toUpperCase() === c);
+    const own =
+      found?.ownership ||
+      (c === 'PL_OUTRIGHT' ? 'OWNED' : c === 'PL_CONSIGNMENT' ? 'CONSIGNMENT' : 'NON_INVENTORY');
+    if (own === 'OWNED') {
+      return {
+        code: c,
+        label: found?.name || 'Beli Putus (Milik Sendiri)',
+        short: 'Beli Putus',
+        cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+      };
+    }
+    if (own === 'CONSIGNMENT') {
+      return {
+        code: c,
+        label: found?.name || 'Konsinyasi (Titipan)',
+        short: 'Konsinyasi',
+        cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+      };
+    }
+    return {
+      code: c,
+      label: found?.name || c,
+      short: c.replace(/^PL_/, ''),
+      cls: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
+    };
+  };
+
   const openNew = () => {
     setFeedback(null);
     setForm({
@@ -143,6 +235,7 @@ export function MasterProductsPage() {
       diskon: 0,
       hpp: 0,
       category: '',
+      product_line_code: defaultProductLineCode,
       stock_classification: 'REGULAR',
       classification_locked: false,
       kode_suplier: '',
@@ -170,6 +263,7 @@ export function MasterProductsPage() {
       diskon: p.diskon,
       hpp: p.hpp ?? 0,
       category: p.category ?? '',
+      product_line_code: p.product_line_code || defaultProductLineCode,
       stock_classification: normalizeStockClassification(p.stock_classification),
       classification_locked: Boolean(p.classification_locked),
       kode_suplier: prod.kode_suplier ?? '',
@@ -256,6 +350,7 @@ export function MasterProductsPage() {
         diskon: form.diskon || 0,
         hpp: form.hpp || 0,
         category: form.category.trim(),
+        product_line_code: form.product_line_code || defaultProductLineCode,
         stock_classification: form.stock_classification || 'REGULAR',
         classification_locked: form.classification_locked,
         kode_suplier: form.kode_suplier.trim(),
@@ -325,6 +420,7 @@ export function MasterProductsPage() {
         { key: 'kode_barcode', header: 'Kode Barcode', accessor: (p) => p.kode_barcode ?? '' },
         { key: 'nama_produk', header: 'Nama Produk' },
         { key: 'category', header: 'Kategori', accessor: (p) => p.category ?? '' },
+        { key: 'product_line_code', header: 'Product Line', accessor: (p) => p.product_line_code || 'PL_CONSIGNMENT' },
         {
           key: 'stock_classification',
           header: 'Klasifikasi Stok',
@@ -376,6 +472,22 @@ export function MasterProductsPage() {
       key: 'category',
       header: 'Kategori',
       accessor: (p) => p.category ?? '',
+    },
+    {
+      key: 'product_line_code',
+      header: 'Product Line',
+      accessor: (p) => p.product_line_code || 'PL_CONSIGNMENT',
+      render: (p) => {
+        const badge = getProductLineBadge(p.product_line_code);
+        return (
+          <span
+            title={`${badge.code} — ${badge.label}`}
+            className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold ${badge.cls}`}
+          >
+            {badge.short}
+          </span>
+        );
+      },
     },
     {
       key: 'stock_classification',
@@ -461,9 +573,16 @@ export function MasterProductsPage() {
 
   const rows = useMemo(() => {
     const all = data?.items ?? [];
-    if (!classificationFilter) return all;
-    return all.filter((p) => normalizeStockClassification(p.stock_classification) === classificationFilter);
-  }, [data?.items, classificationFilter]);
+    return all.filter((p) => {
+      if (classificationFilter && normalizeStockClassification(p.stock_classification) !== classificationFilter) {
+        return false;
+      }
+      if (productLineFilter && (p.product_line_code || 'PL_CONSIGNMENT').toUpperCase() !== productLineFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [data?.items, classificationFilter, productLineFilter]);
 
   return (
     <>
@@ -524,6 +643,18 @@ export function MasterProductsPage() {
               {STOCK_CLASSIFICATION_OPTIONS.map((opt) => (
                 <option key={opt.code} value={opt.code}>
                   {opt.shortLabel}
+                </option>
+              ))}
+            </select>
+            <select
+              value={productLineFilter}
+              onChange={(e) => setProductLineFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100"
+            >
+              <option value="">Semua Product Line</option>
+              {productLineOptions.map((pl) => (
+                <option key={pl.code} value={pl.code}>
+                  {pl.code} ({pl.ownership === 'OWNED' ? 'Beli Putus' : pl.ownership === 'CONSIGNMENT' ? 'Konsinyasi' : 'Non-Stok'})
                 </option>
               ))}
             </select>
@@ -757,6 +888,35 @@ export function MasterProductsPage() {
                 </label>
                 <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
                   {getStockClassificationMeta(form.stock_classification).description}
+                </p>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-600 dark:text-slate-300 block mb-1">
+                  Product Line (Perlakuan Akuntansi)
+                </label>
+                <select
+                  value={form.product_line_code}
+                  onChange={(e) => setForm({ ...form, product_line_code: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-semibold"
+                >
+                  {productLineOptions.map((pl) => (
+                    <option key={pl.code} value={pl.code}>
+                      {pl.code} — {pl.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                  {(() => {
+                    const sel = productLineOptions.find((x) => x.code === form.product_line_code);
+                    if (!sel) return 'Menentukan akun Persediaan, HPP, dan AP saat auto-post transaksi.';
+                    if (sel.ownership === 'CONSIGNMENT') {
+                      return `Titipan Konsinyasi: GRN/IR tanpa utang supplier; HPP & Hak Setor (5101.02 / 2101.02) diakui (${sel.cogsRecognition}).`;
+                    }
+                    if (sel.ownership === 'OWNED') {
+                      return 'Beli Putus (Milik Sendiri): GRN menambah Persediaan (1301.01) & AP (2101.01); POS memotong 1301.01 ke 5101.01.';
+                    }
+                    return 'Non-Persediaan / Paket Event: Tidak memengaruhi saldo persediaan barang dagang.';
+                  })()}
                 </p>
               </div>
               <div>

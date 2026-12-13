@@ -50,6 +50,7 @@ type Product struct {
 	PaketProduk             *string    `json:"paket_produk"`
 	HPP                     float64    `json:"hpp"`
 	Category                *string    `json:"category"`
+	ProductLineCode         string     `json:"product_line_code"`
 	StockClassification     string     `json:"stock_classification"`
 	ClassificationLocked    bool       `json:"classification_locked"`
 	ClassificationSource    string     `json:"classification_source,omitempty"`

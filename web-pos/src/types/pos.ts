@@ -296,6 +296,7 @@ export interface Product {
   diskon: number;
   hpp?: number;
   category: string | null;
+  product_line_code?: string | null;
   stock_classification?: string;
   classification_locked?: boolean;
   classification_source?: string;

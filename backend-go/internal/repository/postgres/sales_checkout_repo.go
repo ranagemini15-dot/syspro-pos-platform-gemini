@@ -308,6 +308,17 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''), $12, NULLIF($1
 			if err != nil {
 				return fmt.Errorf("insert t_penjualan_detail seq %d (%s): %w", seq, item.KodeProduk, err)
 			}
+			if _, snapErr := tx.Exec(ctx, `
+UPDATE public.t_penjualan_detail d
+SET product_line_code = COALESCE(NULLIF(BTRIM(p.product_line_code), ''), 'PL_CONSIGNMENT')
+FROM public.t_produk p
+WHERE d.kode_penjualan = $1
+  AND d.kode_produk = $2
+  AND p.kode_produk = d.kode_produk
+  AND NULLIF(BTRIM(COALESCE(d.product_line_code, '')), '') IS NULL
+`, invoiceNo, item.KodeProduk); snapErr != nil {
+				return fmt.Errorf("snapshot product_line_code: %w", snapErr)
+			}
 			if err := persistSaleDetailBundleMetaTx(ctx, tx, invoiceNo, seq, item); err != nil {
 				return err
 			}

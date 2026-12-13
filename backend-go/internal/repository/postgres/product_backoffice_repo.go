@@ -97,6 +97,7 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 		entityID = &v
 	}
 
+	productLineCode := strings.ToUpper(strings.TrimSpace(in.ProductLineCode))
 	stockClass := domain.NormalizeStockClassification(in.StockClassification)
 	var explicitLock *bool
 	if in.ClassificationLocked != nil {
@@ -169,6 +170,16 @@ func (r *BackofficeRepository) UpsertProduct(ctx context.Context, in domain.Prod
 		)
 		if err != nil {
 			return fmt.Errorf("upsert t_produk: %w", err)
+		}
+
+		if productLineCode != "" {
+			if _, err = tx.Exec(ctx, `
+UPDATE public.t_produk
+SET product_line_code = $2
+WHERE kode_produk = $1
+`, code, productLineCode); err != nil {
+				return fmt.Errorf("update product_line_code: %w", err)
+			}
 		}
 
 		if in.InitialQty != nil && strings.TrimSpace(in.KodeCabang) != "" {

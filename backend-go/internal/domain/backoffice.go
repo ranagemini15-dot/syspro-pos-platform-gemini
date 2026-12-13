@@ -87,6 +87,7 @@ type ProductUpsertInput struct {
 	Diskon               float64 `json:"diskon"`
 	HPP                  float64 `json:"hpp"`
 	Category             string  `json:"category"`
+	ProductLineCode      string  `json:"product_line_code"`
 	StockClassification  string  `json:"stock_classification"`
 	ClassificationLocked *bool   `json:"classification_locked,omitempty"`
 	KodeSuplier          string  `json:"kode_suplier"`

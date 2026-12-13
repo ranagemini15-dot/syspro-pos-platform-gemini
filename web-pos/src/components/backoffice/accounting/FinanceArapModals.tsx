@@ -714,8 +714,39 @@ export function CreateAPBillModal({
   onCreated: (doc: FinAPBill) => void;
 }) {
   const postableCOAs = useMemo(() => coaList.filter((a) => !a.is_header && a.is_active), [coaList]);
+  const defaultExpenseAcc = useMemo(
+    () =>
+      postableCOAs.find((a) => a.account_type === 'EXPENSE')?.account_id ??
+      postableCOAs.find((a) => !a.is_cash_bank)?.account_id ??
+      postableCOAs[0]?.account_id ??
+      0,
+    [postableCOAs],
+  );
+  const defaultInventoryAcc = useMemo(
+    () =>
+      postableCOAs.find((a) => a.account_code === '1301.01')?.account_id ??
+      postableCOAs.find((a) => a.account_code.startsWith('13'))?.account_id ??
+      defaultExpenseAcc,
+    [postableCOAs, defaultExpenseAcc],
+  );
 
-  const [category, setCategory] = useState<FinAPBillCategory>('OPEX');
+  // Lookup Master Supplier & Kandidat PO / PO Receipt (GRN)
+  const [supSearch, setSupSearch] = useState('');
+  const [receiptSearch, setReceiptSearch] = useState('');
+
+  const suppliersQ = useQuery({
+    queryKey: ['fin-ap-suppliers-lookup'],
+    queryFn: () => backofficeApi.listSuppliers(),
+    staleTime: 60_000,
+  });
+
+  const receiptsQ = useQuery({
+    queryKey: ['fin-ap-receipt-candidates', entityId],
+    queryFn: () => backofficeApi.listFinAPReceiptCandidates({ entity_id: entityId || undefined, limit: 150 }),
+    staleTime: 30_000,
+  });
+
+  const [category, setCategory] = useState<FinAPBillCategory>('SUPPLIER_PO');
   const [poIdRaw, setPoIdRaw] = useState('');
   const [grnIdRaw, setGrnIdRaw] = useState('');
   const [matchPreview, setMatchPreview] = useState<FinThreeWayMatchPreview | null>(null);
@@ -732,19 +763,73 @@ export function CreateAPBillModal({
   const [description, setDescription] = useState('');
   const [postImmediate, setPostImmediate] = useState(true);
   const [lines, setLines] = useState<FinBillingLineInput[]>([
-    { account_id: postableCOAs[0]?.account_id ?? 0, item_desc: '', qty: 1, unit_price: 0 },
+    { account_id: defaultInventoryAcc, item_desc: '', qty: 1, unit_price: 0 },
   ]);
   const [errMsg, setErrMsg] = useState('');
 
+  const preferredLineAcc = category === 'OPEX' ? defaultExpenseAcc : defaultInventoryAcc;
+
   useEffect(() => {
-    const firstAcc = postableCOAs[0]?.account_id ?? 0;
-    if (firstAcc <= 0) return;
+    if (preferredLineAcc <= 0) return;
     setLines((prev) =>
       prev.some((l) => l.account_id === 0)
-        ? prev.map((l) => (l.account_id === 0 ? { ...l, account_id: firstAcc } : l))
+        ? prev.map((l) => (l.account_id === 0 ? { ...l, account_id: preferredLineAcc } : l))
         : prev,
     );
-  }, [postableCOAs]);
+  }, [preferredLineAcc]);
+
+  const allSuppliers = useMemo(
+    () => (suppliersQ.data?.items ?? []).filter((s) => s.is_active !== false),
+    [suppliersQ.data?.items],
+  );
+
+  const filteredSuppliers = useMemo(() => {
+    const q = supSearch.trim().toLowerCase();
+    if (!q) return allSuppliers.slice(0, 150);
+    return allSuppliers
+      .filter(
+        (s) =>
+          (s.kode_suplier || '').toLowerCase().includes(q) ||
+          (s.nama_suplier || '').toLowerCase().includes(q) ||
+          (s.kota_suplier || '').toLowerCase().includes(q),
+      )
+      .slice(0, 150);
+  }, [allSuppliers, supSearch]);
+
+  const allPOs = useMemo(() => receiptsQ.data?.pos ?? [], [receiptsQ.data?.pos]);
+  const allGRNs = useMemo(() => receiptsQ.data?.grns ?? [], [receiptsQ.data?.grns]);
+
+  const filteredPOs = useMemo(() => {
+    const v = vendorCode.trim().toLowerCase();
+    const q = receiptSearch.trim().toLowerCase();
+    return allPOs.filter((p) => {
+      if (v && (p.kode_suplier || '').toLowerCase() !== v) return false;
+      if (!q) return true;
+      return (
+        (p.po_no || '').toLowerCase().includes(q) ||
+        (p.kode_suplier || '').toLowerCase().includes(q) ||
+        (p.supplier_name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [allPOs, vendorCode, receiptSearch]);
+
+  const filteredGRNs = useMemo(() => {
+    const v = vendorCode.trim().toLowerCase();
+    const selPo = Number(poIdRaw) || 0;
+    const q = receiptSearch.trim().toLowerCase();
+    return allGRNs.filter((g) => {
+      if (selPo > 0 && g.po_id !== selPo) return false;
+      if (selPo === 0 && v && (g.kode_suplier || '').toLowerCase() !== v) return false;
+      if (!q) return true;
+      return (
+        (g.grn_no || '').toLowerCase().includes(q) ||
+        (g.po_no || '').toLowerCase().includes(q) ||
+        (g.supplier_doc_no || '').toLowerCase().includes(q) ||
+        (g.kode_suplier || '').toLowerCase().includes(q) ||
+        (g.supplier_name || '').toLowerCase().includes(q)
+      );
+    });
+  }, [allGRNs, vendorCode, poIdRaw, receiptSearch]);
 
   const effRate = currencyCode === 'IDR' ? 1 : Number(exchangeRate) || 0;
   const subForeign = lines.reduce((s, l) => s + (Number(l.qty) || 1) * (Number(l.unit_price) || 0), 0);
@@ -753,13 +838,20 @@ export function CreateAPBillModal({
   const netBase = Math.round((subForeign + taxForeign - whtForeign) * effRate * 100) / 100;
 
   const matchMut = useMutation({
-    mutationFn: () =>
-      backofficeApi.previewFinAPThreeWayMatch({
+    mutationFn: (opts?: { poId?: number | null; grnId?: number | null; billAmount?: number }) => {
+      const effPo = opts !== undefined ? opts.poId : Number(poIdRaw) > 0 ? Number(poIdRaw) : null;
+      const effGrn = opts !== undefined ? opts.grnId : Number(grnIdRaw) > 0 ? Number(grnIdRaw) : null;
+      const effAmt =
+        opts?.billAmount !== undefined
+          ? opts.billAmount
+          : Math.round((subForeign + taxForeign) * (effRate || 1) * 100) / 100 || undefined;
+      return backofficeApi.previewFinAPThreeWayMatch({
         entity_id: entityId || undefined,
-        po_id: Number(poIdRaw) > 0 ? Number(poIdRaw) : undefined,
-        grn_id: Number(grnIdRaw) > 0 ? Number(grnIdRaw) : undefined,
-        bill_amount: Math.round((subForeign + taxForeign) * (effRate || 1) * 100) / 100 || undefined,
-      }),
+        po_id: effPo && effPo > 0 ? effPo : undefined,
+        grn_id: effGrn && effGrn > 0 ? effGrn : undefined,
+        bill_amount: effAmt,
+      });
+    },
     onSuccess: (m) => {
       setMatchPreview(m);
       setErrMsg('');
@@ -770,6 +862,85 @@ export function CreateAPBillModal({
     },
     onError: (e: Error) => setErrMsg(`Gagal cek 3-Way Match: ${e.message}`),
   });
+
+  const handleSelectGRN = (grnId: number) => {
+    if (grnId <= 0) {
+      setGrnIdRaw('');
+      setMatchPreview(null);
+      return;
+    }
+    const found = allGRNs.find((g) => g.grn_id === grnId);
+    setGrnIdRaw(String(grnId));
+    if (!found) return;
+
+    if (found.po_id && found.po_id > 0) setPoIdRaw(String(found.po_id));
+    if (category === 'OPEX') setCategory('SUPPLIER_PO');
+    if (found.kode_suplier) setVendorCode(found.kode_suplier);
+    if (found.supplier_name) setVendorName(found.supplier_name);
+    if (found.supplier_doc_no) setVendorInvNo(found.supplier_doc_no);
+    if (found.payment_term_day > 0) setTermDays(found.payment_term_day);
+    if (found.currency_code) {
+      setCurrencyCode(found.currency_code);
+      if (found.currency_code === 'IDR') setExchangeRate(1);
+    }
+    const targetAmt = found.remaining_to_bill > 0 ? found.remaining_to_bill : found.grn_total_amount;
+    const descAuto = `Tagihan Penerimaan Barang ${found.grn_no}${found.po_no ? ` (PO ${found.po_no})` : ''}`;
+    setDescription(descAuto);
+    if (targetAmt > 0) {
+      setLines([
+        {
+          account_id: defaultInventoryAcc,
+          item_desc: `PO Receipt ${found.grn_no} (${found.total_qty} qty)`,
+          qty: 1,
+          unit_price: targetAmt,
+        },
+      ]);
+    }
+    matchMut.mutate({ poId: found.po_id ?? null, grnId: found.grn_id, billAmount: targetAmt });
+  };
+
+  const handleSelectPO = (poId: number) => {
+    if (poId <= 0) {
+      setPoIdRaw('');
+      return;
+    }
+    const found = allPOs.find((p) => p.po_id === poId);
+    setPoIdRaw(String(poId));
+    if (!found) return;
+
+    const currentGrn = allGRNs.find((g) => g.grn_id === Number(grnIdRaw));
+    if (currentGrn && currentGrn.po_id !== poId) {
+      setGrnIdRaw('');
+    }
+    if (category === 'OPEX') setCategory('SUPPLIER_PO');
+    if (found.kode_suplier) setVendorCode(found.kode_suplier);
+    if (found.supplier_name) setVendorName(found.supplier_name);
+    if (found.payment_term_day > 0) setTermDays(found.payment_term_day);
+    if (found.currency_code) {
+      setCurrencyCode(found.currency_code);
+      if (found.currency_code === 'IDR') setExchangeRate(1);
+    }
+
+    // Jika PO tepat memiliki 1 GRN, otomatis pilih GRN tersebut; jika belum, cek 3-Way Match berdasarkan PO
+    const linkedGrns = allGRNs.filter((g) => g.po_id === poId);
+    if (linkedGrns.length === 1) {
+      handleSelectGRN(linkedGrns[0].grn_id);
+      return;
+    }
+    const targetAmt = found.remaining_to_bill > 0 ? found.remaining_to_bill : found.grand_total;
+    setDescription(`Tagihan Purchase Order ${found.po_no}`);
+    if (targetAmt > 0) {
+      setLines([
+        {
+          account_id: defaultInventoryAcc,
+          item_desc: `Purchase Order ${found.po_no}`,
+          qty: 1,
+          unit_price: targetAmt,
+        },
+      ]);
+    }
+    matchMut.mutate({ poId: found.po_id, grnId: null, billAmount: targetAmt });
+  };
 
   const rateMut = useMutation({
     mutationFn: () =>
@@ -815,7 +986,7 @@ export function CreateAPBillModal({
 
   const handleSubmit = () => {
     if (!vendorCode.trim() || !vendorName.trim()) {
-      setErrMsg('Kode dan Nama Vendor / Supplier wajib diisi.');
+      setErrMsg('Kode dan Nama Vendor / Supplier wajib diisi (pilih dari Master Supplier atau ketik manual).');
       return;
     }
     if (!description.trim()) {
@@ -847,7 +1018,7 @@ export function CreateAPBillModal({
           <div>
             <h3 className="text-sm font-extrabold">Catat Tagihan Vendor (AP Vendor Bill &amp; 3-Way Match)</h3>
             <p className="text-[11px] text-slate-400">
-              Mendukung tagihan Opex/Jasa maupun 3-Way Match PO/GRN dengan PPN Masukan &amp; potongan PPh 21/23/4(2).
+              Terhubung ke Master Supplier, Purchase Order (PO), &amp; PO Receipt (GRN) dengan proteksi anti-double persediaan.
             </p>
           </div>
           <button type="button" onClick={onClose}>
@@ -862,47 +1033,182 @@ export function CreateAPBillModal({
             </div>
           )}
 
-          <div className="rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20 p-3 space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+          {/* 1. Lookup Master Supplier (t_suplier) */}
+          <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-extrabold text-indigo-900 dark:text-indigo-200">
+                1. Pilih dari Master Supplier (Menyaring Daftar PO &amp; PO Receipt)
+              </span>
+              <input
+                value={supSearch}
+                onChange={(e) => setSupSearch(e.target.value)}
+                placeholder="Cari kode / nama / kota supplier..."
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] w-56"
+              />
+            </div>
+            <select
+              value={vendorCode}
+              onChange={(e) => {
+                const kode = e.target.value;
+                if (!kode) {
+                  setVendorCode('');
+                  setVendorName('');
+                  return;
+                }
+                const found = allSuppliers.find((s) => s.kode_suplier === kode);
+                if (found) {
+                  setVendorCode(found.kode_suplier);
+                  setVendorName(found.nama_suplier);
+                  // Reset pilihan PO/GRN jika tidak cocok dengan supplier baru
+                  const curGrn = allGRNs.find((g) => g.grn_id === Number(grnIdRaw));
+                  if (curGrn && curGrn.kode_suplier.toUpperCase() !== found.kode_suplier.toUpperCase()) {
+                    setGrnIdRaw('');
+                    setPoIdRaw('');
+                    setMatchPreview(null);
+                  }
+                }
+              }}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-semibold"
+            >
+              <option value="">
+                {suppliersQ.isLoading
+                  ? '-- Memuat Master Supplier... --'
+                  : `-- Pilih Master Supplier (${filteredSuppliers.length} aktif) atau ketik vendor manual --`}
+              </option>
+              {filteredSuppliers.map((s) => (
+                <option key={s.kode_suplier} value={s.kode_suplier}>
+                  {s.kode_suplier} — {s.nama_suplier}
+                  {s.kota_suplier ? ` (${s.kota_suplier})` : ''}
+                </option>
+              ))}
+            </select>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <label className="space-y-1">
+                <span className="font-bold">Kode Vendor / Supplier *</span>
+                <input
+                  value={vendorCode}
+                  onChange={(e) => setVendorCode(e.target.value)}
+                  placeholder="SUP-001"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">Nama Vendor / Supplier *</span>
+                <input
+                  value={vendorName}
+                  onChange={(e) => setVendorName(e.target.value)}
+                  placeholder="PT Percetakan / Vendor"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-bold">No. Faktur / Surat Jalan Vendor</span>
+                <input
+                  value={vendorInvNo}
+                  onChange={(e) => setVendorInvNo(e.target.value)}
+                  placeholder="INV-VND-... / SJ-..."
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* 2. Tautan Purchase Order (PO) & PO Receipt (GRN) + 3-Way Match */}
+          <div className="rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-extrabold text-sky-900 dark:text-sky-200">
+                2. Tautan PO &amp; PO Receipt / GRN (3-Way Match Otomatis)
+              </span>
+              <input
+                value={receiptSearch}
+                onChange={(e) => setReceiptSearch(e.target.value)}
+                placeholder="Filter nomor PO / GRN / SJ..."
+                className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[11px] w-48"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <label className="space-y-1 sm:col-span-3">
                 <span className="font-bold">Kategori AP</span>
                 <select
                   value={category}
-                  onChange={(e) => setCategory(e.target.value as FinAPBillCategory)}
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-semibold"
+                  onChange={(e) => {
+                    const nextCat = e.target.value as FinAPBillCategory;
+                    setCategory(nextCat);
+                    const nextAcc = nextCat === 'OPEX' ? defaultExpenseAcc : defaultInventoryAcc;
+                    if (nextAcc > 0) {
+                      setLines((prev) =>
+                        prev.length === 1 && prev[0].unit_price === 0
+                          ? [{ ...prev[0], account_id: nextAcc }]
+                          : prev,
+                      );
+                    }
+                  }}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-semibold"
                 >
-                  <option value="OPEX">OPEX / Jasa Non-PO</option>
                   <option value="SUPPLIER_PO">SUPPLIER PO / GRN</option>
+                  <option value="OPEX">OPEX / Jasa Non-PO</option>
                   <option value="CONSIGNMENT">KONSINYASI</option>
                 </select>
               </label>
-              <label className="space-y-1">
-                <span className="font-bold">PO ID (Opsional)</span>
-                <input
-                  type="number"
-                  value={poIdRaw}
-                  onChange={(e) => setPoIdRaw(e.target.value)}
-                  placeholder="ID PO"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono"
-                />
+
+              <label className="space-y-1 sm:col-span-4">
+                <span className="font-bold">Purchase Order (PO)</span>
+                <select
+                  value={Number(poIdRaw) || 0}
+                  onChange={(e) => handleSelectPO(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-semibold"
+                >
+                  <option value={0}>
+                    {receiptsQ.isLoading
+                      ? '-- Memuat PO... --'
+                      : `-- Tanpa PO / Pilih PO (${filteredPOs.length}) --`}
+                  </option>
+                  {filteredPOs.map((p) => (
+                    <option key={p.po_id} value={p.po_id}>
+                      {p.po_no} · {p.supplier_name || p.kode_suplier} ({formatAppDate(p.po_date)}) ·{' '}
+                      {formatCurrency(p.grand_total)}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <label className="space-y-1">
-                <span className="font-bold">GRN ID (Opsional)</span>
-                <input
-                  type="number"
-                  value={grnIdRaw}
-                  onChange={(e) => setGrnIdRaw(e.target.value)}
-                  placeholder="ID GRN"
-                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-mono"
-                />
+
+              <label className="space-y-1 sm:col-span-5">
+                <span className="font-bold">PO Receipt / GRN (Penerimaan Barang)</span>
+                <select
+                  value={Number(grnIdRaw) || 0}
+                  onChange={(e) => handleSelectGRN(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 font-semibold"
+                >
+                  <option value={0}>
+                    {receiptsQ.isLoading
+                      ? '-- Memuat PO Receipt (GRN)... --'
+                      : `-- Pilih PO Receipt / GRN (${filteredGRNs.length} tersedia) --`}
+                  </option>
+                  {filteredGRNs.map((g) => (
+                    <option key={g.grn_id} value={g.grn_id}>
+                      {g.grn_no}
+                      {g.po_no ? ` [PO ${g.po_no}]` : ''} · {g.supplier_name || g.kode_suplier} (
+                      {formatAppDate(g.grn_date)}) · Sisa {formatCurrency(g.remaining_to_bill)}
+                      {g.grn_already_accrued ? ' · GL Accrue' : ''}
+                    </option>
+                  ))}
+                </select>
               </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-500">
+                Memilih PO Receipt (GRN) otomatis mengisi Supplier, No. SJ/Faktur, Nominal Sisa, dan hasil 3-Way Match.
+              </span>
               <button
                 type="button"
                 disabled={matchMut.isPending || (!Number(poIdRaw) && !Number(grnIdRaw))}
-                onClick={() => matchMut.mutate()}
-                className="inline-flex items-center justify-center gap-1 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white px-3 py-2 font-bold"
+                onClick={() => matchMut.mutate(undefined)}
+                className="inline-flex items-center gap-1 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-45 text-white px-3 py-1.5 text-[11px] font-bold"
               >
-                <Search className="h-3.5 w-3.5" /> Cek 3-Way Match
+                <Search className="h-3.5 w-3.5" /> Hitung Ulang 3-Way Match
               </button>
             </div>
 
@@ -910,33 +1216,30 @@ export function CreateAPBillModal({
               <div className="rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 p-2.5 space-y-1 text-[11px]">
                 <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
                   <span>
-                    Status: <span className="text-indigo-600 dark:text-indigo-400">{matchPreview.match_status}</span>
+                    Status 3-Way Match:{' '}
+                    <span className="text-indigo-600 dark:text-indigo-400">{matchPreview.match_status}</span>
                     {matchPreview.grn_already_accrued && ' · GRN Sudah Ter-Accrue (Anti Double Persediaan)'}
                   </span>
                   {matchPreview.remaining_to_bill > 0 && (
                     <button
                       type="button"
-                      onClick={() => {
-                        const invAcc =
-                          postableCOAs.find((a) => a.account_code === '1301.01')?.account_id ??
-                          postableCOAs[0]?.account_id ??
-                          0;
+                      onClick={() =>
                         setLines([
                           {
-                            account_id: invAcc,
+                            account_id: defaultInventoryAcc,
                             item_desc: `Tagihan ${matchPreview.grn_no || matchPreview.po_no || 'Supplier'}`,
                             qty: 1,
                             unit_price: matchPreview.remaining_to_bill,
                           },
-                        ]);
-                      }}
+                        ])
+                      }
                       className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 underline font-extrabold"
                     >
                       <CheckCircle2 className="h-3 w-3" /> Isi Sisa {formatCurrency(matchPreview.remaining_to_bill)}
                     </button>
                   )}
                 </div>
-                <div className="text-slate-600 dark:text-slate-300">
+                <div className="text-slate-600 dark:text-slate-300 font-mono">
                   PO: {formatCurrency(matchPreview.po_amount_total)} · GRN: {formatCurrency(matchPreview.grn_amount_total)} ·
                   Sudah Ditagih: {formatCurrency(matchPreview.already_billed_amount)} · Selisih:{' '}
                   {formatCurrency(matchPreview.variance_amount)}
@@ -944,36 +1247,6 @@ export function CreateAPBillModal({
                 {matchPreview.notes && <div className="text-slate-500">{matchPreview.notes}</div>}
               </div>
             )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="space-y-1">
-              <span className="font-bold">Kode Vendor / Supplier *</span>
-              <input
-                value={vendorCode}
-                onChange={(e) => setVendorCode(e.target.value)}
-                placeholder="SUP-001"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">Nama Vendor / Supplier *</span>
-              <input
-                value={vendorName}
-                onChange={(e) => setVendorName(e.target.value)}
-                placeholder="PT Percetakan / Vendor"
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold">No. Faktur Vendor</span>
-              <input
-                value={vendorInvNo}
-                onChange={(e) => setVendorInvNo(e.target.value)}
-                placeholder="INV-VND-..."
-                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono"
-              />
-            </label>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -1088,7 +1361,7 @@ export function CreateAPBillModal({
               <input
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Sewa booth pameran / cetak buku"
+                placeholder="Sewa booth pameran / penerimaan barang"
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
               />
             </label>
@@ -1100,10 +1373,7 @@ export function CreateAPBillModal({
               <button
                 type="button"
                 onClick={() =>
-                  setLines([
-                    ...lines,
-                    { account_id: postableCOAs[0]?.account_id ?? 0, item_desc: '', qty: 1, unit_price: 0 },
-                  ])
+                  setLines([...lines, { account_id: preferredLineAcc, item_desc: '', qty: 1, unit_price: 0 }])
                 }
                 className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-[11px] font-bold"
               >

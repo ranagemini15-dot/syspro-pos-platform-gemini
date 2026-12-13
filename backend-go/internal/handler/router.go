@@ -556,6 +556,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 							acc.POST("/finance/ar-invoices/:id/post", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.PostARInvoice)
 							acc.POST("/finance/ar-invoices/:id/void", middleware.RequireAdminOrDeveloper(), deps.AccountingHandler.VoidARInvoice)
 
+							acc.GET("/finance/ap-bills/receipt-candidates", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListAPReceiptCandidates)
 							acc.GET("/finance/ap-bills/3way-preview", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.PreviewAPBillThreeWayMatch)
 							acc.GET("/finance/ap-bills", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.ListAPBills)
 							acc.GET("/finance/ap-bills/:id", middleware.RequirePermission("can_view_reports"), deps.AccountingHandler.GetAPBillByID)

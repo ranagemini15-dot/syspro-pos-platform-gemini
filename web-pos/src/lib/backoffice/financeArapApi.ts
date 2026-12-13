@@ -356,6 +356,50 @@ export interface FinEventBillingCandidate {
   already_billed_base: number;
   suggested_lines: FinEventBillingLinePreview[];
 }
+export interface FinAPGRNCandidate {
+  grn_id: number;
+  grn_no: string;
+  grn_date: string;
+  po_id?: number | null;
+  po_no?: string;
+  kode_suplier: string;
+  supplier_name: string;
+  supplier_doc_no?: string;
+  receipt_source: string;
+  currency_code: string;
+  payment_term_day: number;
+  total_qty: number;
+  total_cost: number;
+  landed_cost_add: number;
+  grn_total_amount: number;
+  po_total_amount: number;
+  status: string;
+  gl_posting_status: string;
+  grn_already_accrued: boolean;
+  already_billed_amount: number;
+  remaining_to_bill: number;
+}
+
+export interface FinAPPOCandidate {
+  po_id: number;
+  po_no: string;
+  po_date: string;
+  kode_suplier: string;
+  supplier_name: string;
+  currency_code: string;
+  payment_term_day: number;
+  grand_total: number;
+  status: string;
+  grn_total_amount: number;
+  grn_count: number;
+  already_billed_amount: number;
+  remaining_to_bill: number;
+}
+
+export interface FinAPReceiptCandidatesResponse {
+  grns: FinAPGRNCandidate[];
+  pos: FinAPPOCandidate[];
+}
 export const financeArapApi = {
   listFinEventBillingCandidates: (params?: { entity_id?: number; q?: string; limit?: number }) =>
     boFetch<{ items: FinEventBillingCandidate[]; count: number }>(
@@ -386,6 +430,11 @@ export const financeArapApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  listFinAPReceiptCandidates: (params?: { entity_id?: number; kode_suplier?: string; q?: string; limit?: number }) =>
+    boFetch<FinAPReceiptCandidatesResponse>(
+      `/api/v1/backoffice/accounting/finance/ap-bills/receipt-candidates${arapQS(params ?? {})}`,
+    ),
 
   previewFinAPThreeWayMatch: (params: {
     entity_id?: number;

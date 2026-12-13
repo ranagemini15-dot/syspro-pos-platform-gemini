@@ -114,6 +114,22 @@ func (h *AccountingHandler) VoidARInvoice(c *gin.Context) {
 	respondOK(c, doc)
 }
 
+func (h *AccountingHandler) ListAPReceiptCandidates(c *gin.Context) {
+	claims, _ := middleware.GetAuthClaims(c)
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	res, err := h.svc.ListAPReceiptCandidates(
+		c.Request.Context(), claims,
+		accQueryInt64(c, "entity_id"),
+		c.Query("kode_suplier"),
+		c.Query("q"),
+		limit,
+	)
+	if err != nil {
+		handleDomainError(c, err)
+		return
+	}
+	respondOK(c, res)
+}
 func (h *AccountingHandler) PreviewAPBillThreeWayMatch(c *gin.Context) {
 	claims, _ := middleware.GetAuthClaims(c)
 	billAmt, _ := strconv.ParseFloat(c.Query("bill_amount"), 64)

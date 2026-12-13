@@ -673,7 +673,7 @@ SELECT po_id, COALESCE(grn_no, ''), COALESCE(kode_suplier, ''),
        COALESCE(total_qty, 0)::float8, COALESCE(total_cost, 0)::float8, COALESCE(landed_cost_add, 0)::float8,
        COALESCE(gl_posting_status, 'PENDING')
 FROM public.t_scm_goods_receipt
-WHERE grn_id = $1 AND entity_id = $2
+WHERE grn_id = $1 AND (entity_id IS NULL OR entity_id = $2)
 `, *grnID, entID).Scan(&linkedPO, &out.GRNNo, &out.VendorCode, &out.GRNQtyTotal, &gCost, &gLanded, &out.GRNPostingStatus); err != nil {
 			return nil, fmt.Errorf("%w: GRN #%d tidak ditemukan pada entitas ini", domain.ErrNotFound, *grnID)
 		}
@@ -691,7 +691,7 @@ WHERE grn_id = $1 AND entity_id = $2
 SELECT COALESCE(po_no, ''), COALESCE(kode_suplier, ''), COALESCE(supplier_name, ''),
        COALESCE(NULLIF(currency_code, ''), 'IDR'), COALESCE(grand_total, 0)::float8
 FROM public.t_scm_purchase_order
-WHERE po_id = $1 AND entity_id = $2
+WHERE po_id = $1 AND (entity_id IS NULL OR entity_id = $2)
 `, *poID, entID).Scan(&out.PONo, &supCode, &supName, &curCode, &out.POAmountTotal); err != nil {
 			return nil, fmt.Errorf("%w: PO #%d tidak ditemukan pada entitas ini", domain.ErrNotFound, *poID)
 		}
@@ -706,13 +706,13 @@ WHERE po_id = $1 AND entity_id = $2
 			_ = r.pool.QueryRow(ctx, `
 SELECT COALESCE(SUM(total_qty), 0)::float8, COALESCE(SUM(total_cost + COALESCE(landed_cost_add, 0)), 0)::float8
 FROM public.t_scm_goods_receipt
-WHERE po_id = $1 AND entity_id = $2 AND UPPER(COALESCE(status, '')) <> 'VOIDED'
+WHERE po_id = $1 AND (entity_id IS NULL OR entity_id = $2) AND UPPER(COALESCE(status, '')) <> 'VOIDED'
 `, *poID, entID).Scan(&out.GRNQtyTotal, &out.GRNAmountTotal)
 		}
 	}
 
 	if out.VendorCode != "" && out.VendorName == "" {
-		_ = r.pool.QueryRow(ctx, `SELECT COALESCE(nama_suplier, '') FROM public.t_supplier WHERE kode_suplier = $1 LIMIT 1`, out.VendorCode).Scan(&out.VendorName)
+		_ = r.pool.QueryRow(ctx, `SELECT COALESCE(nama_suplier, '') FROM public.t_suplier WHERE kode_suplier = $1 LIMIT 1`, out.VendorCode).Scan(&out.VendorName)
 	}
 
 	if (poID != nil && *poID > 0) || (grnID != nil && *grnID > 0) {

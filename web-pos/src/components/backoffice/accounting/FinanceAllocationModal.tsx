@@ -58,7 +58,16 @@ export function FinanceAllocationModal({
   const [description, setDescription] = useState(
     mode === 'AR_RECEIPT' ? 'Penerimaan pelunasan piutang' : 'Pembayaran tagihan utang vendor',
   );
+  const [supplierFilter, setSupplierFilter] = useState('');
+  const [docSearch, setDocSearch] = useState('');
   const [drafts, setDrafts] = useState<Record<number, AllocRowDraft>>({});
+
+  const suppliersQ = useQuery({
+    queryKey: ['fin-alloc-suppliers-lookup'],
+    queryFn: () => backofficeApi.listSuppliers(),
+    enabled: mode === 'AP_PAYMENT',
+    staleTime: 60_000,
+  });
   const [errMsg, setErrMsg] = useState('');
 
   const openItemsQ = useQuery({
@@ -68,13 +77,21 @@ export function FinanceAllocationModal({
 
   const eligibleItems: AccOpenItem[] = useMemo(() => {
     const all = openItemsQ.data?.items ?? [];
+    const sup = supplierFilter.trim().toLowerCase();
+    const q = docSearch.trim().toLowerCase();
     return all.filter((it) => {
       if (it.status !== 'OPEN' && it.status !== 'PARTIAL') return false;
       if (it.remaining_amount <= 0.005) return false;
       const isAR = AR_CATEGORIES.has(it.item_category);
-      return mode === 'AR_RECEIPT' ? isAR : !isAR;
+      if (mode === 'AR_RECEIPT' ? !isAR : isAR) return false;
+      if (sup && (it.partner_id || '').toLowerCase() !== sup) return false;
+      if (q) {
+        const hay = `${it.source_doc_no} ${it.partner_id} ${it.partner_name || ''} ${it.item_category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
     });
-  }, [openItemsQ.data?.items, mode]);
+  }, [openItemsQ.data?.items, mode, supplierFilter, docSearch]);
 
   useEffect(() => {
     if (!initialDocNo || eligibleItems.length === 0) return;
@@ -284,6 +301,31 @@ export function FinanceAllocationModal({
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2"
               />
             </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === 'AP_PAYMENT' && (
+              <select
+                value={supplierFilter}
+                onChange={(e) => setSupplierFilter(e.target.value)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold min-w-[220px]"
+              >
+                <option value="">-- Filter Semua Supplier Master --</option>
+                {(suppliersQ.data?.items ?? [])
+                  .filter((s) => s.is_active !== false)
+                  .map((s) => (
+                    <option key={s.kode_suplier} value={s.kode_suplier}>
+                      {s.kode_suplier} — {s.nama_suplier}
+                    </option>
+                  ))}
+              </select>
+            )}
+            <input
+              value={docSearch}
+              onChange={(e) => setDocSearch(e.target.value)}
+              placeholder="Cari nomor BILL / GRN / INV / nama pihak..."
+              className="flex-1 min-w-[200px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs"
+            />
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">

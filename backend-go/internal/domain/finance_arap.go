@@ -345,3 +345,48 @@ type FinEventBillingCandidate struct {
 	AlreadyBilledBase     float64                      `json:"already_billed_base"`
 	SuggestedLines        []FinEventBillingLinePreview `json:"suggested_lines"`
 }
+
+type FinAPGRNCandidate struct {
+	GRNID               int64   `json:"grn_id"`
+	GRNNo               string  `json:"grn_no"`
+	GRNDate             string  `json:"grn_date"`
+	POID                *int64  `json:"po_id,omitempty"`
+	PONo                string  `json:"po_no,omitempty"`
+	KodeSuplier         string  `json:"kode_suplier"`
+	SupplierName        string  `json:"supplier_name"`
+	SupplierDocNo       string  `json:"supplier_doc_no,omitempty"`
+	ReceiptSource       string  `json:"receipt_source"`
+	CurrencyCode        string  `json:"currency_code"`
+	PaymentTermDay      int     `json:"payment_term_day"`
+	TotalQty            float64 `json:"total_qty"`
+	TotalCost           float64 `json:"total_cost"`
+	LandedCostAdd       float64 `json:"landed_cost_add"`
+	GRNTotalAmount      float64 `json:"grn_total_amount"`
+	POTotalAmount       float64 `json:"po_total_amount"`
+	Status              string  `json:"status"`
+	GLPostingStatus     string  `json:"gl_posting_status"`
+	GRNAlreadyAccrued   bool    `json:"grn_already_accrued"`
+	AlreadyBilledAmount float64 `json:"already_billed_amount"`
+	RemainingToBill     float64 `json:"remaining_to_bill"`
+}
+
+type FinAPPOCandidate struct {
+	POID                int64   `json:"po_id"`
+	PONo                string  `json:"po_no"`
+	PODate              string  `json:"po_date"`
+	KodeSuplier         string  `json:"kode_suplier"`
+	SupplierName        string  `json:"supplier_name"`
+	CurrencyCode        string  `json:"currency_code"`
+	PaymentTermDay      int     `json:"payment_term_day"`
+	GrandTotal          float64 `json:"grand_total"`
+	Status              string  `json:"status"`
+	GRNTotalAmount      float64 `json:"grn_total_amount"`
+	GRNCount            int     `json:"grn_count"`
+	AlreadyBilledAmount float64 `json:"already_billed_amount"`
+	RemainingToBill     float64 `json:"remaining_to_bill"`
+}
+
+type FinAPReceiptCandidatesResponse struct {
+	GRNs []FinAPGRNCandidate `json:"grns"`
+	POs  []FinAPPOCandidate  `json:"pos"`
+}

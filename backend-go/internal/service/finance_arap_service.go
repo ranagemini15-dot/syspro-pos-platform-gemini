@@ -48,6 +48,12 @@ func (s *AccountingService) VoidARInvoice(ctx context.Context, claims *domain.Au
 	return s.repo.VoidARInvoice(ctx, accResolveTenantScope(claims), invoiceID, reason, accActorName(claims))
 }
 
+func (s *AccountingService) ListAPReceiptCandidates(ctx context.Context, claims *domain.AuthClaims, entityID int64, vendorCode, search string, limit int) (*domain.FinAPReceiptCandidatesResponse, error) {
+	if err := accGuardNonCashier(claims); err != nil {
+		return nil, err
+	}
+	return s.repo.ListAPReceiptCandidates(ctx, accResolveTenantScope(claims), entityID, vendorCode, search, limit)
+}
 func (s *AccountingService) PreviewAPBillThreeWayMatch(ctx context.Context, claims *domain.AuthClaims, entityID int64, poID, grnID *int64, billAmount float64) (*domain.FinThreeWayMatchPreview, error) {
 	if err := accGuardNonCashier(claims); err != nil {
 		return nil, err

@@ -557,6 +557,7 @@ type AccountingRepository interface {
 	CreateARInvoice(ctx context.Context, tenantID *int64, in FinARInvoiceCreateInput, actor string) (*FinARInvoice, error)
 	PostARInvoice(ctx context.Context, tenantID *int64, invoiceID int64, actor string) (*FinARInvoice, error)
 	VoidARInvoice(ctx context.Context, tenantID *int64, invoiceID int64, reason, actor string) (*FinARInvoice, error)
+	ListAPReceiptCandidates(ctx context.Context, tenantID *int64, entityID int64, vendorCode, search string, limit int) (*FinAPReceiptCandidatesResponse, error)
 	PreviewAPBillThreeWayMatch(ctx context.Context, tenantID *int64, entityID int64, poID, grnID *int64, billAmount float64) (*FinThreeWayMatchPreview, error)
 	ListAPBills(ctx context.Context, f FinDocListFilter) ([]FinAPBill, error)
 	GetAPBillByID(ctx context.Context, tenantID *int64, billID int64) (*FinAPBill, error)

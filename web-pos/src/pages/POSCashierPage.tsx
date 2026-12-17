@@ -28,6 +28,10 @@ import {
 import { playCheckoutSuccess, playScanError, playScanSuccess } from '../lib/posAudio';
 import { canRoleAccessBackoffice, resolveSessionRoleId } from '../lib/roleAccess';
 import { getLastBackofficeRoute } from '../lib/portalSwitch';
+import {
+  SPOTLIGHT_POS_ADD_PRODUCT_EVENT,
+  type SpotlightPosAddProductDetail,
+} from '../lib/wildcardSearch';
 import { useAuthStore } from '../store/authStore';
 import { useCartStore } from '../store/cartStore';
 import { useThemeStore } from '../store/themeStore';
@@ -659,6 +663,18 @@ export function POSCashierPage() {
     },
     [addItem, muted, showToast, allowNegativeStock],
   );
+
+  // Listen for Spotlight wildcard product selection (Win/Ctrl+Space on /pos) -> add directly to cart
+  useEffect(() => {
+    const onSpotlightAdd = (ev: Event) => {
+      const detail = (ev as CustomEvent<SpotlightPosAddProductDetail>).detail;
+      if (!detail?.kode_produk) return;
+      tryAddWithStockCheck(detail.kode_produk, 1, detail.nama_produk, detail.qty_available);
+      window.setTimeout(() => scanInputRef.current?.focus(), 30);
+    };
+    window.addEventListener(SPOTLIGHT_POS_ADD_PRODUCT_EVENT, onSpotlightAdd);
+    return () => window.removeEventListener(SPOTLIGHT_POS_ADD_PRODUCT_EVENT, onSpotlightAdd);
+  }, [tryAddWithStockCheck]);
 
   const tryAdjustQtyWithStockCheck = useCallback(
     (kodeProduk: string, delta: number, namaProduk?: string) => {

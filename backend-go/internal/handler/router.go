@@ -185,6 +185,7 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					pos.GET("/transactions/shift-history", deps.BackofficeHandler.GetCashierShiftHistory)
 					pos.GET("/settings", deps.BackofficeHandler.GetPOSSettings)
 					pos.GET("/hardware-setting", deps.BackofficeHandler.GetHardwareSetting)
+					pos.GET("/search/wildcard", deps.BackofficeHandler.GlobalWildcardSearch)
 					pos.POST("/client-log", deps.BackofficeHandler.RecordClientLog)
 				}
 

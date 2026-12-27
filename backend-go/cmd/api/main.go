@@ -146,6 +146,9 @@ func main() {
 	erpCoreDNARepo := postgres.NewERPCoreDNARepository(pool)
 	erpCoreDNAService := service.NewERPCoreDNAService(erpCoreDNARepo)
 	erpCoreDNAHandler := handler.NewERPCoreDNAHandler(erpCoreDNAService)
+	erpCommercialRepo := postgres.NewERPCommercialRepository(pool)
+	erpCommercialService := service.NewERPCommercialService(erpCommercialRepo)
+	erpCommercialHandler := handler.NewERPCommercialHandler(erpCommercialService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -173,6 +176,7 @@ func main() {
 		FinanceControllingHandler: finCtrlHandler,
 		ExecutiveBIHandler:        execBIHandler,
 		ERPCoreDNAHandler:         erpCoreDNAHandler,
+		ERPCommercialHandler:      erpCommercialHandler,
 		DisplayWSHandler:          displayWSHandler,
 	})
 

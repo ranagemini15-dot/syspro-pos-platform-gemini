@@ -30,6 +30,7 @@ import { wmsEnterpriseApi } from './backoffice/wmsEnterpriseApi';
 import { financeControllingApi } from './backoffice/financeControllingApi';
 import { executiveBIApi } from './backoffice/executiveBIApi';
 import { erpCoreDnaApi } from './backoffice/erpCoreDnaApi';
+import { erpCommercialApi } from './backoffice/erpCommercialApi';
 import { goodsIssueApi } from './backoffice/goodsIssueApi';
 import { accountingApi } from './backoffice/accountingApi';
 import { lookupApi } from './backoffice/lookupApi';
@@ -56,6 +57,7 @@ export * from './backoffice/wmsEnterpriseApi';
 export * from './backoffice/financeControllingApi';
 export * from './backoffice/executiveBIApi';
 export * from './backoffice/erpCoreDnaApi';
+export * from './backoffice/erpCommercialApi';
 export * from './backoffice/goodsIssueApi';
 export * from './backoffice/accountingApi';
 export * from './backoffice/lookupApi';
@@ -88,6 +90,7 @@ export const backofficeApi = {
   ...financeControllingApi,
   ...executiveBIApi,
   ...erpCoreDnaApi,
+  ...erpCommercialApi,
   ...goodsIssueApi,
   ...accountingApi,
   ...lookupApi,

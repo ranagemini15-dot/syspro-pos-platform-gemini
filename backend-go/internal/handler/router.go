@@ -38,6 +38,7 @@ type RouterDeps struct {
 	FinanceControllingHandler *FinanceControllingHandler
 	ExecutiveBIHandler        *ExecutiveBIHandler
 	ERPCoreDNAHandler         *ERPCoreDNAHandler
+	ERPCommercialHandler      *ERPCommercialHandler
 	DisplayWSHandler          *DisplayWSHandler
 }
 
@@ -369,6 +370,44 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					dna.POST("/std-cost-runs/generate", middleware.RequireAdminOrDeveloper(), deps.ERPCoreDNAHandler.GenerateStdCostRun)
 					dna.PATCH("/std-cost-runs/:id/items/:itemId", middleware.RequireAdminOrDeveloper(), deps.ERPCoreDNAHandler.UpdateStdCostItemDecision)
 					dna.POST("/std-cost-runs/:id/post", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCoreDNAHandler.PostStdCostRun)
+				}
+			}
+
+			// ERP Phase 7B: Commercial O2C/P2P, Marketplace Settlement, Giro/Cek Mundur & CoreTax
+			if deps.ERPCommercialHandler != nil {
+				com := protected.Group("/erp/commercial")
+				com.Use(middleware.RequireBackofficeAccess())
+				{
+					com.GET("/so-schedules", deps.ERPCommercialHandler.ListSOSchedules)
+					com.POST("/so-schedules", middleware.RequirePermission("can_manage_inventory"), deps.ERPCommercialHandler.CreateSOSchedule)
+					com.GET("/po-schedules", deps.ERPCommercialHandler.ListPOSchedules)
+					com.POST("/po-schedules", middleware.RequirePermission("can_manage_inventory"), deps.ERPCommercialHandler.CreatePOSchedule)
+
+					com.GET("/unbilled-dos", deps.ERPCommercialHandler.ListUnbilledDOs)
+					com.POST("/consolidate-ar", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCommercialHandler.ConsolidateDOsToARInvoice)
+					com.GET("/unbilled-grns", deps.ERPCommercialHandler.ListUnbilledGRNs)
+					com.POST("/consolidate-ap", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCommercialHandler.ConsolidateGRNsToAPBill)
+
+					com.GET("/marketplace/batches", deps.ERPCommercialHandler.ListMktBatches)
+					com.GET("/marketplace/batches/:id", deps.ERPCommercialHandler.GetMktBatch)
+					com.POST("/marketplace/batches", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.CreateMktBatch)
+					com.POST("/marketplace/batches/import-csv", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.ImportMktBatchCSV)
+					com.POST("/marketplace/batches/:id/post", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCommercialHandler.PostMktBatch)
+
+					com.GET("/giros", deps.ERPCommercialHandler.ListGiros)
+					com.GET("/giros/:id", deps.ERPCommercialHandler.GetGiro)
+					com.POST("/giros", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.CreateGiro)
+					com.POST("/giros/:id/deposit", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.DepositGiro)
+					com.POST("/giros/:id/clear", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCommercialHandler.ClearGiro)
+					com.POST("/giros/:id/bounce", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.BounceGiro)
+
+					com.GET("/tax-series", deps.ERPCommercialHandler.ListTaxSeries)
+					com.POST("/tax-series", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.CreateTaxSeries)
+					com.GET("/tax-invoices", deps.ERPCommercialHandler.ListTaxInvoices)
+					com.POST("/tax-invoices/issue", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCommercialHandler.IssueTaxInvoice)
+					com.POST("/tax-invoices/:id/replace", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.ReplaceTaxInvoice)
+					com.POST("/tax-invoices/:id/cancel", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.CancelTaxInvoice)
+					com.GET("/tax-invoices/export-coretax-xml", deps.ERPCommercialHandler.ExportCoreTaxXML)
 				}
 			}
 

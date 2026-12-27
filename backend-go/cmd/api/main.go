@@ -164,6 +164,9 @@ func main() {
 	erpMfgQualityRepo := postgres.NewERPMfgQualityRepository(pool)
 	erpMfgQualityService := service.NewERPMfgQualityService(erpMfgQualityRepo)
 	erpMfgQualityHandler := handler.NewERPMfgQualityHandler(erpMfgQualityService)
+	erpComGrowthRepo := postgres.NewERPCommercialGrowthRepository(pool)
+	erpComGrowthService := service.NewERPCommercialGrowthService(erpComGrowthRepo)
+	erpComGrowthHandler := handler.NewERPCommercialGrowthHandler(erpComGrowthService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -197,6 +200,7 @@ func main() {
 		ERPPlanningDMSHandler:     erpPlanningDMSHandler,
 		ERPFinanceEnterpriseHandler: erpFinEntHandler,
 		ERPMfgQualityHandler:        erpMfgQualityHandler,
+		ERPCommercialGrowthHandler:  erpComGrowthHandler,
 		DisplayWSHandler:            displayWSHandler,
 	})
 

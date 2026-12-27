@@ -1,6 +1,6 @@
 # Arsitektur Ekspansi ERP Lengkap: Media Storage, Approval/DocFlow, O2C, P2P, WMS, Finance Controlling & Executive BI
 
-Dokumen ini merangkum arsitektur teknis lengkap, skema database aditif (migrasi `000099`–`000110`), kontrak modul backend Go, dan antarmuka Web POS pada branch **`erp`** untuk memperluas SYSPro POS menjadi platform **ERP Enterprise (O2C, P2P, WMS, Finance & Controlling, POS ↔ ERP ATP Sync, Executive BI, serta Modernisasi Fase 7A–7E)** terpadu.
+Dokumen ini merangkum arsitektur teknis lengkap, skema database aditif (migrasi `000099`–`000113`), kontrak modul backend Go, dan antarmuka Web POS pada branch **`erp`** untuk memperluas SYSPro POS menjadi platform **ERP Enterprise (O2C, P2P, WMS, Finance & Controlling, POS ↔ ERP ATP Sync, Executive BI, Modernisasi Fase 7A–7E, serta Enterprise Fase 8A–8C)** terpadu.
 
 ---
 
@@ -216,7 +216,24 @@ Implementasi DNA ERP enterprise modern (hasil audit *read-only* sistem warisan) 
 
 ---
 
-## 10. Isolasi RBAC & Multi-Tenant
+## 10. ERP Enterprise Fase 8A–8C (Migrasi `000111`–`000113`)
+
+Ekspansi lanjutan untuk menutup celah fungsional ERP enterprise di area **Finance Lanjutan**, **Printing Rate Masters / BOM Lanjut / CMMS Pro / QMS**, serta **Project/BOQ, Sales Funnel, Royalti/Insentif & Smart Logistics QR**.
+
+| Fase | Migrasi | Menu (`t_menu`) & Route | Tabel Baru Utama | `t_erp_doc_sequence` | Pure Engine / Layanan Utama |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **8A — Finance Enterprise** | `000111` | `frmERPFinanceEnterprise` → `/backoffice/erp-finance-enterprise` | `t_fa_asset`, `t_fa_depreciation_run`, `t_fa_depreciation_line`, `t_fa_movement`, `t_fin_currency`, `t_fin_exchange_rate`, `t_fin_forex_reval`, `t_fin_cash_advance`, `t_fin_cross_budget`, `t_fin_cf_rule`, `t_fin_rosetta_group`, `t_fin_rosetta_rule` (12 tabel) | `FA`, `DEP`, `FXR`, `ADV`, `CBG` | Penyusutan aset bulanan idempoten, resolusi kurs & Forex Revaluation, siklus ADV (Approve/Disburse/Settle) & Cross-Budget balance gate, Direct/Indirect Cash Flow & Rosetta Statement Mapper |
+| **8B — Printing, Mfg, CMMS & QMS** | `000112` | `frmERPMfgQuality` → `/backoffice/erp-mfg-quality` | `t_prn_rate_paper`, `t_prn_rate_plate`, `t_prn_rate_imposition`, `t_prn_rate_finishing`, `t_prn_rate_bop_btkl`, `t_prn_moq_tier`, `t_mfg_bom_substitute`, `t_mfg_tool`, `t_mfg_reason_code`, `t_cmms_pm_template`, `t_cmms_pm_template_task`, `t_cmms_meter_log`, `t_qms_inspection`, `t_qms_inspection_item`, `t_qms_ncr` (15 tabel) | `QCI`, `NCR`, `PMT` | 6 tabel tarif cetak + auto-feed ke `PrintingEstimatorTab.tsx`, BOM Substitute / Where-Used / Simulated Pick Pre-WO, Downtime Pareto, PM Template & Meter Log trigger, QMS (IQC/IPQC/FQC) & Auto-NCR/CAPA |
+| **8C — Commercial Growth & Smart Logistics** | `000113` | `frmERPCommercialGrowth` → `/backoffice/erp-commercial-growth` | `t_prj_project`, `t_prj_boq`, `t_prj_boq_item`, `t_prj_marketing_order`, `t_sls_plan`, `t_sls_plan_target`, `t_sls_funnel_lead`, `t_sls_royalty_rule`, `t_sls_royalty_run`, `t_sls_royalty_line`, `t_sls_incentive_rule`, `t_sls_incentive_run`, `t_wms_sub_location`, `t_wms_qr_label`, `t_wms_scan_audit_log` (15 tabel) | `PRJ`, `BOQ`, `MKO`, `RYL`, `INC`, `QRL` | `ComputeRoyaltyAmount`, `ComputeTieredIncentive`, `ComputeWeightedFunnelPipeline`, `ParseSalesPlanCSV`, konversi `BOQ -> PR` idempoten, Batch QR Label & Scan Audit Log |
+
+* **Komponen Frontend Modular Fase 8A–8C:**
+  * `ERPFinanceEnterpriseHubPage.tsx` (`components/backoffice/finance-enterprise/*`, `erpFinanceEnterpriseApi.ts`, `financeEnterprisePrintDocs.ts`)
+  * `ERPMfgQualityHubPage.tsx` (`components/backoffice/mfg-quality/*`, `erpMfgQualityApi.ts`, `mfgQualityPrintDocs.ts`)
+  * `ERPCommercialGrowthHubPage.tsx` (`components/backoffice/commercial-growth/*`, `erpCommercialGrowthApi.ts`, `commercialGrowthPrintDocs.ts`)
+
+---
+
+## 11. Isolasi RBAC & Multi-Tenant
 
 | Kelompok Endpoint | Middleware Utama | Kasir (`role_id = 2`) | Admin (`1`) / Dev (`99`) |
 | :--- | :--- | :--- | :--- |
@@ -234,9 +251,12 @@ Implementasi DNA ERP enterprise modern (hasil audit *read-only* sistem warisan) 
 | `/api/v1/erp/printing-ops/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/manufacturing/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/planning-dms/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/finance-enterprise/*` | `RequireBackofficeAccess()` + Admin pada mutasi kritikal | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/mfg-quality/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin (`close` NCR) | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/commercial-growth/*` | `RequireBackofficeAccess()` + `can_manage_inventory` (`generate-pr`) / Admin | Ditolak (`403`) | Penuh |
 
 ---
 
-## 11. Status Roadmap ERP
+## 12. Status Roadmap ERP
 
-Seluruh **Fase 1–6 ERP** (`000099`–`000105`) dan **ERP Modernisasi Fase 7A–7E** (`000106`–`000110`) telah selesai diimplementasikan dan terverifikasi pada branch **`erp`**. Panduan alur proses bisnis operasional tersedia pada `docs/05-user-guides/09-panduan-erp-modernisasi-flow-process-fase-7.md`.
+Seluruh **Fase 1–6 ERP** (`000099`–`000105`), **ERP Modernisasi Fase 7A–7E** (`000106`–`000110`), dan **ERP Enterprise Fase 8A–8C** (`000111`–`000113`) telah selesai diimplementasikan dan terverifikasi pada branch **`erp`**. Panduan alur proses bisnis operasional tersedia pada `docs/05-user-guides/09-panduan-erp-modernisasi-flow-process-fase-7.md` dan `docs/05-user-guides/10-panduan-erp-enterprise-flow-process-fase-8.md`.

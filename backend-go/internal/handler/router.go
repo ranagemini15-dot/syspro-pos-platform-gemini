@@ -44,6 +44,7 @@ type RouterDeps struct {
 	ERPPlanningDMSHandler     *ERPPlanningDMSHandler
 	ERPFinanceEnterpriseHandler *ERPFinanceEnterpriseHandler
 	ERPMfgQualityHandler        *ERPMfgQualityHandler
+	ERPCommercialGrowthHandler  *ERPCommercialGrowthHandler
 	DisplayWSHandler            *DisplayWSHandler
 }
 
@@ -592,6 +593,50 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					mq.POST("/qms/ncrs", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.CreateQMSNCR)
 					mq.PATCH("/qms/ncrs/:id/capa", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpdateQMSNCRCAPA)
 					mq.POST("/qms/ncrs/:id/close", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPMfgQualityHandler.CloseQMSNCR)
+				}
+			}
+
+			// ERP Phase 8C: Project/BOQ->PR, Sales Plan/Funnel, Royalty/Incentive & Smart Logistics (QR/RFID)
+			if deps.ERPCommercialGrowthHandler != nil {
+				cg := protected.Group("/erp/commercial-growth")
+				cg.Use(middleware.RequireBackofficeAccess())
+				{
+					cg.GET("/projects", deps.ERPCommercialGrowthHandler.ListProjects)
+					cg.POST("/projects", deps.ERPCommercialGrowthHandler.CreateProject)
+					cg.GET("/boqs", deps.ERPCommercialGrowthHandler.ListBOQs)
+					cg.GET("/boqs/:id", deps.ERPCommercialGrowthHandler.GetBOQ)
+					cg.POST("/boqs", deps.ERPCommercialGrowthHandler.CreateBOQ)
+					cg.POST("/boqs/:id/approve", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialGrowthHandler.ApproveBOQ)
+					cg.POST("/boqs/:id/generate-pr", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPCommercialGrowthHandler.GeneratePRFromBOQ)
+					cg.GET("/marketing-orders", deps.ERPCommercialGrowthHandler.ListMarketingOrders)
+					cg.POST("/marketing-orders", deps.ERPCommercialGrowthHandler.CreateMarketingOrder)
+
+					cg.GET("/sales-plans", deps.ERPCommercialGrowthHandler.ListSalesPlans)
+					cg.GET("/sales-plans/:id", deps.ERPCommercialGrowthHandler.GetSalesPlan)
+					cg.POST("/sales-plans", deps.ERPCommercialGrowthHandler.CreateSalesPlan)
+					cg.POST("/sales-plans/:id/import-csv", deps.ERPCommercialGrowthHandler.ImportSalesPlanCSV)
+					cg.GET("/funnel-leads", deps.ERPCommercialGrowthHandler.ListFunnelLeads)
+					cg.POST("/funnel-leads", deps.ERPCommercialGrowthHandler.CreateFunnelLead)
+					cg.PATCH("/funnel-leads/:id/stage", deps.ERPCommercialGrowthHandler.UpdateFunnelStage)
+
+					cg.GET("/royalty-rules", deps.ERPCommercialGrowthHandler.ListRoyaltyRules)
+					cg.POST("/royalty-rules", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialGrowthHandler.UpsertRoyaltyRule)
+					cg.GET("/royalty-runs", deps.ERPCommercialGrowthHandler.ListRoyaltyRuns)
+					cg.GET("/royalty-runs/:id", deps.ERPCommercialGrowthHandler.GetRoyaltyRun)
+					cg.POST("/royalty-runs/generate", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCommercialGrowthHandler.GenerateRoyaltyRun)
+					cg.POST("/royalty-runs/:id/approve", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialGrowthHandler.ApproveRoyaltyRun)
+					cg.GET("/incentive-rules", deps.ERPCommercialGrowthHandler.ListIncentiveRules)
+					cg.POST("/incentive-rules", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialGrowthHandler.UpsertIncentiveRule)
+					cg.GET("/incentive-runs", deps.ERPCommercialGrowthHandler.ListIncentiveRuns)
+					cg.POST("/incentive-runs/generate", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCommercialGrowthHandler.GenerateIncentiveRun)
+
+					cg.GET("/sub-locations", deps.ERPCommercialGrowthHandler.ListSubLocations)
+					cg.POST("/sub-locations", middleware.RequirePermission("can_manage_inventory"), deps.ERPCommercialGrowthHandler.UpsertSubLocation)
+					cg.GET("/qr-labels/batch", deps.ERPCommercialGrowthHandler.ListQRLabels)
+					cg.POST("/qr-labels/batch", middleware.RequirePermission("can_manage_inventory"), deps.ERPCommercialGrowthHandler.GenerateQRLabelsBatch)
+					cg.POST("/qr-labels/mark-printed", middleware.RequirePermission("can_manage_inventory"), deps.ERPCommercialGrowthHandler.MarkQRLabelsPrinted)
+					cg.GET("/scan-audits", deps.ERPCommercialGrowthHandler.ListScanAuditLogs)
+					cg.POST("/scan-audits", middleware.RequirePermission("can_manage_inventory"), deps.ERPCommercialGrowthHandler.RecordScanAuditLog)
 				}
 			}
 

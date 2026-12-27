@@ -729,6 +729,73 @@ export const HELP_GUIDES: HelpGuideModule[] = [
       },
     ],
   },
+  {
+    slug: 'erp-enterprise-flow-fase-8',
+    order: '10',
+    title: 'Panduan ERP Enterprise & Flow Process End-to-End (Fase 8A–8C)',
+    shortTitle: 'ERP Enterprise Fase 8',
+    roleBadge: 'Admin · Finance · Produksi · Sales',
+    roleCategories: ['Supervisor & Manajer', 'Gudang & Finance', 'Admin & IT'],
+    readTime: '12 menit',
+    icon: 'layers',
+    accent: 'from-indigo-600 to-cyan-600',
+    routeHint: '/backoffice/erp-finance-enterprise',
+    description:
+      'Alur proses bisnis end-to-end Fase 8A–8C: Fixed Assets & Forex/ADV/Rosetta, Master Tarif Cetak/BOM Lanjut/CMMS Pro/QMS, serta Project BOQ->PR, Sales Funnel, Royalti/Insentif & Smart Logistics QR.',
+    keywords: [
+      'fase 8', 'fixed asset', 'fa', 'dep', 'depreciation', 'penyusutan', 'multi-currency', 'forex', 'fxr',
+      'bon sementara', 'cash advance', 'adv', 'cross-budget', 'cbg', 'arus kas', 'cashflow', 'rosetta',
+      'tarif cetak', 'moq', 'bom substitute', 'where-used', 'simulated pick', 'pareto', 'downtime',
+      'cmms pro', 'pm template', 'meter log', 'qms', 'qci', 'iqc', 'ipqc', 'fqc', 'ncr', 'capa',
+      'project', 'prj', 'boq', 'mko', 'sales plan', 'funnel', 'pipeline', 'royalti', 'ryl', 'insentif', 'inc', 'qr label', 'qrl', 'scan audit',
+    ],
+    sections: [
+      {
+        id: 'fase-8-overview',
+        heading: '1. Peta Integrasi ERP Enterprise (Fase 8A–8C)',
+        summary: 'Tiga hub enterprise terpadu yang melengkapi Finance, Manufaktur/Kualitas, dan Pertumbuhan Komersial.',
+        bullets: [
+          'Fase 8A (/backoffice/erp-finance-enterprise): Fixed Assets (FA/DEP), Multi-Currency & Forex (FXR), Bon Sementara (ADV) & Cross-Budget (CBG), serta Arus Kas & Rosetta Custom Mapper.',
+          'Fase 8B (/backoffice/erp-mfg-quality): 6 Master Tarif Cetak (auto-feed ke Kalkulator Fase 7C), BOM Substitute/Where-Used/Simulated Pick & Downtime Pareto, CMMS Pro (PMT & Meter Log), serta QMS (QCI) & NCR/CAPA.',
+          'Fase 8C (/backoffice/erp-commercial-growth): Project (PRJ) & BOQ->PR (MKO), Sales Plan CSV & Funnel Lead Pipeline, Royalti (RYL) & Insentif Bertingkat (INC), serta Smart Logistics Sub-Location/QR Label/Scan Audit.',
+        ],
+      },
+      {
+        id: 'fase-8a-finance',
+        heading: '2. Finance Enterprise Lanjutan (Fase 8A)',
+        summary: 'Kendali penuh aset tetap, multi-valuta, bon sementara/realokasi anggaran, dan pelaporan keuangan kustom.',
+        steps: [
+          'Tab Fixed Assets (FA/DEP): Registrasi aset tetap, jalankan mutasi atau Dispose (Admin, idempoten), dan eksekusi penyusutan bulanan (DEP) sekali per periode.',
+          'Tab Multi-Currency & Forex: Kelola mata uang & kurs tukar, cek Resolve Kurs, lalu jalankan Forex Revaluation (FXR) akhir periode.',
+          'Tab Bon Sementara & Cross-Budget: Ajukan ADV (Approve -> Disburse -> Settle) dan Cross-Budget Transfer (CBG) dengan validasi saldo anggaran sumber.',
+          'Tab Arus Kas & Rosetta: Atur aturan pos arus kas (DIRECT/INDIRECT) serta pemetaan grup laporan keuangan Rosetta dan cetak via PrintDocumentViewer.',
+        ],
+      },
+      {
+        id: 'fase-8b-mfg-qms',
+        heading: '3. Master Tarif Cetak, BOM Lanjut, CMMS Pro & QMS (Fase 8B)',
+        summary: 'Standarisasi tarif estimasi cetak, ketertelusuran BOM, pemeliharaan berbasis meter, dan kontrol mutu terpadu.',
+        steps: [
+          'Tab Master Tarif Cetak: Kelola 6 tabel tarif (Kertas, Plat, Imposisi, Finishing, BOP/BTKL, MOQ) yang otomatis terhubung ke tab Kalkulator Cetak Buku.',
+          'Tab BOM Lanjut & Pareto: Atur substitusi material, telusuri Where-Used, cetak Simulated Pick List Pre-WO, dan pantau Downtime Pareto per Reason Code.',
+          'Tab CMMS Pro & Meter: Susun PM Template & checklist (PMT), catat meter jam/stroke mesin, dan pantau jadwal PM yang terpicu.',
+          'Tab QMS & NCR/CAPA: Catat inspeksi IQC/IPQC/FQC (QCI); hasil gagal otomatis membuka NCR untuk tindak lanjut CAPA hingga Close (Admin, idempoten).',
+        ],
+      },
+      {
+        id: 'fase-8c-commercial-growth',
+        heading: '4. Project/BOQ, Sales Funnel, Royalti & Smart Logistics QR (Fase 8C)',
+        summary: 'Manajemen proyek hingga PR otomatis, peramalan penjualan, royalti/insentif, dan pelacakan QR gudang.',
+        steps: [
+          'Tab Project & BOQ -> PR: Buat Project (PRJ), susun BOQ & MKO, minta Admin Approve BOQ, lalu jalankan 1-klik Generate PR (idempoten).',
+          'Tab Sales Plan & Funnel: Buat Sales Plan, impor target via CSV, dan perbarui stage prospek Funnel untuk menghitung Weighted Pipeline otomatis.',
+          'Tab Royalti & Insentif: Konfigurasi aturan royalti/insentif, jalankan Generate RYL/INC (idempoten), Approve run royalti, dan cetak slip resmi.',
+          'Tab Smart Logistics QR: Daftarkan Sub-Location rak/bin, generate & cetak batch QR Label (QRL), tandai sudah cetak, dan pantau Scan Audit Log.',
+        ],
+        tip: 'Lihat diagram alur proses Mermaid lengkap pada docs/05-user-guides/10-panduan-erp-enterprise-flow-process-fase-8.md.',
+      },
+    ],
+  },
 ];
 
 export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
@@ -885,6 +952,38 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootItem[] = [
       'Lakukan transfer stok, penerimaan GRN, atau Permintaan Barang Internal (PB) ke gudang produksi terlebih dahulu lalu ulangi aksi WOCI.',
     relatedSlug: 'erp-modernisasi-flow-process',
   },
+  {
+    code: 'FA_PERIOD_ALREADY_RUN',
+    symptom: 'Eksekusi penyusutan aset tetap bulanan (DEP) ditolak untuk periode yang dipilih.',
+    cause: 'Run penyusutan untuk periode YYYY-MM tersebut sudah pernah dieksekusi sebelumnya.',
+    solution:
+      'Periksa riwayat penyusutan di tab 1. Fixed Assets (FA/DEP) (/backoffice/erp-finance-enterprise) lalu gunakan periode berikutnya atau audit run yang sudah tercatat.',
+    relatedSlug: 'erp-enterprise-flow-fase-8',
+  },
+  {
+    code: 'CBG_INSUFFICIENT_BALANCE',
+    symptom: 'Persetujuan Cross-Budget Transfer (CBG) gagal karena sisa anggaran sumber tidak mencukupi.',
+    cause: 'Nominal transfer melebihi sisa saldo yang tersedia pada anggaran sumber.',
+    solution:
+      'Sesuaikan nominal transfer dengan sisa anggaran sumber atau periksa alokasi pos terkait di menu Finance & Controlling.',
+    relatedSlug: 'erp-enterprise-flow-fase-8',
+  },
+  {
+    code: 'QMS_AUTO_NCR_OPENED',
+    symptom: 'Inspeksi kualitas (QCI) otomatis membuka tiket NCR baru setelah disimpan.',
+    cause: 'Hasil inspeksi IQC/IPQC/FQC tercatat gagal atau melewati batas toleransi mutu.',
+    solution:
+      'Buka tab 4. QMS & NCR/CAPA (/backoffice/erp-mfg-quality), lengkapi tindakan CAPA, lalu minta Admin menjalankan Close NCR.',
+    relatedSlug: 'erp-enterprise-flow-fase-8',
+  },
+  {
+    code: 'BOQ_NOT_APPROVED_FOR_PR',
+    symptom: 'Tombol Generate PR pada dokumen BOQ belum bisa dijalankan atau ditolak server.',
+    cause: 'Status dokumen BOQ masih DRAFT dan belum mendapatkan persetujuan Admin.',
+    solution:
+      'Minta Admin menekan Approve pada BOQ di tab 1. Project & BOQ -> PR (/backoffice/erp-commercial-growth), lalu ulangi aksi Generate PR.',
+    relatedSlug: 'erp-enterprise-flow-fase-8',
+  },
 ];
 
 export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
@@ -906,6 +1005,9 @@ export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
   { id: 'c16', role: 'Admin / IT', text: 'Memahami pengaturan 44-Key GL Matrix, Sub-Account 3-Segmen, Pricelist Multi-Tier, dan Standard Cost Review (SCT).', guideSlug: 'erp-modernisasi-flow-process' },
   { id: 'c17', role: 'Gudang / Finance', text: 'Menguasai konsolidasi Multi-DO->AR / Multi-GRN->AP (3-Way Match), Marketplace Settlement, Giro Clearing, dan CoreTax XML.', guideSlug: 'erp-modernisasi-flow-process' },
   { id: 'c18', role: 'Gudang / Finance', text: 'Menguasai siklus EST->SQ, PB/RIU, WO->WOCI->WOR + OEE/CMMS, MRP/CRP 1-klik PR/WO, CRQ Budget Gate, dan DMS Revisions.', guideSlug: 'erp-modernisasi-flow-process' },
+  { id: 'c19', role: 'Gudang / Finance', text: 'Menguasai Finance Enterprise (FA/DEP, Multi-Currency/FXR, ADV/Cross-Budget CBG, Arus Kas & Rosetta Mapper).', guideSlug: 'erp-enterprise-flow-fase-8' },
+  { id: 'c20', role: 'Gudang / Finance', text: 'Menguasai 6 Master Tarif Cetak, BOM Substitute/Where-Used/Pareto, CMMS Pro (PMT/Meter Log), dan QMS (QCI -> NCR/CAPA).', guideSlug: 'erp-enterprise-flow-fase-8' },
+  { id: 'c21', role: 'Supervisor', text: 'Menguasai Project & BOQ->PR, Sales Plan CSV & Funnel, Royalti/Insentif (RYL/INC), dan Smart Logistics QR (QRL/Scan Audit).', guideSlug: 'erp-enterprise-flow-fase-8' },
 ];
 
 export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [

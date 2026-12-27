@@ -302,3 +302,74 @@ Seluruh grup di bawah menggunakan `middleware.RequireBackofficeAccess()`. Endpoi
 | `GET` / `POST` | `/dms/documents` (`/:id`) | Backoffice / Inventory | Daftar, detail, & registrasi dokumen DMS (`DMS`). |
 | `POST` | `/dms/documents/:id/revisions` | Inventory | Tambah versi revisi baru (`v2..vN`) tertaut `media_uuid`. |
 | `GET` / `POST` | `/comments` | Backoffice | Daftar & kirim catatan thread komentar universal (`doc_type`, `doc_id`). |
+
+---
+
+## 13. ERP Enterprise Fase 8A–8C
+
+### 13A. Finance Enterprise Lanjutan (`/api/v1/erp/finance-enterprise/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` | `/assets` | Backoffice | Daftar & registrasi aset tetap (`FA`). |
+| `GET` | `/assets/:id` | Backoffice | Detail aset tetap beserta histori mutasi. |
+| `POST` | `/assets/:id/move` | Admin | Mutasi lokasi/penanggung jawab aset tetap. |
+| `POST` | `/assets/:id/dispose` | Admin **`[Idem]`** | Pelepasan/penghentian aset tetap. |
+| `GET` | `/depreciation-runs` | Backoffice | Daftar riwayat penyusutan aset bulanan (`DEP`). |
+| `POST` | `/depreciation-runs/execute` | Admin **`[Idem]`** | Eksekusi penyusutan aset bulanan per periode `YYYY-MM`. |
+| `GET` / `POST` | `/currencies` | Backoffice / Admin | Daftar & upsert master mata uang. |
+| `GET` / `POST` | `/exchange-rates` | Backoffice / Admin | Daftar & catat kurs tukar mata uang. |
+| `GET` | `/exchange-rates/resolve` | Backoffice | Resolusi kurs efektif berdasarkan tanggal & mata uang. |
+| `GET` | `/forex-revals` | Backoffice | Daftar riwayat revaluasi selisih kurs (`FXR`). |
+| `POST` | `/forex-revals/execute` | Admin **`[Idem]`** | Eksekusi revaluasi selisih kurs (*unrealized gain/loss*). |
+| `GET` / `POST` | `/cash-advances` | Backoffice | Daftar & pengajuan Bon Sementara / Cash Dropping (`ADV`). |
+| `POST` | `/cash-advances/:id/approve`, `/reject` | Admin | Setujui atau tolak pengajuan Bon Sementara. |
+| `POST` | `/cash-advances/:id/disburse` | Admin **`[Idem]`** | Pencairan kas Bon Sementara. |
+| `POST` | `/cash-advances/:id/settle` | Admin **`[Idem]`** | Penyelesaian / realisasi pertanggungjawaban Bon Sementara. |
+| `GET` / `POST` | `/cross-budgets` | Backoffice | Daftar & pengajuan transfer antar anggaran (`CBG`). |
+| `POST` | `/cross-budgets/:id/approve` | Admin **`[Idem]`** | Setujui transfer anggaran (validasi sisa saldo sumber). |
+| `POST` | `/cross-budgets/:id/reject` | Admin | Tolak pengajuan transfer anggaran. |
+| `GET` / `POST` / `DELETE` | `/cf-rules` (`/:id`) | Backoffice / Admin | Aturan pemetaan akun ke pos laporan Arus Kas. |
+| `GET` | `/cashflow-report` | Backoffice | Laporan Arus Kas (`DIRECT` / `INDIRECT`). |
+| `GET` / `POST` | `/rosetta/groups` | Backoffice / Admin | Manajemen grup laporan kustom Rosetta. |
+| `POST` | `/rosetta/rules` | Admin | Tambah/ubah aturan pemetaan akun Rosetta. |
+| `GET` | `/rosetta/report` | Backoffice | Laporan keuangan kustom hasil pemetaan Rosetta. |
+
+### 13B. Printing Rate Masters, BOM Lanjut, CMMS Pro & QMS (`/api/v1/erp/mfg-quality/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` | `/prn-rates/papers`, `/plates`, `/impositions`, `/finishings`, `/bop-btkl`, `/moq-tiers` | Backoffice / Inventory | CRUD 6 tabel master tarif cetak (auto-feed ke Kalkulator Cetak Buku Fase 7C). |
+| `GET` / `POST` | `/bom-substitutes` | Backoffice / Inventory | Daftar & daftarkan material pengganti resmi pada BOM. |
+| `GET` | `/bom-where-used` | Backoffice | Penelusuran daftar produk jadi pengguna suatu komponen. |
+| `POST` | `/bom-simulate-pick` | Backoffice | Simulasi kebutuhan & kecukupan stok Pre-WO. |
+| `GET` / `POST` | `/tools`, `/reason-codes` | Backoffice / Inventory | Master Tools/Dies & kode alasan downtime/reject. |
+| `GET` | `/downtime-pareto` | Backoffice | Analisis Pareto frekuensi & durasi downtime mesin. |
+| `GET` / `POST` | `/cmms/pm-templates`, `/cmms/meter-logs` | Backoffice / Inventory | Template checklist PM (`PMT`) & log meter jam/stroke mesin. |
+| `GET` | `/cmms/pm-triggers` | Backoffice | Daftar jadwal PM yang terpicu oleh meter/tanggal. |
+| `GET` / `POST` | `/qms/inspections` (`/:id`) | Backoffice / Inventory | Daftar, detail, & catat inspeksi kualitas `QCI` (`IQC`/`IPQC`/`FQC`). |
+| `GET` / `POST` | `/qms/ncrs` | Backoffice / Inventory | Daftar & catat laporan ketidaksesuaian (`NCR`). |
+| `PATCH` | `/qms/ncrs/:id/capa` | Inventory | Perbarui investigasi akar masalah & rencana CAPA. |
+| `POST` | `/qms/ncrs/:id/close` | Admin **`[Idem]`** | Tutup laporan `NCR` setelah verifikasi CAPA. |
+
+### 13C. Commercial Growth: Project/BOQ, Funnel, Royalti & Smart Logistics (`/api/v1/erp/commercial-growth/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` | `/projects` | Backoffice | Daftar & buat master Project (`PRJ`). |
+| `GET` / `POST` | `/boqs` (`/:id`) | Backoffice | Daftar, detail, & susun Bill of Quantity (`BOQ`). |
+| `POST` | `/boqs/:id/approve` | Admin | Setujui `BOQ` sebelum dapat diubah menjadi `PR`. |
+| `POST` | `/boqs/:id/generate-pr` | Inventory **`[Idem]`** | Konversi 1-klik `BOQ` ter-approve → Purchase Requisition (`PR`). |
+| `GET` / `POST` | `/marketing-orders` | Backoffice | Daftar & buat Marketing Order (`MKO`). |
+| `GET` / `POST` | `/sales-plans` (`/:id`) | Backoffice | Daftar, detail, & buat rencana target penjualan. |
+| `POST` | `/sales-plans/:id/import-csv` | Backoffice | Impor massal target Sales Plan dari format CSV. |
+| `GET` / `POST` | `/funnel-leads` | Backoffice | Daftar prospek & weighted pipeline value. |
+| `PATCH` | `/funnel-leads/:id/stage` | Backoffice | Perbarui tahap pipeline prospek (`WON`/`LOST`/dll.). |
+| `GET` / `POST` | `/royalty-rules`, `/incentive-rules` | Backoffice / Admin | Aturan perhitungan royalti penulis & insentif bertingkat sales. |
+| `GET` | `/royalty-runs` (`/:id`), `/incentive-runs` | Backoffice | Daftar & detail hasil perhitungan `RYL` / `INC`. |
+| `POST` | `/royalty-runs/generate`, `/incentive-runs/generate` | Admin **`[Idem]`** | Generate batch perhitungan royalti (`RYL`) / insentif (`INC`). |
+| `POST` | `/royalty-runs/:id/approve` | Admin | Setujui hasil perhitungan royalti periode berjalan. |
+| `GET` / `POST` | `/sub-locations` | Backoffice | Master sub-lokasi rak/lorong/bin gudang. |
+| `GET` / `POST` | `/qr-labels/batch` | Backoffice | Generate batch stiker QR Label (`QRL`). |
+| `POST` | `/qr-labels/mark-printed` | Backoffice | Tandai label QR sudah selesai dicetak. |
+| `GET` / `POST` | `/scan-audits` | Backoffice | Rekam & pantau audit pemindaian QR gudang. |

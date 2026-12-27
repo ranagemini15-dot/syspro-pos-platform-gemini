@@ -1,6 +1,6 @@
 # Arsitektur Ekspansi ERP Lengkap: Media Storage, Approval/DocFlow, O2C, P2P, WMS, Finance Controlling & Executive BI
 
-Dokumen ini merangkum arsitektur teknis lengkap, skema database aditif (migrasi `000099`–`000105`), kontrak modul backend Go, dan antarmuka Web POS pada branch **`erp`** untuk memperluas SYSPro POS menjadi platform **ERP Enterprise (O2C, P2P, WMS, Finance & Controlling, POS ↔ ERP ATP Sync, dan Executive BI)** terpadu.
+Dokumen ini merangkum arsitektur teknis lengkap, skema database aditif (migrasi `000099`–`000110`), kontrak modul backend Go, dan antarmuka Web POS pada branch **`erp`** untuk memperluas SYSPro POS menjadi platform **ERP Enterprise (O2C, P2P, WMS, Finance & Controlling, POS ↔ ERP ATP Sync, Executive BI, serta Modernisasi Fase 7A–7E)** terpadu.
 
 ---
 
@@ -195,7 +195,28 @@ Menyatukan operasional ritel kasir (`POS`) dengan ketersediaan stok gudang moder
 
 ---
 
-## 9. Isolasi RBAC & Multi-Tenant
+## 9. ERP Modernisasi Fase 7A–7E (Migrasi `000106`–`000110`)
+
+Implementasi DNA ERP enterprise modern (hasil audit *read-only* sistem warisan) dengan arsitektur modular, isolasi multi-tenant, `X-Idempotency-Key` pada mutasi kritikal, dan UI resmi `PrintDocumentViewer`.
+
+| Fase | Migrasi | Menu (`t_menu`) & Route | Tabel Baru Utama | `t_erp_doc_sequence` | Pure Engine / Layanan Utama |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **7A — Core DNA & Pricing** | `000106` | `frmERPCoreDNA` → `/backoffice/erp-core-dna` | `t_acc_sub_account`, `t_acc_posting_key_catalog` (44 kunci), `t_acc_product_line_posting`, `t_wms_assembly*`, `t_fin_std_cost_run*` | `ASM`, `SCT` | Evaluasi Multi-Tier Pricelist + Simulator (`Cek Pricelist` di `SQ`), Assembly/Disassembly atomik, Standard Cost Rollup |
+| **7B — Commercial, Marketplace, Giro & CoreTax** | `000107` | `frmERPCommercial` → `/backoffice/erp-commercial` | `t_sls_order_schedule`, `t_pur_order_schedule`, `t_fin_ar_invoice_do_link`, `t_fin_ap_bill_grn_link`, `t_mkt_settlement_*`, `t_fin_giro_cheque`, `t_fin_tax_invoice*` | `MKS`, `GIR`, `TI`, `AR_INV`, `AP_BIL` | Multi-DO→AR, Multi-GRN→AP (3-Way Match + PPV), CSV Marketplace Settlement + PPh 22, Giro Clearing, CoreTax XML |
+| **7C — Printing Estimator, PB & RIU** | `000108` | `frmERPPrintingOps` → `/backoffice/erp-printing-ops` | `t_mfg_print_estimate*`, `t_inv_internal_request*`, `t_inv_unplanned_tx*` | `EST`, `PB`, `RIU` | Live Preview Kalkulator Cetak Buku (konversi 1-klik ke `SQ`), PB Draft→Approve→Pack→Issue, RIU & Sample + jurnal GL |
+| **7D — Manufacturing Core, OEE & CMMS** | `000109` | `frmERPManufacturing` → `/backoffice/erp-manufacturing` | `t_mfg_bom*`, `t_mfg_work_center`, `t_mfg_routing*`, `t_mfg_work_order*`, `t_mfg_wo_material`, `t_mfg_wo_operation`, `t_mfg_shopfloor_log`, `t_cmms_machine`, `t_cmms_pm_schedule`, `t_cmms_maint_wo` | `BOM`, `WO`, `WOCI`, `WOR`, `MWO` | Multi-level BOM explosion, WO→WOCI→WOR + WIP Variance, kalkulasi OEE (`Availability × Performance × Quality`), PM & MWO |
+| **7E — Closed-Loop MRP, CRP, Cash Request & DMS** | `000110` | `frmERPPlanningDMS` → `/backoffice/erp-planning-dms` | `t_mrp_item_policy`, `t_mrp_run`, `t_mrp_planned_order`, `t_fin_cash_request`, `t_dms_document`, `t_dms_document_rev`, `t_erp_doc_comment` | `MRP`, `CRQ`, `DMS` | `ComputeMRPLotSize`, `ExplodeMRPNetting` (root-first + cycle guard + backward LT), `ComputeCRPLoadPct`, `CheckBudgetHardLimit`, `DocumentCommentPanel` |
+
+* **Komponen Frontend Modular Fase 7A–7E:**
+  * `ERPCoreDNAHubPage.tsx` (`components/backoffice/core-dna/*`, `erpCoreDnaApi.ts`)
+  * `ERPCommercialHubPage.tsx` (`components/backoffice/commercial/*`, `erpCommercialApi.ts`)
+  * `ERPPrintingOpsHubPage.tsx` (`components/backoffice/printing-ops/*`, `erpPrintingOpsApi.ts`)
+  * `ERPManufacturingHubPage.tsx` (`components/backoffice/manufacturing/*`, `erpManufacturingApi.ts`)
+  * `ERPPlanningDMSHubPage.tsx` (`components/backoffice/planning-dms/*`, `components/common/DocumentCommentPanel.tsx`, `erpPlanningDmsApi.ts`)
+
+---
+
+## 10. Isolasi RBAC & Multi-Tenant
 
 | Kelompok Endpoint | Middleware Utama | Kasir (`role_id = 2`) | Admin (`1`) / Dev (`99`) |
 | :--- | :--- | :--- | :--- |
@@ -208,9 +229,14 @@ Menyatukan operasional ritel kasir (`POS`) dengan ketersediaan stok gudang moder
 | `/api/v1/erp/wms/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/controlling/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/bi/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/core-dna/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/commercial/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/printing-ops/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/manufacturing/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/planning-dms/*` | `RequireBackofficeAccess()` + `can_manage_inventory` / Admin | Ditolak (`403`) | Penuh |
 
 ---
 
-## 10. Status Roadmap ERP
+## 11. Status Roadmap ERP
 
-Seluruh **Fase 1–6 ERP** (beserta Dynamic Multi-Provider Media Storage `000099`) telah selesai diimplementasikan dan terverifikasi pada branch **`erp`** (migrasi `000099`–`000105`).
+Seluruh **Fase 1–6 ERP** (`000099`–`000105`) dan **ERP Modernisasi Fase 7A–7E** (`000106`–`000110`) telah selesai diimplementasikan dan terverifikasi pada branch **`erp`**. Panduan alur proses bisnis operasional tersedia pada `docs/05-user-guides/09-panduan-erp-modernisasi-flow-process-fase-7.md`.

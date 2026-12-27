@@ -41,6 +41,7 @@ type RouterDeps struct {
 	ERPCommercialHandler      *ERPCommercialHandler
 	ERPPrintingOpsHandler     *ERPPrintingOpsHandler
 	ERPManufacturingHandler   *ERPManufacturingHandler
+	ERPPlanningDMSHandler     *ERPPlanningDMSHandler
 	DisplayWSHandler          *DisplayWSHandler
 }
 
@@ -471,6 +472,35 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					mfg.GET("/cmms/maint-wos", deps.ERPManufacturingHandler.ListMaintWOs)
 					mfg.POST("/cmms/maint-wos", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.CreateMaintWO)
 					mfg.POST("/cmms/maint-wos/:id/complete", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPManufacturingHandler.CompleteMaintWO)
+				}
+			}
+
+			// ERP Phase 7E: Closed-Loop MRP, CRP Heatmap, Cash Request + Budget Hard-Limit, DMS Revisions & Universal Comments
+			if deps.ERPPlanningDMSHandler != nil {
+				pln := protected.Group("/erp/planning-dms")
+				pln.Use(middleware.RequireBackofficeAccess())
+				{
+					pln.GET("/mrp/policies", deps.ERPPlanningDMSHandler.ListMRPPolicies)
+					pln.POST("/mrp/policies", middleware.RequirePermission("can_manage_inventory"), deps.ERPPlanningDMSHandler.UpsertMRPPolicy)
+					pln.GET("/mrp/runs", deps.ERPPlanningDMSHandler.ListMRPRuns)
+					pln.GET("/mrp/runs/:id", deps.ERPPlanningDMSHandler.GetMRPRun)
+					pln.POST("/mrp/runs/execute", middleware.RequirePermission("can_manage_inventory"), deps.ERPPlanningDMSHandler.ExecuteMRPRun)
+					pln.POST("/mrp/planned-orders/:id/release", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPPlanningDMSHandler.ReleaseMRPPlannedOrder)
+					pln.GET("/crp/heatmap", deps.ERPPlanningDMSHandler.GetCRPCapacityHeatmap)
+
+					pln.GET("/cash-requests", deps.ERPPlanningDMSHandler.ListCashRequests)
+					pln.POST("/cash-requests", deps.ERPPlanningDMSHandler.CreateCashRequest)
+					pln.POST("/cash-requests/:id/approve", middleware.RequireAdminOrDeveloper(), deps.ERPPlanningDMSHandler.ApproveCashRequest)
+					pln.POST("/cash-requests/:id/disburse", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPPlanningDMSHandler.DisburseCashRequest)
+					pln.POST("/cash-requests/:id/reject", middleware.RequireAdminOrDeveloper(), deps.ERPPlanningDMSHandler.RejectCashRequest)
+
+					pln.GET("/dms/documents", deps.ERPPlanningDMSHandler.ListDMSDocuments)
+					pln.GET("/dms/documents/:id", deps.ERPPlanningDMSHandler.GetDMSDocument)
+					pln.POST("/dms/documents", middleware.RequirePermission("can_manage_inventory"), deps.ERPPlanningDMSHandler.CreateDMSDocument)
+					pln.POST("/dms/documents/:id/revisions", middleware.RequirePermission("can_manage_inventory"), deps.ERPPlanningDMSHandler.AddDMSRevision)
+
+					pln.GET("/comments", deps.ERPPlanningDMSHandler.ListDocComments)
+					pln.POST("/comments", deps.ERPPlanningDMSHandler.AddDocComment)
 				}
 			}
 

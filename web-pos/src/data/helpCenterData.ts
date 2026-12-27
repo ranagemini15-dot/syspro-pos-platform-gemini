@@ -642,6 +642,93 @@ export const HELP_GUIDES: HelpGuideModule[] = [
       },
     ],
   },
+  {
+    slug: 'erp-modernisasi-flow-process',
+    order: '09',
+    title: 'Panduan ERP Modernisasi & Flow Process (Fase 7A–7E)',
+    shortTitle: 'ERP Flow & Manufaktur',
+    roleBadge: 'Admin · Gudang · Produksi · Finance',
+    roleCategories: ['Supervisor & Manajer', 'Gudang & Finance', 'Admin & IT'],
+    readTime: '12 menit',
+    icon: 'layers',
+    accent: 'from-violet-600 to-indigo-600',
+    routeHint: '/backoffice/erp-planning-dms',
+    description:
+      'Alur proses bisnis end-to-end Fase 7A–7E: Core DNA & Pricelist, Commercial/Marketplace/Giro/CoreTax, Estimasi Cetak & PB/RIU, Manufaktur/OEE/CMMS, serta Closed-Loop MRP/CRP, Cash Request Budget Gate, DMS & Komentar Dokumen.',
+    keywords: [
+      'fase 7', 'flow process', 'core dna', '44-key', 'sub-account', 'pricelist', 'assembly', 'std cost', 'sct',
+      'multi-do', 'multi-grn', '3-way match', 'ppv', 'marketplace settlement', 'pph 22', 'giro', 'cek mundur', 'coretax', 'nsfp',
+      'estimasi cetak', 'pb', 'riu', 'unplanned', 'sample',
+      'bom', 'work center', 'routing', 'work order', 'woci', 'wor', 'wip variance', 'oee', 'lbrf', 'cmms', 'mwo', 'pm',
+      'mrp', 'crp', 'heatmap', 'lot rule', 'moq', 'foq', 'lfl', 'cash request', 'crq', 'budget hard limit', 'dms', 'revisi', 'komentar',
+    ],
+    sections: [
+      {
+        id: 'flow-process-e2e',
+        heading: '1. Peta Alur Proses Bisnis End-to-End (Fase 7A–7E)',
+        summary: 'Tiga jalur utama yang saling terintegrasi dari estimasi/penjualan hingga manufaktur, pengendalian kas, dan arsip revisi dokumen.',
+        bullets: [
+          'Commercial & Printing: Estimasi Cetak (EST) -> 1-Klik SQ (Cek Pricelist Multi-Tier) -> SO (+ Jadwal) -> Multi-DO -> 1 AR Invoice -> NSFP/CoreTax XML, Marketplace Settlement CSV, atau Giro Clearing.',
+          'Planning, Procurement & Manufacturing: SO + Safety Stock -> MRP Netting (+ CRP Heatmap) -> 1-Klik Rilis PR/WO -> PO/GRN (Multi-GRN -> 1 AP Bill 3-Way Match PPV) -> WO -> WOCI -> WOR (WIP Variance) + OEE + CMMS.',
+          'Internal Ops, Finance Control & Governance: PB (Permintaan & Packing), RIU (Unplanned/Sample), Assembly (ASM), Standard Cost Rollup (SCT), Cash Request + Budget Hard-Limit (CRQ), 44-Key GL Matrix, DMS Revision Control, dan Comment Thread.',
+        ],
+      },
+      {
+        id: 'fase-7a-core-dna',
+        heading: '2. Core DNA & Pricing (Fase 7A — /backoffice/erp-core-dna)',
+        summary: 'Konfigurasi Sub-Account GL 3-Segmen, matriks 44-Key Product Line, Pricelist Multi-Tier, Assembly, dan revaluasi Standard Cost.',
+        steps: [
+          'Tab 44-Key GL & Sub-Account: Daftarkan segmen Sub-Account dan lengkapi pemetaan 44 posting key per Product Line agar jurnal otomatis akurat.',
+          'Tab Pricelist Engine & Simulator: Atur harga bertingkat per qty/kanal dan uji di Simulator; tim penjualan memanggil harga aktif lewat tombol Cek Pricelist di SQ.',
+          'Tab WH Governance & Assembly: Atur flag tata kelola gudang lalu jalankan perakitan/pembongkaran (ASM) secara atomik dan idempoten.',
+          'Tab Standard Cost Review (SCT): Generate usulan revaluasi HPP, tentukan Approve/Reject per baris SKU, lalu Post Run untuk jurnal revaluasi.',
+        ],
+      },
+      {
+        id: 'fase-7b-commercial',
+        heading: '3. Commercial, Marketplace, Giro & CoreTax (Fase 7B — /backoffice/erp-commercial)',
+        summary: 'Konsolidasi penagihan Multi-DO/Multi-GRN, settlement marketplace, siklus warkat giro/cek mundur, dan ekspor XML CoreTax DJP.',
+        steps: [
+          'Tab Multi-DO/GRN Billing & Termin: Kelola jadwal pengiriman SO/PO, gabung banyak DO ke 1 AR Invoice, dan banyak GRN ke 1 AP Bill (3-Way Match + PPV).',
+          'Tab Marketplace Settlement: Impor CSV settlement e-commerce untuk merekonsiliasi penjualan kotor, fee admin, dan PPh 22 lalu Post Batch.',
+          'Tab Giro / Cek Mundur: Lacak siklus RECEIVED/ISSUED -> DEPOSITED -> CLEARED atau BOUNCED lengkap dengan proteksi idempotency saat pencairan.',
+          'Tab NSFP & CoreTax XML: Kelola rentang NSFP, terbitkan/ganti/batalkan Faktur Pajak (TI), dan unduh XML siap unggah CoreTax.',
+        ],
+      },
+      {
+        id: 'fase-7c-printing-ops',
+        heading: '4. Estimasi Cetak, PB & RIU (Fase 7C — /backoffice/erp-printing-ops)',
+        summary: 'Kalkulator HPP cetak buku terintegrasi ke SQ, permintaan bahan internal (PB), dan transaksi unplanned/sample (RIU).',
+        steps: [
+          'Tab Kalkulator Cetak Buku: Masukkan parameter oplah/plano/kertas/finishing untuk melihat live preview HPP, Approve (Admin), lalu 1-klik Konversi ke SQ.',
+          'Tab Permintaan & Packing (PB): Jalankan siklus Draft -> Approve -> Pack -> Issue untuk pengeluaran barang internal yang atomik.',
+          'Tab Unplanned & Sample (RIU): Catat stok masuk/keluar non-PO/SO (sample, hibah, temuan) lalu Post untuk memperbarui stok dan jurnal GL.',
+        ],
+      },
+      {
+        id: 'fase-7d-manufacturing',
+        heading: '5. Manufaktur Core, OEE & CMMS (Fase 7D — /backoffice/erp-manufacturing)',
+        summary: 'Multi-level BOM & Routing, siklus Work Order (WO/WOCI/WOR), kalkulasi OEE operator, serta pemeliharaan mesin CMMS.',
+        steps: [
+          'Tab BOM & Work Center: Daftarkan tarif BTKL/BOP & kapasitas Work Center, Multi-Level BOM (insheet/scrap), dan Routing standar.',
+          'Tab Work Order (WOCI/WOR): Buat WO (auto-explode BOM), Release, keluarkan bahan (WOCI), terima hasil jadi/reject (WOR + WIP Variance), dan cetak SPK.',
+          'Tab Shop-Floor OEE (LBRF): Catat run/downtime/qty good/defect per shift untuk menghitung otomatis Availability x Performance x Quality.',
+          'Tab Mesin & CMMS (PM/MWO): Kelola aset mesin, jadwal Preventive Maintenance, dan tutup Maintenance WO beserta biaya suku cadang/teknisi.',
+        ],
+      },
+      {
+        id: 'fase-7e-mrp-dms',
+        heading: '6. MRP/CRP, Cash Request Budget Gate, DMS & Komentar (Fase 7E — /backoffice/erp-planning-dms)',
+        summary: 'Perencanaan material & kapasitas tertutup, disiplin plafon anggaran kas, arsip revisi dokumen, dan thread catatan lintas modul.',
+        steps: [
+          'Tab MRP & CRP Heatmap: Atur kebijakan item (LFL/MOQ/FOQ, SS, LT), jalankan MRP Netting (dengan BOM cycle guard), pantau beban CRP (NORMAL/HIGH/OVERLOADED), lalu 1-klik Rilis ke PR atau WO.',
+          'Tab Cash Request & Budget Gate: Ajukan kas (CRQ) tertaut anggaran t_fin_budget; sistem menolak otomatis jika melebihi Hard-Limit, lalu Admin proses Approve/Reject/Disburse dan cetak Voucher.',
+          'Tab DMS & Catatan Dokumen: Registrasi SOP/Kontrak/Spesifikasi dengan riwayat revisi (v1..vN) tertaut Media UUID serta gunakan panel Catatan & Diskusi Dokumen.',
+        ],
+        tip: 'Gunakan dokumen lengkap docs/05-user-guides/09-panduan-erp-modernisasi-flow-process-fase-7.md untuk diagram alur proses Mermaid dan panduan training tim.',
+      },
+    ],
+  },
 ];
 
 export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
@@ -766,6 +853,38 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootItem[] = [
       'Buka Executive BI & ATP Command (/backoffice/executive-bi) -> tab POS <-> WMS ATP Sync, pilih gudang terkait, lalu klik Sinkronkan WMS -> POS ATP.',
     relatedSlug: 'erp-o2c-p2p-media',
   },
+  {
+    code: 'CRQ_BUDGET_HARD_LIMIT',
+    symptom: 'Pengajuan Cash Request (CRQ) ditolak otomatis dengan pesan melebihi sisa anggaran hard-limit.',
+    cause: 'Anggaran t_fin_budget yang ditautkan mengaktifkan enforce_hard_limit dan nominal pengajuan lebih besar dari sisa anggaran.',
+    solution:
+      'Sesuaikan nominal CRQ dengan sisa anggaran yang tersedia atau ajukan revisi plafon anggaran melalui menu Finance & Controlling -> Budget & Variance.',
+    relatedSlug: 'erp-modernisasi-flow-process',
+  },
+  {
+    code: 'CRP_WORKCENTER_OVERLOADED',
+    symptom: 'Kartu kapasitas CRP Work Center berwarna merah dengan status OVERLOADED (> 100%).',
+    cause: 'Total beban jam operasi terbuka pada horizon perencanaan melebihi kapasitas efektif Work Center (jam/hari x efisiensi x hari).',
+    solution:
+      'Tinjau ulang jadwal jatuh tempo Work Order, alihkan sebagian pekerjaan ke Work Center alternatif, atau tingkatkan kapasitas shift harian.',
+    relatedSlug: 'erp-modernisasi-flow-process',
+  },
+  {
+    code: 'CORETAX_SERIES_EXHAUSTED',
+    symptom: 'Penerbitan Faktur Pajak (TI) gagal karena tidak ada Nomor Seri Faktur Pajak (NSFP) tersedia.',
+    cause: 'Seluruh nomor seri pada rentang NSFP aktif sudah terpakai untuk transaksi sebelumnya.',
+    solution:
+      'Buka Commercial Hub (/backoffice/erp-commercial) -> tab NSFP & CoreTax XML lalu daftarkan rentang NSFP baru sesuai jatah DJP.',
+    relatedSlug: 'erp-modernisasi-flow-process',
+  },
+  {
+    code: 'WO_MATERIAL_INSUFFICIENT',
+    symptom: 'Aksi Issue Materials (WOCI) pada Work Order gagal karena stok bahan baku tidak mencukupi.',
+    cause: 'Saldo stok gudang produksi lebih kecil daripada total kebutuhan komponen hasil BOM explosion.',
+    solution:
+      'Lakukan transfer stok, penerimaan GRN, atau Permintaan Barang Internal (PB) ke gudang produksi terlebih dahulu lalu ulangi aksi WOCI.',
+    relatedSlug: 'erp-modernisasi-flow-process',
+  },
 ];
 
 export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
@@ -784,6 +903,9 @@ export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
   { id: 'c13', role: 'Gudang / Finance', text: 'Menguasai WMS Enterprise: cek FEFO/QC lot, reservasi ATP, Putaway/Bin Move, Wave Pick/Pack, dan 1-klik PR Min/Max.', guideSlug: 'erp-o2c-p2p-media' },
   { id: 'c14', role: 'Gudang / Finance', text: 'Mampu menyusun Budget/Variance, impor & auto-reconcile rekening koran CSV/MT940, konsolidasi IC, dan ekspor CSV e-Faktur.', guideSlug: 'erp-o2c-p2p-media' },
   { id: 'c15', role: 'Supervisor', text: 'Mampu memantau Executive BI Command Center, menangkap snapshot KPI harian, dan menjalankan sinkronisasi WMS -> POS ATP.', guideSlug: 'erp-o2c-p2p-media' },
+  { id: 'c16', role: 'Admin / IT', text: 'Memahami pengaturan 44-Key GL Matrix, Sub-Account 3-Segmen, Pricelist Multi-Tier, dan Standard Cost Review (SCT).', guideSlug: 'erp-modernisasi-flow-process' },
+  { id: 'c17', role: 'Gudang / Finance', text: 'Menguasai konsolidasi Multi-DO->AR / Multi-GRN->AP (3-Way Match), Marketplace Settlement, Giro Clearing, dan CoreTax XML.', guideSlug: 'erp-modernisasi-flow-process' },
+  { id: 'c18', role: 'Gudang / Finance', text: 'Menguasai siklus EST->SQ, PB/RIU, WO->WOCI->WOR + OEE/CMMS, MRP/CRP 1-klik PR/WO, CRQ Budget Gate, dan DMS Revisions.', guideSlug: 'erp-modernisasi-flow-process' },
 ];
 
 export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [

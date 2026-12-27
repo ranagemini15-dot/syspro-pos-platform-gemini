@@ -216,3 +216,89 @@ Seluruh endpoint berada di balik middleware **`RequireBackofficeAccess()`** (Kas
 | `GET` | `/api/v1/erp/bi/atp-sync/drift` | Backoffice (`role_id != 2`) | Deteksi selisih (drift) stok kasir `t_stok_lokasi` vs ATP gudang `t_wms_stock_lot`. |
 | `POST` | `/api/v1/erp/bi/atp-sync/run` | Backoffice (`role_id != 2`) | Jalankan sinkronisasi `WMS → POS ATP` atomik dan catat audit log. |
 | `GET` | `/api/v1/erp/bi/atp-sync/logs` | Backoffice (`role_id != 2`) | Histori 50 eksekusi sinkronisasi ATP terakhir. |
+
+---
+
+## 12. ERP Modernisasi Fase 7A–7E (`role_id = 2` Ditolak `403`)
+
+Seluruh grup di bawah menggunakan `middleware.RequireBackofficeAccess()`. Endpoint mutasi dengan tanda **`[Idem]`** dilindungi `middleware.Idempotency` (wajib kirim `X-Idempotency-Key` dari klien untuk mencegah eksekusi ganda).
+
+### 12A. Core DNA & Pricing (`/api/v1/erp/core-dna/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` | `/sub-accounts` | Backoffice / Admin | Daftar & simpan Sub-Account GL 3-Segmen. |
+| `GET` | `/posting-keys` | Backoffice | Katalog 44 posting key standar ERP. |
+| `GET` / `PUT` | `/product-line-postings` | Backoffice / Admin | Daftar & batch-upsert matriks akun GL per Product Line. |
+| `GET` / `POST` | `/pricelists` | Backoffice / Inventory | Daftar & buat/update header Pricelist Multi-Tier. |
+| `GET` | `/pricelists/:id` | Backoffice | Detail Pricelist beserta item & tier kuantitas. |
+| `POST` / `DELETE` | `/pricelists/:id/items` (`/:itemId`) | Inventory | Tambah/ubah & hapus baris harga Pricelist. |
+| `POST` | `/pricelists/evaluate` | Backoffice | Simulator evaluasi harga efektif (dipakai juga oleh `Cek Pricelist` di `SQ`). |
+| `GET` / `PATCH` | `/warehouse-governance` (`/:id`) | Backoffice / Inventory | Daftar & ubah governance flags per gudang. |
+| `GET` / `POST` | `/assemblies` (`/:id`) | Backoffice / Inventory | Daftar, detail, & buat dokumen Assembly/Disassembly (`ASM`). |
+| `POST` | `/assemblies/:id/post` | Inventory **`[Idem]`** | Posting perakitan/pembongkaran stok secara atomik. |
+| `GET` | `/std-cost-runs` (`/:id`) | Backoffice | Daftar & detail Standard Cost Review (`SCT`). |
+| `POST` | `/std-cost-runs/generate` | Admin | Generate draft usulan revaluasi biaya standar. |
+| `PATCH` | `/std-cost-runs/:id/items/:itemId` | Admin | Putuskan Approve/Reject/Adjust per baris SKU. |
+| `POST` | `/std-cost-runs/:id/post` | Admin **`[Idem]`** | Posting revaluasi HPP & jurnal GL. |
+
+### 12B. Commercial, Marketplace, Giro & CoreTax (`/api/v1/erp/commercial/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` | `/so-schedules`, `/po-schedules` | Backoffice / Inventory | Jadwal pengiriman bertahap SO / PO (Blanket). |
+| `GET` / `POST` | `/unbilled-dos`, `/consolidate-ar` | Backoffice / Admin **`[Idem]`** | Daftar DO belum ditagih & konsolidasi Multi-DO → 1 AR Invoice. |
+| `GET` / `POST` | `/unbilled-grns`, `/consolidate-ap` | Backoffice / Admin **`[Idem]`** | Daftar GRN belum ditagih & konsolidasi Multi-GRN → 1 AP Bill (3-Way Match PPV). |
+| `GET` / `POST` | `/marketplace/batches` (`/:id`) | Backoffice / Admin | Daftar, detail, & buat batch settlement marketplace (`MKS`). |
+| `POST` | `/marketplace/batches/import-csv` | Admin | Impor CSV settlement marketplace. |
+| `POST` | `/marketplace/batches/:id/post` | Admin **`[Idem]`** | Posting jurnal komisi/fee/PPh 22 marketplace. |
+| `GET` / `POST` | `/giros` (`/:id`) | Backoffice / Admin | Daftar, detail, & catat warkat Giro/Cek Mundur (`GIR`). |
+| `POST` | `/giros/:id/deposit`, `/clear`, `/bounce` | Admin (`clear` **`[Idem]`**) | Setor, cairkan, atau tolak (bounced) giro. |
+| `GET` / `POST` | `/tax-series` | Backoffice / Admin | Manajemen rentang Seri Faktur Pajak (NSFP). |
+| `GET` / `POST` | `/tax-invoices`, `/tax-invoices/issue` | Backoffice / Admin **`[Idem]`** | Daftar & terbitkan Faktur Pajak (`TI`). |
+| `POST` | `/tax-invoices/:id/replace`, `/cancel` | Admin | Penggantian (`011`) atau pembatalan Faktur Pajak. |
+| `GET` | `/tax-invoices/export-coretax-xml` | Backoffice | Unduh XML unggah CoreTax DJP. |
+
+### 12C. Printing Estimator, `PB` & `RIU` (`/api/v1/erp/printing-ops/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/estimates/preview` | Backoffice | Live preview kalkulasi HPP cetak buku. |
+| `GET` / `POST` | `/estimates` (`/:id`) | Backoffice / Inventory | Daftar, detail, & simpan estimasi cetak (`EST`). |
+| `POST` | `/estimates/:id/approve` | Admin | Setujui dokumen estimasi cetak. |
+| `POST` | `/estimates/:id/convert-sq` | Inventory **`[Idem]`** | Konversi 1-klik estimasi cetak → Sales Quotation (`SQ`). |
+| `GET` / `POST` | `/pb` (`/:id`) | Backoffice / Inventory | Daftar, detail, & buat permintaan barang internal (`PB`). |
+| `POST` | `/pb/:id/approve`, `/pack`, `/issue` | Admin (`approve`) / Inventory (`pack`, `issue` **`[Idem]`**) | Alur persetujuan, packing, & pengeluaran stok atomik `PB`. |
+| `GET` / `POST` | `/riu` (`/:id`) | Backoffice / Inventory | Daftar, detail, & buat Unplanned Receipt/Issue/Sample (`RIU`). |
+| `POST` | `/riu/:id/post` | Admin **`[Idem]`** | Posting mutasi stok `RIU` & jurnal GL. |
+
+### 12D. Manufacturing Core, OEE & CMMS (`/api/v1/erp/manufacturing/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` | `/boms` (`/:id`) | Backoffice / Inventory | Daftar, detail, & buat Multi-Level BOM (`BOM`). |
+| `GET` / `POST` | `/work-centers` | Backoffice / Admin | Daftar & upsert Work Center (tarif BTKL/BOP & kapasitas). |
+| `GET` / `POST` | `/routings` | Backoffice / Inventory | Daftar & buat Routing operasi standar. |
+| `GET` / `POST` | `/work-orders` (`/:id`) | Backoffice / Inventory | Daftar, detail, & buat Work Order (`WO`). |
+| `POST` | `/work-orders/:id/release` | Inventory | Rilis `WO` ke status `RELEASED`. |
+| `POST` | `/work-orders/:id/issue-materials` | Inventory **`[Idem]`** | Pengeluaran bahan baku `WOCI` & debit WIP. |
+| `POST` | `/work-orders/:id/receive-output` | Inventory **`[Idem]`** | Penerimaan hasil jadi `WOR`, reject, & WIP Variance. |
+| `GET` / `POST` | `/shopfloor-logs` | Backoffice / Inventory | Daftar & catat log produksi operator (OEE / LBRF). |
+| `GET` / `POST` | `/cmms/machines`, `/cmms/pm-schedules`, `/cmms/maint-wos` | Backoffice / Inventory | Registrasi mesin, jadwal Preventive Maintenance, & tiket `MWO`. |
+| `POST` | `/cmms/maint-wos/:id/complete` | Inventory **`[Idem]`** | Tutup tiket `MWO` beserta downtime & biaya. |
+
+### 12E. Closed-Loop MRP, CRP, Cash Request & DMS (`/api/v1/erp/planning-dms/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` / `POST` | `/mrp/policies` | Backoffice / Inventory | Daftar & upsert kebijakan MRP item (`LFL`/`MOQ`/`FOQ`, SS, LT). |
+| `GET` | `/mrp/runs`, `/mrp/runs/:id` | Backoffice | Daftar & detail riwayat MRP netting run. |
+| `POST` | `/mrp/runs/execute` | Inventory | Jalankan MRP netting multi-level dengan *cycle guard*. |
+| `POST` | `/mrp/planned-orders/:id/release` | Inventory **`[Idem]`** | Rilis 1-klik planned order ke `PR` (`BUY`) atau `WO` (`MAKE`). |
+| `GET` | `/crp/heatmap` | Backoffice | Beban kapasitas Work Center (`NORMAL` / `HIGH` / `OVERLOADED`). |
+| `GET` / `POST` | `/cash-requests` | Backoffice | Daftar & ajukan Cash Request (`CRQ`) + cek *Budget Hard-Limit*. |
+| `POST` | `/cash-requests/:id/approve`, `/reject` | Admin | Setujui atau tolak pengajuan kas. |
+| `POST` | `/cash-requests/:id/disburse` | Admin **`[Idem]`** | Pencairan kas `CRQ`. |
+| `GET` / `POST` | `/dms/documents` (`/:id`) | Backoffice / Inventory | Daftar, detail, & registrasi dokumen DMS (`DMS`). |
+| `POST` | `/dms/documents/:id/revisions` | Inventory | Tambah versi revisi baru (`v2..vN`) tertaut `media_uuid`. |
+| `GET` / `POST` | `/comments` | Backoffice | Daftar & kirim catatan thread komentar universal (`doc_type`, `doc_id`). |

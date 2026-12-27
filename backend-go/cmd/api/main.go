@@ -155,6 +155,9 @@ func main() {
 	erpMfgRepo := postgres.NewERPManufacturingRepository(pool)
 	erpMfgService := service.NewERPManufacturingService(erpMfgRepo)
 	erpMfgHandler := handler.NewERPManufacturingHandler(erpMfgService)
+	erpPlanningDMSRepo := postgres.NewERPPlanningDMSRepository(pool)
+	erpPlanningDMSService := service.NewERPPlanningDMSService(erpPlanningDMSRepo)
+	erpPlanningDMSHandler := handler.NewERPPlanningDMSHandler(erpPlanningDMSService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -185,6 +188,7 @@ func main() {
 		ERPCommercialHandler:      erpCommercialHandler,
 		ERPPrintingOpsHandler:     erpPrintingOpsHandler,
 		ERPManufacturingHandler:   erpMfgHandler,
+		ERPPlanningDMSHandler:     erpPlanningDMSHandler,
 		DisplayWSHandler:          displayWSHandler,
 	})
 

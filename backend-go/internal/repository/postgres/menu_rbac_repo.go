@@ -165,6 +165,10 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/sales-o2c"
 	case "frmprocurementp2p":
 		return "/backoffice/procurement-p2p"
+	case "frmwmsenterprise":
+		return "/backoffice/wms-enterprise"
+	case "frmfinancecontrolling":
+		return "/backoffice/finance-controlling"
 	case "frmdeviceallowlist":
 		return "/backoffice/settings/device-allowlist"
 	case "frmdocumentdesigner":
@@ -215,7 +219,7 @@ func isAdminBlockedForCashierForm(formKey string) bool {
 	case "frmmasteruser", "frmsettingakses", "frmmastermenu", "frmauditlog", "frmdevicesessions",
 		"frmsettingtoko", "frmsettingglobal", "frmadminsettingkasir", "frmmasterterminal",
 		"frmsettingcfd", "frmsettingcommunication", "frmintegrationhub",
-		"frmpaymentgateway", "frmmediastorage", "frmerpapprovals", "frmsaleso2c", "frmprocurementp2p", "frmdeviceallowlist", "frmdocumentdesigner",
+		"frmpaymentgateway", "frmmediastorage", "frmerpapprovals", "frmsaleso2c", "frmprocurementp2p", "frmwmsenterprise", "frmfinancecontrolling", "frmdeviceallowlist", "frmdocumentdesigner",
 		"frmreleasecontrol", "frmreportfraudalerts",
 		"frmbackupdb", "frmrestoredb", "frmsystemlog", "frmentryupdate", "frmqueryconsole",
 		"frmmastertenant", "frmmasterentity", "frmmasterbranch", "frmmasteroutlet":
@@ -507,7 +511,7 @@ func (r *BackofficeRepository) StandardizeMenus(ctx context.Context, actor strin
 		"frmmasterpromosinew": 35, "frmmasterevent": 35, "frmmasterpic": 35, "frmreleasecontrol": 35,
 		"frmeventcalendar": 35, "frmwisataqurancms": 35, "frmeventapprovals": 35, "frmeventscheduleconfig": 35,
 		"frmpromovouchers": 35, "frmpromosimulator": 35, "frmpromoanalytics": 35,
-		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6, "frmscmhub": 6, "frmerpapprovals": 6, "frmsaleso2c": 6, "frmprocurementp2p": 6,
+		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6, "frmscmhub": 6, "frmerpapprovals": 6, "frmsaleso2c": 6, "frmprocurementp2p": 6, "frmwmsenterprise": 6, "frmfinancecontrolling": 6,
 		"frmdashboard": 7, "frmreportpenjualan": 7, "frmreportpenjualandetail": 7,
 		"frmreportpenjualantotal": 7, "frmreportpenjualanavg": 7, "frmreportprofit": 7,
 		"frmreporthutang": 7, "frmreportstok": 7, "frmhistorystok": 7,

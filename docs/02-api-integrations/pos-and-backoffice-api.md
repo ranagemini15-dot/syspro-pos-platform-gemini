@@ -155,3 +155,50 @@ Seluruh endpoint berada di balik middleware **`RequireBackofficeAccess()`** (Kas
 | `GET` / `POST` | `/api/v1/erp/p2p/landed-costs` | Daftar & buat voucher alokasi Landed Cost (`LC`) pada GRN. |
 | `GET` | `/api/v1/erp/p2p/landed-costs/:id` | Detail voucher Landed Cost & rincian alokasi per item. |
 | `POST` | `/api/v1/erp/p2p/landed-costs/:id/post` | Posting alokasi Landed Cost (`BY_VALUE` / `BY_QTY`) eksak hingga sen. |
+
+---
+
+## 9. ERP Fase 4 — WMS Enterprise (`/api/v1/erp/wms/*`)
+
+Seluruh endpoint berada di balik middleware **`RequireBackofficeAccess()`** (Kasir `role_id = 2` ditolak `403`).
+
+| Method | Endpoint | Keterangan |
+| :--- | :--- | :--- |
+| `GET` / `POST` | `/api/v1/erp/wms/lots` | Daftar lot/batch/expiry (urut FEFO) & tambah/sesuaikan saldo lot. |
+| `PATCH` | `/api/v1/erp/wms/lots/:id/qc` | Ubah status QC lot (`AVAILABLE`, `QUARANTINE`, `BLOCKED`, `EXPIRED`). |
+| `GET` | `/api/v1/erp/wms/atp` | Ringkasan Available-to-Promise (ATP) per gudang & SKU. |
+| `GET` / `POST` | `/api/v1/erp/wms/reservations` | Daftar & kunci reservasi stok ATP untuk dokumen sumber. |
+| `POST` | `/api/v1/erp/wms/reservations/:id/release` | Lepas/selesaikan reservasi kembali ke ATP. |
+| `GET` / `POST` | `/api/v1/erp/wms/putaway` | Daftar & buat antrean Putaway & pemeriksaan QC barang masuk. |
+| `POST` | `/api/v1/erp/wms/putaway/:id/complete` | Selesaikan Putaway/QC (`PASSED`, `QUARANTINE`, `REJECTED`). |
+| `GET` / `POST` | `/api/v1/erp/wms/bin-moves` | Histori & eksekusi mutasi stok antar rak/bin (`MOVE`). |
+| `GET` / `POST` | `/api/v1/erp/wms/waves` | Daftar & buat Wave Pick/Pack dengan alokasi otomatis `FEFO` / `FIFO`. |
+| `GET` | `/api/v1/erp/wms/waves/:id` | Detail Wave beserta alokasi batch/bin dan item `SHORT`. |
+| `POST` | `/api/v1/erp/wms/waves/:id/confirm` | Konfirmasi aksi wave (`PICK`, `PACK`, `COMPLETE`). |
+| `GET` / `POST` | `/api/v1/erp/wms/replenishment/rules` | Daftar & simpan aturan Min/Max/Reorder per SKU/gudang. |
+| `DELETE` | `/api/v1/erp/wms/replenishment/rules/:id` | Hapus aturan replenishment. |
+| `GET` | `/api/v1/erp/wms/replenishment/suggestions` | Scan SKU dengan ATP di bawah `min_qty`. |
+| `POST` | `/api/v1/erp/wms/replenishment/generate-pr` | 1-klik terbitkan dokumen `PR` (`DRAFT`) dari saran replenishment. |
+
+---
+
+## 10. ERP Fase 5 — Finance & Controlling (`/api/v1/erp/controlling/*`)
+
+Seluruh endpoint berada di balik middleware **`RequireBackofficeAccess()`** (Kasir `role_id = 2` ditolak `403`).
+
+| Method | Endpoint | Keterangan |
+| :--- | :--- | :--- |
+| `GET` / `POST` | `/api/v1/erp/controlling/budgets` | Daftar & buat anggaran tahunan per entitas/akun COA. |
+| `GET` | `/api/v1/erp/controlling/budgets/:id` | Detail anggaran beserta alokasi bulanan `m01`–`m12`. |
+| `PATCH` | `/api/v1/erp/controlling/budgets/:id/status` | Ubah status anggaran (`APPROVED`, `LOCKED`, `CANCELLED`). |
+| `GET` | `/api/v1/erp/controlling/budgets/:id/variance` | Laporan realisasi GL vs Budget & persentase utilisasi. |
+| `GET` | `/api/v1/erp/controlling/bank-statements` | Daftar statement rekening koran terimpor. |
+| `GET` | `/api/v1/erp/controlling/bank-statements/:id` | Detail mutasi rekening koran & status pencocokan. |
+| `POST` | `/api/v1/erp/controlling/bank-statements/import` | Impor statement bank format `CSV` atau `SWIFT MT940`. |
+| `POST` | `/api/v1/erp/controlling/bank-statements/:id/auto-reconcile` | Jalankan pencocokan otomatis terhadap jurnal kas/bank GL (skor `>= 80`). |
+| `POST` | `/api/v1/erp/controlling/bank-statements/lines/:line_id/match` | Tandai baris statement (`MANUAL_MATCHED`, `IGNORED`, `UNMATCHED`). |
+| `GET` / `POST` | `/api/v1/erp/controlling/intercompany` | Daftar & buat transaksi Inter-Company antar PT (auto-mirror outbox). |
+| `POST` | `/api/v1/erp/controlling/intercompany/:id/settle` | Catat pelunasan (`PARTIAL` / `SETTLED`) transaksi Inter-Company. |
+| `GET` | `/api/v1/erp/controlling/consolidation` | Laporan konsolidasi holding per PT dengan eliminasi otomatis IC. |
+| `GET` | `/api/v1/erp/controlling/tax-center` | Ringkasan PPN Keluaran/Masukan, PPh 21/23/4(2), & referensi omzet POS. |
+| `GET` | `/api/v1/erp/controlling/tax-center/export-csv` | Unduh CSV Tax Center / e-Faktur sesuai filter periode & entitas. |

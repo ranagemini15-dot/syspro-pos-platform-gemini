@@ -1,6 +1,6 @@
-# 08. Panduan ERP: Approval, O2C B2B, P2P Lengkap & Media Storage
+# 08. Panduan ERP: Approval, O2C, P2P, WMS, Finance Controlling & Media Storage
 
-Panduan operasional modul ekspansi ERP (migrasi `000099`–`000102`) untuk **Administrator (`1`)**, **Manajer Toko (`5`)**, **Staf Gudang (`4`)**, **Akuntan / Finance (`6`)**, dan **Developer (`99`)**. Seluruh menu ERP di bawah ini terisolasi dari akun Kasir (`role_id = 2`).
+Panduan operasional modul ekspansi ERP (migrasi `000099`–`000104`) untuk **Administrator (`1`)**, **Manajer Toko (`5`)**, **Staf Gudang (`4`)**, **Akuntan / Finance (`6`)**, dan **Developer (`99`)**. Seluruh menu ERP di bawah ini terisolasi dari akun Kasir (`role_id = 2`).
 
 ---
 
@@ -60,8 +60,47 @@ Mengatur siklus pengadaan formal mulai dari permintaan internal hingga alokasi b
 
 ---
 
-## 5. Praktik Terbaik & Keamanan
+## 5. WMS Enterprise (`/backoffice/wms-enterprise`)
 
-* Gunakan tombol **Cetak Dokumen** (`PrintDocumentViewer`) agar seluruh cetakan `SQ`, `SO`, `DO`, `CN`, `PR`, `RFQ`, `RTV/DN`, dan `Landed Cost` otomatis memakai kop surat hierarki organisasi resmi.
-* Pantau perubahan status kredit dan profil storage melalui menu **Audit Trail** (`/backoffice/settings/audit-logs`).
+Mengelola persediaan gudang tingkat enterprise dengan pelacakan kedaluwarsa, kontrol ketersediaan jual (ATP), antrean QC, pemindahan antar rak, dan pengisian ulang otomatis.
+
+1. **Tab Lot / Batch & ATP:**
+   * Pantau saldo per batch/expiry (urut **FEFO** — barang mendekati kedaluwarsa `<= 30 hari` diberi tanda peringatan merah).
+   * Ubah status QC lot (`AVAILABLE`, `QUARANTINE`, `BLOCKED`, `EXPIRED`) agar lot bermasalah tidak terpakai oleh Wave Pick maupun reservasi.
+   * Gunakan tombol **Reservasi Stok (ATP)** untuk mengunci kuantitas bagi dokumen `SO`/`DO`/`TRF`/`MANUAL`, dan klik **Release** untuk mengembalikannya ke ATP.
+2. **Tab Putaway / QC & Bin Move:**
+   * Catat barang masuk ke antrean Putaway/QC, lalu selesaikan dengan **Lolos QC** (masuk sebagai `AVAILABLE` di bin tujuan), **Karantina**, atau **Reject**.
+   * Gunakan formulir **Bin-to-Bin Move** untuk memindahkan stok antar rak di dalam gudang (tercatat otomatis di histori dan dapat dicetak tiket pindahnya).
+3. **Tab Wave Pick / Pack:**
+   * Pilih strategi **`FEFO`** (kedaluwarsa terdekat) atau **`FIFO`** (masuk terdahulu), masukkan daftar SKU & qty, lalu klik **Alokasikan Wave**. Sistem otomatis memecah lintas lot/bin dan menandai item kurang sebagai **`SHORT`**.
+   * Konfirmasi tahap **Pick**, **Pack**, **Selesai**, dan cetak Daftar Pick List resmi.
+4. **Tab Auto-Replenishment (Min/Max → PR):**
+   * Daftarkan aturan `min_qty`, `max_qty`, `reorder_qty`, dan `supplier utama` per SKU/gudang.
+   * Klik **Scan Ulang** untuk mendeteksi seluruh SKU dengan `ATP < Min`, pilih item (opsional), lalu klik **1-Klik Buat PR Otomatis** agar draft `PR` langsung diterbitkan di modul Pengadaan ERP.
+
+---
+
+## 6. Finance & Controlling ERP (`/backoffice/finance-controlling`)
+
+Pusat pengendalian anggaran, rekonsiliasi bank otomatis, laporan grup multi-entitas, dan pelaporan pajak terintegrasi.
+
+1. **Tab Budget & Variance:**
+   * Buat rencana anggaran tahunan per Entitas (PT), Tahun Fiskal, dan akun COA (nilai dibagi merata otomatis per bulan bila hanya mengisi `Total/Tahun`).
+   * Setujui anggaran (**Approve**) lalu klik **Variance** untuk membandingkan realisasi General Ledger (`POSTED`) terhadap anggaran beserta persentase utilisasi (ditandai merah bila `OVER`).
+2. **Tab Bank Auto-Reconcile:**
+   * Pilih Entitas & Akun Kas/Bank, pilih format **`CSV`** atau **`SWIFT MT940`**, tempel isi rekening koran, lalu klik **Impor Statement**.
+   * Klik **Auto-Match / Auto-Reconcile** agar sistem mencocokkan mutasi bank (`CREDIT` ↔ GL `DEBIT`, `DEBIT` ↔ GL `CREDIT`) secara otomatis berdasarkan nominal, tanggal, dan referensi (skor `>= 80`). Baris sisa dapat ditandai **Ignore**.
+3. **Tab Inter-Company & Konsolidasi:**
+   * Catat transaksi antar entitas (`PT Penjual → PT Pembeli`) untuk membuat dokumen *mirror* (`IC ↔ ICB`) serta antrean jurnal *outbox*, lalu klik **Settle** saat dilunasi.
+   * Tinjau tabel **Laporan Konsolidasi Holding** yang otomatis mengeliminasi pendapatan/HPP dan saldo terbuka Inter-Company untuk menghasilkan angka **Net Konsolidasi Holding**.
+4. **Tab Tax Center (PPN / PPh):**
+   * Filter berdasarkan Entitas, Tahun, dan Bulan untuk melihat ringkasan **PPN Keluaran (AR)**, **PPN Masukan (AP)**, **PPN Netto (Kurang/Lebih Bayar)**, **Total PPh 21/23/4(2)**, serta referensi omzet POS ritel.
+   * Klik **Export CSV e-Faktur** untuk mengunduh berkas siap olah atau **Cetak SPT Summary** untuk arsip resmi.
+
+---
+
+## 7. Praktik Terbaik & Keamanan
+
+* Gunakan tombol **Cetak Dokumen** (`PrintDocumentViewer`) agar seluruh cetakan `SQ`, `SO`, `DO`, `CN`, `PR`, `RFQ`, `RTV/DN`, `Landed Cost`, `Pick List`, `Putaway`, `Bin Move`, `Replenishment`, `Budget Variance`, `Konsolidasi`, dan `Tax Center` otomatis memakai kop surat hierarki organisasi resmi.
+* Pantau perubahan status kredit, profil storage, dan transaksi controlling melalui menu **Audit Trail** (`/backoffice/settings/audit-logs`).
 * Untuk alur gudang dasar (`PO → GRN → Transfer → Opname → Settlement Konsinyasi`), tetap rujuk **[Modul 04: Panduan Gudang, SCM & Laporan](04-panduan-gudang-scm-dan-laporan.md)**.

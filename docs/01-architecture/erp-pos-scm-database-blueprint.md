@@ -113,9 +113,9 @@ Untuk mendukung kontrol pusat lintas lokasi tanpa duplikasi data (seperti Promo 
 
 ---
 
-## 6. Ekspansi ERP Aditif Lanjutan (Migrasi `000099`–`000102`)
+## 6. Ekspansi ERP Aditif Lanjutan (Migrasi `000099`–`000104`)
 
-Pada branch **`erp`**, pondasi database diperluas secara aditif dengan 4 migrasi simetris (`.up.sql` & `.down.sql`) yang seluruhnya terikat ke `tenant_id` dan menjaga kompatibilitas penuh dengan tabel warisan:
+Pada branch **`erp`**, pondasi database diperluas secara aditif dengan 6 migrasi simetris (`.up.sql` & `.down.sql`) yang seluruhnya terikat ke `tenant_id` dan menjaga kompatibilitas penuh dengan tabel warisan:
 
 | Migrasi | Domain / Modul | Tabel & Perubahan Utama |
 | :--- | :--- | :--- |
@@ -123,5 +123,7 @@ Pada branch **`erp`**, pondasi database diperluas secara aditif dengan 4 migrasi
 | **`000100`** | ERP Fase 1 — Workflow, DocFlow & Partner Credit | Ekspansi `t_erp_doc_sequence` (`PR,RFQ,SQ,SO,DO,PICK,PUT,CN,DN,BUD,APR`), `t_erp_approval_matrix`, `t_erp_approval_request`, `t_erp_approval_log`, `t_erp_doc_link`, kolom kredit/pajak aditif pada `t_customer` & `t_suplier`, menu `frmERPApprovals` (`/backoffice/approvals`). |
 | **`000101`** | ERP Fase 2 — Order-to-Cash (O2C) B2B | `t_sls_quotation*`, `t_sls_order*`, `t_wms_delivery_order*`, `t_sls_return_cn*`, kolom `so_id`/`do_id` pada `t_fin_ar_invoice`, menu `frmSalesO2C` (`/backoffice/sales-o2c`). |
 | **`000102`** | ERP Fase 3 — Procure-to-Pay (P2P) Lengkap | Sequence `LC`, `t_pur_requisition*`, `t_pur_rfq*`, `t_pur_return_dn*`, `t_pur_landed_cost*`, kolom `pr_id`/`rfq_id`/`dp_amount`/`dp_paid_amount` pada `t_scm_purchase_order` dan `debit_note_id`/`dp_applied_base` pada `t_fin_ap_bill`, menu `frmProcurementP2P` (`/backoffice/procurement-p2p`). |
+| **`000103`** | ERP Fase 4 — WMS Enterprise | Sequence `PICK`/`PUT`/`MOVE`, `t_wms_stock_lot` (backfill dari `t_inv_stock_on_hand`), `t_wms_stock_reservation`, `t_wms_putaway_task`, `t_wms_bin_move`, `t_wms_pick_wave*`, `t_wms_replenishment_rule`, menu `frmWMSEnterprise` (`/backoffice/wms-enterprise`). |
+| **`000104`** | ERP Fase 5 — Finance & Controlling | Sequence `BST`, `t_fin_budget*`, `t_fin_bank_statement*`, kolom aditif pada `t_erp_intercompany_tx` (`seller_ar_invoice_id`, `buyer_ap_bill_id`, `eliminated_in_consolidation`), menu `frmFinanceControlling` (`/backoffice/finance-controlling`). |
 
 Rincian arsitektur, diagram alur dokumen, dan pemisahan RBAC lengkap tersedia di [`erp-expansion-media-o2c-p2p-architecture.md`](erp-expansion-media-o2c-p2p-architecture.md).

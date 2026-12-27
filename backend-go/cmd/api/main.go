@@ -134,6 +134,12 @@ func main() {
 	procERPRepo := postgres.NewProcurementERPRepository(pool)
 	procERPService := service.NewProcurementERPService(procERPRepo)
 	procERPHandler := handler.NewProcurementERPHandler(procERPService)
+	wmsEntRepo := postgres.NewWMSEnterpriseRepository(pool)
+	wmsEntService := service.NewWMSEnterpriseService(wmsEntRepo)
+	wmsEntHandler := handler.NewWMSEnterpriseHandler(wmsEntService)
+	finCtrlRepo := postgres.NewFinanceControllingRepository(pool)
+	finCtrlService := service.NewFinanceControllingService(finCtrlRepo)
+	finCtrlHandler := handler.NewFinanceControllingHandler(finCtrlService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -157,6 +163,8 @@ func main() {
 		ERPWorkflowHandler:       erpWorkflowHandler,
 		SalesO2CHandler:          salesO2CHandler,
 		ProcurementERPHandler:    procERPHandler,
+		WMSEnterpriseHandler:     wmsEntHandler,
+		FinanceControllingHandler: finCtrlHandler,
 		DisplayWSHandler:         displayWSHandler,
 	})
 

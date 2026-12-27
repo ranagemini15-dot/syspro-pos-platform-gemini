@@ -118,6 +118,8 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmerpapprovals: '/backoffice/approvals',
   frmsaleso2c: '/backoffice/sales-o2c',
   frmprocurementp2p: '/backoffice/procurement-p2p',
+  frmwmsenterprise: '/backoffice/wms-enterprise',
+  frmfinancecontrolling: '/backoffice/finance-controlling',
   frmdeviceallowlist: '/backoffice/settings/device-allowlist',
   frmdocumentdesigner: '/backoffice/document-designer',
   frmsettingcfd: '/backoffice/settings/cfd',
@@ -251,6 +253,8 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
       mk(111, 6, 'Approval & Alur Dokumen ERP', '/backoffice/approvals', 'frmERPApprovals', 15),
       mk(112, 6, 'Penjualan B2B (SQ/SO/DO/CN)', '/backoffice/sales-o2c', 'frmSalesO2C', 16),
       mk(113, 6, 'Pengadaan ERP (PR/RFQ/RTV/LC)', '/backoffice/procurement-p2p', 'frmProcurementP2P', 17),
+      mk(114, 6, 'WMS Enterprise (FEFO / ATP / Wave)', '/backoffice/wms-enterprise', 'frmWMSEnterprise', 18),
+      mk(115, 6, 'Finance & Controlling ERP', '/backoffice/finance-controlling', 'frmFinanceControlling', 19),
       mk(106, 7, 'Deteksi Fraud & Anomali', '/backoffice/reports?tab=fraud', 'frmReportFraudAlerts', 13),
 
       mk(9, null, 'Administrator & Sistem', '', '', 7),
@@ -498,6 +502,8 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmERPApprovals', route: '/backoffice/approvals', label: 'Approval & Alur Dokumen ERP', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'clipboard_icon' },
   { form: 'frmSalesO2C', route: '/backoffice/sales-o2c', label: 'Penjualan B2B (SQ/SO/DO/CN)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'clipboard_icon' },
   { form: 'frmProcurementP2P', route: '/backoffice/procurement-p2p', label: 'Pengadaan ERP (PR/RFQ/RTV/LC)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'clipboard_icon' },
+  { form: 'frmWMSEnterprise', route: '/backoffice/wms-enterprise', label: 'WMS Enterprise (FEFO / ATP / Wave)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'warehouse_icon' },
+  { form: 'frmFinanceControlling', route: '/backoffice/finance-controlling', label: 'Finance & Controlling ERP', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'bank_icon' },
 
   // 9 — Administrator & Sistem
   { form: 'frmMasterUser', route: '/backoffice/users', label: 'Manajemen Pengguna (User)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'user_key_icon' },

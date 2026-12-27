@@ -12,7 +12,9 @@ export function resolveContextHelpPath(pathname: string): string {
     pathname.startsWith('/backoffice/settings/media-storage') ||
     pathname.startsWith('/backoffice/approvals') ||
     pathname.startsWith('/backoffice/sales-o2c') ||
-    pathname.startsWith('/backoffice/procurement-p2p')
+    pathname.startsWith('/backoffice/procurement-p2p') ||
+    pathname.startsWith('/backoffice/wms-enterprise') ||
+    pathname.startsWith('/backoffice/finance-controlling')
   ) {
     return '/help/erp-o2c-p2p-media';
   }

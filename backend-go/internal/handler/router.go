@@ -34,6 +34,8 @@ type RouterDeps struct {
 	ERPWorkflowHandler       *ERPWorkflowHandler
 	SalesO2CHandler          *SalesO2CHandler
 	ProcurementERPHandler    *ProcurementERPHandler
+	WMSEnterpriseHandler     *WMSEnterpriseHandler
+	FinanceControllingHandler *FinanceControllingHandler
 	DisplayWSHandler         *DisplayWSHandler
 }
 
@@ -248,6 +250,68 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					p2p.GET("/landed-costs/:id", deps.ProcurementERPHandler.GetLandedCost)
 					p2p.POST("/landed-costs", deps.ProcurementERPHandler.CreateLandedCost)
 					p2p.POST("/landed-costs/:id/post", deps.ProcurementERPHandler.PostLandedCost)
+				}
+			}
+
+			// ERP Phase 4: WMS Enterprise — Lot/Batch FEFO, ATP/Reservation, Putaway/QC, Bin Move, Wave Pick/Pack & Replenishment
+			if deps.WMSEnterpriseHandler != nil {
+				wms := protected.Group("/erp/wms")
+				wms.Use(middleware.RequireBackofficeAccess())
+				{
+					wms.GET("/lots", deps.WMSEnterpriseHandler.ListLots)
+					wms.POST("/lots", deps.WMSEnterpriseHandler.UpsertLot)
+					wms.PATCH("/lots/:id/qc", deps.WMSEnterpriseHandler.UpdateLotQC)
+
+					wms.GET("/atp", deps.WMSEnterpriseHandler.ListATPSummary)
+					wms.GET("/reservations", deps.WMSEnterpriseHandler.ListReservations)
+					wms.POST("/reservations", deps.WMSEnterpriseHandler.CreateReservation)
+					wms.POST("/reservations/:id/release", deps.WMSEnterpriseHandler.ReleaseReservation)
+
+					wms.GET("/putaway", deps.WMSEnterpriseHandler.ListPutawayTasks)
+					wms.POST("/putaway", deps.WMSEnterpriseHandler.CreatePutawayTask)
+					wms.POST("/putaway/:id/complete", deps.WMSEnterpriseHandler.CompletePutawayTask)
+
+					wms.GET("/bin-moves", deps.WMSEnterpriseHandler.ListBinMoves)
+					wms.POST("/bin-moves", deps.WMSEnterpriseHandler.CreateBinMove)
+
+					wms.GET("/waves", deps.WMSEnterpriseHandler.ListPickWaves)
+					wms.GET("/waves/:id", deps.WMSEnterpriseHandler.GetPickWave)
+					wms.POST("/waves", deps.WMSEnterpriseHandler.CreatePickWave)
+					wms.POST("/waves/:id/confirm", deps.WMSEnterpriseHandler.ConfirmPickWave)
+
+					wms.GET("/replenishment/rules", deps.WMSEnterpriseHandler.ListReplenishmentRules)
+					wms.POST("/replenishment/rules", deps.WMSEnterpriseHandler.UpsertReplenishmentRule)
+					wms.DELETE("/replenishment/rules/:id", deps.WMSEnterpriseHandler.DeleteReplenishmentRule)
+					wms.GET("/replenishment/suggestions", deps.WMSEnterpriseHandler.ScanReplenishmentSuggestions)
+					wms.POST("/replenishment/generate-pr", deps.WMSEnterpriseHandler.GeneratePRFromReplenishment)
+				}
+			}
+
+			// ERP Phase 5: Finance & Controlling — Budget/Variance, Bank Statement Auto-Reconcile, Inter-Company/Consolidation & Tax Center
+			if deps.FinanceControllingHandler != nil {
+				fc := protected.Group("/erp/controlling")
+				fc.Use(middleware.RequireBackofficeAccess())
+				{
+					fc.GET("/budgets", deps.FinanceControllingHandler.ListBudgets)
+					fc.GET("/budgets/:id", deps.FinanceControllingHandler.GetBudget)
+					fc.POST("/budgets", deps.FinanceControllingHandler.CreateBudget)
+					fc.PATCH("/budgets/:id/status", deps.FinanceControllingHandler.UpdateBudgetStatus)
+					fc.GET("/budgets/:id/variance", deps.FinanceControllingHandler.GetBudgetVarianceReport)
+
+					fc.GET("/bank-statements", deps.FinanceControllingHandler.ListBankStatements)
+					fc.GET("/bank-statements/:id", deps.FinanceControllingHandler.GetBankStatement)
+					fc.POST("/bank-statements/import", deps.FinanceControllingHandler.ImportBankStatement)
+					fc.POST("/bank-statements/:id/auto-reconcile", deps.FinanceControllingHandler.AutoReconcileBankStatement)
+					fc.POST("/bank-statements/lines/:line_id/match", deps.FinanceControllingHandler.ManualMatchStatementLine)
+
+					fc.GET("/intercompany", deps.FinanceControllingHandler.ListInterCompanyTxs)
+					fc.POST("/intercompany", deps.FinanceControllingHandler.CreateInterCompanyTx)
+					fc.POST("/intercompany/:id/settle", deps.FinanceControllingHandler.SettleInterCompanyTx)
+
+					fc.GET("/consolidation", deps.FinanceControllingHandler.GetConsolidationReport)
+
+					fc.GET("/tax-center", deps.FinanceControllingHandler.GetTaxCenterSummary)
+					fc.GET("/tax-center/export-csv", deps.FinanceControllingHandler.ExportTaxCenterCSV)
 				}
 			}
 

@@ -541,21 +541,23 @@ export const HELP_GUIDES: HelpGuideModule[] = [
   {
     slug: 'erp-o2c-p2p-media',
     order: '08',
-    title: 'ERP: Approval, O2C B2B, P2P Lengkap & Media Storage',
-    shortTitle: 'ERP O2C, P2P & Media',
+    title: 'ERP: Approval, O2C, P2P, WMS, Finance Controlling & Media Storage',
+    shortTitle: 'ERP Suite & Media',
     roleBadge: 'Admin (1), Manajer (5), Gudang (4) & Finance (6)',
     roleCategories: ['Gudang & Finance', 'Supervisor & Manajer', 'Admin & IT'],
-    readTime: '6 menit',
+    readTime: '8 menit',
     icon: 'layers',
     accent: 'from-indigo-500 to-violet-600',
     routeHint: '/backoffice/approvals',
     description:
-      'Penyimpanan media & hardcopy multi-provider dinamis, Approval Matrix & Inbox, Document Flow Graph, Order-to-Cash B2B (SQ -> SO -> DO -> AR/CN), serta Procure-to-Pay lengkap (PR -> RFQ -> PO -> RTV/DN & Landed Cost).',
+      'Media storage dinamis, Approval Matrix & DocFlow, O2C B2B, P2P lengkap, WMS Enterprise (Lot/FEFO, ATP, Wave & Auto-PR), serta Finance & Controlling (Budget, Bank CSV/MT940, Konsolidasi & Tax Center).',
     keywords: [
       'erp', 'approval', 'approval matrix', 'document flow', 'credit limit', 'npwp', 'pkp',
       'o2c', 'sales quotation', 'sq', 'sales order', 'so', 'delivery order', 'do', 'credit note', 'cn',
       'p2p', 'pr', 'purchase requisition', 'rfq', 'vendor comparison', 'award', 'rtv', 'debit note', 'dn',
       'landed cost', 'by_value', 'by_qty', 'media storage', 'minio', 'rustfs', 's3', 'r2', 'gcs', 'google drive',
+      'wms', 'lot', 'batch', 'expiry', 'fefo', 'fifo', 'atp', 'reservasi', 'putaway', 'qc', 'bin move', 'wave pick', 'replenishment',
+      'budget', 'variance', 'bank reconcile', 'mt940', 'csv', 'intercompany', 'konsolidasi', 'tax center', 'ppn', 'pph', 'efaktur',
     ],
     sections: [
       {
@@ -604,6 +606,28 @@ export const HELP_GUIDES: HelpGuideModule[] = [
           'Gunakan tab Landed Cost untuk mengalokasikan ongkir/bea masuk/asuransi ke GRN dengan metode BY_VALUE atau BY_QTY (eksak hingga sen terakhir).',
         ],
         tip: 'Seluruh dokumen O2C dan P2P mendukung cetak resmi ber-kop surat hierarki organisasi melalui PrintDocumentViewer.',
+      },
+      {
+        id: 'wms-enterprise',
+        heading: '5. WMS Enterprise: Lot/Batch FEFO, ATP, Putaway/QC, Wave & Auto-PR',
+        summary: 'Kendali stok gudang tingkat lanjut dengan pelacakan kedaluwarsa, reservasi ATP, dan pengisian ulang otomatis di /backoffice/wms-enterprise.',
+        steps: [
+          'Tab Lot / Batch & ATP: Pantau stok urut FEFO (peringatan otomatis <= 30 hari), ubah status QC lot, dan kunci/lepas reservasi stok ATP.',
+          'Tab Putaway / QC & Bin Move: Proses antrean barang masuk (Lolos QC / Karantina / Reject) dan catat pemindahan stok antar rak gudang.',
+          'Tab Wave Pick / Pack: Alokasikan barang lintas lot/bin menggunakan strategi FEFO atau FIFO, tangani item SHORT, lalu konfirmasi Pick/Pack & cetak Pick List.',
+          'Tab Auto-Replenishment: Atur Min/Max/Reorder per SKU, jalankan Scan Ulang untuk mendeteksi ATP < Min, lalu klik 1-Klik Buat PR Otomatis.',
+        ],
+      },
+      {
+        id: 'finance-controlling',
+        heading: '6. Finance & Controlling: Budget, Bank Auto-Reconcile, Konsolidasi & Tax Center',
+        summary: 'Pengendalian keuangan grup multi-entitas, rekonsiliasi bank otomatis CSV/MT940, dan ekspor pajak e-Faktur di /backoffice/finance-controlling.',
+        steps: [
+          'Tab Budget & Variance: Susun anggaran tahunan per Entitas/Akun COA, Approve anggaran, lalu pantau realisasi GL vs Budget dan utilisasi.',
+          'Tab Bank Auto-Reconcile: Impor rekening koran CSV atau SWIFT MT940 lalu klik Auto-Match untuk mencocokkan mutasi bank ke jurnal kas/bank GL (skor >= 80).',
+          'Tab Inter-Company & Konsolidasi: Catat transaksi antar PT (auto-mirror outbox) dan tinjau Laporan Konsolidasi Holding dengan eliminasi otomatis IC.',
+          'Tab Tax Center (PPN / PPh): Tinjau PPN Keluaran/Masukan/Netto & PPh 21/23/4(2), unduh CSV e-Faktur, dan cetak SPT Summary.',
+        ],
       },
     ],
   },
@@ -707,6 +731,22 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootItem[] = [
       'Periksa ulang URL endpoint (termasuk http/https), Access Key/Secret Key, dan hak baca-tulis bucket di /backoffice/settings/media-storage lalu ulangi Tes Koneksi sebelum mengaktifkan profil.',
     relatedSlug: 'erp-o2c-p2p-media',
   },
+  {
+    code: 'WMS_ATP_INSUFFICIENT',
+    symptom: 'Reservasi stok atau alokasi Wave Pick menampilkan ATP tidak mencukupi / status SHORT.',
+    cause: 'Sebagian lot berada pada status QUARANTINE/BLOCKED/EXPIRED atau sudah terkunci oleh reservasi aktif lain.',
+    solution:
+      'Buka WMS Enterprise (/backoffice/wms-enterprise) -> tab Lot / Batch & ATP untuk mengecek status QC lot dan melepas reservasi aktif yang sudah tidak diperlukan.',
+    relatedSlug: 'erp-o2c-p2p-media',
+  },
+  {
+    code: 'BANK_STATEMENT_PARSE_ERROR',
+    symptom: 'Impor rekening koran CSV atau MT940 ditolak karena tidak ada mutasi valid.',
+    cause: 'Format kolom CSV tidak sesuai urutan (date,direction,amount,ref,desc atau date,debit,credit,ref,desc) atau tag SWIFT :61: tidak ditemukan.',
+    solution:
+      'Pastikan tanggal memakai format YYYY-MM-DD / DD/MM/YYYY, nilai nominal valid, atau untuk MT940 pastikan terdapat baris diawali :61: pada file yang diimpor.',
+    relatedSlug: 'erp-o2c-p2p-media',
+  },
 ];
 
 export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
@@ -722,6 +762,8 @@ export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
   { id: 'c10', role: 'Supplier B2B', text: 'Mitra bisa login /supplier/login, konfirmasi PO, cetak Surat Jalan QR ASN, dan menyetujui Closing Settlement.', guideSlug: 'supplier-b2b-portal' },
   { id: 'c11', role: 'Gudang / Finance', text: 'Memahami alur O2C B2B (SQ -> SO -> DO -> AR/CN) dan P2P Lengkap (PR -> RFQ -> PO -> RTV/DN & Landed Cost).', guideSlug: 'erp-o2c-p2p-media' },
   { id: 'c12', role: 'Admin / IT', text: 'Sudah menguji & mengaktifkan profil Media Storage serta mengonfigurasi ERP Approval Matrix dan limit kredit pelanggan.', guideSlug: 'erp-o2c-p2p-media' },
+  { id: 'c13', role: 'Gudang / Finance', text: 'Menguasai WMS Enterprise: cek FEFO/QC lot, reservasi ATP, Putaway/Bin Move, Wave Pick/Pack, dan 1-klik PR Min/Max.', guideSlug: 'erp-o2c-p2p-media' },
+  { id: 'c14', role: 'Gudang / Finance', text: 'Mampu menyusun Budget/Variance, impor & auto-reconcile rekening koran CSV/MT940, konsolidasi IC, dan ekspor CSV e-Faktur.', guideSlug: 'erp-o2c-p2p-media' },
 ];
 
 export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
@@ -854,5 +896,31 @@ export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
     ],
     correctIndex: 1,
     explanation: 'Fitur Penyimpanan Media Dinamis mendukung uji koneksi draft, aktivasi tanpa downtime, dan migrasi massal objek antar provider sambil menjaga kompatibilitas UUID media.',
+  },
+  {
+    id: 'q11',
+    role: 'Finance / B2B',
+    question: 'Apa perbedaan utama strategi alokasi Wave Pick FEFO dan FIFO di WMS Enterprise?',
+    options: [
+      'FEFO mengambil berdasarkan tanggal kedaluwarsa terdekat, sedangkan FIFO mengambil berdasarkan tanggal terima terawal',
+      'FEFO hanya untuk produk digital, FIFO hanya untuk uang tunai',
+      'FEFO mengabaikan status QC karantina, FIFO tidak',
+      'Tidak ada perbedaan di antara keduanya',
+    ],
+    correctIndex: 0,
+    explanation: 'FEFO (First Expired First Out) memprioritaskan lot dengan expiry date terdekat, sedangkan FIFO (First In First Out) memprioritaskan lot yang lebih dulu masuk gudang; keduanya hanya memakai lot berstatus AVAILABLE.',
+  },
+  {
+    id: 'q12',
+    role: 'Finance / B2B',
+    question: 'Pada Auto-Reconcile rekening koran bank di Finance & Controlling, mutasi CREDIT (uang masuk) pada bank dicocokkan dengan sisi apa pada buku besar kas/bank GL?',
+    options: [
+      'GL sisi CREDIT (pengeluaran kas)',
+      'GL sisi DEBIT (penerimaan kas/bank)',
+      'Akun Modal Saham',
+      'Akun HPP Penjualan',
+    ],
+    correctIndex: 1,
+    explanation: 'Karena rekening bank dicatat sebagai akun ASET di pembukuan perusahaan, uang masuk (CREDIT pada mutasi bank) bersesuaian dengan sisi DEBIT pada jurnal kas/bank GL.',
   },
 ];

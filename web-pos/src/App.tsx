@@ -122,6 +122,12 @@ const SalesO2CHubPage = lazy(() =>
 const ProcurementP2PHubPage = lazy(() =>
   import('./pages/backoffice/ProcurementP2PHubPage').then((m) => ({ default: m.ProcurementP2PHubPage })),
 );
+const WMSEnterpriseHubPage = lazy(() =>
+  import('./pages/backoffice/WMSEnterpriseHubPage').then((m) => ({ default: m.WMSEnterpriseHubPage })),
+);
+const FinanceControllingHubPage = lazy(() =>
+  import('./pages/backoffice/FinanceControllingHubPage').then((m) => ({ default: m.FinanceControllingHubPage })),
+);
 
 const SupplierSalesReportPage = lazy(() =>
   import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
@@ -355,6 +361,8 @@ export function App() {
               <Route path="approvals" element={<ERPApprovalsPage />} />
               <Route path="sales-o2c" element={<SalesO2CHubPage />} />
               <Route path="procurement-p2p" element={<ProcurementP2PHubPage />} />
+              <Route path="wms-enterprise" element={<WMSEnterpriseHubPage />} />
+              <Route path="finance-controlling" element={<FinanceControllingHubPage />} />
               <Route path="settings/:section" element={<SettingsToolsPage />} />
               <Route path="*" element={<Navigate to="/backoffice" replace />} />
             </Route>

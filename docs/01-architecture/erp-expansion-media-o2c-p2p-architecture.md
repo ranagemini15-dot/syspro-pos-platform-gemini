@@ -1,6 +1,6 @@
-# Arsitektur Ekspansi ERP: Media Storage Dinamis, Approval/DocFlow, O2C B2B & P2P Lengkap
+# Arsitektur Ekspansi ERP: Media Storage, Approval/DocFlow, O2C, P2P, WMS & Finance Controlling
 
-Dokumen ini merangkum arsitektur teknis, skema database aditif (migrasi `000099`–`000102`), kontrak modul backend Go, dan antarmuka Web POS pada branch **`erp`** untuk memperluas SYSPro POS menjadi platform **ERP, Finance, WMS, O2C, dan P2P** terpadu.
+Dokumen ini merangkum arsitektur teknis, skema database aditif (migrasi `000099`–`000104`), kontrak modul backend Go, dan antarmuka Web POS pada branch **`erp`** untuk memperluas SYSPro POS menjadi platform **ERP, Finance & Controlling, WMS Enterprise, O2C, dan P2P** terpadu.
 
 ---
 
@@ -12,9 +12,15 @@ flowchart LR
     WF["ERP Fase 1: Workflow & Master\n(000100)\nApproval Matrix + Inbox\nDocument Flow + Credit/Tax"]
     O2C["ERP Fase 2: Order-to-Cash B2B\n(000101)\nSQ -> SO -> DO -> AR Invoice\n& Sales Return / CN"]
     P2P["ERP Fase 3: Procure-to-Pay\n(000102)\nPR -> RFQ -> PO -> GRN\nRTV / DN & Landed Cost"]
+    WMS["ERP Fase 4: WMS Enterprise\n(000103)\nLot/FEFO, ATP, Putaway/QC\nBin Move, Wave & Auto-PR"]
+    FIN["ERP Fase 5: Finance & Controlling\n(000104)\nBudget/Variance, Bank CSV/MT940\nInter-Co, Konsolidasi & Tax"]
 
     WF --> O2C
     WF --> P2P
+    P2P --> WMS
+    O2C <--> WMS
+    O2C --> FIN
+    P2P --> FIN
     MS -. "Lampiran Hardcopy\n(/api/v1/erp/attachments)" .-> WF
     MS -. "Lampiran Hardcopy" .-> O2C
     MS -. "Lampiran Hardcopy" .-> P2P
@@ -119,7 +125,51 @@ flowchart LR
 
 ---
 
-## 6. Isolasi RBAC & Multi-Tenant
+## 6. ERP Fase 4 — WMS Enterprise (Migrasi `000103`)
+
+Menghadirkan kendali gudang presisi tinggi berbasis **lot/batch/expiry**, **Available-to-Promise (ATP)**, antrean **Putaway & QC**, mutasi **Bin-to-Bin**, **Wave Pick/Pack (FEFO/FIFO)**, dan **Auto-Replenishment Min/Max → 1-Klik PR**.
+
+* **Skema Database (`000103_erp_phase4_wms_enterprise.{up,down}.sql`):**
+  * Ekspansi `t_erp_doc_sequence` (`PICK`, `PUT`, `MOVE`).
+  * `public.t_wms_stock_lot`: Saldo stok per `(tenant_id, warehouse_id, location_id, kode_produk, batch_no)` beserta `expiry_date`, `qc_status` (`AVAILABLE`, `QUARANTINE`, `BLOCKED`, `EXPIRED`), dan *backfill* idempoten dari `t_inv_stock_on_hand`.
+  * `public.t_wms_stock_reservation`: Penguncian stok ATP per dokumen sumber (`SO`, `DO`, `TRF`, `POS`, `MANUAL`).
+  * `public.t_wms_putaway_task`: Antrean penempatan & pemeriksaan QC barang masuk.
+  * `public.t_wms_bin_move`: Histori pemindahan stok antar rak/bin di dalam gudang.
+  * `public.t_wms_pick_wave` & `t_wms_pick_wave_item`: Wave Pick/Pack otomatis dengan pencatatan baris `SHORT` bila ATP kurang.
+  * `public.t_wms_replenishment_rule`: Aturan `min_qty`, `max_qty`, `reorder_qty`, dan `preferred_supplier` per SKU/gudang.
+  * Registrasi menu `frmWMSEnterprise` → `/backoffice/wms-enterprise` (induk menu `6`, `menu_order = 18`, akses `role_id IN (1, 4, 5, 6, 99)`, kasir `role_id = 2` diblokir).
+* **Engine Logika Murni (`internal/service/wms_enterprise_service.go`):**
+  * `ComputeATP(onHand, reserved)`: menghitung ATP non-negatif (`max(0, onHand - reserved)`).
+  * `PlanPickAllocation(strategy, qty, lots)`: menyaring lot `AVAILABLE`, mengurutkan **`FEFO`** (*expiry* terdekat; kosong di akhir) atau **`FIFO`** (*received_at* terawal), memecah kuantitas lintas banyak lot, dan melaporkan `shortQty`.
+  * `ComputeReplenishmentSuggestion(atp, min, max, reorder)`: mendeteksi `atp < min` dan menghitung saran kuantitas order.
+* **Komponen Utama:**
+  * Backend: `domain/wms_enterprise.go`, `repository/postgres/wms_lot_atp_repo.go`, `repository/postgres/wms_wave_replenish_repo.go`, `service/wms_enterprise_service.go`, `handler/wms_enterprise_handler.go`.
+  * Frontend: `wmsEnterpriseApi.ts`, `WMSEnterpriseHubPage.tsx`, 4 tab (`WMSLotATPTab`, `WMSPutawayBinMoveTab`, `WMSWavePickPackTab`, `WMSReplenishmentTab`), dan `wmsPrintDocs.ts`.
+
+---
+
+## 7. ERP Fase 5 — Finance & Controlling (Migrasi `000104`)
+
+Melengkapi kendali keuangan grup multi-entitas dengan **Budget vs Actual Variance**, **Impor Rekening Koran CSV/SWIFT MT940 & Auto-Reconcile**, **Inter-Company Auto-Mirroring & Konsolidasi Holding**, serta **Tax Center PPN/PPh + Export CSV e-Faktur**.
+
+* **Skema Database (`000104_erp_phase5_finance_controlling.{up,down}.sql`):**
+  * Ekspansi `t_erp_doc_sequence` (`BST`) & seed `BUD`, `BST`, `IC_INV`.
+  * `public.t_fin_budget` & `t_fin_budget_line`: Rencana anggaran tahunan (`m01`–`m12` & `annual_total`) per akun COA dan *cost center*.
+  * `public.t_fin_bank_statement` & `t_fin_bank_statement_line`: Header & mutasi rekening koran hasil impor `CSV` / `MT940` beserta status & skor pencocokan ke `t_acc_journal_line`.
+  * Kolom aditif pada `public.t_erp_intercompany_tx`: `seller_ar_invoice_id`, `buyer_ap_bill_id`, `eliminated_in_consolidation`.
+  * Registrasi menu `frmFinanceControlling` → `/backoffice/finance-controlling` (induk menu `6`, `menu_order = 19`, akses `role_id IN (1, 5, 6, 99)`, kasir `role_id = 2` diblokir).
+* **Engine Parser & Rekonsiliasi (`internal/service/finance_controlling_service.go`):**
+  * `ParseBankStatementCSV(raw)`: mendukung skema `date,direction,amount,reference,description` maupun `date,debit,credit,reference,description`.
+  * `ParseBankStatementMT940(raw)`: parsing tag SWIFT `:61:` dan `:86:`.
+  * `ScoreBankReconcileMatch(...)`: mencocokkan `CREDIT` bank ↔ `DEBIT` GL (dan sebaliknya) dengan bobot nominal (70) + kedekatan tanggal (10–20) + referensi (10); *auto-match* bila skor `>= 80`.
+  * `ComputeBudgetVariance` & `ComputeTaxNetPPN`.
+* **Komponen Utama:**
+  * Backend: `domain/finance_controlling.go`, `repository/postgres/fin_budget_bank_repo.go`, `repository/postgres/fin_interco_tax_repo.go`, `service/finance_controlling_service.go`, `handler/finance_controlling_handler.go`.
+  * Frontend: `financeControllingApi.ts`, `FinanceControllingHubPage.tsx`, 4 tab (`BudgetVarianceTab`, `BankReconcileTab`, `InterCompanyConsolidationTab`, `TaxCenterTab`), dan `controllingPrintDocs.ts`.
+
+---
+
+## 8. Isolasi RBAC & Multi-Tenant
 
 | Kelompok Endpoint | Middleware Utama | Kasir (`role_id = 2`) | Admin (`1`) / Dev (`99`) |
 | :--- | :--- | :--- | :--- |
@@ -128,11 +178,11 @@ flowchart LR
 | `/api/v1/erp/workflow/*` | `RequireBackofficeAccess()` + Admin pada mutasi matrix/credit/tax/delete link | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/o2c/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/p2p/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/wms/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/controlling/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
 
 ---
 
-## 7. Peta Jalan Fase Berikutnya (Fase 4–6)
+## 9. Peta Jalan Fase Berikutnya (Fase 6)
 
-* **Fase 4 — WMS Enterprise:** Saldo lot/batch/expiry (`t_wms_stock_lot`), reservasi stok & *Available-to-Promise* (`t_wms_stock_reservation`), antrean *Putaway & QC*, mutasi *Bin-to-Bin*, *Wave Pick/Pack* (FEFO/FIFO), serta *Auto-Replenishment* Min/Max.
-* **Fase 5 — Finance & Controlling:** Budget & Variance (`t_fin_budget*`), rekonsiliasi otomatis rekening koran CSV/MT940, *Inter-Company Auto-Mirroring* & laporan konsolidasi holding, serta *Tax Center* PPN/PPh.
-* **Fase 6 — POS ↔ ERP ATP Sync & Executive BI:** Sinkronisasi ATP real-time ke terminal kasir dan *Command Center* analitik eksekutif.
+* **Fase 6 — POS ↔ ERP ATP Sync & Executive BI:** Sinkronisasi ATP real-time ke terminal kasir dan *Command Center* analitik eksekutif lintas modul.

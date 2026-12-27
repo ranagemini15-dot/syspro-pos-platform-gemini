@@ -123,6 +123,7 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmexecutivebi: '/backoffice/executive-bi',
   frmerpcoredna: '/backoffice/erp-core-dna',
   frmerpcommercial: '/backoffice/erp-commercial',
+  frmerpprintingops: '/backoffice/erp-printing-ops',
   frmdeviceallowlist: '/backoffice/settings/device-allowlist',
   frmdocumentdesigner: '/backoffice/document-designer',
   frmsettingcfd: '/backoffice/settings/cfd',
@@ -261,6 +262,7 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
       mk(116, 7, 'Executive BI & ATP Command', '/backoffice/executive-bi', 'frmExecutiveBI', 2),
       mk(117, 7, 'ERP Core DNA & Pricing', '/backoffice/erp-core-dna', 'frmERPCoreDNA', 3),
       mk(118, 6, 'Commercial, Marketplace & Pajak', '/backoffice/erp-commercial', 'frmERPCommercial', 20),
+      mk(119, 6, 'Estimasi Cetak, PB & RIU', '/backoffice/erp-printing-ops', 'frmERPPrintingOps', 21),
       mk(106, 7, 'Deteksi Fraud & Anomali', '/backoffice/reports?tab=fraud', 'frmReportFraudAlerts', 13),
 
       mk(9, null, 'Administrator & Sistem', '', '', 7),
@@ -513,6 +515,7 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmExecutiveBI', route: '/backoffice/executive-bi', label: 'Executive BI & ATP Command', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'chart_icon' },
   { form: 'frmERPCoreDNA', route: '/backoffice/erp-core-dna', label: 'ERP Core DNA & Pricing', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'layers_icon' },
   { form: 'frmERPCommercial', route: '/backoffice/erp-commercial', label: 'Commercial, Marketplace & Pajak', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'money_icon' },
+  { form: 'frmERPPrintingOps', route: '/backoffice/erp-printing-ops', label: 'Estimasi Cetak, PB & RIU', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'print_icon' },
 
   // 9 — Administrator & Sistem
   { form: 'frmMasterUser', route: '/backoffice/users', label: 'Manajemen Pengguna (User)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'user_key_icon' },

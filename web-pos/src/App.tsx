@@ -137,6 +137,9 @@ const ERPCoreDNAHubPage = lazy(() =>
 const ERPCommercialHubPage = lazy(() =>
   import('./pages/backoffice/ERPCommercialHubPage').then((m) => ({ default: m.ERPCommercialHubPage })),
 );
+const ERPPrintingOpsHubPage = lazy(() =>
+  import('./pages/backoffice/ERPPrintingOpsHubPage').then((m) => ({ default: m.ERPPrintingOpsHubPage })),
+);
 
 const SupplierSalesReportPage = lazy(() =>
   import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
@@ -375,6 +378,7 @@ export function App() {
               <Route path="executive-bi" element={<ExecutiveBIHubPage />} />
               <Route path="erp-core-dna" element={<RequireNonCashier><ERPCoreDNAHubPage /></RequireNonCashier>} />
               <Route path="erp-commercial" element={<RequireNonCashier><ERPCommercialHubPage /></RequireNonCashier>} />
+              <Route path="erp-printing-ops" element={<RequireNonCashier><ERPPrintingOpsHubPage /></RequireNonCashier>} />
               <Route path="settings/:section" element={<SettingsToolsPage />} />
               <Route path="*" element={<Navigate to="/backoffice" replace />} />
             </Route>

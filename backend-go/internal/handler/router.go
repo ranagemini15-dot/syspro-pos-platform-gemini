@@ -39,6 +39,7 @@ type RouterDeps struct {
 	ExecutiveBIHandler        *ExecutiveBIHandler
 	ERPCoreDNAHandler         *ERPCoreDNAHandler
 	ERPCommercialHandler      *ERPCommercialHandler
+	ERPPrintingOpsHandler     *ERPPrintingOpsHandler
 	DisplayWSHandler          *DisplayWSHandler
 }
 
@@ -408,6 +409,32 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					com.POST("/tax-invoices/:id/replace", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.ReplaceTaxInvoice)
 					com.POST("/tax-invoices/:id/cancel", middleware.RequireAdminOrDeveloper(), deps.ERPCommercialHandler.CancelTaxInvoice)
 					com.GET("/tax-invoices/export-coretax-xml", deps.ERPCommercialHandler.ExportCoreTaxXML)
+				}
+			}
+
+			// ERP Phase 7C: Printing Cost Estimator, Internal Material Request (PB) & Unplanned Receipt/Issue (RIU)
+			if deps.ERPPrintingOpsHandler != nil {
+				pop := protected.Group("/erp/printing-ops")
+				pop.Use(middleware.RequireBackofficeAccess())
+				{
+					pop.POST("/estimates/preview", deps.ERPPrintingOpsHandler.PreviewEstimate)
+					pop.GET("/estimates", deps.ERPPrintingOpsHandler.ListPrintEstimates)
+					pop.GET("/estimates/:id", deps.ERPPrintingOpsHandler.GetPrintEstimate)
+					pop.POST("/estimates", middleware.RequirePermission("can_manage_inventory"), deps.ERPPrintingOpsHandler.CreatePrintEstimate)
+					pop.POST("/estimates/:id/approve", middleware.RequireAdminOrDeveloper(), deps.ERPPrintingOpsHandler.ApprovePrintEstimate)
+					pop.POST("/estimates/:id/convert-sq", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPPrintingOpsHandler.ConvertPrintEstimateToSQ)
+
+					pop.GET("/pb", deps.ERPPrintingOpsHandler.ListPBs)
+					pop.GET("/pb/:id", deps.ERPPrintingOpsHandler.GetPB)
+					pop.POST("/pb", middleware.RequirePermission("can_manage_inventory"), deps.ERPPrintingOpsHandler.CreatePB)
+					pop.POST("/pb/:id/approve", middleware.RequireAdminOrDeveloper(), deps.ERPPrintingOpsHandler.ApprovePB)
+					pop.POST("/pb/:id/pack", middleware.RequirePermission("can_manage_inventory"), deps.ERPPrintingOpsHandler.PackPB)
+					pop.POST("/pb/:id/issue", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPPrintingOpsHandler.IssuePB)
+
+					pop.GET("/riu", deps.ERPPrintingOpsHandler.ListRIUs)
+					pop.GET("/riu/:id", deps.ERPPrintingOpsHandler.GetRIU)
+					pop.POST("/riu", middleware.RequirePermission("can_manage_inventory"), deps.ERPPrintingOpsHandler.CreateRIU)
+					pop.POST("/riu/:id/post", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPPrintingOpsHandler.PostRIU)
 				}
 			}
 

@@ -32,6 +32,7 @@ import { executiveBIApi } from './backoffice/executiveBIApi';
 import { erpCoreDnaApi } from './backoffice/erpCoreDnaApi';
 import { erpCommercialApi } from './backoffice/erpCommercialApi';
 import { erpPrintingOpsApi } from './backoffice/erpPrintingOpsApi';
+import { erpManufacturingApi } from './backoffice/erpManufacturingApi';
 import { goodsIssueApi } from './backoffice/goodsIssueApi';
 import { accountingApi } from './backoffice/accountingApi';
 import { lookupApi } from './backoffice/lookupApi';
@@ -60,6 +61,7 @@ export * from './backoffice/executiveBIApi';
 export * from './backoffice/erpCoreDnaApi';
 export * from './backoffice/erpCommercialApi';
 export * from './backoffice/erpPrintingOpsApi';
+export * from './backoffice/erpManufacturingApi';
 export * from './backoffice/goodsIssueApi';
 export * from './backoffice/accountingApi';
 export * from './backoffice/lookupApi';
@@ -94,6 +96,7 @@ export const backofficeApi = {
   ...erpCoreDnaApi,
   ...erpCommercialApi,
   ...erpPrintingOpsApi,
+  ...erpManufacturingApi,
   ...goodsIssueApi,
   ...accountingApi,
   ...lookupApi,

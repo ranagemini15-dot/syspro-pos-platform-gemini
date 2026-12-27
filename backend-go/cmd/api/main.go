@@ -152,6 +152,9 @@ func main() {
 	erpPrintingOpsRepo := postgres.NewERPPrintingOpsRepository(pool)
 	erpPrintingOpsService := service.NewERPPrintingOpsService(erpPrintingOpsRepo)
 	erpPrintingOpsHandler := handler.NewERPPrintingOpsHandler(erpPrintingOpsService)
+	erpMfgRepo := postgres.NewERPManufacturingRepository(pool)
+	erpMfgService := service.NewERPManufacturingService(erpMfgRepo)
+	erpMfgHandler := handler.NewERPManufacturingHandler(erpMfgService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -181,6 +184,7 @@ func main() {
 		ERPCoreDNAHandler:         erpCoreDNAHandler,
 		ERPCommercialHandler:      erpCommercialHandler,
 		ERPPrintingOpsHandler:     erpPrintingOpsHandler,
+		ERPManufacturingHandler:   erpMfgHandler,
 		DisplayWSHandler:          displayWSHandler,
 	})
 

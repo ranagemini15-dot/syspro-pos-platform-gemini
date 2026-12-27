@@ -40,6 +40,7 @@ type RouterDeps struct {
 	ERPCoreDNAHandler         *ERPCoreDNAHandler
 	ERPCommercialHandler      *ERPCommercialHandler
 	ERPPrintingOpsHandler     *ERPPrintingOpsHandler
+	ERPManufacturingHandler   *ERPManufacturingHandler
 	DisplayWSHandler          *DisplayWSHandler
 }
 
@@ -435,6 +436,41 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					pop.GET("/riu/:id", deps.ERPPrintingOpsHandler.GetRIU)
 					pop.POST("/riu", middleware.RequirePermission("can_manage_inventory"), deps.ERPPrintingOpsHandler.CreateRIU)
 					pop.POST("/riu/:id/post", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPPrintingOpsHandler.PostRIU)
+				}
+			}
+
+			// ERP Phase 7D: Manufacturing Core (BOM, Routing, WO/WOCI/WOR), Shop-Floor OEE & CMMS
+			if deps.ERPManufacturingHandler != nil {
+				mfg := protected.Group("/erp/manufacturing")
+				mfg.Use(middleware.RequireBackofficeAccess())
+				{
+					mfg.GET("/boms", deps.ERPManufacturingHandler.ListBOMs)
+					mfg.GET("/boms/:id", deps.ERPManufacturingHandler.GetBOM)
+					mfg.POST("/boms", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.CreateBOM)
+
+					mfg.GET("/work-centers", deps.ERPManufacturingHandler.ListWorkCenters)
+					mfg.POST("/work-centers", middleware.RequireAdminOrDeveloper(), deps.ERPManufacturingHandler.UpsertWorkCenter)
+
+					mfg.GET("/routings", deps.ERPManufacturingHandler.ListRoutings)
+					mfg.POST("/routings", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.CreateRouting)
+
+					mfg.GET("/work-orders", deps.ERPManufacturingHandler.ListWorkOrders)
+					mfg.GET("/work-orders/:id", deps.ERPManufacturingHandler.GetWorkOrder)
+					mfg.POST("/work-orders", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.CreateWorkOrder)
+					mfg.POST("/work-orders/:id/release", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.ReleaseWorkOrder)
+					mfg.POST("/work-orders/:id/issue-materials", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPManufacturingHandler.IssueWOMaterials)
+					mfg.POST("/work-orders/:id/receive-output", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPManufacturingHandler.ReceiveWOOutput)
+
+					mfg.GET("/shopfloor-logs", deps.ERPManufacturingHandler.ListShopFloorLogs)
+					mfg.POST("/shopfloor-logs", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.RecordShopFloorLog)
+
+					mfg.GET("/cmms/machines", deps.ERPManufacturingHandler.ListMachines)
+					mfg.POST("/cmms/machines", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.UpsertMachine)
+					mfg.GET("/cmms/pm-schedules", deps.ERPManufacturingHandler.ListPMSchedules)
+					mfg.POST("/cmms/pm-schedules", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.CreatePMSchedule)
+					mfg.GET("/cmms/maint-wos", deps.ERPManufacturingHandler.ListMaintWOs)
+					mfg.POST("/cmms/maint-wos", middleware.RequirePermission("can_manage_inventory"), deps.ERPManufacturingHandler.CreateMaintWO)
+					mfg.POST("/cmms/maint-wos/:id/complete", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPManufacturingHandler.CompleteMaintWO)
 				}
 			}
 

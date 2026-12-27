@@ -126,6 +126,7 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmerpprintingops: '/backoffice/erp-printing-ops',
   frmerpmanufacturing: '/backoffice/erp-manufacturing',
   frmerpplanningdms: '/backoffice/erp-planning-dms',
+  frmerpfinanceenterprise: '/backoffice/erp-finance-enterprise',
   frmdeviceallowlist: '/backoffice/settings/device-allowlist',
   frmdocumentdesigner: '/backoffice/document-designer',
   frmsettingcfd: '/backoffice/settings/cfd',
@@ -267,6 +268,7 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
       mk(119, 6, 'Estimasi Cetak, PB & RIU', '/backoffice/erp-printing-ops', 'frmERPPrintingOps', 21),
       mk(120, 6, 'Manufaktur, OEE & CMMS', '/backoffice/erp-manufacturing', 'frmERPManufacturing', 22),
       mk(121, 7, 'MRP, CRP, Cash Request & DMS', '/backoffice/erp-planning-dms', 'frmERPPlanningDMS', 4),
+      mk(122, 6, 'Finance Enterprise (FA, Valas & CashFlow)', '/backoffice/erp-finance-enterprise', 'frmERPFinanceEnterprise', 23),
       mk(106, 7, 'Deteksi Fraud & Anomali', '/backoffice/reports?tab=fraud', 'frmReportFraudAlerts', 13),
 
       mk(9, null, 'Administrator & Sistem', '', '', 7),
@@ -522,6 +524,7 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmERPPrintingOps', route: '/backoffice/erp-printing-ops', label: 'Estimasi Cetak, PB & RIU', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'print_icon' },
   { form: 'frmERPManufacturing', route: '/backoffice/erp-manufacturing', label: 'Manufaktur, OEE & CMMS', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'settings_icon' },
   { form: 'frmERPPlanningDMS', route: '/backoffice/erp-planning-dms', label: 'MRP, CRP, Cash Request & DMS', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'calendar_icon' },
+  { form: 'frmERPFinanceEnterprise', route: '/backoffice/erp-finance-enterprise', label: 'Finance Enterprise (FA, Valas & CashFlow)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'money_icon' },
 
   // 9 — Administrator & Sistem
   { form: 'frmMasterUser', route: '/backoffice/users', label: 'Manajemen Pengguna (User)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'user_key_icon' },

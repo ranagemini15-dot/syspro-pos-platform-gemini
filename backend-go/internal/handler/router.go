@@ -42,6 +42,7 @@ type RouterDeps struct {
 	ERPPrintingOpsHandler     *ERPPrintingOpsHandler
 	ERPManufacturingHandler   *ERPManufacturingHandler
 	ERPPlanningDMSHandler     *ERPPlanningDMSHandler
+	ERPFinanceEnterpriseHandler *ERPFinanceEnterpriseHandler
 	DisplayWSHandler          *DisplayWSHandler
 }
 
@@ -501,6 +502,51 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 					pln.GET("/comments", deps.ERPPlanningDMSHandler.ListDocComments)
 					pln.POST("/comments", deps.ERPPlanningDMSHandler.AddDocComment)
+				}
+			}
+
+			// ERP Phase 8A: Finance Enterprise (Fixed Assets, Multi-Currency/Forex, Cash Advance, Cross-Budget, Cash Flow & Rosetta)
+			if deps.ERPFinanceEnterpriseHandler != nil {
+				fe := protected.Group("/erp/finance-enterprise")
+				fe.Use(middleware.RequireBackofficeAccess())
+				{
+					fe.GET("/assets", deps.ERPFinanceEnterpriseHandler.ListFAAssets)
+					fe.GET("/assets/:id", deps.ERPFinanceEnterpriseHandler.GetFAAsset)
+					fe.POST("/assets", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.CreateFAAsset)
+					fe.POST("/assets/:id/move", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.MoveFAAsset)
+					fe.POST("/assets/:id/dispose", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPFinanceEnterpriseHandler.DisposeFAAsset)
+					fe.GET("/depreciation-runs", deps.ERPFinanceEnterpriseHandler.ListFADepreciationRuns)
+					fe.POST("/depreciation-runs/execute", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPFinanceEnterpriseHandler.RunMonthlyDepreciation)
+
+					fe.GET("/currencies", deps.ERPFinanceEnterpriseHandler.ListCurrencies)
+					fe.POST("/currencies", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.UpsertCurrency)
+					fe.GET("/exchange-rates", deps.ERPFinanceEnterpriseHandler.ListExchangeRates)
+					fe.POST("/exchange-rates", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.UpsertExchangeRate)
+					fe.GET("/exchange-rates/resolve", deps.ERPFinanceEnterpriseHandler.ResolveExchangeRate)
+					fe.GET("/forex-revals", deps.ERPFinanceEnterpriseHandler.ListForexRevals)
+					fe.POST("/forex-revals/execute", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPFinanceEnterpriseHandler.RunForexRevaluation)
+
+					fe.GET("/cash-advances", deps.ERPFinanceEnterpriseHandler.ListCashAdvances)
+					fe.POST("/cash-advances", deps.ERPFinanceEnterpriseHandler.CreateCashAdvance)
+					fe.POST("/cash-advances/:id/approve", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.ApproveCashAdvance)
+					fe.POST("/cash-advances/:id/disburse", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPFinanceEnterpriseHandler.DisburseCashAdvance)
+					fe.POST("/cash-advances/:id/settle", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPFinanceEnterpriseHandler.SettleCashAdvance)
+					fe.POST("/cash-advances/:id/reject", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.RejectCashAdvance)
+
+					fe.GET("/cross-budgets", deps.ERPFinanceEnterpriseHandler.ListCrossBudgets)
+					fe.POST("/cross-budgets", deps.ERPFinanceEnterpriseHandler.CreateCrossBudget)
+					fe.POST("/cross-budgets/:id/approve", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPFinanceEnterpriseHandler.ApproveCrossBudget)
+					fe.POST("/cross-budgets/:id/reject", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.RejectCrossBudget)
+
+					fe.GET("/cf-rules", deps.ERPFinanceEnterpriseHandler.ListCFRules)
+					fe.POST("/cf-rules", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.UpsertCFRule)
+					fe.DELETE("/cf-rules/:id", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.DeleteCFRule)
+					fe.GET("/cashflow-report", deps.ERPFinanceEnterpriseHandler.GenerateCashFlowReport)
+
+					fe.GET("/rosetta/groups", deps.ERPFinanceEnterpriseHandler.ListRosettaGroups)
+					fe.POST("/rosetta/groups", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.UpsertRosettaGroup)
+					fe.POST("/rosetta/rules", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.AddRosettaRule)
+					fe.GET("/rosetta/report", deps.ERPFinanceEnterpriseHandler.GenerateRosettaReport)
 				}
 			}
 

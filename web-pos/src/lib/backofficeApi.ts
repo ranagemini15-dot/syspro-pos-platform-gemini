@@ -34,6 +34,7 @@ import { erpCommercialApi } from './backoffice/erpCommercialApi';
 import { erpPrintingOpsApi } from './backoffice/erpPrintingOpsApi';
 import { erpManufacturingApi } from './backoffice/erpManufacturingApi';
 import { erpPlanningDmsApi } from './backoffice/erpPlanningDmsApi';
+import { erpFinanceEnterpriseApi } from './backoffice/erpFinanceEnterpriseApi';
 import { goodsIssueApi } from './backoffice/goodsIssueApi';
 import { accountingApi } from './backoffice/accountingApi';
 import { lookupApi } from './backoffice/lookupApi';
@@ -64,6 +65,7 @@ export * from './backoffice/erpCommercialApi';
 export * from './backoffice/erpPrintingOpsApi';
 export * from './backoffice/erpManufacturingApi';
 export * from './backoffice/erpPlanningDmsApi';
+export * from './backoffice/erpFinanceEnterpriseApi';
 export * from './backoffice/goodsIssueApi';
 export * from './backoffice/accountingApi';
 export * from './backoffice/lookupApi';
@@ -100,6 +102,7 @@ export const backofficeApi = {
   ...erpPrintingOpsApi,
   ...erpManufacturingApi,
   ...erpPlanningDmsApi,
+  ...erpFinanceEnterpriseApi,
   ...goodsIssueApi,
   ...accountingApi,
   ...lookupApi,

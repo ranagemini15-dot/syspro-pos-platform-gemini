@@ -140,6 +140,9 @@ func main() {
 	finCtrlRepo := postgres.NewFinanceControllingRepository(pool)
 	finCtrlService := service.NewFinanceControllingService(finCtrlRepo)
 	finCtrlHandler := handler.NewFinanceControllingHandler(finCtrlService)
+	execBIRepo := postgres.NewExecutiveBIRepository(pool)
+	execBIService := service.NewExecutiveBIService(execBIRepo)
+	execBIHandler := handler.NewExecutiveBIHandler(execBIService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -165,7 +168,8 @@ func main() {
 		ProcurementERPHandler:    procERPHandler,
 		WMSEnterpriseHandler:     wmsEntHandler,
 		FinanceControllingHandler: finCtrlHandler,
-		DisplayWSHandler:         displayWSHandler,
+		ExecutiveBIHandler:        execBIHandler,
+		DisplayWSHandler:          displayWSHandler,
 	})
 
 	srv := &http.Server{

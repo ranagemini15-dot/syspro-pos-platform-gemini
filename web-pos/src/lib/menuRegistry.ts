@@ -120,6 +120,7 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmprocurementp2p: '/backoffice/procurement-p2p',
   frmwmsenterprise: '/backoffice/wms-enterprise',
   frmfinancecontrolling: '/backoffice/finance-controlling',
+  frmexecutivebi: '/backoffice/executive-bi',
   frmdeviceallowlist: '/backoffice/settings/device-allowlist',
   frmdocumentdesigner: '/backoffice/document-designer',
   frmsettingcfd: '/backoffice/settings/cfd',
@@ -255,6 +256,7 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
       mk(113, 6, 'Pengadaan ERP (PR/RFQ/RTV/LC)', '/backoffice/procurement-p2p', 'frmProcurementP2P', 17),
       mk(114, 6, 'WMS Enterprise (FEFO / ATP / Wave)', '/backoffice/wms-enterprise', 'frmWMSEnterprise', 18),
       mk(115, 6, 'Finance & Controlling ERP', '/backoffice/finance-controlling', 'frmFinanceControlling', 19),
+      mk(116, 7, 'Executive BI & ATP Command', '/backoffice/executive-bi', 'frmExecutiveBI', 2),
       mk(106, 7, 'Deteksi Fraud & Anomali', '/backoffice/reports?tab=fraud', 'frmReportFraudAlerts', 13),
 
       mk(9, null, 'Administrator & Sistem', '', '', 7),
@@ -504,6 +506,7 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmProcurementP2P', route: '/backoffice/procurement-p2p', label: 'Pengadaan ERP (PR/RFQ/RTV/LC)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'clipboard_icon' },
   { form: 'frmWMSEnterprise', route: '/backoffice/wms-enterprise', label: 'WMS Enterprise (FEFO / ATP / Wave)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'warehouse_icon' },
   { form: 'frmFinanceControlling', route: '/backoffice/finance-controlling', label: 'Finance & Controlling ERP', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'bank_icon' },
+  { form: 'frmExecutiveBI', route: '/backoffice/executive-bi', label: 'Executive BI & ATP Command', recommendedParentId: 7, categoryLabel: 'Laporan & Analitik', defaultIcon: 'chart_icon' },
 
   // 9 — Administrator & Sistem
   { form: 'frmMasterUser', route: '/backoffice/users', label: 'Manajemen Pengguna (User)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'user_key_icon' },

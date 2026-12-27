@@ -28,6 +28,7 @@ import { salesO2CApi } from './backoffice/salesO2CApi';
 import { procurementP2PApi } from './backoffice/procurementP2PApi';
 import { wmsEnterpriseApi } from './backoffice/wmsEnterpriseApi';
 import { financeControllingApi } from './backoffice/financeControllingApi';
+import { executiveBIApi } from './backoffice/executiveBIApi';
 import { goodsIssueApi } from './backoffice/goodsIssueApi';
 import { accountingApi } from './backoffice/accountingApi';
 import { lookupApi } from './backoffice/lookupApi';
@@ -52,6 +53,7 @@ export * from './backoffice/salesO2CApi';
 export * from './backoffice/procurementP2PApi';
 export * from './backoffice/wmsEnterpriseApi';
 export * from './backoffice/financeControllingApi';
+export * from './backoffice/executiveBIApi';
 export * from './backoffice/goodsIssueApi';
 export * from './backoffice/accountingApi';
 export * from './backoffice/lookupApi';
@@ -82,6 +84,7 @@ export const backofficeApi = {
   ...procurementP2PApi,
   ...wmsEnterpriseApi,
   ...financeControllingApi,
+  ...executiveBIApi,
   ...goodsIssueApi,
   ...accountingApi,
   ...lookupApi,

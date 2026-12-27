@@ -541,16 +541,16 @@ export const HELP_GUIDES: HelpGuideModule[] = [
   {
     slug: 'erp-o2c-p2p-media',
     order: '08',
-    title: 'ERP: Approval, O2C, P2P, WMS, Finance Controlling & Media Storage',
-    shortTitle: 'ERP Suite & Media',
-    roleBadge: 'Admin (1), Manajer (5), Gudang (4) & Finance (6)',
+    title: 'ERP Suite: Approval, O2C, P2P, WMS, Finance, Executive BI & Media Storage',
+    shortTitle: 'ERP Suite & BI',
+    roleBadge: 'Admin (1), SPV (3), Gudang (4), Manajer (5) & Finance (6)',
     roleCategories: ['Gudang & Finance', 'Supervisor & Manajer', 'Admin & IT'],
-    readTime: '8 menit',
+    readTime: '9 menit',
     icon: 'layers',
     accent: 'from-indigo-500 to-violet-600',
-    routeHint: '/backoffice/approvals',
+    routeHint: '/backoffice/executive-bi',
     description:
-      'Media storage dinamis, Approval Matrix & DocFlow, O2C B2B, P2P lengkap, WMS Enterprise (Lot/FEFO, ATP, Wave & Auto-PR), serta Finance & Controlling (Budget, Bank CSV/MT940, Konsolidasi & Tax Center).',
+      'Media storage dinamis, Approval Matrix & DocFlow, O2C B2B, P2P lengkap, WMS Enterprise (Lot/FEFO, ATP, Wave & Auto-PR), Finance & Controlling, serta Executive BI & POS <-> ERP ATP Sync.',
     keywords: [
       'erp', 'approval', 'approval matrix', 'document flow', 'credit limit', 'npwp', 'pkp',
       'o2c', 'sales quotation', 'sq', 'sales order', 'so', 'delivery order', 'do', 'credit note', 'cn',
@@ -558,6 +558,7 @@ export const HELP_GUIDES: HelpGuideModule[] = [
       'landed cost', 'by_value', 'by_qty', 'media storage', 'minio', 'rustfs', 's3', 'r2', 'gcs', 'google drive',
       'wms', 'lot', 'batch', 'expiry', 'fefo', 'fifo', 'atp', 'reservasi', 'putaway', 'qc', 'bin move', 'wave pick', 'replenishment',
       'budget', 'variance', 'bank reconcile', 'mt940', 'csv', 'intercompany', 'konsolidasi', 'tax center', 'ppn', 'pph', 'efaktur',
+      'executive bi', 'atp sync', 'drift', 'kpi snapshot', 'executive brief',
     ],
     sections: [
       {
@@ -627,6 +628,16 @@ export const HELP_GUIDES: HelpGuideModule[] = [
           'Tab Bank Auto-Reconcile: Impor rekening koran CSV atau SWIFT MT940 lalu klik Auto-Match untuk mencocokkan mutasi bank ke jurnal kas/bank GL (skor >= 80).',
           'Tab Inter-Company & Konsolidasi: Catat transaksi antar PT (auto-mirror outbox) dan tinjau Laporan Konsolidasi Holding dengan eliminasi otomatis IC.',
           'Tab Tax Center (PPN / PPh): Tinjau PPN Keluaran/Masukan/Netto & PPh 21/23/4(2), unduh CSV e-Faktur, dan cetak SPT Summary.',
+        ],
+      },
+      {
+        id: 'executive-bi-atp-sync',
+        heading: '7. Executive BI & POS <-> ERP ATP Command Center',
+        summary: 'Pantau kesehatan bisnis lintas modul, peringatan eksekutif, dan selaraskan stok WMS ATP ke kasir POS di /backoffice/executive-bi.',
+        steps: [
+          'Tab Executive Overview: Tinjau 8 KPI lintas modul, tren harian POS vs B2B, kinerja per PT, dan klik kartu Peringatan Eksekutif untuk langsung menuju modul terkait.',
+          'Tab POS <-> WMS ATP Sync: Cek daftar selisih (drift) stok kasir vs WMS ATP lalu klik Sinkronkan WMS -> POS ATP untuk menyelaraskan stok toko secara atomik.',
+          'Tab Histori Snapshot KPI: Klik Capture Snapshot Hari Ini untuk merekam capaian KPI MTD harian dan cetak Executive Brief (A4 Landscape).',
         ],
       },
     ],
@@ -747,6 +758,14 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootItem[] = [
       'Pastikan tanggal memakai format YYYY-MM-DD / DD/MM/YYYY, nilai nominal valid, atau untuk MT940 pastikan terdapat baris diawali :61: pada file yang diimpor.',
     relatedSlug: 'erp-o2c-p2p-media',
   },
+  {
+    code: 'POS_WMS_ATP_DRIFT',
+    symptom: 'Jumlah stok yang terlihat di kasir POS berbeda dengan ATP pada modul WMS Enterprise.',
+    cause: 'Terjadi reservasi ATP, perubahan status QC lot, atau penyesuaian batch langsung di WMS yang belum disinkronkan ke t_stok_lokasi.',
+    solution:
+      'Buka Executive BI & ATP Command (/backoffice/executive-bi) -> tab POS <-> WMS ATP Sync, pilih gudang terkait, lalu klik Sinkronkan WMS -> POS ATP.',
+    relatedSlug: 'erp-o2c-p2p-media',
+  },
 ];
 
 export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
@@ -764,6 +783,7 @@ export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
   { id: 'c12', role: 'Admin / IT', text: 'Sudah menguji & mengaktifkan profil Media Storage serta mengonfigurasi ERP Approval Matrix dan limit kredit pelanggan.', guideSlug: 'erp-o2c-p2p-media' },
   { id: 'c13', role: 'Gudang / Finance', text: 'Menguasai WMS Enterprise: cek FEFO/QC lot, reservasi ATP, Putaway/Bin Move, Wave Pick/Pack, dan 1-klik PR Min/Max.', guideSlug: 'erp-o2c-p2p-media' },
   { id: 'c14', role: 'Gudang / Finance', text: 'Mampu menyusun Budget/Variance, impor & auto-reconcile rekening koran CSV/MT940, konsolidasi IC, dan ekspor CSV e-Faktur.', guideSlug: 'erp-o2c-p2p-media' },
+  { id: 'c15', role: 'Supervisor', text: 'Mampu memantau Executive BI Command Center, menangkap snapshot KPI harian, dan menjalankan sinkronisasi WMS -> POS ATP.', guideSlug: 'erp-o2c-p2p-media' },
 ];
 
 export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
@@ -922,5 +942,18 @@ export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
     ],
     correctIndex: 1,
     explanation: 'Karena rekening bank dicatat sebagai akun ASET di pembukuan perusahaan, uang masuk (CREDIT pada mutasi bank) bersesuaian dengan sisi DEBIT pada jurnal kas/bank GL.',
+  },
+  {
+    id: 'q13',
+    role: 'Supervisor',
+    question: 'Di mana Supervisor/Manajer mengecek dan memperbaiki selisih (drift) stok kasir POS terhadap ATP gudang WMS?',
+    options: [
+      'Menghapus seluruh baris t_stok_lokasi secara manual di SQL',
+      'Di Executive BI & ATP Command (/backoffice/executive-bi) -> tab POS <-> WMS ATP Sync -> klik Sinkronkan WMS -> POS ATP',
+      'Di halaman login kasir',
+      'Di pengaturan warna tema aplikasi',
+    ],
+    correctIndex: 1,
+    explanation: 'Tab POS <-> WMS ATP Sync menampilkan daftar drift per gudang/SKU dan menyelaraskan saldo POS secara atomik lengkap dengan audit log.',
   },
 ];

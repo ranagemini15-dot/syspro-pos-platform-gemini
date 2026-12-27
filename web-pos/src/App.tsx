@@ -128,6 +128,9 @@ const WMSEnterpriseHubPage = lazy(() =>
 const FinanceControllingHubPage = lazy(() =>
   import('./pages/backoffice/FinanceControllingHubPage').then((m) => ({ default: m.FinanceControllingHubPage })),
 );
+const ExecutiveBIHubPage = lazy(() =>
+  import('./pages/backoffice/ExecutiveBIHubPage').then((m) => ({ default: m.ExecutiveBIHubPage })),
+);
 
 const SupplierSalesReportPage = lazy(() =>
   import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
@@ -363,6 +366,7 @@ export function App() {
               <Route path="procurement-p2p" element={<ProcurementP2PHubPage />} />
               <Route path="wms-enterprise" element={<WMSEnterpriseHubPage />} />
               <Route path="finance-controlling" element={<FinanceControllingHubPage />} />
+              <Route path="executive-bi" element={<ExecutiveBIHubPage />} />
               <Route path="settings/:section" element={<SettingsToolsPage />} />
               <Route path="*" element={<Navigate to="/backoffice" replace />} />
             </Route>

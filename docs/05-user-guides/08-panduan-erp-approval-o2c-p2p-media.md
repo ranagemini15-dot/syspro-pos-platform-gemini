@@ -1,6 +1,6 @@
-# 08. Panduan ERP: Approval, O2C, P2P, WMS, Finance Controlling & Media Storage
+# 08. Panduan ERP Suite: Approval, O2C, P2P, WMS, Finance, Executive BI & Media Storage
 
-Panduan operasional modul ekspansi ERP (migrasi `000099`–`000104`) untuk **Administrator (`1`)**, **Manajer Toko (`5`)**, **Staf Gudang (`4`)**, **Akuntan / Finance (`6`)**, dan **Developer (`99`)**. Seluruh menu ERP di bawah ini terisolasi dari akun Kasir (`role_id = 2`).
+Panduan operasional modul ekspansi ERP lengkap (migrasi `000099`–`000105`) untuk **Administrator (`1`)**, **Supervisor (`3`)**, **Staf Gudang (`4`)**, **Manajer Toko (`5`)**, **Akuntan / Finance (`6`)**, dan **Developer (`99`)**. Seluruh menu Backoffice ERP terisolasi dari akun Kasir (`role_id = 2`), sementara kasir tetap dapat memanfaatkan pengecekan stok ATP real-time melalui `/api/v1/pos/atp/*`.
 
 ---
 
@@ -99,8 +99,25 @@ Pusat pengendalian anggaran, rekonsiliasi bank otomatis, laporan grup multi-enti
 
 ---
 
-## 7. Praktik Terbaik & Keamanan
+## 7. Executive BI & POS ↔ ERP ATP Command Center (`/backoffice/executive-bi`)
 
-* Gunakan tombol **Cetak Dokumen** (`PrintDocumentViewer`) agar seluruh cetakan `SQ`, `SO`, `DO`, `CN`, `PR`, `RFQ`, `RTV/DN`, `Landed Cost`, `Pick List`, `Putaway`, `Bin Move`, `Replenishment`, `Budget Variance`, `Konsolidasi`, dan `Tax Center` otomatis memakai kop surat hierarki organisasi resmi.
+Pusat pemantauan eksekutif lintas modul ERP sekaligus kontrol keselarasan stok antara gudang WMS dan terminal kasir POS.
+
+1. **Tab Executive Overview:**
+   * Filter berdasarkan **Entitas (PT)** dan rentang tanggal (default MTD).
+   * Tinjau **8 KPI utama**: Total Omzet (POS + B2B & porsi B2B %), Piutang B2B Open/Overdue (AR), Utang Supplier Open/Overdue (AP), Nilai Persediaan WMS & Lot Exp ≤ 30h, SKU Kurang & Putaway/Wave, PR/RFQ Terbuka, Pending Approval & Bank Unreconciled, serta Drift POS vs WMS ATP.
+   * Klik kartu **Peringatan Eksekutif** (`CRITICAL` / `WARNING` / `INFO`) untuk langsung menuju modul tindak lanjut.
+   * Pantau grafik batang tren harian **POS vs B2B** serta tabel kinerja per entitas. Gunakan **Cetak Executive Brief** untuk laporan rapat manajemen (A4 Landscape).
+2. **Tab POS ↔ WMS ATP Sync:**
+   * Pilih gudang yang terhubung ke outlet/toko lalu tinjau tabel **Drift** (perbedaan antara stok kasir `t_stok_lokasi` dan ATP gudang `t_wms_stock_lot`).
+   * Klik **Sinkronkan WMS → POS ATP** untuk menyelaraskan stok kasir secara atomik dan mencatat histori audit (`t_erp_pos_atp_sync_log`).
+3. **Tab Histori Snapshot KPI:**
+   * Klik **Capture Snapshot Hari Ini** kapan saja (atau dari tab Overview) untuk membekukan capaian KPI MTD harian ke `t_erp_bi_kpi_snapshot` guna evaluasi tren historis.
+
+---
+
+## 8. Praktik Terbaik & Keamanan
+
+* Gunakan tombol **Cetak Dokumen** (`PrintDocumentViewer`) agar seluruh cetakan `SQ`, `SO`, `DO`, `CN`, `PR`, `RFQ`, `RTV/DN`, `Landed Cost`, `Pick List`, `Putaway`, `Bin Move`, `Replenishment`, `Budget Variance`, `Konsolidasi`, `Tax Center`, dan `Executive Brief` otomatis memakai kop surat hierarki organisasi resmi.
 * Pantau perubahan status kredit, profil storage, dan transaksi controlling melalui menu **Audit Trail** (`/backoffice/settings/audit-logs`).
 * Untuk alur gudang dasar (`PO → GRN → Transfer → Opname → Settlement Konsinyasi`), tetap rujuk **[Modul 04: Panduan Gudang, SCM & Laporan](04-panduan-gudang-scm-dan-laporan.md)**.

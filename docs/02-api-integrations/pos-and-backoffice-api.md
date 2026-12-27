@@ -202,3 +202,17 @@ Seluruh endpoint berada di balik middleware **`RequireBackofficeAccess()`** (Kas
 | `GET` | `/api/v1/erp/controlling/consolidation` | Laporan konsolidasi holding per PT dengan eliminasi otomatis IC. |
 | `GET` | `/api/v1/erp/controlling/tax-center` | Ringkasan PPN Keluaran/Masukan, PPh 21/23/4(2), & referensi omzet POS. |
 | `GET` | `/api/v1/erp/controlling/tax-center/export-csv` | Unduh CSV Tax Center / e-Faktur sesuai filter periode & entitas. |
+
+---
+
+## 11. ERP Fase 6 — POS ↔ ERP ATP Sync (`/api/v1/pos/atp/*`) & Executive BI (`/api/v1/erp/bi/*`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/pos/atp/check` | JWT (**Kasir Diizinkan**) | Cek ATP real-time 1 SKU (`kode_cabang`, `kode_produk`, `qty`). |
+| `POST` | `/api/v1/pos/atp/check-batch` | JWT (**Kasir Diizinkan**) | Cek ATP batch banyak SKU sebelum checkout POS. |
+| `GET` | `/api/v1/erp/bi/overview` | Backoffice (`role_id != 2`) | Ringkasan KPI eksekutif lintas modul, alert prioritas, tren harian POS vs B2B, & rincian per entitas. |
+| `GET` / `POST` | `/api/v1/erp/bi/snapshots` | Backoffice (`role_id != 2`) | Daftar histori & simpan snapshot KPI eksekutif hari ini (idempoten per tenant/entity/hari). |
+| `GET` | `/api/v1/erp/bi/atp-sync/drift` | Backoffice (`role_id != 2`) | Deteksi selisih (drift) stok kasir `t_stok_lokasi` vs ATP gudang `t_wms_stock_lot`. |
+| `POST` | `/api/v1/erp/bi/atp-sync/run` | Backoffice (`role_id != 2`) | Jalankan sinkronisasi `WMS → POS ATP` atomik dan catat audit log. |
+| `GET` | `/api/v1/erp/bi/atp-sync/logs` | Backoffice (`role_id != 2`) | Histori 50 eksekusi sinkronisasi ATP terakhir. |

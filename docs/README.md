@@ -17,7 +17,7 @@ Seluruh dokumentasi proyek diklasifikasikan ke dalam **3 kategori utama** agar m
 * **[`ui-design-system-and-audit.md`](01-architecture/ui-design-system-and-audit.md)**
   Audit menyeluruh 24 dokumen Markdown & 87 file UI Backoffice serta standar resmi **SYSPro UI Design System** (`web-pos/src/components/ui/`): katalog ikon semantik (`AppIcon`), kontrol CRUD & aksi baris (`CrudButton`, `RowActionGroup`, `ConfirmDialog`), `StatusBadge`, `FeedbackAlert`, `StatCard`, `ModalDialog`, `FilterToolbar`, `DataGridTable`, dan peta jalan migrasi bertahap.
 * **[`erp-expansion-media-o2c-p2p-architecture.md`](01-architecture/erp-expansion-media-o2c-p2p-architecture.md)**
-  Arsitektur ekspansi ERP pada branch `erp` (migrasi `000099`–`000104`): **Dynamic Multi-Provider Media Storage**, **ERP Fase 1** (Approval/DocFlow/Credit), **Fase 2 O2C B2B**, **Fase 3 P2P Lengkap**, **Fase 4 WMS Enterprise** (Lot/FEFO, ATP, Putaway/QC, Bin Move, Wave & Auto-PR), serta **Fase 5 Finance & Controlling** (Budget/Variance, Bank CSV/MT940 Auto-Reconcile, Inter-Company/Konsolidasi & Tax Center).
+  Arsitektur ekspansi ERP lengkap pada branch `erp` (migrasi `000099`–`000105`): **Dynamic Media Storage**, **Fase 1** (Approval/DocFlow/Credit), **Fase 2 O2C B2B**, **Fase 3 P2P Lengkap**, **Fase 4 WMS Enterprise**, **Fase 5 Finance & Controlling**, serta **Fase 6 POS ↔ ERP ATP Sync & Executive BI Command Center**.
 
 ---
 
@@ -41,7 +41,7 @@ Seluruh dokumentasi proyek diklasifikasikan ke dalam **3 kategori utama** agar m
   Pemisahan environment `DEV` vs `PROD`, skrip PowerShell lengkap 6-tahap untuk kompilasi binary Go (`linux/amd64`), Print Bridge Windows & macOS (`.zip` berizin `0755`), build frontend `web-pos`, pengemasan `dist/`, serta aktivasi rilis di server Linux Virtualmin (`syspropos.sygmacorp.com`).
 
 ### 05. Panduan Pengguna & Help Center (`docs/05-user-guides/`)
-* **[Panduan Pengguna Final — 8 Modul (Migrasi s/d `000104`)](05-user-guides/README.md)** — Kasir POS, Supervisor & Keamanan 2-Lapis, Master/Promo ROI 7-Tab/Wisata Quran CMS, Gudang/SCM/Settlement, Admin/Gateway/Desainer Dokumen/RBAC 9-Role (`000053`), Hardware/CFD/Badge Versi, **[Portal Supplier B2B](05-user-guides/07-panduan-portal-supplier-b2b.md)**, serta **[ERP: Approval, O2C, P2P, WMS, Finance Controlling & Media Storage](05-user-guides/08-panduan-erp-approval-o2c-p2p-media.md)** — tersinkronisasi 1:1 dengan `/help/`.
+* **[Panduan Pengguna Final — 8 Modul (Migrasi s/d `000105`)](05-user-guides/README.md)** — Kasir POS, Supervisor & Keamanan 2-Lapis, Master/Promo ROI 7-Tab/Wisata Quran CMS, Gudang/SCM/Settlement, Admin/Gateway/Desainer Dokumen/RBAC 9-Role (`000053`), Hardware/CFD/Badge Versi, **[Portal Supplier B2B](05-user-guides/07-panduan-portal-supplier-b2b.md)**, serta **[ERP Suite (Approval, O2C, P2P, WMS, Finance, Executive BI & Media Storage)](05-user-guides/08-panduan-erp-approval-o2c-p2p-media.md)** — tersinkronisasi 1:1 dengan `/help/`.
 
 ---
 

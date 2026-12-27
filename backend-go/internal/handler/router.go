@@ -36,7 +36,8 @@ type RouterDeps struct {
 	ProcurementERPHandler    *ProcurementERPHandler
 	WMSEnterpriseHandler     *WMSEnterpriseHandler
 	FinanceControllingHandler *FinanceControllingHandler
-	DisplayWSHandler         *DisplayWSHandler
+	ExecutiveBIHandler        *ExecutiveBIHandler
+	DisplayWSHandler          *DisplayWSHandler
 }
 
 // NewRouter initializes the Gin engine, middleware chain, Stage 1 & Stage 2 /api/v1 routes,
@@ -312,6 +313,26 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 					fc.GET("/tax-center", deps.FinanceControllingHandler.GetTaxCenterSummary)
 					fc.GET("/tax-center/export-csv", deps.FinanceControllingHandler.ExportTaxCenterCSV)
+				}
+			}
+
+			// ERP Phase 6: POS <-> ERP ATP Sync (Cashier-safe /pos/atp) & Executive BI Command Center (/erp/bi)
+			if deps.ExecutiveBIHandler != nil {
+				posATP := protected.Group("/pos/atp")
+				{
+					posATP.GET("/check", deps.ExecutiveBIHandler.CheckPOSATP)
+					posATP.POST("/check-batch", deps.ExecutiveBIHandler.CheckPOSATPBatch)
+				}
+
+				bi := protected.Group("/erp/bi")
+				bi.Use(middleware.RequireBackofficeAccess())
+				{
+					bi.GET("/overview", deps.ExecutiveBIHandler.GetExecutiveOverview)
+					bi.GET("/snapshots", deps.ExecutiveBIHandler.ListKPISnapshots)
+					bi.POST("/snapshots", deps.ExecutiveBIHandler.CaptureKPISnapshot)
+					bi.GET("/atp-sync/drift", deps.ExecutiveBIHandler.ListPOSATPDrift)
+					bi.POST("/atp-sync/run", deps.ExecutiveBIHandler.RunPOSATPSync)
+					bi.GET("/atp-sync/logs", deps.ExecutiveBIHandler.ListPOSATPSyncLogs)
 				}
 			}
 

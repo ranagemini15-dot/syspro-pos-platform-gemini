@@ -1,10 +1,10 @@
-# Arsitektur Ekspansi ERP: Media Storage, Approval/DocFlow, O2C, P2P, WMS & Finance Controlling
+# Arsitektur Ekspansi ERP Lengkap: Media Storage, Approval/DocFlow, O2C, P2P, WMS, Finance Controlling & Executive BI
 
-Dokumen ini merangkum arsitektur teknis, skema database aditif (migrasi `000099`–`000104`), kontrak modul backend Go, dan antarmuka Web POS pada branch **`erp`** untuk memperluas SYSPro POS menjadi platform **ERP, Finance & Controlling, WMS Enterprise, O2C, dan P2P** terpadu.
+Dokumen ini merangkum arsitektur teknis lengkap, skema database aditif (migrasi `000099`–`000105`), kontrak modul backend Go, dan antarmuka Web POS pada branch **`erp`** untuk memperluas SYSPro POS menjadi platform **ERP Enterprise (O2C, P2P, WMS, Finance & Controlling, POS ↔ ERP ATP Sync, dan Executive BI)** terpadu.
 
 ---
 
-## 1. Gambaran Arsitektur Terintegrasi
+## 1. Gambaran Arsitektur Terintegrasi (Fase 1–6 Selesai)
 
 ```mermaid
 flowchart LR
@@ -14,6 +14,7 @@ flowchart LR
     P2P["ERP Fase 3: Procure-to-Pay\n(000102)\nPR -> RFQ -> PO -> GRN\nRTV / DN & Landed Cost"]
     WMS["ERP Fase 4: WMS Enterprise\n(000103)\nLot/FEFO, ATP, Putaway/QC\nBin Move, Wave & Auto-PR"]
     FIN["ERP Fase 5: Finance & Controlling\n(000104)\nBudget/Variance, Bank CSV/MT940\nInter-Co, Konsolidasi & Tax"]
+    BI["ERP Fase 6: ATP Sync & BI\n(000105)\nPOS <-> WMS ATP Sync\nExecutive BI & KPI Snapshots"]
 
     WF --> O2C
     WF --> P2P
@@ -21,6 +22,10 @@ flowchart LR
     O2C <--> WMS
     O2C --> FIN
     P2P --> FIN
+    WMS --> BI
+    FIN --> BI
+    O2C --> BI
+    P2P --> BI
     MS -. "Lampiran Hardcopy\n(/api/v1/erp/attachments)" .-> WF
     MS -. "Lampiran Hardcopy" .-> O2C
     MS -. "Lampiran Hardcopy" .-> P2P
@@ -169,10 +174,32 @@ Melengkapi kendali keuangan grup multi-entitas dengan **Budget vs Actual Varianc
 
 ---
 
-## 8. Isolasi RBAC & Multi-Tenant
+## 8. ERP Fase 6 — POS ↔ ERP ATP Sync & Executive BI Command Center (Migrasi `000105`)
+
+Menyatukan operasional ritel kasir (`POS`) dengan ketersediaan stok gudang modern (`WMS ATP`) serta menyajikan *Executive Command Center* lintas seluruh modul ERP (POS, B2B O2C, P2P, WMS FEFO, AR/AP, Bank Reconcile, dan Approval).
+
+* **Skema Database (`000105_erp_phase6_pos_atp_sync_and_executive_bi.{up,down}.sql`):**
+  * `public.t_erp_pos_atp_sync_log`: Audit trail setiap eksekusi sinkronisasi stok `WMS → POS` (`skus_checked`, `skus_updated`, `total_variance`, `triggered_by`, `synced_at`).
+  * `public.t_erp_bi_kpi_snapshot`: Snapshot KPI eksekutif harian (unique per `(tenant_id, COALESCE(entity_id, 0), snapshot_date)`).
+  * Registrasi menu `frmExecutiveBI` → `/backoffice/executive-bi` (induk menu `7`, `menu_order = 2`, akses `role_id IN (1, 3, 5, 6, 99)`, kasir `role_id = 2` diblokir dari `/erp/bi/*`).
+* **Pemisahan Keamanan Endpoint Kasir vs Eksekutif:**
+  * `/api/v1/pos/atp/*` (JWT): **Diizinkan untuk Kasir (`role_id = 2`)** guna melakukan cek ATP real-time sebelum checkout (`GET /check`, `POST /check-batch`).
+  * `/api/v1/erp/bi/*` (`RequireBackofficeAccess()`): **Ditolak (`403`) untuk Kasir (`role_id = 2`)**.
+* **Engine Logika Murni (`internal/service/executive_bi_service.go`):**
+  * `EvaluatePOSATP(...)`: memakai ATP WMS (`AVAILABLE on_hand - reserved`) sebagai sumber otoritatif bila lot WMS tersedia, dengan *fallback* ke `t_stok_lokasi` bila tidak ada lot.
+  * `ComputeB2BSharePct(posRev, b2bRev)`: persentase porsi pendapatan B2B terhadap total pendapatan.
+  * `BuildExecutiveAlerts(ov)`: menghasilkan peringatan terprioritas (`CRITICAL` / `WARNING` / `INFO`) beserta tautan langsung ke modul terkait.
+* **Komponen Utama:**
+  * Backend: `domain/executive_bi.go`, `repository/postgres/executive_bi_repo.go`, `service/executive_bi_service.go`, `handler/executive_bi_handler.go`.
+  * Frontend: `executiveBIApi.ts`, `ExecutiveBIHubPage.tsx`, 3 tab (`ExecutiveOverviewTab`, `POSATPSyncTab`, `KPISnapshotsTab`), dan cetak resmi `executiveBIPrintDocs.ts`.
+
+---
+
+## 9. Isolasi RBAC & Multi-Tenant
 
 | Kelompok Endpoint | Middleware Utama | Kasir (`role_id = 2`) | Admin (`1`) / Dev (`99`) |
 | :--- | :--- | :--- | :--- |
+| `/api/v1/pos/atp/*` | JWT Protected | **Diizinkan (`200`)** | Diizinkan (`200`) |
 | `/api/v1/backoffice/media-storage/*` | `RequireAdminOrDeveloper()` | Ditolak (`403`) | Penuh (terisolasi per `tenant_id` untuk Admin) |
 | `/api/v1/erp/attachments` (`DELETE`) | `RequireAdminOrDeveloper()` | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/workflow/*` | `RequireBackofficeAccess()` + Admin pada mutasi matrix/credit/tax/delete link | Ditolak (`403`) | Penuh |
@@ -180,9 +207,10 @@ Melengkapi kendali keuangan grup multi-entitas dengan **Budget vs Actual Varianc
 | `/api/v1/erp/p2p/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/wms/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
 | `/api/v1/erp/controlling/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
+| `/api/v1/erp/bi/*` | `RequireBackofficeAccess()` | Ditolak (`403`) | Penuh |
 
 ---
 
-## 9. Peta Jalan Fase Berikutnya (Fase 6)
+## 10. Status Roadmap ERP
 
-* **Fase 6 — POS ↔ ERP ATP Sync & Executive BI:** Sinkronisasi ATP real-time ke terminal kasir dan *Command Center* analitik eksekutif lintas modul.
+Seluruh **Fase 1–6 ERP** (beserta Dynamic Multi-Provider Media Storage `000099`) telah selesai diimplementasikan dan terverifikasi pada branch **`erp`** (migrasi `000099`–`000105`).

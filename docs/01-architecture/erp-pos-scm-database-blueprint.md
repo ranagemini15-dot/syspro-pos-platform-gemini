@@ -113,9 +113,9 @@ Untuk mendukung kontrol pusat lintas lokasi tanpa duplikasi data (seperti Promo 
 
 ---
 
-## 6. Ekspansi ERP Aditif Lanjutan (Migrasi `000099`–`000104`)
+## 6. Ekspansi ERP Aditif Lanjutan (Migrasi `000099`–`000105`)
 
-Pada branch **`erp`**, pondasi database diperluas secara aditif dengan 6 migrasi simetris (`.up.sql` & `.down.sql`) yang seluruhnya terikat ke `tenant_id` dan menjaga kompatibilitas penuh dengan tabel warisan:
+Pada branch **`erp`**, pondasi database diperluas secara aditif dengan 7 migrasi simetris (`.up.sql` & `.down.sql`) yang seluruhnya terikat ke `tenant_id` dan menjaga kompatibilitas penuh dengan tabel warisan:
 
 | Migrasi | Domain / Modul | Tabel & Perubahan Utama |
 | :--- | :--- | :--- |
@@ -125,5 +125,6 @@ Pada branch **`erp`**, pondasi database diperluas secara aditif dengan 6 migrasi
 | **`000102`** | ERP Fase 3 — Procure-to-Pay (P2P) Lengkap | Sequence `LC`, `t_pur_requisition*`, `t_pur_rfq*`, `t_pur_return_dn*`, `t_pur_landed_cost*`, kolom `pr_id`/`rfq_id`/`dp_amount`/`dp_paid_amount` pada `t_scm_purchase_order` dan `debit_note_id`/`dp_applied_base` pada `t_fin_ap_bill`, menu `frmProcurementP2P` (`/backoffice/procurement-p2p`). |
 | **`000103`** | ERP Fase 4 — WMS Enterprise | Sequence `PICK`/`PUT`/`MOVE`, `t_wms_stock_lot` (backfill dari `t_inv_stock_on_hand`), `t_wms_stock_reservation`, `t_wms_putaway_task`, `t_wms_bin_move`, `t_wms_pick_wave*`, `t_wms_replenishment_rule`, menu `frmWMSEnterprise` (`/backoffice/wms-enterprise`). |
 | **`000104`** | ERP Fase 5 — Finance & Controlling | Sequence `BST`, `t_fin_budget*`, `t_fin_bank_statement*`, kolom aditif pada `t_erp_intercompany_tx` (`seller_ar_invoice_id`, `buyer_ap_bill_id`, `eliminated_in_consolidation`), menu `frmFinanceControlling` (`/backoffice/finance-controlling`). |
+| **`000105`** | ERP Fase 6 — POS ↔ ERP ATP Sync & Executive BI | `t_erp_pos_atp_sync_log`, `t_erp_bi_kpi_snapshot` (unique harian per tenant/entity), menu `frmExecutiveBI` (`/backoffice/executive-bi`, parent `7`). |
 
 Rincian arsitektur, diagram alur dokumen, dan pemisahan RBAC lengkap tersedia di [`erp-expansion-media-o2c-p2p-architecture.md`](erp-expansion-media-o2c-p2p-architecture.md).

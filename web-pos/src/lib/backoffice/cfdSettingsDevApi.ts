@@ -404,7 +404,7 @@ export const cfdSettingsDevApi = {
     wa_api_url: string;
     wa_api_token: string;
     wa_default_number: string;
-    wa_auth_mode?: 'evolution' | 'waha' | 'raw' | 'bearer' | 'x-api-key' | 'body';
+    wa_auth_mode?: 'crm_gateway' | 'evolution' | 'waha' | 'raw' | 'bearer' | 'x-api-key' | 'body';
     wa_session_name?: string;
     to_phone?: string;
     message?: string;

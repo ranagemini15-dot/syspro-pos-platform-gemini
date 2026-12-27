@@ -56,7 +56,7 @@ func (h *BackofficeHandler) TestCommunicationWhatsApp(c *gin.Context) {
 		if cfg.WaAPIURL == "" {
 			cfg.WaAPIURL = saved.WaAPIURL
 		}
-		if cfg.WaAPIToken == "" && !strings.EqualFold(cfg.WaAuthMode, "waha") {
+		if cfg.WaAPIToken == "" && !strings.EqualFold(cfg.WaAuthMode, "waha") && strings.EqualFold(cfg.WaAuthMode, saved.WaAuthMode) {
 			cfg.WaAPIToken = saved.WaAPIToken
 		}
 		if cfg.WaDefaultNumber == "" {
@@ -102,7 +102,8 @@ func (h *BackofficeHandler) GetPOSWhatsAppConfig(c *gin.Context) {
 		mode = "gateway"
 	}
 	isWAHA := strings.EqualFold(strings.TrimSpace(comm.WaAuthMode), "waha")
-	configured := strings.TrimSpace(comm.WaAPIURL) != "" && (isWAHA || strings.TrimSpace(comm.WaAPIToken) != "")
+	isCRM := strings.EqualFold(strings.TrimSpace(comm.WaAuthMode), "crm_gateway")
+	configured := strings.TrimSpace(comm.WaAPIURL) != "" && (isWAHA || strings.TrimSpace(comm.WaAPIToken) != "" || (isCRM && strings.TrimSpace(comm.WaSessionName) != ""))
 	respondOK(c, gin.H{
 		"wa_send_mode":         mode,
 		"wa_fallback_to_wame":  comm.WaFallbackToWaMe,
@@ -152,7 +153,8 @@ func (h *BackofficeHandler) SendPOSWhatsAppReceipt(c *gin.Context) {
 	}
 
 	isWAHA := strings.EqualFold(strings.TrimSpace(comm.WaAuthMode), "waha")
-	if strings.TrimSpace(comm.WaAPIURL) == "" || (!isWAHA && strings.TrimSpace(comm.WaAPIToken) == "") {
+	isCRM := strings.EqualFold(strings.TrimSpace(comm.WaAuthMode), "crm_gateway")
+	if strings.TrimSpace(comm.WaAPIURL) == "" || (!isWAHA && strings.TrimSpace(comm.WaAPIToken) == "" && !(isCRM && strings.TrimSpace(comm.WaSessionName) != "")) {
 		respondOK(c, gin.H{
 			"sent":             false,
 			"sent_via":         "gateway_unconfigured",

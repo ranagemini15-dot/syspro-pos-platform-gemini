@@ -262,6 +262,52 @@ func DispatchWhatsAppWithConfig(
 	cleanPDF := strings.TrimSpace(pdfURL)
 
 	switch effectiveMode {
+	case "crm_gateway":
+		numberKey := strings.TrimSpace(cfg.WaSessionName)
+		if numberKey == "" && token == "" {
+			return 0, "", fmt.Errorf("Number Key (nk_...) atau API Key (wb_...) CRMChatEngine wajib diisi")
+		}
+		base := strings.TrimRight(apiURL, "/")
+		base = strings.TrimSuffix(base, "/send-message")
+		base = strings.TrimSuffix(base, "/send-invoice")
+		if !strings.HasSuffix(base, "/api/v1/external") {
+			base = strings.TrimSuffix(base, "/api/v1") + "/api/v1/external"
+		}
+		if cleanPDF != "" {
+			targetURL = base + "/send-invoice"
+			fileName := "Struk-POS.pdf"
+			if u, err := url.Parse(cleanPDF); err == nil && path.Base(u.Path) != "" && path.Base(u.Path) != "/" {
+				fileName = path.Base(u.Path)
+			}
+			invoiceNo := strings.TrimSuffix(fileName, path.Ext(fileName))
+			if invoiceNo == "" {
+				invoiceNo = fmt.Sprintf("POS-%d", time.Now().Unix())
+			}
+			if localName, rawPDF, found := resolveLocalUploadPDFBytes(cleanPDF); found {
+				bodyMap = map[string]any{
+					"phone":         digits,
+					"invoiceNumber": invoiceNo,
+					"message":       message,
+					"pdfBase64":     base64.StdEncoding.EncodeToString(rawPDF),
+					"fileName":      localName,
+				}
+			} else {
+				bodyMap = map[string]any{
+					"phone":         digits,
+					"invoiceNumber": invoiceNo,
+					"message":       message,
+					"pdfUrl":        cleanPDF,
+					"fileName":      fileName,
+				}
+			}
+		} else {
+			targetURL = base + "/send-message"
+			bodyMap = map[string]any{
+				"phone":   digits,
+				"message": message,
+			}
+		}
+
 	case "wablast":
 		if token == "" {
 			return 0, "", fmt.Errorf("WA_API_TOKEN (x-api-key WABlast) wajib diisi")
@@ -415,6 +461,13 @@ func DispatchWhatsAppWithConfig(
 	req.Header.Set("Accept", "application/json")
 
 	switch effectiveMode {
+	case "crm_gateway":
+		if numberKey := strings.TrimSpace(cfg.WaSessionName); numberKey != "" {
+			req.Header.Set("X-Number-Key", numberKey)
+		}
+		if token != "" {
+			req.Header.Set("X-API-Key", token)
+		}
 	case "wablast":
 		req.Header.Set("x-api-key", token)
 	case "evolution":
@@ -463,6 +516,9 @@ func DispatchWhatsAppWithConfig(
 		}
 		if respContentType != "" {
 			diagnostic += fmt.Sprintf(" | Content-Type: %s", respContentType)
+		}
+		if effectiveMode == "crm_gateway" && resp.StatusCode == http.StatusNotFound && strings.Contains(strings.ToLower(respContentType), "text/html") {
+			diagnostic += " | Petunjuk: URL mengarah ke halaman Web/Frontend Next.js (HTML), bukan Backend API CRMChatEngine. Ubah WA_API_URL ke port/host Backend API (mis. http://localhost:3001)."
 		}
 		if respText != "" {
 			diagnostic += fmt.Sprintf(" | Response: %s", respText)

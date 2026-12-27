@@ -2,22 +2,29 @@ package postgres
 
 import "testing"
 
-func TestNormalizeIndoWhatsAppNumber(t *testing.T) {
+func TestNormalizeWAAuthMode(t *testing.T) {
 	cases := []struct {
-		raw  string
+		name string
+		in   string
 		want string
 	}{
-		{"0812-3456-7890", "6281234567890"},
-		{"+62 812 3456 7890", "6281234567890"},
-		{"6281234567890", "6281234567890"},
-		{"81234567890", "6281234567890"},
-		{"  0811 2233 4455  ", "6281122334455"},
-		{"123", ""},
-		{"", ""},
+		{name: "crm_gateway exact", in: "crm_gateway", want: "crm_gateway"},
+		{name: "crm_gateway trimmed uppercase", in: " CRM_GATEWAY ", want: "crm_gateway"},
+		{name: "evolution", in: "evolution", want: "evolution"},
+		{name: "waha", in: "waha", want: "waha"},
+		{name: "bearer", in: "bearer", want: "bearer"},
+		{name: "x-api-key", in: "x-api-key", want: "x-api-key"},
+		{name: "body", in: "body", want: "body"},
+		{name: "raw", in: "raw", want: "raw"},
+		{name: "empty defaults to waha", in: "", want: "waha"},
+		{name: "unknown defaults to waha", in: "unknown", want: "waha"},
 	}
+
 	for _, tc := range cases {
-		if got := normalizeIndoWhatsAppNumber(tc.raw); got != tc.want {
-			t.Errorf("normalizeIndoWhatsAppNumber(%q) = %q, want %q", tc.raw, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			if got := normalizeWAAuthMode(tc.in); got != tc.want {
+				t.Fatalf("normalizeWAAuthMode(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
 	}
 }

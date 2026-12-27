@@ -792,6 +792,15 @@ func normalizeIndoWhatsAppNumber(raw string) string {
 	return digits
 }
 
+func normalizeWAAuthMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "crm_gateway", "evolution", "waha", "bearer", "x-api-key", "body", "raw":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "waha"
+	}
+}
+
 func (r *BackofficeRepository) GetCommunicationSettings(ctx context.Context) (*domain.CommunicationSettings, error) {
 	out := &domain.CommunicationSettings{
 		SMTPPort:          587,
@@ -845,12 +854,7 @@ func (r *BackofficeRepository) GetCommunicationSettings(ctx context.Context) (*d
 			case "WA_AUTO_SEND_RECEIPT":
 				out.WaAutoSendReceipt = !strings.EqualFold(strings.TrimSpace(v), "false") && strings.TrimSpace(v) != "0"
 			case "WA_AUTH_MODE":
-				switch strings.ToLower(strings.TrimSpace(v)) {
-				case "evolution", "waha", "bearer", "x-api-key", "body", "raw":
-					out.WaAuthMode = strings.ToLower(strings.TrimSpace(v))
-				default:
-					out.WaAuthMode = "waha"
-				}
+				out.WaAuthMode = normalizeWAAuthMode(v)
 			case "WA_SESSION_NAME":
 				if strings.TrimSpace(v) != "" {
 					out.WaSessionName = strings.TrimSpace(v)
@@ -896,10 +900,7 @@ func (r *BackofficeRepository) SaveCommunicationSettings(ctx context.Context, in
 	if in.WaAutoSendReceipt {
 		waAutoSendVal = "true"
 	}
-	waAuthMode := strings.ToLower(strings.TrimSpace(in.WaAuthMode))
-	if waAuthMode != "evolution" && waAuthMode != "waha" && waAuthMode != "bearer" && waAuthMode != "x-api-key" && waAuthMode != "body" && waAuthMode != "raw" {
-		waAuthMode = "waha"
-	}
+	waAuthMode := normalizeWAAuthMode(in.WaAuthMode)
 	waSessionName := strings.TrimSpace(in.WaSessionName)
 	if waSessionName == "" {
 		waSessionName = "default"
@@ -929,8 +930,8 @@ func (r *BackofficeRepository) SaveCommunicationSettings(ctx context.Context, in
 			{"WA_SEND_MODE", waSendMode, "Mode kirim WhatsApp POS (gateway / wa_me)"},
 			{"WA_FALLBACK_TO_WAME", waFallbackVal, "Fallback otomatis ke wa.me jika Gateway WA gagal"},
 			{"WA_AUTO_SEND_RECEIPT", waAutoSendVal, "Otomatis kirim struk PDF via WA Gateway setelah checkout jika customer punya nomor HP"},
-			{"WA_AUTH_MODE", waAuthMode, "Format autentikasi token WA Gateway (raw / bearer / x-api-key / body)"},
-			{"WA_SESSION_NAME", waSessionName, "Nama session WAHA (default: default)"},
+			{"WA_AUTH_MODE", waAuthMode, "Format autentikasi token WA Gateway (crm_gateway / evolution / waha / raw / bearer / x-api-key / body)"},
+			{"WA_SESSION_NAME", waSessionName, "Nama session WAHA / Instance Evolution / Number Key CRMChatEngine (nk_...)"},
 			{"TELEGRAM_BOT_TOKEN", strings.TrimSpace(in.TelegramToken), "Telegram Bot API Token"},
 			{"TELEGRAM_CHAT_ID", strings.TrimSpace(in.TelegramChatID), "Telegram Group / Admin Chat ID"},
 			{"support.whatsapp_enabled", enabledVal, "Aktifkan tombol bantuan & eskalasi WhatsApp kontekstual"},

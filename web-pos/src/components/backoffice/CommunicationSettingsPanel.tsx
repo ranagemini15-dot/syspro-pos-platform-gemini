@@ -138,8 +138,13 @@ export function CommunicationSettingsPanel() {
   const authMode = form.wa_auth_mode ?? 'evolution';
   const isEvolutionMode = authMode === 'evolution';
   const isWahaMode = authMode === 'waha';
-  const hasInstanceField = isEvolutionMode || isWahaMode;
-  const canTestWA = Boolean(form.wa_api_url.trim()) && (isWahaMode || Boolean(form.wa_api_token.trim()));
+  const isCrmMode = authMode === 'crm_gateway';
+  const hasInstanceField = isEvolutionMode || isWahaMode || isCrmMode;
+  const canTestWA =
+    Boolean(form.wa_api_url.trim()) &&
+    (isWahaMode ||
+      Boolean(form.wa_api_token.trim()) ||
+      (isCrmMode && Boolean((form.wa_session_name ?? '').trim())));
 
   return (
     <div className="max-w-5xl space-y-5">
@@ -158,8 +163,8 @@ export function CommunicationSettingsPanel() {
       {feedback && (
         <div
           className={`rounded-xl border px-4 py-2.5 text-xs font-semibold break-words ${feedback.type === 'ok'
-              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+            ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+            : 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
             }`}
         >
           {feedback.text}
@@ -279,11 +284,11 @@ export function CommunicationSettingsPanel() {
                 </h2>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${isGatewayMode
-                      ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                     }`}
                 >
-                  {isGatewayMode ? (isEvolutionMode ? 'Mode: Evolution API' : isWahaMode ? 'Mode: WAHA Gateway' : 'Mode: WA Gateway API') : 'Mode: Click-to-Chat (wa.me)'}
+                  {isGatewayMode ? (isCrmMode ? 'Mode: CRMChatEngine API' : isEvolutionMode ? 'Mode: Evolution API' : isWahaMode ? 'Mode: WAHA Gateway' : 'Mode: WA Gateway API') : 'Mode: Click-to-Chat (wa.me)'}
                 </span>
               </div>
 
@@ -296,19 +301,19 @@ export function CommunicationSettingsPanel() {
                     type="button"
                     onClick={() => setForm((f) => ({ ...f, wa_send_mode: 'gateway' }))}
                     className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-bold transition ${isGatewayMode
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                   >
                     <KeyRound className="h-3.5 w-3.5" />
-                    Pakai WA Gateway / WAHA
+                    Pakai WA Gateway
                   </button>
                   <button
                     type="button"
                     onClick={() => setForm((f) => ({ ...f, wa_send_mode: 'wa_me' }))}
                     className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 font-bold transition ${!isGatewayMode
-                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -332,14 +337,16 @@ export function CommunicationSettingsPanel() {
                         </span>
                       </span>
                     </label>
-                    <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer pt-0.5">
+                    <label className="flex items-start gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer pt-0.5">
                       <input
                         type="checkbox"
                         checked={form.wa_fallback_to_wame !== false}
                         onChange={(e) => setForm((f) => ({ ...f, wa_fallback_to_wame: e.target.checked }))}
-                        className="rounded border-slate-300 text-emerald-600"
+                        className="mt-0.5 rounded border-slate-300 text-emerald-600"
                       />
-                      Fallback otomatis ke <code>wa.me</code> jika WA Gateway gagal / timeout (<code>WA_FALLBACK_TO_WAME</code>)
+                      <span>
+                        Fallback otomatis ke <code>wa.me</code> jika WA Gateway gagal / timeout (<code>WA_FALLBACK_TO_WAME</code>)
+                      </span>
                     </label>
                   </div>
                 )}
@@ -348,14 +355,19 @@ export function CommunicationSettingsPanel() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="font-semibold text-slate-600 dark:text-slate-300">
-                    {isEvolutionMode ? 'Base URL Evolution API (WA_API_URL)' : isWahaMode ? 'Base URL WAHA (WA_API_URL)' : 'WhatsApp API URL (WA_API_URL)'}
+                    {isCrmMode ? 'Base URL CRMChatEngine (WA_API_URL)' : isEvolutionMode ? 'Base URL Evolution API (WA_API_URL)' : isWahaMode ? 'Base URL WAHA (WA_API_URL)' : 'WhatsApp API URL (WA_API_URL)'}
                   </label>
                   <input
                     value={form.wa_api_url}
                     onChange={(e) => setForm((f) => ({ ...f, wa_api_url: e.target.value }))}
-                    placeholder={isEvolutionMode ? 'http://localhost:8085' : isWahaMode ? 'http://localhost:3000' : 'https://api.gateway.com/send'}
+                    placeholder={isCrmMode ? 'http://localhost:3001' : isEvolutionMode ? 'http://localhost:8085' : isWahaMode ? 'http://localhost:3000' : 'https://api.gateway.com/send'}
                     className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
                   />
+                  {isCrmMode && (
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                      Gunakan URL <strong>Backend API</strong> CRM Chat Engine (mis. <code>http://localhost:3001</code>, bukan frontend Next.js di port <code>3000</code>). Endpoint otomatis ke <code>/api/v1/external/send-message</code> &amp; <code>/send-invoice</code>.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="font-semibold text-slate-600 dark:text-slate-300">Protokol (<code>WA_AUTH_MODE</code>)</label>
@@ -364,11 +376,19 @@ export function CommunicationSettingsPanel() {
                     onChange={(e) =>
                       setForm((f) => ({
                         ...f,
-                        wa_auth_mode: e.target.value as 'waha' | 'raw' | 'bearer' | 'x-api-key' | 'body',
+                        wa_auth_mode: e.target.value as
+                          | 'crm_gateway'
+                          | 'evolution'
+                          | 'waha'
+                          | 'raw'
+                          | 'bearer'
+                          | 'x-api-key'
+                          | 'body',
                       }))
                     }
                     className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-2 font-mono"
                   >
+                    <option value="crm_gateway">CRM Chat Engine (X-Number-Key)</option>
                     <option value="evolution">Evolution API (apikey)</option>
                     <option value="waha">WAHA (X-Api-Key)</option>
                     <option value="raw">Authorization: token</option>
@@ -382,14 +402,14 @@ export function CommunicationSettingsPanel() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className={hasInstanceField ? 'sm:col-span-2' : 'sm:col-span-3'}>
                   <label className="font-semibold text-slate-600 dark:text-slate-300">
-                    {isEvolutionMode ? 'Evolution Global / Instance API Key' : isWahaMode ? 'WAHA API Key (opsional jika tanpa key)' : 'API Token (WA_API_TOKEN)'}
+                    {isCrmMode ? 'Tenant API Key CRM (wb_..., opsional)' : isEvolutionMode ? 'Evolution Global / Instance API Key' : isWahaMode ? 'WAHA API Key (opsional jika tanpa key)' : 'API Token (WA_API_TOKEN)'}
                   </label>
                   <div className="relative mt-1">
                     <input
                       type={showPass ? 'text' : 'password'}
                       value={form.wa_api_token}
                       onChange={(e) => setForm((f) => ({ ...f, wa_api_token: e.target.value }))}
-                      placeholder={isWahaMode ? 'Isi WHATSAPP_API_KEY (atau kosongkan)' : 'Token gateway WhatsApp'}
+                      placeholder={isCrmMode ? 'wb_... (opsional jika pakai Number Key)' : isWahaMode ? 'Isi WHATSAPP_API_KEY (atau kosongkan)' : 'Token gateway WhatsApp'}
                       className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 pr-9 font-mono"
                     />
                     <button
@@ -403,11 +423,11 @@ export function CommunicationSettingsPanel() {
                 </div>
                 {hasInstanceField && (
                   <div>
-                    <label className="font-semibold text-slate-600 dark:text-slate-300">{isEvolutionMode ? 'Instance Name' : 'Session WAHA'}</label>
+                    <label className="font-semibold text-slate-600 dark:text-slate-300">{isCrmMode ? 'Number Key (nk_...)' : isEvolutionMode ? 'Instance Name' : 'Session WAHA'}</label>
                     <input
                       value={form.wa_session_name ?? 'default'}
                       onChange={(e) => setForm((f) => ({ ...f, wa_session_name: e.target.value }))}
-                      placeholder={isEvolutionMode ? 'syspro-pos' : 'default'}
+                      placeholder={isCrmMode ? 'nk_...' : isEvolutionMode ? 'syspro-pos' : 'default'}
                       className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 font-mono"
                     />
                   </div>

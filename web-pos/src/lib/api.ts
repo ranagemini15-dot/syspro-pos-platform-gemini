@@ -593,7 +593,7 @@ export interface CommunicationSettingsConfig {
   wa_send_mode?: 'gateway' | 'wa_me';
   wa_fallback_to_wame?: boolean;
   wa_auto_send_receipt?: boolean;
-  wa_auth_mode?: 'evolution' | 'waha' | 'raw' | 'bearer' | 'x-api-key' | 'body';
+  wa_auth_mode?: 'crm_gateway' | 'evolution' | 'waha' | 'raw' | 'bearer' | 'x-api-key' | 'body';
   wa_session_name?: string;
   telegram_bot_token: string;
   telegram_chat_id: string;

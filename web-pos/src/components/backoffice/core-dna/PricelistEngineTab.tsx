@@ -4,8 +4,11 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type PricelistEvalResult } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function PricelistEngineTab() {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [selectedId, setSelectedId] = useState<number>(0);
   const [plModal, setPlModal] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -117,7 +120,9 @@ export function PricelistEngineTab() {
         <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="font-bold text-sm text-slate-900 dark:text-white">Daftar Pricelist Multi-Tier</span>
-            <CrudButton variant="primary" icon="add" size="xs" onClick={() => setPlModal(true)}>Pricelist Baru</CrudButton>
+            {canInv && perms.canAdd && (
+              <CrudButton variant="primary" icon="add" size="xs" onClick={() => setPlModal(true)}>Pricelist Baru</CrudButton>
+            )}
           </div>
           {lists.length === 0 ? (
             <EmptyState icon="promo" title="Belum ada pricelist" description="Buat pricelist B2B, Distributor, Event, atau Area dengan prioritas & masa berlaku." />
@@ -159,6 +164,7 @@ export function PricelistEngineTab() {
             <EmptyState icon="promo" title="Pilih Pricelist" description="Klik salah satu pricelist di panel kiri untuk mengelola slab qty & diskon bertingkat." />
           ) : (
             <>
+              {canInv && perms.canAdd && (
               <form onSubmit={handleAddSlab} className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                 <input required value={slabForm.kode_produk} onChange={(e) => setSlabForm({ ...slabForm, kode_produk: e.target.value })} placeholder="SKU" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 font-mono" />
                 <input type="number" min={1} value={slabForm.min_qty} onChange={(e) => setSlabForm({ ...slabForm, min_qty: Number(e.target.value) })} placeholder="Min Qty" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5" />
@@ -169,6 +175,7 @@ export function PricelistEngineTab() {
                 <input type="number" min={0} max={100} step="0.1" value={slabForm.commission_pct} onChange={(e) => setSlabForm({ ...slabForm, commission_pct: Number(e.target.value) })} placeholder="Komisi (%)" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5" />
                 <CrudButton variant="primary" icon="add" type="submit" size="xs">Tambah Slab</CrudButton>
               </form>
+              )}
               <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
                 <table className="w-full text-[11px]">
                   <thead className="bg-slate-50 dark:bg-slate-800 text-left">
@@ -190,6 +197,7 @@ export function PricelistEngineTab() {
                         <td className="px-2.5 py-2 text-right">{it.discount_pct}% + {it.next_discount_pct}%</td>
                         <td className="px-2.5 py-2 text-right">{it.dp_pct}% / {it.commission_pct}%</td>
                         <td className="px-2.5 py-2 text-right">
+                          {canInv && perms.canDelete && (
                           <CrudButton
                             variant="dangerSoft"
                             size="xs"
@@ -200,6 +208,7 @@ export function PricelistEngineTab() {
                               void listQ.refetch();
                             }}
                           />
+                          )}
                         </td>
                       </tr>
                     ))}

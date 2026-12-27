@@ -5,11 +5,13 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { DocumentFlowDrawer } from '../../common/DocumentFlowDrawer';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 const DOC_TYPES = ['PR', 'RFQ', 'PO', 'GRN', 'RTV', 'SQ', 'SO', 'DO', 'CN', 'DN', 'AR_INV', 'AP_BILL', 'CASH_VOUCHER'];
 const LINK_TYPES = ['CONVERTED_TO', 'FULFILLED_BY', 'BILLED_BY', 'RETURNED_BY', 'PAID_BY', 'APPROVED_BY', 'INTERCOMPANY_MIRROR', 'RELATED'];
 
 export function ERPDocumentFlowTab() {
+  const perms = useCurrentMenuAccess();
   const [searchDocId, setSearchDocId] = useState('');
   const [srcType, setSrcType] = useState('SQ');
   const [srcNo, setSrcNo] = useState('');
@@ -67,6 +69,7 @@ export function ERPDocumentFlowTab() {
         </div>
       )}
 
+      {perms.canAdd && (
       <form onSubmit={handleCreate} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <div className="font-bold text-sm flex items-center gap-2">
           <Link2 className="h-4 w-4 text-indigo-600" /> Tambah Relasi Dokumen (Document Flow Link)
@@ -80,6 +83,7 @@ export function ERPDocumentFlowTab() {
           <button type="submit" className="rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3 py-2 font-bold text-white">Simpan Link</button>
         </div>
       </form>
+      )}
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 overflow-x-auto">
         <input
@@ -115,13 +119,15 @@ export function ERPDocumentFlowTab() {
                     >
                       <GitBranch className="h-3.5 w-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDelete(l.link_id)}
-                      className="rounded-lg border border-rose-200 dark:border-rose-900 p-1.5 text-rose-600 hover:bg-rose-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {perms.isAdmin && perms.canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(l.link_id)}
+                        className="rounded-lg border border-rose-200 dark:border-rose-900 p-1.5 text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

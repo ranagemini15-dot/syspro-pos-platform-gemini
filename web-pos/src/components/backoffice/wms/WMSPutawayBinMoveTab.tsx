@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRightLeft, CheckCircle2, Plus, Printer } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type WMSBinMove, type WMSPutawayTask } from '../../../lib/backofficeApi';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   warehouseId?: number;
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function WMSPutawayBinMoveTab({ warehouseId, onPrintPutaway, onPrintBinMove }: Props) {
+  const perms = useCurrentMenuAccess();
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [pWh, setPWh] = useState(warehouseId ?? 0);
@@ -105,6 +107,7 @@ export function WMSPutawayBinMoveTab({ warehouseId, onPrintPutaway, onPrintBinMo
       {/* Putaway & QC */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Antrean Putaway &amp; QC Barang Masuk</h3>
+        {perms.canAdd && (
         <form onSubmit={handleCreatePutaway} className="grid grid-cols-1 md:grid-cols-6 gap-2 text-xs">
           <select value={pWh || warehouseId || ''} onChange={(e) => setPWh(Number(e.target.value))} className="rounded border px-2 py-1.5 bg-white dark:bg-slate-950" required>
             <option value="">Gudang</option>
@@ -121,6 +124,7 @@ export function WMSPutawayBinMoveTab({ warehouseId, onPrintPutaway, onPrintBinMo
             </button>
           </div>
         </form>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500">
@@ -140,7 +144,7 @@ export function WMSPutawayBinMoveTab({ warehouseId, onPrintPutaway, onPrintBinMo
                   <td className="px-3 py-2 text-right font-mono">{t.qty_putaway > 0 ? t.qty_putaway : t.qty_expected}</td>
                   <td className="px-3 py-2 text-center font-semibold">{t.qc_status} · {t.status}</td>
                   <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
-                    {t.status !== 'COMPLETED' && (
+                    {t.status !== 'COMPLETED' && perms.canEdit && (
                       <>
                         <button type="button" onClick={() => handleCompletePutaway(t, 'PASSED')} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white"><CheckCircle2 className="h-3 w-3" /> Lolos QC</button>
                         <button type="button" onClick={() => handleCompletePutaway(t, 'QUARANTINE')} className="rounded bg-amber-500 px-2 py-1 text-[11px] font-bold text-white">Karantina</button>
@@ -161,6 +165,7 @@ export function WMSPutawayBinMoveTab({ warehouseId, onPrintPutaway, onPrintBinMo
       {/* Bin-to-Bin Move */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Mutasi Antar Rak / Bin-to-Bin Move</h3>
+        {perms.canAdd && (
         <form onSubmit={handleCreateMove} className="grid grid-cols-1 md:grid-cols-7 gap-2 text-xs">
           <select value={activeMoveWh} onChange={(e) => setMWh(Number(e.target.value))} className="rounded border px-2 py-1.5 bg-white dark:bg-slate-950" required>
             <option value="">Gudang</option>
@@ -182,6 +187,7 @@ export function WMSPutawayBinMoveTab({ warehouseId, onPrintPutaway, onPrintBinMo
           </button>
           <input value={mReason} onChange={(e) => setMReason(e.target.value)} placeholder="Alasan (RELOCATION / REPLENISH_PICK)" className="rounded border px-2 py-1.5 bg-white dark:bg-slate-950 md:col-span-3" />
         </form>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500">

@@ -8,6 +8,7 @@ import {
 } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, FeedbackAlert, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintCashFlow: (rep: FinCashFlowReport) => void;
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function CashFlowRosettaTab({ onPrintCashFlow, onPrintRosetta }: Props) {
+  const perms = useCurrentMenuAccess();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(0);
@@ -105,6 +107,7 @@ export function CashFlowRosettaTab({ onPrintCashFlow, onPrintRosetta }: Props) {
               </table>
             </div>
           )}
+          {perms.isAdmin && perms.canAdd && (
           <form onSubmit={handleAddRule} className="grid grid-cols-5 gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
             <select value={ruleForm.section} onChange={(e) => setRuleForm({ ...ruleForm, section: e.target.value })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-1.5 py-1 text-[10px]">
               <option value="OPERATING">OP</option><option value="INVESTING">INV</option><option value="FINANCING">FIN</option>
@@ -113,6 +116,7 @@ export function CashFlowRosettaTab({ onPrintCashFlow, onPrintRosetta }: Props) {
             <input required value={ruleForm.account_prefix} onChange={(e) => setRuleForm({ ...ruleForm, account_prefix: e.target.value })} placeholder="Prefix" className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[10px] font-mono" />
             <CrudButton type="submit" variant="primary" size="xs" icon="add">Rule</CrudButton>
           </form>
+          )}
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">

@@ -4,12 +4,14 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type FinTaxInvoice } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintTaxInvoice: (ti: FinTaxInvoice) => void;
 }
 
 export function TaxInvoiceCoreTaxTab({ onPrintTaxInvoice }: Props) {
+  const perms = useCurrentMenuAccess();
   const [seriesModal, setSeriesModal] = useState(false);
   const [issueModal, setIssueModal] = useState(false);
   const [sellerTIN, setSellerTIN] = useState('0123456789012345');
@@ -72,7 +74,9 @@ export function TaxInvoiceCoreTaxTab({ onPrintTaxInvoice }: Props) {
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">Master Seri Faktur Pajak (NSFP)</h2>
             <p className="text-[11px] text-slate-500">Alokasi nomor berurutan anti-duplikat untuk Faktur Pajak Normal &amp; Pengganti.</p>
           </div>
-          <CrudButton variant="secondary" icon="add" onClick={() => setSeriesModal(true)}>Tambah Rentang NSFP</CrudButton>
+          {perms.isAdmin && perms.canAdd && (
+            <CrudButton variant="secondary" icon="add" onClick={() => setSeriesModal(true)}>Tambah Rentang NSFP</CrudButton>
+          )}
         </div>
         {series.length === 0 ? (
           <EmptyState icon="exportPdf" title="Belum ada NSFP" description="Tambahkan rentang seri Faktur Pajak dari DJP sebelum menerbitkan faktur." />
@@ -100,7 +104,9 @@ export function TaxInvoiceCoreTaxTab({ onPrintTaxInvoice }: Props) {
           </div>
           <div className="flex gap-2">
             <CrudButton variant="secondary" icon="export" onClick={handleExportXML}>Download CoreTax XML</CrudButton>
-            <CrudButton variant="primary" icon="add" disabled={series.length === 0} onClick={() => setIssueModal(true)}>Terbitkan Faktur</CrudButton>
+            {perms.isAdmin && perms.canAdd && (
+              <CrudButton variant="primary" icon="add" disabled={series.length === 0} onClick={() => setIssueModal(true)}>Terbitkan Faktur</CrudButton>
+            )}
           </div>
         </div>
 
@@ -130,10 +136,10 @@ export function TaxInvoiceCoreTaxTab({ onPrintTaxInvoice }: Props) {
                     <td className="px-3 py-2 text-right font-mono font-bold">{formatCurrency(ti.ppn_amount)}</td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={ti.status} label={ti.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {ti.status === 'ISSUED' && (
+                      {ti.status === 'ISSUED' && perms.isAdmin && (
                         <>
-                          <CrudButton variant="warningSoft" size="xs" onClick={async () => { await backofficeApi.replaceTaxInvoice(ti.tax_invoice_id, { notes: 'Faktur Pengganti' }); void invQ.refetch(); }}>Pengganti</CrudButton>
-                          <CrudButton variant="dangerSoft" size="xs" onClick={async () => { await backofficeApi.cancelTaxInvoice(ti.tax_invoice_id, 'Dibatalkan admin'); void invQ.refetch(); }}>Batal</CrudButton>
+                          {perms.canEdit && <CrudButton variant="warningSoft" size="xs" onClick={async () => { await backofficeApi.replaceTaxInvoice(ti.tax_invoice_id, { notes: 'Faktur Pengganti' }); void invQ.refetch(); }}>Pengganti</CrudButton>}
+                          {perms.canDelete && <CrudButton variant="dangerSoft" size="xs" onClick={async () => { await backofficeApi.cancelTaxInvoice(ti.tax_invoice_id, 'Dibatalkan admin'); void invQ.refetch(); }}>Batal</CrudButton>}
                         </>
                       )}
                       <CrudButton variant="secondary" size="xs" icon="print" onClick={() => onPrintTaxInvoice(ti)}>Cetak</CrudButton>

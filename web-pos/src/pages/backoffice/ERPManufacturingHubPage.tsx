@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Activity, ClipboardList, Layers, Wrench } from 'lucide-react';
 import { PrintDocumentViewer } from '../../components/common/PrintDocumentViewer';
+import { MenuPermissionBanner, MenuPermissionProvider } from '../../components/common/MenuPermissionScope';
 import { LoadingSpinner } from '../../components/ui';
 import { buildMWOPrintDoc, buildWOPrintDoc } from '../../components/backoffice/manufacturing/mfgPrintDocs';
 import type { PrintableDocument } from '../../lib/documentPrintStandard';
@@ -36,7 +37,9 @@ export function ERPManufacturingHubPage() {
   };
 
   return (
+    <MenuPermissionProvider formName="frmERPManufacturing">
     <div className="space-y-4">
+      <MenuPermissionBanner />
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-indigo-50 dark:bg-indigo-950/60 p-2.5 text-indigo-600 dark:text-indigo-300">
@@ -94,5 +97,6 @@ export function ERPManufacturingHubPage() {
         onClose={() => setPrintDocs(null)}
       />
     </div>
+    </MenuPermissionProvider>
   );
 }

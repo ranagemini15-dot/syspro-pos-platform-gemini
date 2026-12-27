@@ -167,6 +167,10 @@ func main() {
 	erpComGrowthRepo := postgres.NewERPCommercialGrowthRepository(pool)
 	erpComGrowthService := service.NewERPCommercialGrowthService(erpComGrowthRepo)
 	erpComGrowthHandler := handler.NewERPCommercialGrowthHandler(erpComGrowthService)
+	menuEval := middleware.NewLiveMenuAccessEvaluator(backofficeRepo, 30*time.Second)
+	backofficeHandler := handler.NewBackofficeHandler(backofficeRepo)
+	backofficeHandler.SetMenuAccessEvaluator(menuEval)
+
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -174,13 +178,14 @@ func main() {
 		SystemLogger:             sysLogger,
 		JWTManager:               jwtManager,
 		UserSessionRepo:          userSessionRepo,
+		MenuAccessEvaluator:      menuEval,
 		IdempotencyStore:         middleware.NewMemoryIdempotencyStore(24 * time.Hour),
 		HealthHandler:            handler.NewHealthHandlerWithRuntime(healthChecker, cfg.AppEnv, cfg.DBHost, cfg.DBPort, cfg.DBName),
 		AuthHandler:              handler.NewAuthHandler(authService),
 		SessionHandler:           handler.NewSessionHandler(sessionService),
 		POSHandler:               handler.NewPOSHandler(productService, repricingEngine, qrisService),
 		SalesHandler:             handler.NewSalesHandler(salesService, authService),
-		BackofficeHandler:        handler.NewBackofficeHandler(backofficeRepo),
+		BackofficeHandler:        backofficeHandler,
 		IntegrationHandler:       handler.NewIntegrationHandler(integrationRepo, hrisConnector),
 		PaymentGatewayHandler:    pgHandler,
 		TerminalAllowlistHandler: taHandler,

@@ -171,6 +171,22 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/finance-controlling"
 	case "frmexecutivebi":
 		return "/backoffice/executive-bi"
+	case "frmerpcoredna":
+		return "/backoffice/erp-core-dna"
+	case "frmerpcommercial":
+		return "/backoffice/erp-commercial"
+	case "frmerpprintingops":
+		return "/backoffice/erp-printing-ops"
+	case "frmerpmanufacturing":
+		return "/backoffice/erp-manufacturing"
+	case "frmerpplanningdms":
+		return "/backoffice/erp-planning-dms"
+	case "frmerpfinanceenterprise":
+		return "/backoffice/erp-finance-enterprise"
+	case "frmerpmfgquality":
+		return "/backoffice/erp-mfg-quality"
+	case "frmerpcommercialgrowth":
+		return "/backoffice/erp-commercial-growth"
 	case "frmdeviceallowlist":
 		return "/backoffice/settings/device-allowlist"
 	case "frmdocumentdesigner":
@@ -216,12 +232,12 @@ func isCashierAllowedBackofficeForm(formKey string) bool {
 	}
 }
 
-func isAdminBlockedForCashierForm(formKey string) bool {
+func isAdminOnlyForm(formKey string) bool {
 	switch strings.ToLower(strings.TrimSpace(formKey)) {
 	case "frmmasteruser", "frmsettingakses", "frmmastermenu", "frmauditlog", "frmdevicesessions",
 		"frmsettingtoko", "frmsettingglobal", "frmadminsettingkasir", "frmmasterterminal",
 		"frmsettingcfd", "frmsettingcommunication", "frmintegrationhub",
-		"frmpaymentgateway", "frmmediastorage", "frmerpapprovals", "frmsaleso2c", "frmprocurementp2p", "frmwmsenterprise", "frmfinancecontrolling", "frmexecutivebi", "frmdeviceallowlist", "frmdocumentdesigner",
+		"frmpaymentgateway", "frmmediastorage", "frmdeviceallowlist", "frmdocumentdesigner",
 		"frmreleasecontrol", "frmreportfraudalerts",
 		"frmbackupdb", "frmrestoredb", "frmsystemlog", "frmentryupdate", "frmqueryconsole",
 		"frmmastertenant", "frmmasterentity", "frmmasterbranch", "frmmasteroutlet":
@@ -328,7 +344,7 @@ func (r *BackofficeRepository) ListNavigationMenus(ctx context.Context, roleID i
 		if isDeveloperOnlyForm(fk) {
 			continue
 		}
-		if roleID != domain.RoleIDAdmin && isAdminBlockedForCashierForm(fk) {
+		if roleID != domain.RoleIDAdmin && isAdminOnlyForm(fk) {
 			continue
 		}
 
@@ -504,30 +520,110 @@ func (r *BackofficeRepository) UpsertMenu(ctx context.Context, in domain.MenuUps
 	}, nil
 }
 
-// StandardizeMenus re-normalizes sequential menu_order (1..N) per parent group and fixes canonical parent_id/web_route mappings.
-func (r *BackofficeRepository) StandardizeMenus(ctx context.Context, actor string) (int, error) {
-	canonicalParentByForm := map[string]int64{
-		"frmproduk": 5, "frmmasterkategori": 5, "frmmasterpaketbundling": 5, "frmmasterpaket": 5,
-		"frmprinttagprice": 5, "frmmastermember": 5, "frmmastermembership": 5,
-		"frmmastersuplier": 5, "frmmasterwiraniaga": 5, "frmmasterbank": 5, "frmsettingpayment": 5,
-		"frmmasterpromosinew": 35, "frmmasterevent": 35, "frmmasterpic": 35, "frmreleasecontrol": 35,
-		"frmeventcalendar": 35, "frmwisataqurancms": 35, "frmeventapprovals": 35, "frmeventscheduleconfig": 35,
-		"frmpromovouchers": 35, "frmpromosimulator": 35, "frmpromoanalytics": 35,
-		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6, "frmscmhub": 6, "frmerpapprovals": 6, "frmsaleso2c": 6, "frmprocurementp2p": 6, "frmwmsenterprise": 6, "frmfinancecontrolling": 6,
-		"frmdashboard": 7, "frmexecutivebi": 7, "frmreportpenjualan": 7, "frmreportpenjualandetail": 7,
-		"frmreportpenjualantotal": 7, "frmreportpenjualanavg": 7, "frmreportprofit": 7,
-		"frmreporthutang": 7, "frmreportstok": 7, "frmhistorystok": 7,
-		"frmreportsuppliersales": 7, "frmmonitorshifteod": 7, "frmreportkomisipic": 7, "frmreportfraudalerts": 7,
-		"frmmastertenant": 40, "frmmasterentity": 40, "frmmasterbranch": 40, "frmmasteroutlet": 40, "frmmasterwarehouse": 40,
-		"frmsettingtoko": 8, "frmsettingglobal": 8, "frmadminsettingkasir": 8, "frmmasterterminal": 8,
-		"frmsettingcfd": 8, "frmsettingcommunication": 8, "frmsettinghardware": 8, "frmchangepassword": 8,
-		"frmintegrationhub": 8, "frmpaymentgateway": 8, "frmmediastorage": 8, "frmdeviceallowlist": 8, "frmdocumentdesigner": 8,
-		"frmmasteruser": 9, "frmsettingakses": 9, "frmmastermenu": 9, "frmauditlog": 9, "frmdevicesessions": 9,
-		"frmsystemlog": 9, "frmqueryconsole": 9, "frmentryupdate": 9, "frmbackupdb": 9, "frmrestoredb": 9,
+// LoadRoleMenuPermMap returns lowercased form_key -> 4-bit permission bitmask for active t_menu rows.
+func (r *BackofficeRepository) LoadRoleMenuPermMap(ctx context.Context, roleID int64) (map[string]uint8, bool, error) {
+	var totalRows int64
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM public.t_role_menu_access WHERE role_id = $1`, roleID).Scan(&totalRows); err != nil {
+		return nil, false, fmt.Errorf("count role menu access: %w", err)
 	}
+	if totalRows == 0 {
+		return map[string]uint8{}, false, nil
+	}
+	query := fmt.Sprintf(`
+		SELECT
+			m.menu_url,
+			m.form_name,
+			%s,
+			%s,
+			%s,
+			%s
+		FROM public.t_role_menu_access rma
+		INNER JOIN public.t_menu m ON m.menu_id = rma.menu_id
+		WHERE rma.role_id = $1
+		  AND (m.is_active IS NULL OR %s)
+	`,
+		sqlBoolExpr("rma.can_view"),
+		sqlBoolExpr("rma.can_add"),
+		sqlBoolExpr("rma.can_edit"),
+		sqlBoolExpr("rma.can_delete"),
+		sqlBoolExpr("m.is_active"),
+	)
+	rows, err := r.pool.Query(ctx, query, roleID)
+	if err != nil {
+		return nil, false, fmt.Errorf("load role menu perm map: %w", err)
+	}
+	defer rows.Close()
 
+	perms := make(map[string]uint8)
+	for rows.Next() {
+		var mURL, fName *string
+		var cv, ca, ce, cd bool
+		if err := rows.Scan(&mURL, &fName, &cv, &ca, &ce, &cd); err != nil {
+			return nil, false, err
+		}
+		fk := strings.ToLower(ExtractFormKey(mURL, fName))
+		if fk == "" {
+			continue
+		}
+		mask := domain.EncodeMenuPerm(domain.MenuAccess{CanView: cv, CanAdd: ca, CanEdit: ce, CanDelete: cd})
+		if prev, exists := perms[fk]; exists {
+			perms[fk] = prev | mask
+		} else {
+			perms[fk] = mask
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, err
+	}
+	return perms, true, nil
+}
+
+// StandardizeMenus re-normalizes sequential menu_order (1..N) per parent group and aligns menus to the 10 DNA parent folders.
+func (r *BackofficeRepository) StandardizeMenus(ctx context.Context, actor string) (int, error) {
 	var updated int
 	err := database.WithTx(ctx, r.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		// Dynamically resolve DNA folder IDs (handles any sequence-assigned menu_id)
+		var salesGrpID, mfgGrpID, accGrpID int64
+		_ = tx.QueryRow(ctx, `SELECT menu_id FROM public.t_menu WHERE LOWER(COALESCE(form_name, '')) = 'grpsalescommercial' LIMIT 1`).Scan(&salesGrpID)
+		_ = tx.QueryRow(ctx, `SELECT menu_id FROM public.t_menu WHERE LOWER(COALESCE(form_name, '')) = 'grpmanufacturingqms' LIMIT 1`).Scan(&mfgGrpID)
+		_ = tx.QueryRow(ctx, `SELECT menu_id FROM public.t_menu WHERE LOWER(COALESCE(form_name, '')) = 'frmaccountinggroup' OR menu_id = 113 ORDER BY CASE WHEN LOWER(COALESCE(form_name, '')) = 'frmaccountinggroup' THEN 0 ELSE 1 END LIMIT 1`).Scan(&accGrpID)
+		if salesGrpID == 0 {
+			salesGrpID = 6
+		}
+		if mfgGrpID == 0 {
+			mfgGrpID = 6
+		}
+		if accGrpID == 0 {
+			accGrpID = 113
+		}
+
+		canonicalParentByForm := map[string]int64{
+			"frmproduk": 5, "frmmasterkategori": 5, "frmmasterpaketbundling": 5, "frmmasterpaket": 5,
+			"frmprinttagprice": 5, "frmmastermember": 5, "frmmastermembership": 5,
+			"frmmastersuplier": 5, "frmmasterwiraniaga": 5, "frmmasterbank": 5, "frmsettingpayment": 5,
+			"frmmasterlookup": 5, "frmcodemaster": 5, "frmerpcoredna": 5,
+			"frmmasterpromosinew": 35, "frmmasterevent": 35, "frmmasterpic": 35, "frmreleasecontrol": 35,
+			"frmeventcalendar": 35, "frmwisataqurancms": 35, "frmeventapprovals": 35, "frmeventscheduleconfig": 35,
+			"frmpromovouchers": 35, "frmpromosimulator": 35, "frmpromoanalytics": 35,
+			"frmpenjualanpameran": salesGrpID, "frmreturpameran": salesGrpID, "frmsaleso2c": salesGrpID,
+			"frmerpcommercial": salesGrpID, "frmerpcommercialgrowth": salesGrpID,
+			"frmscmhub": 6, "frmprocurementp2p": 6, "frmwmsenterprise": 6, "frmpembelian": 6, "frmstokopname": 6,
+			"frmerpprintingops": mfgGrpID, "frmerpmanufacturing": mfgGrpID, "frmerpmfgquality": mfgGrpID, "frmerpplanningdms": mfgGrpID,
+			"frmaccountingcoa": accGrpID, "frmaccountingmapping": accGrpID, "frmaccountingperiods": accGrpID,
+			"frmaccountingjournals": accGrpID, "frmfinancecashbook": accGrpID, "frmfinancearap": accGrpID,
+			"frmfinancefixedassets": accGrpID, "frmfinancecurrencies": accGrpID, "frmaccountingreconcile": accGrpID,
+			"frmaccountingreports": accGrpID, "frmfinancecontrolling": accGrpID, "frmerpfinanceenterprise": accGrpID,
+			"frmdashboard": 7, "frmexecutivebi": 7, "frmerpapprovals": 7, "frmreportpenjualan": 7, "frmreportpenjualandetail": 7,
+			"frmreportpenjualantotal": 7, "frmreportpenjualanavg": 7, "frmreportprofit": 7,
+			"frmreporthutang": 7, "frmreportstok": 7, "frmhistorystok": 7,
+			"frmreportsuppliersales": 7, "frmmonitorshifteod": 7, "frmreportkomisipic": 7, "frmreportfraudalerts": 7,
+			"frmmastertenant": 40, "frmmasterentity": 40, "frmmasterbranch": 40, "frmmasteroutlet": 40, "frmmasterwarehouse": 40,
+			"frmsettingtoko": 8, "frmsettingglobal": 8, "frmadminsettingkasir": 8, "frmmasterterminal": 8,
+			"frmsettingcfd": 8, "frmsettingcommunication": 8, "frmsettinghardware": 8, "frmchangepassword": 8,
+			"frmintegrationhub": 8, "frmpaymentgateway": 8, "frmmediastorage": 8, "frmdeviceallowlist": 8, "frmdocumentdesigner": 8,
+			"frmmasteruser": 9, "frmsettingakses": 9, "frmmastermenu": 9, "frmauditlog": 9, "frmdevicesessions": 9,
+			"frmsystemlog": 9, "frmqueryconsole": 9, "frmentryupdate": 9, "frmbackupdb": 9, "frmrestoredb": 9,
+		}
 		rows, err := tx.Query(ctx, `
 			SELECT menu_id, parent_id, menu_url, form_name, COALESCE(BTRIM(web_route), '')
 			FROM public.t_menu
@@ -727,7 +823,7 @@ func (r *BackofficeRepository) SaveRoleMenuAccessMatrix(ctx context.Context, rol
 			if roleID != domain.RoleIDDeveloper && isDeveloperOnlyForm(meta.formKey) {
 				continue
 			}
-			if roleID != domain.RoleIDDeveloper && roleID != domain.RoleIDAdmin && isAdminBlockedForCashierForm(meta.formKey) {
+			if roleID != domain.RoleIDDeveloper && roleID != domain.RoleIDAdmin && isAdminOnlyForm(meta.formKey) {
 				continue
 			}
 			if roleID == domain.RoleIDCashier && !cashierAllowedMenuIDs[it.MenuID] {

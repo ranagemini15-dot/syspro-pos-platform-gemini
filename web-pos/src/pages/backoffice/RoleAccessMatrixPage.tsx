@@ -471,7 +471,7 @@ export function RoleAccessMatrixPage() {
       }
       setFeedback({
         type: 'ok',
-        text: `Mode akses (${portalMode}) & matriks menu untuk "${activeRole?.role_name ?? selectedRoleId}" berhasil disimpan.`,
+        text: `Mode akses (${portalMode}) & matriks menu untuk "${activeRole?.role_name ?? selectedRoleId}" berhasil disimpan. Sidebar, Tombol UI, dan Backend API langsung aktif real-time tanpa perlu logout.`,
       });
       void refetch();
       void queryClient.invalidateQueries({ queryKey: ['bo-nav-menus'] });

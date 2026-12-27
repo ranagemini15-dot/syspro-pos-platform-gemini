@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Coins, FilePlus2, RotateCcw, Scale } from 'lucide-react';
 import { PrintDocumentViewer } from '../../components/common/PrintDocumentViewer';
+import { MenuPermissionBanner, MenuPermissionProvider } from '../../components/common/MenuPermissionScope';
 import { PurchaseRequisitionTab } from '../../components/backoffice/p2p/PurchaseRequisitionTab';
 import { RFQComparisonTab } from '../../components/backoffice/p2p/RFQComparisonTab';
 import { PurchaseReturnDNTab } from '../../components/backoffice/p2p/PurchaseReturnDNTab';
@@ -18,7 +19,9 @@ export function ProcurementP2PHubPage() {
   const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
 
   return (
+    <MenuPermissionProvider formName="frmProcurementP2P">
     <div className="space-y-4">
+      <MenuPermissionBanner />
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-indigo-50 dark:bg-indigo-950/60 p-2.5 text-indigo-600 dark:text-indigo-300">
@@ -79,5 +82,6 @@ export function ProcurementP2PHubPage() {
         onClose={() => setPrintDocs(null)}
       />
     </div>
+    </MenuPermissionProvider>
   );
 }

@@ -4,12 +4,14 @@ import { CheckCircle2, Plus, Printer, Trash2 } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type FinBudgetVarianceReport } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintVariance: (rep: FinBudgetVarianceReport) => void;
 }
 
 export function BudgetVarianceTab({ onPrintVariance }: Props) {
+  const perms = useCurrentMenuAccess();
   const curYear = new Date().getFullYear();
   const [entityId, setEntityId] = useState(0);
   const [year, setYear] = useState(curYear);
@@ -75,6 +77,7 @@ export function BudgetVarianceTab({ onPrintVariance }: Props) {
         </div>
       )}
 
+      {perms.canAdd && (
       <form onSubmit={handleCreate} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
         <div className="font-bold uppercase tracking-wider text-slate-500">Buat Rencana Anggaran Tahunan (Budget)</div>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
@@ -119,6 +122,7 @@ export function BudgetVarianceTab({ onPrintVariance }: Props) {
           <button type="submit" className="rounded-lg bg-indigo-600 px-4 py-1.5 font-bold text-white">Simpan Budget</button>
         </div>
       </form>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
@@ -142,7 +146,7 @@ export function BudgetVarianceTab({ onPrintVariance }: Props) {
                   <td className="px-3 py-2 text-right font-mono">{formatCurrency(b.total_budget)}</td>
                   <td className="px-3 py-2 text-center font-bold">{b.status}</td>
                   <td className="px-3 py-2 text-right space-x-1 whitespace-nowrap">
-                    {b.status === 'DRAFT' && (
+                    {b.status === 'DRAFT' && perms.canEdit && (
                       <button type="button" onClick={() => handleApprove(b.budget_id, 'APPROVED')} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white"><CheckCircle2 className="h-3 w-3" /> Approve</button>
                     )}
                     <button type="button" onClick={() => handleOpenVariance(b.budget_id)} className="rounded border px-2 py-0.5 text-[11px]">Variance</button>

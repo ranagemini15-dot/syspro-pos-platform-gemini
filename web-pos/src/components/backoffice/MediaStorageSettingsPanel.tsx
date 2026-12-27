@@ -24,6 +24,8 @@ import {
 } from '../../lib/backofficeApi';
 import { formatDateTime } from '../../lib/format';
 import { MediaStorageProfileForm, PROVIDER_PRESETS } from './MediaStorageProfileForm';
+import { useMenuAccess } from '../../hooks/useMenuAccess';
+import { MenuPermissionBanner } from '../common/MenuPermissionScope';
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -38,6 +40,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function MediaStorageSettingsPanel() {
+  const perms = useMenuAccess('frmMediaStorage');
   const [tab, setTab] = useState<'profiles' | 'migrate' | 'archive'>('profiles');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<MediaStorageProfile | null>(null);
@@ -200,6 +203,7 @@ export function MediaStorageSettingsPanel() {
 
   return (
     <div className="space-y-4">
+      <MenuPermissionBanner access={perms} />
       {/* Header & Active Storage Summary */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -234,18 +238,20 @@ export function MediaStorageSettingsPanel() {
               <RefreshCw className="h-3.5 w-3.5" />
               Muat Ulang
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('profiles');
-                setEditing(null);
-                setFormOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-bold text-white"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Tambah Profil Server Storage
-            </button>
+            {perms.isAdmin && perms.canAdd && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('profiles');
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-bold text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Tambah Profil Server Storage
+              </button>
+            )}
           </div>
         </div>
 
@@ -394,7 +400,7 @@ export function MediaStorageSettingsPanel() {
                         {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <PlugZap className="h-3 w-3" />}
                         Tes Koneksi
                       </button>
-                      {!p.is_active && (
+                      {!p.is_active && perms.isAdmin && perms.canEdit && (
                         <button
                           type="button"
                           disabled={busy}
@@ -405,19 +411,21 @@ export function MediaStorageSettingsPanel() {
                           Aktifkan
                         </button>
                       )}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setEditing(p);
-                          setFormOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
-                      >
-                        <Pencil className="h-3 w-3" />
-                        Edit
-                      </button>
-                      {!p.is_active && p.attachment_count === 0 && (
+                      {perms.isAdmin && perms.canAdd && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setEditing(p);
+                            setFormOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
+                      )}
+                      {!p.is_active && p.attachment_count === 0 && perms.isAdmin && perms.canDelete && (
                         <button
                           type="button"
                           disabled={busy}
@@ -526,14 +534,16 @@ export function MediaStorageSettingsPanel() {
               <span>Hapus file sumber setelah verifikasi SHA-256 sukses</span>
             </label>
           </div>
-          <button
-            type="submit"
-            disabled={migrating || !srcId || !dstId}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
-          >
-            {migrating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightLeft className="h-3.5 w-3.5" />}
-            {migDryRun ? 'Jalankan Simulasi Migrasi' : 'Eksekusi Migrasi Sekarang'}
-          </button>
+          {perms.isAdmin && perms.canEdit && (
+            <button
+              type="submit"
+              disabled={migrating || !srcId || !dstId}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+            >
+              {migrating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRightLeft className="h-3.5 w-3.5" />}
+              {migDryRun ? 'Jalankan Simulasi Migrasi' : 'Eksekusi Migrasi Sekarang'}
+            </button>
+          )}
 
           {migResult && (
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 space-y-1">
@@ -686,13 +696,15 @@ export function MediaStorageSettingsPanel() {
                           >
                             <Download className="h-3 w-3" />
                           </a>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteAttachment(a.attachment_uuid, a.original_filename)}
-                            className="rounded-lg border border-rose-200 dark:border-rose-900 p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
+                          {perms.isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteAttachment(a.attachment_uuid, a.original_filename)}
+                              className="rounded-lg border border-rose-200 dark:border-rose-900 p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

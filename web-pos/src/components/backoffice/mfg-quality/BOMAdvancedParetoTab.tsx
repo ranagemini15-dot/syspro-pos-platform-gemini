@@ -3,12 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type BOMSimulatedPickRow } from '../../../lib/backofficeApi';
 import { CrudButton, FeedbackAlert, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintSimPick: (bomLabel: string, qtyPlan: number, rows: BOMSimulatedPickRow[]) => void;
 }
 
 export function BOMAdvancedParetoTab({ onPrintSimPick }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [whereSKU, setWhereSKU] = useState('');
   const [whereUsed, setWhereUsed] = useState<Array<{ bom_code: string; parent_kode_produk: string; parent_nama_produk: string; qty_per_base: number }>>([]);
   const [simForm, setSimForm] = useState({ bom_id: 0, qty_plan: 100, warehouse_id: 0 });
@@ -96,12 +99,14 @@ export function BOMAdvancedParetoTab({ onPrintSimPick }: Props) {
         {/* Substitute Parts */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-2.5">
           <h3 className="font-bold text-sm">Substitute Part (Bahan Pengganti)</h3>
+          {canInv && perms.canAdd && (
           <form onSubmit={async (e: FormEvent) => { e.preventDefault(); await backofficeApi.upsertBOMSubstitute(subForm); setFeedback({ tone: 'success', text: 'Substitusi tersimpan.' }); void subsQ.refetch(); }} className="grid grid-cols-4 gap-1.5">
             <input required placeholder="SKU Utama" value={subForm.primary_kode_produk} onChange={(e) => setSubForm({ ...subForm, primary_kode_produk: e.target.value })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
             <input required placeholder="SKU Pengganti" value={subForm.substitute_kode_produk} onChange={(e) => setSubForm({ ...subForm, substitute_kode_produk: e.target.value })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
             <input type="number" step="0.01" placeholder="Rasio" value={subForm.conversion_ratio} onChange={(e) => setSubForm({ ...subForm, conversion_ratio: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1" />
             <CrudButton type="submit" variant="primary" size="xs" icon="add">Tambah</CrudButton>
           </form>
+          )}
           <div className="flex flex-wrap gap-1.5">
             {(subsQ.data?.items ?? []).map((s) => <StatusBadge key={s.sub_id} status={s.primary_kode_produk} label={`${s.primary_kode_produk} → ${s.substitute_kode_produk} (x${s.conversion_ratio})`} tone="sky" />)}
           </div>

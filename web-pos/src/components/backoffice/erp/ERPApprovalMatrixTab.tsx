@@ -4,10 +4,12 @@ import { Loader2, Play, Plus, Save, Trash2 } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type ERPApprovalRule } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 const DOC_TYPES = ['PR', 'RFQ', 'PO', 'RTV', 'SQ', 'SO', 'DO', 'CN', 'DN', 'AR_INV', 'AP_BILL', 'CASH_VOUCHER', 'OPNAME'];
 
 export function ERPApprovalMatrixTab() {
+  const perms = useCurrentMenuAccess();
   const [docTypeFilter, setDocTypeFilter] = useState('');
   const [ruleId, setRuleId] = useState(0);
   const [docType, setDocType] = useState('PO');
@@ -208,14 +210,16 @@ export function ERPApprovalMatrixTab() {
               <span>Aktif</span>
             </label>
           </div>
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 font-bold text-white disabled:opacity-50"
-          >
-            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : ruleId ? <Save className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            {ruleId ? 'Update Aturan' : 'Tambah Aturan'}
-          </button>
+          {perms.isAdmin && (ruleId ? perms.canEdit : perms.canAdd) && (
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 font-bold text-white disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : ruleId ? <Save className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+              {ruleId ? 'Update Aturan' : 'Tambah Aturan'}
+            </button>
+          )}
         </div>
       </form>
 
@@ -296,13 +300,15 @@ export function ERPApprovalMatrixTab() {
                   </span>
                 </td>
                 <td className="py-2 text-right">
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(r.rule_id, r.rule_name)}
-                    className="rounded-lg border border-rose-200 dark:border-rose-900 p-1 text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {perms.isAdmin && perms.canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(r.rule_id, r.rule_name)}
+                      className="rounded-lg border border-rose-200 dark:border-rose-900 p-1 text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

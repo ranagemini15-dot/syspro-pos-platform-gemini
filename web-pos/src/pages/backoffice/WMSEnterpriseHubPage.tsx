@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowRightLeft, Boxes, PackageCheck, RefreshCw, Warehouse } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { PrintDocumentViewer } from '../../components/common/PrintDocumentViewer';
+import { MenuPermissionBanner, MenuPermissionProvider } from '../../components/common/MenuPermissionScope';
 import { WMSLotATPTab } from '../../components/backoffice/wms/WMSLotATPTab';
 import { WMSPutawayBinMoveTab } from '../../components/backoffice/wms/WMSPutawayBinMoveTab';
 import { WMSWavePickPackTab } from '../../components/backoffice/wms/WMSWavePickPackTab';
@@ -26,7 +27,9 @@ export function WMSEnterpriseHubPage() {
   });
 
   return (
+    <MenuPermissionProvider formName="frmWMSEnterprise">
     <div className="space-y-4">
+      <MenuPermissionBanner />
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -113,5 +116,6 @@ export function WMSEnterpriseHubPage() {
         onClose={() => setPrintDocs(null)}
       />
     </div>
+    </MenuPermissionProvider>
   );
 }

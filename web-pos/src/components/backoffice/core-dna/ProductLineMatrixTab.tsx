@@ -12,10 +12,12 @@ import {
   StatCardGrid,
   StatusBadge,
 } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 const GROUPS = ['ALL', 'CONSIGNMENT', 'INVENTORY', 'PURCHASING', 'SALES_COGS', 'SERVICE', 'WORK_ORDER'] as const;
 
 export function ProductLineMatrixTab() {
+  const perms = useCurrentMenuAccess();
   const [entityId, setEntityId] = useState<number>(0);
   const [plId, setPlId] = useState<number>(0);
   const [group, setGroup] = useState<string>('ALL');
@@ -153,10 +155,14 @@ export function ProductLineMatrixTab() {
             </select>
           </div>
           <div className="flex items-center gap-2">
-            <CrudButton variant="secondary" icon="add" onClick={() => setSubModal(true)}>Sub-Account GL</CrudButton>
-            <CrudButton variant="primary" icon="save" loading={saving} loadingText="Menyimpan..." onClick={handleSaveMatrix}>
-              Simpan Matriks 44-Key
-            </CrudButton>
+            {perms.isAdmin && perms.canAdd && (
+              <CrudButton variant="secondary" icon="add" onClick={() => setSubModal(true)}>Sub-Account GL</CrudButton>
+            )}
+            {perms.isAdmin && perms.canEdit && (
+              <CrudButton variant="primary" icon="save" loading={saving} loadingText="Menyimpan..." onClick={handleSaveMatrix}>
+                Simpan Matriks 44-Key
+              </CrudButton>
+            )}
           </div>
         </div>
 

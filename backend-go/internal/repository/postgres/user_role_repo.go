@@ -1032,9 +1032,23 @@ func presetFormsForRole(preset string) []string {
 		return []string{
 			"frmdashboard", "frmproduk", "frmprinttagprice", "frmmasterkategori", "frmmastersuplier",
 			"frmmasterwarehouse", "frmpembelian", "frmstokopname", "frmscmhub",
+			"frmprocurementp2p", "frmwmsenterprise", "frmerpprintingops", "frmerpmanufacturing",
+			"frmerpmfgquality", "frmerpplanningdms", "frmerpcommercialgrowth",
 			"frmmasterpaket", "frmmasterpaketbundling",
 			"frmreportstok", "frmhistorystok", "frmreportsuppliersales",
 			"frmsettinghardware", "frmchangepassword",
+		}
+	case "produksi_qa":
+		return []string{
+			"frmdashboard", "frmproduk", "frmmasterwarehouse", "frmstokopname", "frmwmsenterprise",
+			"frmerpprintingops", "frmerpmanufacturing", "frmerpmfgquality", "frmerpplanningdms",
+			"frmreportstok", "frmhistorystok", "frmsettinghardware", "frmchangepassword",
+		}
+	case "sales_b2b":
+		return []string{
+			"frmdashboard", "frmproduk", "frmmasterkategori", "frmmastermember", "frmmastermembership",
+			"frmpenjualanpameran", "frmreturpameran", "frmsaleso2c", "frmerpcommercial", "frmerpcommercialgrowth",
+			"frmerpapprovals", "frmexecutivebi", "frmreportpenjualan", "frmreportstok", "frmchangepassword",
 		}
 	case "kasir":
 		return []string{
@@ -1042,7 +1056,11 @@ func presetFormsForRole(preset string) []string {
 		}
 	case "finance":
 		return []string{
-			"frmdashboard", "frmmasterbank", "frmsettingpayment",
+			"frmdashboard", "frmmasterbank", "frmsettingpayment", "frmmasterlookup", "frmerpcoredna",
+			"frmaccountingcoa", "frmaccountingmapping", "frmaccountingperiods", "frmaccountingjournals",
+			"frmfinancecashbook", "frmfinancearap", "frmfinancefixedassets", "frmfinancecurrencies",
+			"frmaccountingreconcile", "frmaccountingreports", "frmfinancecontrolling", "frmerpfinanceenterprise",
+			"frmerpapprovals", "frmsaleso2c", "frmprocurementp2p", "frmerpcommercial", "frmerpplanningdms", "frmexecutivebi",
 			"frmpenjualanpameran", "frmpembelian", "frmreturpameran",
 			"frmreportpenjualan", "frmreportpenjualandetail", "frmreportpenjualantotal",
 			"frmreportpenjualanavg", "frmreportprofit", "frmreporthutang",
@@ -1062,11 +1080,15 @@ func presetFormsForRole(preset string) []string {
 		return []string{
 			"frmdashboard", "frmproduk", "frmprinttagprice", "frmmasterkategori", "frmmastermember",
 			"frmmastermembership", "frmmastersuplier", "frmmasterwiraniaga", "frmmasterbank",
-			"frmsettingpayment", "frmmasterwarehouse",
+			"frmsettingpayment", "frmmasterwarehouse", "frmerpcoredna",
 			"frmmasterpromosinew", "frmmasterevent", "frmmasterpic",
 			"frmeventcalendar", "frmwisataqurancms", "frmeventapprovals", "frmeventscheduleconfig",
 			"frmpromovouchers", "frmpromosimulator", "frmpromoanalytics",
 			"frmpenjualanpameran", "frmpembelian", "frmreturpameran", "frmstokopname", "frmscmhub",
+			"frmerpapprovals", "frmsaleso2c", "frmprocurementp2p", "frmwmsenterprise",
+			"frmfinancecontrolling", "frmexecutivebi", "frmerpcommercial", "frmerpprintingops",
+			"frmerpmanufacturing", "frmerpplanningdms", "frmerpfinanceenterprise",
+			"frmerpmfgquality", "frmerpcommercialgrowth",
 			"frmmasterpaket", "frmmasterpaketbundling",
 			"frmreportpenjualan", "frmreportpenjualandetail", "frmreportpenjualantotal",
 			"frmreportpenjualanavg", "frmreportprofit", "frmreporthutang",
@@ -1082,6 +1104,7 @@ func presetFormsForRole(preset string) []string {
 			"frmeventcalendar", "frmeventapprovals",
 			"frmpromovouchers", "frmpromosimulator", "frmpromoanalytics",
 			"frmpenjualanpameran", "frmpembelian", "frmreturpameran", "frmstokopname", "frmscmhub",
+			"frmerpapprovals", "frmsaleso2c", "frmexecutivebi", "frmerpcommercialgrowth",
 			"frmmasterpaket", "frmmasterpaketbundling",
 			"frmreportpenjualan", "frmreportprofit", "frmreportstok", "frmhistorystok",
 			"frmreportsuppliersales", "frmmonitorshifteod", "frmreportkomisipic",

@@ -4,8 +4,11 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { DocumentCommentPanel } from '../../common/DocumentCommentPanel';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function DMSRevisionsTab() {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [catFilter, setCatFilter] = useState('');
   const [selectedDocId, setSelectedDocId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -111,9 +114,11 @@ export function DMSRevisionsTab() {
               <option value="LEGAL">Legal / Perizinan</option>
               <option value="GENERAL">Umum</option>
             </select>
-            <CrudButton variant="primary" icon="add" onClick={() => setCreateOpen(true)}>
-              Dokumen Baru
-            </CrudButton>
+            {canInv && perms.canAdd && (
+              <CrudButton variant="primary" icon="add" onClick={() => setCreateOpen(true)}>
+                Dokumen Baru
+              </CrudButton>
+            )}
           </div>
         </div>
 
@@ -168,9 +173,11 @@ export function DMSRevisionsTab() {
                         </p>
                       )}
                     </div>
-                    <CrudButton variant="indigoSoft" size="xs" icon="add" onClick={() => setRevOpen(true)}>
-                      Tambah Revisi (v{activeDoc.current_rev_no + 1})
-                    </CrudButton>
+                    {canInv && perms.canAdd && (
+                      <CrudButton variant="indigoSoft" size="xs" icon="add" onClick={() => setRevOpen(true)}>
+                        Tambah Revisi (v{activeDoc.current_rev_no + 1})
+                      </CrudButton>
+                    )}
                   </div>
 
                   <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">

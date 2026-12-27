@@ -3,12 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type InternalRequestPB } from '../../../lib/backofficeApi';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintPB: (pb: InternalRequestPB) => void;
 }
 
 export function InternalRequestPBTab({ onPrintPB }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [modalOpen, setModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [form, setForm] = useState({
@@ -52,7 +55,7 @@ export function InternalRequestPBTab({ onPrintPB }: Props) {
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">Permintaan Barang Internal &amp; Packing (`PB`)</h2>
             <p className="text-[11px] text-slate-500">Alur Draft → Approved → Packed (Koli) → Issued (mutasi stok atomik).</p>
           </div>
-          <CrudButton variant="primary" icon="add" onClick={() => setModalOpen(true)}>Buat PB Baru</CrudButton>
+          {canInv && perms.canAdd && <CrudButton variant="primary" icon="add" onClick={() => setModalOpen(true)}>Buat PB Baru</CrudButton>}
         </div>
 
         {pbs.length === 0 ? (
@@ -79,12 +82,12 @@ export function InternalRequestPBTab({ onPrintPB }: Props) {
                     <td className="px-3 py-2 text-center font-mono">{pb.packed_colli || '-'}</td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={pb.status} label={pb.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {pb.status === 'DRAFT' && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.approvePB(pb.pb_id); void listQ.refetch(); }}>Approve</CrudButton>}
-                      {pb.status === 'APPROVED' && <CrudButton variant="warningSoft" size="xs" onClick={async () => {
+                      {pb.status === 'DRAFT' && perms.isAdmin && perms.canEdit && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.approvePB(pb.pb_id); void listQ.refetch(); }}>Approve</CrudButton>}
+                      {pb.status === 'APPROVED' && canInv && perms.canEdit && <CrudButton variant="warningSoft" size="xs" onClick={async () => {
                         const colli = Number(window.prompt('Jumlah koli hasil packing:', '1') || 0);
                         if (colli > 0) { await backofficeApi.packPB(pb.pb_id, { packed_colli: colli }); void listQ.refetch(); }
                       }}>Packing</CrudButton>}
-                      {(pb.status === 'APPROVED' || pb.status === 'PACKED') && <CrudButton variant="success" size="xs" onClick={async () => {
+                      {(pb.status === 'APPROVED' || pb.status === 'PACKED') && canInv && perms.canEdit && <CrudButton variant="success" size="xs" onClick={async () => {
                         try { await backofficeApi.issuePB(pb.pb_id); setFeedback({ tone: 'success', text: `PB ${pb.pb_no} berhasil dikeluarkan.` }); void listQ.refetch(); }
                         catch (err) { setFeedback({ tone: 'error', text: err instanceof APIError ? err.message : 'Gagal issue PB.' }); }
                       }}>Issue</CrudButton>}

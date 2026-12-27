@@ -3,12 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Lock, Plus, Unlock } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   warehouseId?: number;
 }
 
 export function WMSLotATPTab({ warehouseId }: Props) {
+  const perms = useCurrentMenuAccess();
   const [search, setSearch] = useState('');
   const [qcFilter, setQcFilter] = useState('');
   const [showLotForm, setShowLotForm] = useState(false);
@@ -147,20 +149,24 @@ export function WMSLotATPTab({ warehouseId }: Props) {
           </select>
         </div>
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setShowLotForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
-          >
-            <Plus className="h-3.5 w-3.5" /> Tambah / Sesuaikan Lot
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowResForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
-          >
-            <Lock className="h-3.5 w-3.5" /> Reservasi Stok (ATP)
-          </button>
+          {perms.canAdd && (
+            <button
+              type="button"
+              onClick={() => setShowLotForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+            >
+              <Plus className="h-3.5 w-3.5" /> Tambah / Sesuaikan Lot
+            </button>
+          )}
+          {perms.canAdd && (
+            <button
+              type="button"
+              onClick={() => setShowResForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+            >
+              <Lock className="h-3.5 w-3.5" /> Reservasi Stok (ATP)
+            </button>
+          )}
         </div>
       </div>
 
@@ -245,8 +251,9 @@ export function WMSLotATPTab({ warehouseId }: Props) {
                 <td className="px-3 py-2 text-center">
                   <select
                     value={l.qc_status}
+                    disabled={!perms.canEdit}
                     onChange={(e) => handleChangeQC(l.lot_id, e.target.value)}
-                    className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px] font-semibold"
+                    className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px] font-semibold disabled:opacity-60"
                   >
                     <option value="AVAILABLE">AVAILABLE</option>
                     <option value="QUARANTINE">QUARANTINE</option>
@@ -312,7 +319,7 @@ export function WMSLotATPTab({ warehouseId }: Props) {
                   <td className="px-3 py-1.5 text-right font-mono">{r.qty_reserved}</td>
                   <td className="px-3 py-1.5 text-center font-semibold">{r.status}</td>
                   <td className="px-3 py-1.5 text-right">
-                    {r.status === 'ACTIVE' && (
+                    {r.status === 'ACTIVE' && perms.canEdit && (
                       <button type="button" onClick={() => handleReleaseRes(r.reservation_id)} className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-0.5 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800">
                         <Unlock className="h-3 w-3" /> Release
                       </button>

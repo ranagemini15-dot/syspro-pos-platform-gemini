@@ -5,12 +5,14 @@ import { backofficeApi, type FinCashRequest } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { DocumentCommentPanel } from '../../common/DocumentCommentPanel';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintCRQ: (crq: FinCashRequest) => void;
 }
 
 export function CashRequestTab({ onPrintCRQ }: Props) {
+  const perms = useCurrentMenuAccess();
   const [statusFilter, setStatusFilter] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedCRQ, setSelectedCRQ] = useState<FinCashRequest | null>(null);
@@ -100,9 +102,11 @@ export function CashRequestTab({ onPrintCRQ }: Props) {
               <option value="DISBURSED">DISBURSED</option>
               <option value="REJECTED">REJECTED</option>
             </select>
-            <CrudButton variant="primary" icon="add" onClick={() => setModalOpen(true)}>
-              Ajukan Kas Baru
-            </CrudButton>
+            {perms.canAdd && (
+              <CrudButton variant="primary" icon="add" onClick={() => setModalOpen(true)}>
+                Ajukan Kas Baru
+              </CrudButton>
+            )}
           </div>
         </div>
 
@@ -160,7 +164,7 @@ export function CashRequestTab({ onPrintCRQ }: Props) {
                         <StatusBadge status={c.status} label={c.status} />
                       </td>
                       <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                        {c.status === 'SUBMITTED' && (
+                        {c.status === 'SUBMITTED' && perms.isAdmin && perms.canEdit && (
                           <>
                             <CrudButton variant="indigoSoft" size="xs" onClick={() => runAction('Persetujuan', () => backofficeApi.approveCashRequest(c.crq_id))}>
                               Approve
@@ -177,7 +181,7 @@ export function CashRequestTab({ onPrintCRQ }: Props) {
                             </CrudButton>
                           </>
                         )}
-                        {c.status === 'APPROVED' && (
+                        {c.status === 'APPROVED' && perms.isAdmin && perms.canEdit && (
                           <CrudButton variant="success" size="xs" onClick={() => runAction('Pencairan', () => backofficeApi.disburseCashRequest(c.crq_id))}>
                             Disburse
                           </CrudButton>

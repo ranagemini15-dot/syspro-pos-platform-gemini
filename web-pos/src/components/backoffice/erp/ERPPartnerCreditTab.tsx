@@ -9,8 +9,10 @@ import {
   type SupplierTaxBankProfile,
 } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function ERPPartnerCreditTab() {
+  const perms = useCurrentMenuAccess();
   const [mode, setMode] = useState<'customers' | 'suppliers'>('customers');
   const [search, setSearch] = useState('');
   const [onlyHold, setOnlyHold] = useState(false);
@@ -240,7 +242,7 @@ export function ERPPartnerCreditTab() {
                   <td className="py-2 pr-3 text-right font-mono">{formatCurrency(c.open_ar_balance)}</td>
                   <td className="py-2 pr-3">{c.payment_term_days} hr</td>
                   <td className="py-2 pr-3">{c.is_credit_hold ? <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700"><ShieldAlert className="h-3 w-3" /> HOLD</span> : <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">AKTIF</span>}</td>
-                  <td className="py-2 text-right"><button type="button" onClick={() => openCustEdit(c)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 hover:bg-slate-50"><Pencil className="h-3.5 w-3.5" /></button></td>
+                  <td className="py-2 text-right">{perms.isAdmin && perms.canEdit && <button type="button" onClick={() => openCustEdit(c)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 hover:bg-slate-50"><Pencil className="h-3.5 w-3.5" /></button>}</td>
                 </tr>
               ))}
             </tbody>
@@ -265,7 +267,7 @@ export function ERPPartnerCreditTab() {
                   <td className="py-2 pr-3">{s.default_wht_code} ({s.default_wht_rate}%)</td>
                   <td className="py-2 pr-3"><div>{s.bank_name || '-'} {s.bank_account_no}</div><div className="text-[10px] text-slate-400">{s.bank_account_name}</div></td>
                   <td className="py-2 pr-3 text-right font-mono">{formatCurrency(s.open_ap_balance)}</td>
-                  <td className="py-2 text-right"><button type="button" onClick={() => openSupEdit(s)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 hover:bg-slate-50"><Pencil className="h-3.5 w-3.5" /></button></td>
+                  <td className="py-2 text-right">{perms.isAdmin && perms.canEdit && <button type="button" onClick={() => openSupEdit(s)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 hover:bg-slate-50"><Pencil className="h-3.5 w-3.5" /></button>}</td>
                 </tr>
               ))}
             </tbody>

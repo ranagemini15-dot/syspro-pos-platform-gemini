@@ -5,12 +5,14 @@ import { backofficeApi, type FinCashAdvance } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { DocumentCommentPanel } from '../../common/DocumentCommentPanel';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintAdvance: (adv: FinCashAdvance) => void;
 }
 
 export function TreasuryCrossBudgetTab({ onPrintAdvance }: Props) {
+  const perms = useCurrentMenuAccess();
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [advOpen, setAdvOpen] = useState(false);
   const [cbgOpen, setCbgOpen] = useState(false);
@@ -69,7 +71,7 @@ export function TreasuryCrossBudgetTab({ onPrintAdvance }: Props) {
             <h2 className="font-bold text-sm">Bon Sementara, Petty Cash &amp; Dropping Kas (ADV)</h2>
             <p className="text-[11px] text-slate-500">Siklus lengkap: Submitted → Approved → Disbursed → Settled (auto-hitung refund / reimburse).</p>
           </div>
-          <CrudButton variant="primary" icon="add" onClick={() => setAdvOpen(true)}>Ajukan Bon Sementara</CrudButton>
+          {perms.canAdd && <CrudButton variant="primary" icon="add" onClick={() => setAdvOpen(true)}>Ajukan Bon Sementara</CrudButton>}
         </div>
         {advances.length === 0 ? (
           <EmptyState icon="finance" title="Belum ada Cash Advance" description="Klik Ajukan Bon Sementara untuk memulai." />
@@ -87,9 +89,9 @@ export function TreasuryCrossBudgetTab({ onPrintAdvance }: Props) {
                     <td className="px-3 py-2 text-right font-mono">{formatCurrency(a.amount_requested)}<div className="text-[10px] text-slate-500">Real: {formatCurrency(a.amount_realized)} | Ref: {formatCurrency(a.amount_refunded)}</div></td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={a.status} label={a.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {a.status === 'SUBMITTED' && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.approveCashAdvance(a.adv_id); void advQ.refetch(); }}>Approve</CrudButton>}
-                      {a.status === 'APPROVED' && <CrudButton variant="warningSoft" size="xs" onClick={async () => { await backofficeApi.disburseCashAdvance(a.adv_id); void advQ.refetch(); }}>Disburse</CrudButton>}
-                      {a.status === 'DISBURSED' && <CrudButton variant="success" size="xs" onClick={async () => {
+                      {a.status === 'SUBMITTED' && perms.isAdmin && perms.canEdit && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.approveCashAdvance(a.adv_id); void advQ.refetch(); }}>Approve</CrudButton>}
+                      {a.status === 'APPROVED' && perms.isAdmin && perms.canEdit && <CrudButton variant="warningSoft" size="xs" onClick={async () => { await backofficeApi.disburseCashAdvance(a.adv_id); void advQ.refetch(); }}>Disburse</CrudButton>}
+                      {a.status === 'DISBURSED' && perms.isAdmin && perms.canEdit && <CrudButton variant="success" size="xs" onClick={async () => {
                         const raw = window.prompt(`Total realisasi untuk ${a.adv_no} (cair ${a.amount_disbursed}):`, String(a.amount_disbursed));
                         if (raw === null) return;
                         await backofficeApi.settleCashAdvance(a.adv_id, { amount_realized: Number(raw) });
@@ -113,7 +115,7 @@ export function TreasuryCrossBudgetTab({ onPrintAdvance }: Props) {
             <h2 className="font-bold text-sm">Cross-Budget Reallocation (CBG)</h2>
             <p className="text-[11px] text-slate-500">Pemindahan pagu antar akun anggaran pada satu tahun fiskal secara atomik saat disetujui.</p>
           </div>
-          <CrudButton variant="secondary" icon="add" onClick={() => setCbgOpen(true)}>Ajukan Realokasi</CrudButton>
+          {perms.canAdd && <CrudButton variant="secondary" icon="add" onClick={() => setCbgOpen(true)}>Ajukan Realokasi</CrudButton>}
         </div>
         {cbgs.length === 0 ? (
           <p className="text-[11px] text-slate-400">Belum ada pengajuan cross-budget.</p>
@@ -128,7 +130,7 @@ export function TreasuryCrossBudgetTab({ onPrintAdvance }: Props) {
                     <td className="px-3 py-1.5 font-mono">{c.from_account_code} → {c.to_account_code}<div className="font-sans text-[10px] text-slate-500">{c.reason}</div></td>
                     <td className="px-3 py-1.5 text-right font-mono font-bold">{formatCurrency(c.transfer_amount)}</td>
                     <td className="px-3 py-1.5 text-center"><StatusBadge status={c.status} label={c.status} /></td>
-                    <td className="px-3 py-1.5 text-right">{c.status === 'SUBMITTED' && <CrudButton variant="success" size="xs" onClick={async () => { await backofficeApi.approveCrossBudget(c.cbg_id); void cbgQ.refetch(); }}>Approve</CrudButton>}</td>
+                    <td className="px-3 py-1.5 text-right">{c.status === 'SUBMITTED' && perms.isAdmin && perms.canEdit && <CrudButton variant="success" size="xs" onClick={async () => { await backofficeApi.approveCrossBudget(c.cbg_id); void cbgQ.refetch(); }}>Approve</CrudButton>}</td>
                   </tr>
                 ))}
               </tbody>

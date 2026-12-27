@@ -4,8 +4,10 @@ import { Sparkles, Upload } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type FinBankStatement } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function BankReconcileTab() {
+  const perms = useCurrentMenuAccess();
   const [entityId, setEntityId] = useState(0);
   const [cashAccId, setCashAccId] = useState(0);
   const [format, setFormat] = useState<'CSV' | 'MT940'>('CSV');
@@ -73,6 +75,7 @@ export function BankReconcileTab() {
         </div>
       )}
 
+      {perms.canAdd && (
       <form onSubmit={handleImport} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
         <div className="font-bold uppercase tracking-wider text-slate-500">Impor Rekening Koran (CSV / SWIFT MT940)</div>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
@@ -106,6 +109,7 @@ export function BankReconcileTab() {
           </button>
         </div>
       </form>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
@@ -127,9 +131,11 @@ export function BankReconcileTab() {
                   </td>
                   <td className="px-3 py-2 text-center font-semibold">{s.matched_lines}/{s.total_lines} · {s.status}</td>
                   <td className="px-3 py-2 text-right">
-                    <button type="button" onClick={() => handleAutoReconcile(s.statement_id)} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white">
-                      <Sparkles className="h-3 w-3" /> Auto-Match
-                    </button>
+                    {perms.canEdit && (
+                      <button type="button" onClick={() => handleAutoReconcile(s.statement_id)} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white">
+                        <Sparkles className="h-3 w-3" /> Auto-Match
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -145,7 +151,9 @@ export function BankReconcileTab() {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="font-mono text-xs font-bold">{selected.statement_no} ({selected.status})</div>
-                <button type="button" onClick={() => handleAutoReconcile(selected.statement_id)} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"><Sparkles className="h-3 w-3" /> Jalankan Auto-Reconcile</button>
+                {perms.canEdit && (
+                  <button type="button" onClick={() => handleAutoReconcile(selected.statement_id)} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"><Sparkles className="h-3 w-3" /> Jalankan Auto-Reconcile</button>
+                )}
               </div>
               <table className="w-full text-[11px]">
                 <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500">
@@ -163,7 +171,7 @@ export function BankReconcileTab() {
                       <td className={`px-2 py-1 text-right font-mono font-bold ${ln.direction === 'CREDIT' ? 'text-emerald-600' : 'text-rose-600'}`}>{ln.direction === 'CREDIT' ? '+' : '-'}{formatCurrency(ln.amount)}</td>
                       <td className="px-2 py-1 text-center font-semibold">{ln.match_status} {ln.match_score ? `(${ln.match_score})` : ''}</td>
                       <td className="px-2 py-1 text-right">
-                        {ln.match_status === 'UNMATCHED' && (
+                        {ln.match_status === 'UNMATCHED' && perms.canEdit && (
                           <button type="button" onClick={() => handleIgnore(ln.stmt_line_id)} className="rounded border px-1.5 py-0.5 text-[10px]">Ignore</button>
                         )}
                       </td>

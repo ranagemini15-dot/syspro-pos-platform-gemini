@@ -3,8 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { CrudButton, EmptyState, FeedbackAlert, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function CMMSTemplateMeterTab() {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [tmplForm, setTmplForm] = useState({ tmpl_name: '', machine_category: 'OFFSET', interval_days: 30, interval_meter_hours: 500, est_duration_min: 60, need_machine_stop: true, task1: 'Cek pelumasan & oli', task2: 'Bersihkan rol tinta & sensor' });
   const [meterForm, setMeterForm] = useState({ machine_id: 0, meter_reading: 0, notes: '' });
@@ -56,6 +59,7 @@ export function CMMSTemplateMeterTab() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-3">
           <h3 className="font-bold text-sm">PM Checklist Template (Hari / Jam Meter)</h3>
+          {canInv && perms.canAdd && (
           <form onSubmit={handleSaveTmpl} className="space-y-2">
             <input required placeholder="Nama Template PM" value={tmplForm.tmpl_name} onChange={(e) => setTmplForm({ ...tmplForm, tmpl_name: e.target.value })} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
             <div className="grid grid-cols-3 gap-2">
@@ -69,6 +73,7 @@ export function CMMSTemplateMeterTab() {
             </div>
             <CrudButton type="submit" variant="primary" size="xs" icon="save">Simpan Template PM</CrudButton>
           </form>
+          )}
           <div className="space-y-1.5 max-h-48 overflow-y-auto">
             {(tmplsQ.data?.items ?? []).map((t) => (
               <div key={t.tmpl_id} className="rounded-lg border border-slate-200 dark:border-slate-800 p-2">
@@ -83,7 +88,7 @@ export function CMMSTemplateMeterTab() {
           <h3 className="font-bold text-sm">Machine Meter Log &amp; PM Due Triggers</h3>
           {machines.length === 0 ? (
             <EmptyState icon="settings" title="Belum ada mesin CMMS" description="Daftarkan mesin terlebih dahulu di modul Manufaktur -> CMMS." />
-          ) : (
+          ) : canInv && perms.canAdd ? (
             <form onSubmit={handleMeter} className="grid grid-cols-3 gap-2">
               <select value={meterForm.machine_id} onChange={(e) => setMeterForm({ ...meterForm, machine_id: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5">
                 {machines.map((m) => <option key={m.machine_id} value={m.machine_id}>{m.machine_code} ({m.meter_hours}j)</option>)}
@@ -91,7 +96,7 @@ export function CMMSTemplateMeterTab() {
               <input type="number" step="0.1" min={0} placeholder="Reading Baru" value={meterForm.meter_reading} onChange={(e) => setMeterForm({ ...meterForm, meter_reading: Number(e.target.value) })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono" />
               <CrudButton type="submit" variant="primary" size="xs" icon="add">Catat Meter</CrudButton>
             </form>
-          )}
+          ) : null}
           <div className="space-y-1.5">
             {(triggersQ.data?.items ?? []).map((tr, i) => (
               <div key={i} className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5">

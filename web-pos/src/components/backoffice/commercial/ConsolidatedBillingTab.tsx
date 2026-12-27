@@ -4,8 +4,10 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function ConsolidatedBillingTab() {
+  const perms = useCurrentMenuAccess();
   const [selectedDOs, setSelectedDOs] = useState<number[]>([]);
   const [selectedGRNs, setSelectedGRNs] = useState<number[]>([]);
   const [vendorInvNo, setVendorInvNo] = useState('');
@@ -77,9 +79,11 @@ export function ConsolidatedBillingTab() {
               <h2 className="font-bold text-sm text-slate-900 dark:text-white">Multi-DO → 1 AR Invoice</h2>
               <p className="text-[11px] text-slate-500">Centang beberapa Surat Jalan milik pelanggan yang sama untuk digabung dalam 1 tagihan AR.</p>
             </div>
-            <CrudButton variant="primary" size="xs" icon="check" loading={busy} disabled={selectedDOs.length === 0} onClick={handleConsolidateAR}>
-              Terbitkan AR ({selectedDOs.length})
-            </CrudButton>
+            {perms.isAdmin && perms.canEdit && (
+              <CrudButton variant="primary" size="xs" icon="check" loading={busy} disabled={selectedDOs.length === 0} onClick={handleConsolidateAR}>
+                Terbitkan AR ({selectedDOs.length})
+              </CrudButton>
+            )}
           </div>
           {unbilledDOs.length === 0 ? (
             <EmptyState icon="scm" title="Tidak ada DO tertunda" description="Semua Surat Jalan SHIPPED/DELIVERED sudah ditagihkan." />
@@ -116,9 +120,11 @@ export function ConsolidatedBillingTab() {
               <h2 className="font-bold text-sm text-slate-900 dark:text-white">Multi-GRN → 1 AP Bill (3-Way Match PPV)</h2>
               <p className="text-[11px] text-slate-500">Gabung beberapa GRN supplier yang sama; selisih harga otomatis masuk akun `PRC_PPVACC`.</p>
             </div>
-            <CrudButton variant="primary" size="xs" icon="check" loading={busy} disabled={selectedGRNs.length === 0} onClick={handleConsolidateAP}>
-              Terbitkan AP ({selectedGRNs.length})
-            </CrudButton>
+            {perms.isAdmin && perms.canEdit && (
+              <CrudButton variant="primary" size="xs" icon="check" loading={busy} disabled={selectedGRNs.length === 0} onClick={handleConsolidateAP}>
+                Terbitkan AP ({selectedGRNs.length})
+              </CrudButton>
+            )}
           </div>
           <div className="grid grid-cols-3 gap-2">
             <input value={vendorInvNo} onChange={(e) => setVendorInvNo(e.target.value)} placeholder="No. Faktur Vendor" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-[11px]" />

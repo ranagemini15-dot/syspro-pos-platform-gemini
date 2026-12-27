@@ -4,12 +4,15 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type WMSAssembly, type WarehouseGovernanceItem } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintAssembly: (asm: WMSAssembly) => void;
 }
 
 export function WarehouseGovernanceAssemblyTab({ onPrintAssembly }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [edits, setEdits] = useState<Record<number, WarehouseGovernanceItem>>({});
   const [asmModal, setAsmModal] = useState(false);
@@ -124,7 +127,7 @@ export function WarehouseGovernanceAssemblyTab({ onPrintAssembly }: Props) {
                     <td className="px-2 py-2"><input value={cur.partner_code} onChange={(e) => patchRow(w, { partner_code: e.target.value })} placeholder="-" className="w-24 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" /></td>
                     <td className="px-2 py-2"><input value={cur.project_code} onChange={(e) => patchRow(w, { project_code: e.target.value })} placeholder="-" className="w-24 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" /></td>
                     <td className="px-2 py-2 text-right font-mono">{w.active_sku_count} / {w.total_stock_qty}</td>
-                    <td className="px-2 py-2 text-right"><CrudButton variant="indigoSoft" size="xs" icon="save" onClick={() => saveGovernance(w)}>Simpan</CrudButton></td>
+                    <td className="px-2 py-2 text-right">{canInv && perms.canEdit && <CrudButton variant="indigoSoft" size="xs" icon="save" onClick={() => saveGovernance(w)}>Simpan</CrudButton>}</td>
                   </tr>
                 );
               })}
@@ -140,7 +143,9 @@ export function WarehouseGovernanceAssemblyTab({ onPrintAssembly }: Props) {
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">Assembly / Kitting &amp; Disassembly Gudang</h2>
             <p className="text-[11px] text-slate-500">Rakit beberapa SKU komponen menjadi produk paket/set (atau bongkar kembali) lengkap dengan scrap % dan mutasi lot otomatis.</p>
           </div>
-          <CrudButton variant="primary" icon="add" onClick={() => setAsmModal(true)}>Buat Assembly</CrudButton>
+          {canInv && perms.canAdd && (
+            <CrudButton variant="primary" icon="add" onClick={() => setAsmModal(true)}>Buat Assembly</CrudButton>
+          )}
         </div>
 
         {assemblies.length === 0 ? (
@@ -169,7 +174,7 @@ export function WarehouseGovernanceAssemblyTab({ onPrintAssembly }: Props) {
                     <td className="px-3 py-2 text-right font-mono">{formatCurrency(a.total_cost)}</td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={a.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {a.status === 'DRAFT' && (
+                      {a.status === 'DRAFT' && canInv && perms.canEdit && (
                         <CrudButton variant="success" size="xs" icon="check" onClick={() => handlePost(a)}>Posting</CrudButton>
                       )}
                       <CrudButton

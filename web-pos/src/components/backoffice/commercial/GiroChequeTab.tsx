@@ -4,12 +4,14 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type FinGiroCheque } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintGiro: (g: FinGiroCheque) => void;
 }
 
 export function GiroChequeTab({ onPrintGiro }: Props) {
+  const perms = useCurrentMenuAccess();
   const [createOpen, setCreateOpen] = useState(false);
   const [clearTarget, setClearTarget] = useState<FinGiroCheque | null>(null);
   const [clearForm, setClearForm] = useState({ clearing_date: new Date().toISOString().slice(0, 10), discount_amount: 0, bank_admin_fee: 0 });
@@ -77,7 +79,9 @@ export function GiroChequeTab({ onPrintGiro }: Props) {
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">Giro / Cek Mundur &amp; Clearing Bank</h2>
             <p className="text-[11px] text-slate-500">Kelola siklus Received → Deposited → Cleared (potongan &amp; biaya admin bank) atau Bounced.</p>
           </div>
-          <CrudButton variant="primary" icon="add" onClick={() => setCreateOpen(true)}>Catat Giro / Cek</CrudButton>
+          {perms.isAdmin && perms.canAdd && (
+            <CrudButton variant="primary" icon="add" onClick={() => setCreateOpen(true)}>Catat Giro / Cek</CrudButton>
+          )}
         </div>
 
         {giros.length === 0 ? (
@@ -106,8 +110,8 @@ export function GiroChequeTab({ onPrintGiro }: Props) {
                     <td className="px-3 py-2 text-right font-mono"><div>{formatCurrency(g.amount)}</div><div className="text-emerald-600 font-bold">{formatCurrency(g.net_clearing_amount)}</div></td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={g.status} label={g.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {g.status === 'RECEIVED' && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.depositGiro(g.giro_id); void listQ.refetch(); }}>Setor</CrudButton>}
-                      {(g.status === 'RECEIVED' || g.status === 'DEPOSITED') && (
+                      {g.status === 'RECEIVED' && perms.isAdmin && perms.canEdit && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.depositGiro(g.giro_id); void listQ.refetch(); }}>Setor</CrudButton>}
+                      {(g.status === 'RECEIVED' || g.status === 'DEPOSITED') && perms.isAdmin && perms.canEdit && (
                         <>
                           <CrudButton variant="success" size="xs" onClick={() => { setClearTarget(g); setClearForm({ clearing_date: new Date().toISOString().slice(0, 10), discount_amount: 0, bank_admin_fee: 0 }); }}>Cair</CrudButton>
                           <CrudButton variant="dangerSoft" size="xs" onClick={() => handleBounce(g)}>Tolak</CrudButton>

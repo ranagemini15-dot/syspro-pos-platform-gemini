@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, BarChart3, History, RefreshCw } from 'lucide-react';
 import { backofficeApi } from '../../lib/backofficeApi';
 import { PrintDocumentViewer } from '../../components/common/PrintDocumentViewer';
+import { MenuPermissionBanner, MenuPermissionProvider } from '../../components/common/MenuPermissionScope';
 import { ExecutiveOverviewTab } from '../../components/backoffice/bi/ExecutiveOverviewTab';
 import { POSATPSyncTab } from '../../components/backoffice/bi/POSATPSyncTab';
 import { KPISnapshotsTab } from '../../components/backoffice/bi/KPISnapshotsTab';
@@ -41,7 +42,9 @@ export function ExecutiveBIHubPage() {
   };
 
   return (
+    <MenuPermissionProvider formName="frmExecutiveBI">
     <div className="space-y-4">
+      <MenuPermissionBanner />
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -129,5 +132,6 @@ export function ExecutiveBIHubPage() {
         onClose={() => setPrintDocs(null)}
       />
     </div>
+    </MenuPermissionProvider>
   );
 }

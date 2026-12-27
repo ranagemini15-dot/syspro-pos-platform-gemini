@@ -4,12 +4,14 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type FADepreciationRun } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintDeprRun: (run: FADepreciationRun) => void;
 }
 
 export function FixedAssetsTab({ onPrintDeprRun }: Props) {
+  const perms = useCurrentMenuAccess();
   const [periodYM, setPeriodYM] = useState(new Date().toISOString().slice(0, 7));
   const [createOpen, setCreateOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -76,8 +78,8 @@ export function FixedAssetsTab({ onPrintDeprRun }: Props) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input type="month" value={periodYM} onChange={(e) => setPeriodYM(e.target.value)} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 text-xs" />
-            <CrudButton variant="warningSoft" icon="refresh" onClick={handleRunDepr}>Run Penyusutan</CrudButton>
-            <CrudButton variant="primary" icon="add" onClick={() => setCreateOpen(true)}>Registrasi Aset</CrudButton>
+            {perms.isAdmin && perms.canEdit && <CrudButton variant="warningSoft" icon="refresh" onClick={handleRunDepr}>Run Penyusutan</CrudButton>}
+            {perms.isAdmin && perms.canAdd && <CrudButton variant="primary" icon="add" onClick={() => setCreateOpen(true)}>Registrasi Aset</CrudButton>}
           </div>
         </div>
 
@@ -107,17 +109,17 @@ export function FixedAssetsTab({ onPrintDeprRun }: Props) {
                     <td className="px-3 py-2">{a.assigned_to || '-'}<div className="text-[10px] text-slate-500">{a.location_name || a.department || '-'}</div></td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={a.status} label={a.status} tone={a.status === 'ACTIVE' ? 'emerald' : 'neutral'} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {a.status === 'ACTIVE' && (
+                      {a.status === 'ACTIVE' && perms.isAdmin && (
                         <>
-                          <CrudButton variant="indigoSoft" size="xs" onClick={async () => {
+                          {perms.canEdit && <CrudButton variant="indigoSoft" size="xs" onClick={async () => {
                             const to = window.prompt('Pindahkan ke PIC / Karyawan:', a.assigned_to);
                             if (to === null) return;
                             const loc = window.prompt('Lokasi baru:', a.location_name) ?? a.location_name;
                             await backofficeApi.moveFAAsset(a.asset_id, { move_type: 'TRANSFER', to_assignee: to, to_location: loc });
                             setFeedback({ tone: 'success', text: `Mutasi aset ${a.asset_no} tersimpan.` });
                             void assetsQ.refetch();
-                          }}>Mutasi</CrudButton>
-                          <CrudButton variant="dangerSoft" size="xs" onClick={async () => {
+                          }}>Mutasi</CrudButton>}
+                          {perms.canDelete && <CrudButton variant="dangerSoft" size="xs" onClick={async () => {
                             const raw = window.prompt(`Nilai jual/pelepasan aset ${a.asset_no} (NBV ${a.net_book_value}):`, '0');
                             if (raw === null) return;
                             try {
@@ -127,7 +129,7 @@ export function FixedAssetsTab({ onPrintDeprRun }: Props) {
                             } catch (err) {
                               setFeedback({ tone: 'error', text: err instanceof APIError ? err.message : 'Gagal melepas aset.' });
                             }
-                          }}>Dispose</CrudButton>
+                          }}>Dispose</CrudButton>}
                         </>
                       )}
                     </td>

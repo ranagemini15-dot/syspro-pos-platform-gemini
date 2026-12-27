@@ -5,6 +5,7 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type ERPApprovalRequest } from '../../../lib/backofficeApi';
 import { formatCurrency, formatDateTime } from '../../../lib/format';
 import { DocumentFlowDrawer } from '../../common/DocumentFlowDrawer';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 const STATUS_BADGE: Record<string, string> = {
   PENDING: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
@@ -15,6 +16,7 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 export function ERPApprovalInboxTab() {
+  const perms = useCurrentMenuAccess();
   const [statusFilter, setStatusFilter] = useState('PENDING');
   const [docTypeFilter, setDocTypeFilter] = useState('');
   const [search, setSearch] = useState('');
@@ -137,14 +139,16 @@ export function ERPApprovalInboxTab() {
             Muat Ulang
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setSubmitOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Ajukan Approval Baru
-        </button>
+        {perms.canAdd && (
+          <button
+            type="button"
+            onClick={() => setSubmitOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Ajukan Approval Baru
+          </button>
+        )}
       </div>
 
       {feedback && (
@@ -315,7 +319,7 @@ export function ERPApprovalInboxTab() {
                 </div>
               )}
 
-              {detail.status === 'PENDING' && (
+              {detail.status === 'PENDING' && perms.canEdit && (
                 <div className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-2.5">
                   <textarea
                     rows={2}

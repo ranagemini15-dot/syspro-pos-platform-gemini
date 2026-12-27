@@ -28,6 +28,7 @@ const ADMIN_ONLY_SETTINGS_SECTIONS = new Set([
   'communication',
   'integrations',
   'payment-gateway',
+  'media-storage',
   'device-allowlist',
   'audit',
 ]);

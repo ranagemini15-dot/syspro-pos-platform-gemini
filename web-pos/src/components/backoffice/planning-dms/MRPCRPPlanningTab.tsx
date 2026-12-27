@@ -3,12 +3,15 @@ import { useQuery } from '@tanstack/react-query';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type MRPRun } from '../../../lib/backofficeApi';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintRun: (run: MRPRun) => void;
 }
 
 export function MRPCRPPlanningTab({ onPrintRun }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [horizonDays, setHorizonDays] = useState(30);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
@@ -127,12 +130,16 @@ export function MRPCRPPlanningTab({ onPrintRun }: Props) {
                 <option value={90}>90 hari</option>
               </select>
             </label>
-            <CrudButton variant="secondary" icon="sliders" onClick={() => setPolicyModalOpen(true)}>
-              Atur Kebijakan Item
-            </CrudButton>
-            <CrudButton variant="primary" icon="refresh" disabled={running} onClick={handleExecuteMRP}>
-              {running ? 'Menghitung...' : 'Jalankan MRP Netting'}
-            </CrudButton>
+            {canInv && perms.canAdd && (
+              <>
+                <CrudButton variant="secondary" icon="sliders" onClick={() => setPolicyModalOpen(true)}>
+                  Atur Kebijakan Item
+                </CrudButton>
+                <CrudButton variant="primary" icon="refresh" disabled={running} onClick={handleExecuteMRP}>
+                  {running ? 'Menghitung...' : 'Jalankan MRP Netting'}
+                </CrudButton>
+              </>
+            )}
           </div>
         </div>
 
@@ -278,7 +285,7 @@ export function MRPCRPPlanningTab({ onPrintRun }: Props) {
                         />
                       </td>
                       <td className="px-2.5 py-2 text-right">
-                        {o.status === 'PLANNED' && (
+                        {o.status === 'PLANNED' && canInv && perms.canEdit && (
                           <CrudButton
                             variant={o.order_type === 'MAKE' ? 'indigoSoft' : 'warningSoft'}
                             size="xs"

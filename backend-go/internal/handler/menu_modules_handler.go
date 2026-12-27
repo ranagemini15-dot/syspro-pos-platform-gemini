@@ -56,6 +56,7 @@ func (h *BackofficeHandler) UpsertMenu(c *gin.Context) {
 		handleDomainError(c, err)
 		return
 	}
+	h.invalidateAllMenuCache()
 	respondOK(c, item)
 }
 
@@ -70,6 +71,7 @@ func (h *BackofficeHandler) DeleteMenu(c *gin.Context) {
 		handleDomainError(c, err)
 		return
 	}
+	h.invalidateAllMenuCache()
 	respondOK(c, gin.H{"deleted_menu_id": id})
 }
 
@@ -85,6 +87,7 @@ func (h *BackofficeHandler) StandardizeMenus(c *gin.Context) {
 		handleDomainError(c, err)
 		return
 	}
+	h.invalidateAllMenuCache()
 	respondOK(c, gin.H{"updated_count": updated, "message": "Struktur dan urutan menu t_menu berhasil distandarisasi sesuai fungsinya."})
 }
 
@@ -133,6 +136,7 @@ func (h *BackofficeHandler) SaveRoleMenuAccess(c *gin.Context) {
 		handleDomainError(c, err)
 		return
 	}
+	h.invalidateRoleMenuCache(roleID)
 	respondOK(c, gin.H{"role_id": roleID, "saved_count": len(req.Items)})
 }
 

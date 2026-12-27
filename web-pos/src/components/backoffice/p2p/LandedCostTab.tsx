@@ -5,12 +5,14 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type LandedCostVoucher } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { DocumentFlowDrawer } from '../../common/DocumentFlowDrawer';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrint: (lc: LandedCostVoucher) => void;
 }
 
 export function LandedCostTab({ onPrint }: Props) {
+  const perms = useCurrentMenuAccess();
   const [formOpen, setFormOpen] = useState(false);
   const [grnId, setGrnId] = useState(0);
   const [category, setCategory] = useState('FREIGHT');
@@ -63,9 +65,11 @@ export function LandedCostTab({ onPrint }: Props) {
     <div className="space-y-4 text-xs">
       <div className="flex items-center justify-between">
         <div className="font-bold text-sm text-slate-800 dark:text-slate-100">Alokasi Biaya Perolehan (Landed Cost)</div>
-        <button type="button" onClick={() => setFormOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white">
-          <Plus className="h-3.5 w-3.5" /> Buat Alokasi Biaya
-        </button>
+        {perms.canAdd && (
+          <button type="button" onClick={() => setFormOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white">
+            <Plus className="h-3.5 w-3.5" /> Buat Alokasi Biaya
+          </button>
+        )}
       </div>
 
       {feedback && (
@@ -125,7 +129,7 @@ export function LandedCostTab({ onPrint }: Props) {
                 <td className="py-2 pr-3"><span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold">{lc.status}</span></td>
                 <td className="py-2 text-right">
                   <div className="inline-flex items-center gap-1">
-                    {lc.status === 'DRAFT' && (
+                    {lc.status === 'DRAFT' && perms.canEdit && (
                       <button type="button" onClick={() => void handlePost(lc)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white"><CheckCircle2 className="h-3 w-3" /> Posting HPP</button>
                     )}
                     <button type="button" onClick={async () => onPrint(await backofficeApi.getLandedCost(lc.landed_cost_id))} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5"><Printer className="h-3.5 w-3.5" /></button>

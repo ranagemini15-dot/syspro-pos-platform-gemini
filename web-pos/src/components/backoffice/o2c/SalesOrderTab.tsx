@@ -5,6 +5,7 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type O2CLinePayload, type SalesOrder } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { DocumentFlowDrawer } from '../../common/DocumentFlowDrawer';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrint: (so: SalesOrder) => void;
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export function SalesOrderTab({ onPrint, onCreatedDO }: Props) {
+  const perms = useCurrentMenuAccess();
   const [formOpen, setFormOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState(0);
   const [custId, setCustId] = useState<number | undefined>();
@@ -101,9 +103,11 @@ export function SalesOrderTab({ onPrint, onCreatedDO }: Props) {
     <div className="space-y-4 text-xs">
       <div className="flex items-center justify-between">
         <div className="font-bold text-sm text-slate-800 dark:text-slate-100">Pesanan Penjualan (Sales Order)</div>
-        <button type="button" onClick={() => setFormOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white">
-          <Plus className="h-3.5 w-3.5" /> Buat SO Baru
-        </button>
+        {perms.canAdd && (
+          <button type="button" onClick={() => setFormOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white">
+            <Plus className="h-3.5 w-3.5" /> Buat SO Baru
+          </button>
+        )}
       </div>
 
       {feedback && (
@@ -181,17 +185,17 @@ export function SalesOrderTab({ onPrint, onCreatedDO }: Props) {
                 <td className="py-2 pr-3"><span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold">{so.status}</span></td>
                 <td className="py-2 text-right">
                   <div className="inline-flex items-center gap-1">
-                    {so.status === 'DRAFT' && (
+                    {so.status === 'DRAFT' && perms.canEdit && (
                       <button type="button" onClick={() => void handleConfirm(so)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white">
                         <CheckCircle2 className="h-3 w-3" /> Konfirmasi
                       </button>
                     )}
-                    {(so.status === 'CONFIRMED' || so.status === 'PARTIAL_DELIVERED') && (
+                    {(so.status === 'CONFIRMED' || so.status === 'PARTIAL_DELIVERED') && perms.canAdd && (
                       <button type="button" onClick={() => void handleCreateDO(so)} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-2 py-1 text-[10px] font-bold text-white">
                         <Truck className="h-3 w-3" /> Buat DO
                       </button>
                     )}
-                    {(so.status === 'DRAFT' || so.status === 'CONFIRMED') && (
+                    {(so.status === 'DRAFT' || so.status === 'CONFIRMED') && perms.canDelete && (
                       <button type="button" onClick={() => void handleCancel(so)} className="rounded-lg border border-rose-200 p-1.5 text-rose-600" title="Batalkan"><XCircle className="h-3.5 w-3.5" /></button>
                     )}
                     <button type="button" onClick={async () => onPrint(await backofficeApi.getSalesOrder(so.so_id))} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5" title="Cetak SO"><Printer className="h-3.5 w-3.5" /></button>

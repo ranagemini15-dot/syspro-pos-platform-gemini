@@ -4,6 +4,7 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type QMSInspection, type QMSNCR } from '../../../lib/backofficeApi';
 import { DocumentCommentPanel } from '../../common/DocumentCommentPanel';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintInspection: (i: QMSInspection) => void;
@@ -11,6 +12,8 @@ interface Props {
 }
 
 export function QMSInspectionNCRTab({ onPrintInspection, onPrintNCR }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [inspOpen, setInspOpen] = useState(false);
   const [selectedNCR, setSelectedNCR] = useState<QMSNCR | null>(null);
@@ -55,7 +58,7 @@ export function QMSInspectionNCRTab({ onPrintInspection, onPrintNCR }: Props) {
             <h2 className="font-bold text-sm">Quality Inspections (IQC / IPQC / FQC)</h2>
             <p className="text-[11px] text-slate-500">Auto-evaluasi PASS/FAIL/HOLD dan penerbitan otomatis NCR bila ditemukan cacat.</p>
           </div>
-          <CrudButton variant="primary" icon="add" onClick={() => setInspOpen(true)}>Inspeksi Baru</CrudButton>
+          {canInv && perms.canAdd && <CrudButton variant="primary" icon="add" onClick={() => setInspOpen(true)}>Inspeksi Baru</CrudButton>}
         </div>
         {insps.length === 0 ? (
           <EmptyState icon="success" title="Belum ada inspeksi QC" description="Klik Inspeksi Baru untuk mencatat hasil uji IQC/IPQC/FQC." />
@@ -96,12 +99,12 @@ export function QMSInspectionNCRTab({ onPrintInspection, onPrintNCR }: Props) {
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
                       {n.status !== 'CLOSED' && (
                         <>
-                          <CrudButton variant="indigoSoft" size="xs" onClick={async () => {
+                          {canInv && perms.canEdit && <CrudButton variant="indigoSoft" size="xs" onClick={async () => {
                             const rc = window.prompt('Root Cause:', n.root_cause) ?? '';
                             const ca = window.prompt('Corrective Action:', n.corrective_action) ?? '';
                             if (rc || ca) { await backofficeApi.updateQMSNCRCAPA(n.ncr_id, { root_cause: rc, corrective_action: ca, preventive_action: '' }); void ncrsQ.refetch(); }
-                          }}>CAPA</CrudButton>
-                          <CrudButton variant="success" size="xs" onClick={async () => { await backofficeApi.closeQMSNCR(n.ncr_id); void ncrsQ.refetch(); }}>Close</CrudButton>
+                          }}>CAPA</CrudButton>}
+                          {perms.isAdmin && perms.canEdit && <CrudButton variant="success" size="xs" onClick={async () => { await backofficeApi.closeQMSNCR(n.ncr_id); void ncrsQ.refetch(); }}>Close</CrudButton>}
                         </>
                       )}
                       <CrudButton variant="secondary" size="xs" icon="print" onClick={() => onPrintNCR(n)}>Cetak</CrudButton>

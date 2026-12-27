@@ -420,6 +420,7 @@ func (c *AuthClaims) HasPermission(permission string) bool {
 }
 
 // HasMenuAccess reports whether the user can perform action (can_view/can_add/can_edit/can_delete) on menuCode.
+// Checks exact key match first, then falls back to case-insensitive match.
 func (c *AuthClaims) HasMenuAccess(menuCode, action string) bool {
 	if c == nil {
 		return false
@@ -427,28 +428,40 @@ func (c *AuthClaims) HasMenuAccess(menuCode, action string) bool {
 	if c.IsDeveloper() {
 		return true
 	}
+	checkMask := func(mask uint8) bool {
+		switch action {
+		case MenuActionView:
+			return mask&MenuPermView != 0
+		case MenuActionAdd:
+			return mask&MenuPermAdd != 0
+		case MenuActionEdit:
+			return mask&MenuPermEdit != 0
+		case MenuActionDelete:
+			return mask&MenuPermDelete != 0
+		default:
+			return false
+		}
+	}
 	if c.MenuPerms != nil {
 		if mask, ok := c.MenuPerms[menuCode]; ok {
-			switch action {
-			case MenuActionView:
-				return mask&MenuPermView != 0
-			case MenuActionAdd:
-				return mask&MenuPermAdd != 0
-			case MenuActionEdit:
-				return mask&MenuPermEdit != 0
-			case MenuActionDelete:
-				return mask&MenuPermDelete != 0
-			default:
-				return false
+			return checkMask(mask)
+		}
+		for k, mask := range c.MenuPerms {
+			if strings.EqualFold(k, menuCode) {
+				return checkMask(mask)
 			}
 		}
 	}
 	if c.MenuAccess == nil {
 		return false
 	}
-	entry, ok := c.MenuAccess[menuCode]
-	if !ok {
-		return false
+	if entry, ok := c.MenuAccess[menuCode]; ok {
+		return entry.Allows(action)
 	}
-	return entry.Allows(action)
+	for k, entry := range c.MenuAccess {
+		if strings.EqualFold(k, menuCode) {
+			return entry.Allows(action)
+		}
+	}
+	return false
 }

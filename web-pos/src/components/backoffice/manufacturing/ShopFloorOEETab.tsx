@@ -4,8 +4,11 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, StatCard, StatCardGrid, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function ShopFloorOEETab() {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [form, setForm] = useState({
     wo_id: 0, work_center_id: 0, shift_code: 'SHIFT-1', operator_name: '',
     planned_minutes: 480, run_minutes: 420, downtime_minutes: 60, downtime_reason: '',
@@ -50,6 +53,7 @@ export function ShopFloorOEETab() {
 
       {feedback && <FeedbackAlert tone={feedback.tone} onDismiss={() => setFeedback(null)}>{feedback.text}</FeedbackAlert>}
 
+      {canInv && perms.canAdd && (
       <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-sm">
         <div className="font-bold text-sm">Input Laporan Operator Shop-Floor (`LBRF`) &amp; OEE</div>
         <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
@@ -70,6 +74,7 @@ export function ShopFloorOEETab() {
           <CrudButton variant="primary" icon="save" type="submit" className="md:col-span-3">Simpan LBRF &amp; Hitung OEE</CrudButton>
         </div>
       </form>
+      )}
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
         {logs.length === 0 ? (

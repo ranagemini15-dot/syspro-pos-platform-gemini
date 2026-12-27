@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, Camera, Printer } from 'lucide-react';
 import type { ExecutiveBIOverview } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   data: ExecutiveBIOverview;
@@ -11,19 +12,22 @@ interface Props {
 }
 
 export function ExecutiveOverviewTab({ data, onCaptureSnapshot, onPrintBrief, capturing }: Props) {
+  const perms = useCurrentMenuAccess();
   const maxTrend = Math.max(1, ...data.daily_trends.map((d) => d.total_revenue));
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCaptureSnapshot}
-          disabled={capturing}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
-        >
-          <Camera className="h-3.5 w-3.5" /> {capturing ? 'Menyimpan...' : 'Simpan Snapshot Hari Ini'}
-        </button>
+        {perms.canAdd && (
+          <button
+            type="button"
+            onClick={onCaptureSnapshot}
+            disabled={capturing}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+          >
+            <Camera className="h-3.5 w-3.5" /> {capturing ? 'Menyimpan...' : 'Simpan Snapshot Hari Ini'}
+          </button>
+        )}
         <button
           type="button"
           onClick={onPrintBrief}

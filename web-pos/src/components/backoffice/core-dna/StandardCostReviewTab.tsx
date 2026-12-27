@@ -4,12 +4,14 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type FinStdCostItem, type FinStdCostRun } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, StatCard, StatCardGrid, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintRun: (run: FinStdCostRun) => void;
 }
 
 export function StandardCostReviewTab({ onPrintRun }: Props) {
+  const perms = useCurrentMenuAccess();
   const [selectedId, setSelectedId] = useState<number>(0);
   const [genForm, setGenForm] = useState({ run_name: '', lookback_days: 90, deviation_threshold_pct: 15 });
   const [generating, setGenerating] = useState(false);
@@ -88,6 +90,7 @@ export function StandardCostReviewTab({ onPrintRun }: Props) {
     <div className="space-y-4 text-xs">
       {feedback && <FeedbackAlert tone={feedback.tone} onDismiss={() => setFeedback(null)}>{feedback.text}</FeedbackAlert>}
 
+      {perms.isAdmin && perms.canAdd && (
       <form onSubmit={handleGenerate} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-end gap-3 shadow-sm">
         <div className="flex-1 min-w-[200px]">
           <label className="block text-[11px] font-bold text-slate-500 mb-1">Nama Review Biaya Standar</label>
@@ -105,6 +108,7 @@ export function StandardCostReviewTab({ onPrintRun }: Props) {
           Generate Run Baru
         </CrudButton>
       </form>
+      )}
 
       {run && (
         <StatCardGrid cols={4}>
@@ -150,7 +154,7 @@ export function StandardCostReviewTab({ onPrintRun }: Props) {
                 <div className="font-bold text-sm">{run.run_no} — {run.run_name}</div>
                 <div className="flex gap-2">
                   <CrudButton variant="secondary" icon="print" size="xs" onClick={() => onPrintRun(run)}>Cetak</CrudButton>
-                  {run.status !== 'POSTED' && run.status !== 'CANCELLED' && (
+                  {run.status !== 'POSTED' && run.status !== 'CANCELLED' && perms.isAdmin && perms.canEdit && (
                     <CrudButton variant="success" icon="check" size="xs" loading={posting} loadingText="Posting..." onClick={handlePostRun}>
                       Posting &amp; Update HPP
                     </CrudButton>
@@ -187,7 +191,7 @@ export function StandardCostReviewTab({ onPrintRun }: Props) {
                           <StatusBadge tone={it.variance_flag === 'HIGH_VARIANCE' ? 'rose' : it.variance_flag === 'ZERO_HISTORY' ? 'neutral' : 'emerald'} label={it.variance_flag} />
                         </td>
                         <td className="px-2.5 py-2">
-                          {run.status === 'POSTED' ? (
+                          {run.status === 'POSTED' || !perms.isAdmin || !perms.canEdit ? (
                             <StatusBadge tone="indigo" label={it.decision} />
                           ) : (
                             <div className="space-y-1">

@@ -4,12 +4,14 @@ import { CheckCircle2, GitBranch, Printer, Receipt, Send, Upload } from 'lucide-
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type DeliveryOrder } from '../../../lib/backofficeApi';
 import { DocumentFlowDrawer } from '../../common/DocumentFlowDrawer';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrint: (d: DeliveryOrder) => void;
 }
 
 export function DeliveryOrderTab({ onPrint }: Props) {
+  const perms = useCurrentMenuAccess();
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [podTarget, setPodTarget] = useState<DeliveryOrder | null>(null);
   const [podReceiver, setPodReceiver] = useState('');
@@ -118,17 +120,17 @@ export function DeliveryOrderTab({ onPrint }: Props) {
                 <td className="py-2 pr-3"><span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold">{d.status}</span></td>
                 <td className="py-2 text-right">
                   <div className="inline-flex items-center gap-1">
-                    {d.status === 'DRAFT' && (
+                    {d.status === 'DRAFT' && perms.canEdit && (
                       <button type="button" onClick={() => void handleShip(d)} className="inline-flex items-center gap-1 rounded-lg bg-amber-600 hover:bg-amber-700 px-2 py-1 text-[10px] font-bold text-white">
                         <Send className="h-3 w-3" /> Kirim
                       </button>
                     )}
-                    {d.status === 'SHIPPED' && (
+                    {d.status === 'SHIPPED' && perms.canEdit && (
                       <button type="button" onClick={() => setPodTarget(d)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white">
                         <CheckCircle2 className="h-3 w-3" /> POD
                       </button>
                     )}
-                    {(d.status === 'SHIPPED' || d.status === 'DELIVERED') && !d.ar_invoice_id && (
+                    {(d.status === 'SHIPPED' || d.status === 'DELIVERED') && !d.ar_invoice_id && perms.canEdit && (
                       <button type="button" onClick={() => void handleInvoice(d)} className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-2 py-1 text-[10px] font-bold text-white">
                         <Receipt className="h-3 w-3" /> AR Invoice
                       </button>

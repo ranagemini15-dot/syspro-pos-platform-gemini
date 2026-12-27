@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, PackageCheck, Plus, Printer, Trash2 } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type WMSPickWave } from '../../../lib/backofficeApi';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   warehouseId?: number;
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export function WMSWavePickPackTab({ warehouseId, onPrintWave }: Props) {
+  const perms = useCurrentMenuAccess();
   const [strategy, setStrategy] = useState<'FEFO' | 'FIFO'>('FEFO');
   const [whId, setWhId] = useState(warehouseId ?? 0);
   const [refType, setRefType] = useState('SO');
@@ -79,6 +81,7 @@ export function WMSWavePickPackTab({ warehouseId, onPrintWave }: Props) {
         </div>
       )}
 
+      {perms.canAdd && (
       <form onSubmit={handleCreateWave} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
         <div className="font-bold uppercase tracking-wider text-slate-500">Buat Wave Pick/Pack Otomatis (Alokasi Batch/Bin)</div>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
@@ -136,6 +139,7 @@ export function WMSWavePickPackTab({ warehouseId, onPrintWave }: Props) {
           </button>
         </div>
       </form>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
@@ -182,9 +186,13 @@ export function WMSWavePickPackTab({ warehouseId, onPrintWave }: Props) {
                   <div className="text-[11px] text-slate-500">Status: {selectedWave.status}</div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  <button type="button" onClick={() => handleConfirm(selectedWave.wave_id, 'PICK')} className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white">Pick</button>
-                  <button type="button" onClick={() => handleConfirm(selectedWave.wave_id, 'PACK')} className="rounded bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white">Pack</button>
-                  <button type="button" onClick={() => handleConfirm(selectedWave.wave_id, 'COMPLETE')} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"><CheckCircle2 className="h-3 w-3" /> Selesai</button>
+                  {perms.canEdit && (
+                    <>
+                      <button type="button" onClick={() => handleConfirm(selectedWave.wave_id, 'PICK')} className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white">Pick</button>
+                      <button type="button" onClick={() => handleConfirm(selectedWave.wave_id, 'PACK')} className="rounded bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white">Pack</button>
+                      <button type="button" onClick={() => handleConfirm(selectedWave.wave_id, 'COMPLETE')} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white"><CheckCircle2 className="h-3 w-3" /> Selesai</button>
+                    </>
+                  )}
                   <button type="button" onClick={() => onPrintWave(selectedWave)} className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-bold"><Printer className="h-3 w-3" /> Cetak</button>
                 </div>
               </div>

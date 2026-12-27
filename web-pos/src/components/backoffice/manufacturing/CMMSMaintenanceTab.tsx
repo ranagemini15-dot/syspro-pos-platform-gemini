@@ -4,12 +4,15 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type CMMSMaintWO } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintMWO: (m: CMMSMaintWO) => void;
 }
 
 export function CMMSMaintenanceTab({ onPrintMWO }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [mModal, setMModal] = useState(false);
   const [woModal, setWoModal] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -54,7 +57,7 @@ export function CMMSMaintenanceTab({ onPrintMWO }: Props) {
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-sm">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-sm">Daftar Mesin &amp; Status Operasional</h2>
-            <CrudButton variant="primary" size="xs" icon="add" onClick={() => setMModal(true)}>Tambah Mesin</CrudButton>
+            {canInv && perms.canAdd && <CrudButton variant="primary" size="xs" icon="add" onClick={() => setMModal(true)}>Tambah Mesin</CrudButton>}
           </div>
           {machines.length === 0 ? (
             <EmptyState icon="settings" title="Belum ada mesin" description="Daftarkan mesin cetak, potong, atau jilid untuk pelacakan PM." />
@@ -87,7 +90,7 @@ export function CMMSMaintenanceTab({ onPrintMWO }: Props) {
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 shadow-sm">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-sm">Work Order Maintenance (`MWO`)</h2>
-            <CrudButton variant="primary" size="xs" icon="add" disabled={machines.length === 0} onClick={() => setWoModal(true)}>Lapor Kerusakan / PM</CrudButton>
+            {canInv && perms.canAdd && <CrudButton variant="primary" size="xs" icon="add" disabled={machines.length === 0} onClick={() => setWoModal(true)}>Lapor Kerusakan / PM</CrudButton>}
           </div>
           {(mwoQ.data?.items ?? []).length === 0 ? (
             <EmptyState icon="warning" title="Belum ada MWO" description="Tidak ada tiket perbaikan atau PM aktif." />
@@ -106,7 +109,7 @@ export function CMMSMaintenanceTab({ onPrintMWO }: Props) {
                   <div className="flex items-center justify-between text-[11px] text-slate-500">
                     <span>Teknisi: {m.technician_name || '-'} • Biaya: {formatCurrency(m.parts_cost + m.labor_cost)}</span>
                     <div className="space-x-1">
-                      {m.status !== 'COMPLETED' && (
+                      {m.status !== 'COMPLETED' && canInv && perms.canEdit && (
                         <CrudButton variant="success" size="xs" onClick={async () => {
                           await backofficeApi.completeMaintWO(m.mwo_id, { downtime_hours: 1, parts_cost: 0, labor_cost: 0, resolution_note: 'Selesai diperbaiki' });
                           void mwoQ.refetch();

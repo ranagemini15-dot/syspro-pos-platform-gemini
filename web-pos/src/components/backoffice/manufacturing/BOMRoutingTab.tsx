@@ -4,8 +4,11 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function BOMRoutingTab() {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [wcModal, setWcModal] = useState(false);
   const [bomModal, setBomModal] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -59,7 +62,7 @@ export function BOMRoutingTab() {
               <h2 className="font-bold text-sm">Work Center &amp; Tarif BOP/BTKL</h2>
               <p className="text-[11px] text-slate-500">Kapasitas jam/hari &amp; tarif riil untuk costing produksi &amp; CRP.</p>
             </div>
-            <CrudButton variant="primary" size="xs" icon="add" onClick={() => setWcModal(true)}>Work Center</CrudButton>
+            {perms.isAdmin && perms.canAdd && <CrudButton variant="primary" size="xs" icon="add" onClick={() => setWcModal(true)}>Work Center</CrudButton>}
           </div>
           {(wcQ.data?.items ?? []).length === 0 ? (
             <EmptyState icon="settings" title="Belum ada Work Center" description="Tambahkan mesin/lini kerja (Cetak, Lipat, Jilid, Packing)." />
@@ -91,7 +94,7 @@ export function BOMRoutingTab() {
               <h2 className="font-bold text-sm">Multi-Level BOM (Insheet, Scrap &amp; Offset)</h2>
               <p className="text-[11px] text-slate-500">Fondasi ledakan kebutuhan bahan Work Order &amp; MRP Netting.</p>
             </div>
-            <CrudButton variant="primary" size="xs" icon="add" onClick={() => setBomModal(true)}>BOM Baru</CrudButton>
+            {canInv && perms.canAdd && <CrudButton variant="primary" size="xs" icon="add" onClick={() => setBomModal(true)}>BOM Baru</CrudButton>}
           </div>
           {(bomQ.data?.items ?? []).length === 0 ? (
             <EmptyState icon="classification" title="Belum ada BOM" description="Tambahkan resep produksi untuk buku atau paket manufaktur." />

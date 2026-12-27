@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Camera } from 'lucide-react';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   entityId?: number;
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export function KPISnapshotsTab({ entityId, onCaptureSnapshot, capturing }: Props) {
+  const perms = useCurrentMenuAccess();
   const snapQ = useQuery({
     queryKey: ['bi-snapshots', entityId],
     queryFn: () => backofficeApi.listKPISnapshots({ entity_id: entityId, limit: 60 }),
@@ -19,14 +21,16 @@ export function KPISnapshotsTab({ entityId, onCaptureSnapshot, capturing }: Prop
     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
       <div className="flex items-center justify-between px-4 py-3 border-b">
         <div className="text-xs font-bold">Histori Snapshot KPI Eksekutif Harian</div>
-        <button
-          type="button"
-          onClick={onCaptureSnapshot}
-          disabled={capturing}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
-        >
-          <Camera className="h-3.5 w-3.5" /> {capturing ? 'Menyimpan...' : 'Capture Snapshot Hari Ini'}
-        </button>
+        {perms.canAdd && (
+          <button
+            type="button"
+            onClick={onCaptureSnapshot}
+            disabled={capturing}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+          >
+            <Camera className="h-3.5 w-3.5" /> {capturing ? 'Menyimpan...' : 'Capture Snapshot Hari Ini'}
+          </button>
+        )}
       </div>
       <table className="w-full text-xs">
         <thead className="bg-slate-50 dark:bg-slate-950 text-slate-500">

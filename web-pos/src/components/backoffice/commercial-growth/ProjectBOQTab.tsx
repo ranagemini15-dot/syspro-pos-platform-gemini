@@ -4,12 +4,15 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type PrjBOQ } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintBOQ: (boq: PrjBOQ) => void;
 }
 
 export function ProjectBOQTab({ onPrintBOQ }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [prjOpen, setPrjOpen] = useState(false);
   const [boqOpen, setBoqOpen] = useState(false);
@@ -62,10 +65,12 @@ export function ProjectBOQTab({ onPrintBOQ }: Props) {
             <h2 className="font-bold text-sm">Proyek Pelanggan, BOQ &amp; 1-Klik Generate PR</h2>
             <p className="text-[11px] text-slate-500">Alur: Proyek → Bill of Quantity (BOQ) → Approve → 1-Klik Terbitkan Purchase Requisition (`PR`).</p>
           </div>
-          <div className="flex gap-2">
-            <CrudButton variant="secondary" icon="add" onClick={() => setPrjOpen(true)}>Proyek Baru</CrudButton>
-            <CrudButton variant="primary" icon="add" onClick={() => setBoqOpen(true)} disabled={projects.length === 0}>BOQ Baru</CrudButton>
-          </div>
+          {perms.canAdd && (
+            <div className="flex gap-2">
+              <CrudButton variant="secondary" icon="add" onClick={() => setPrjOpen(true)}>Proyek Baru</CrudButton>
+              <CrudButton variant="primary" icon="add" onClick={() => setBoqOpen(true)} disabled={projects.length === 0}>BOQ Baru</CrudButton>
+            </div>
+          )}
         </div>
 
         {boqs.length === 0 ? (
@@ -81,8 +86,8 @@ export function ProjectBOQTab({ onPrintBOQ }: Props) {
                     <td className="px-3 py-2 text-right font-mono font-bold">{formatCurrency(b.total_est_cost)}</td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={b.status} label={b.generated_pr_no ? `${b.status} (${b.generated_pr_no})` : b.status} tone={b.status === 'PR_GENERATED' ? 'emerald' : b.status === 'APPROVED' ? 'sky' : 'neutral'} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {b.status === 'DRAFT' && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.approveBOQ(b.boq_id); void boqsQ.refetch(); }}>Approve</CrudButton>}
-                      {b.status === 'APPROVED' && <CrudButton variant="success" size="xs" onClick={async () => {
+                      {b.status === 'DRAFT' && perms.isAdmin && perms.canEdit && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.approveBOQ(b.boq_id); void boqsQ.refetch(); }}>Approve</CrudButton>}
+                      {b.status === 'APPROVED' && canInv && perms.canEdit && <CrudButton variant="success" size="xs" onClick={async () => {
                         try {
                           const res = await backofficeApi.generatePRFromBOQ(b.boq_id);
                           setFeedback({ tone: 'success', text: `PR ${res.generated_pr_no} berhasil diterbitkan dari BOQ ${res.boq_no}.` });

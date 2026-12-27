@@ -13,11 +13,29 @@ import (
 )
 
 type BackofficeHandler struct {
-	repo *postgres.BackofficeRepository
+	repo                *postgres.BackofficeRepository
+	menuAccessEvaluator *middleware.LiveMenuAccessEvaluator
 }
 
 func NewBackofficeHandler(repo *postgres.BackofficeRepository) *BackofficeHandler {
 	return &BackofficeHandler{repo: repo}
+}
+
+// SetMenuAccessEvaluator binds the live RBAC menu evaluator so role/menu updates invalidate cache instantly.
+func (h *BackofficeHandler) SetMenuAccessEvaluator(eval *middleware.LiveMenuAccessEvaluator) {
+	h.menuAccessEvaluator = eval
+}
+
+func (h *BackofficeHandler) invalidateRoleMenuCache(roleID int64) {
+	if h.menuAccessEvaluator != nil {
+		h.menuAccessEvaluator.InvalidateRole(roleID)
+	}
+}
+
+func (h *BackofficeHandler) invalidateAllMenuCache() {
+	if h.menuAccessEvaluator != nil {
+		h.menuAccessEvaluator.InvalidateAll()
+	}
 }
 
 func (h *BackofficeHandler) Dashboard(c *gin.Context) {
@@ -507,6 +525,11 @@ func (h *BackofficeHandler) UpsertRole(c *gin.Context) {
 		handleDomainError(c, err)
 		return
 	}
+	if saved != nil {
+		h.invalidateRoleMenuCache(saved.RoleID)
+	} else {
+		h.invalidateAllMenuCache()
+	}
 	respondOK(c, saved)
 }
 
@@ -523,6 +546,7 @@ func (h *BackofficeHandler) DeleteRole(c *gin.Context) {
 		handleDomainError(c, err)
 		return
 	}
+	h.invalidateRoleMenuCache(roleID)
 	respondOK(c, gin.H{"deleted_role_id": roleID})
 }
 

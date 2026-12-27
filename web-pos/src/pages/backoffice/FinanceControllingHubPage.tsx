@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Building2, Calculator, Landmark, ReceiptText } from 'lucide-react';
 import { PrintDocumentViewer } from '../../components/common/PrintDocumentViewer';
+import { MenuPermissionBanner, MenuPermissionProvider } from '../../components/common/MenuPermissionScope';
 import { BudgetVarianceTab } from '../../components/backoffice/controlling/BudgetVarianceTab';
 import { BankReconcileTab } from '../../components/backoffice/controlling/BankReconcileTab';
 import { InterCompanyConsolidationTab } from '../../components/backoffice/controlling/InterCompanyConsolidationTab';
@@ -17,7 +18,9 @@ export function FinanceControllingHubPage() {
   const [printDocs, setPrintDocs] = useState<PrintableDocument[] | null>(null);
 
   return (
+    <MenuPermissionProvider formName="frmFinanceControlling">
     <div className="space-y-4">
+      <MenuPermissionBanner />
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-indigo-50 dark:bg-indigo-950/60 p-2.5 text-indigo-600 dark:text-indigo-300">
@@ -75,5 +78,6 @@ export function FinanceControllingHubPage() {
         onClose={() => setPrintDocs(null)}
       />
     </div>
+    </MenuPermissionProvider>
   );
 }

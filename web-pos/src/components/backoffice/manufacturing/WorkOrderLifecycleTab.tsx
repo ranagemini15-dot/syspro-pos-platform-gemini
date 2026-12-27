@@ -4,12 +4,15 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type MfgWorkOrder } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintWO: (wo: MfgWorkOrder) => void;
 }
 
 export function WorkOrderLifecycleTab({ onPrintWO }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [modalOpen, setModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [form, setForm] = useState({ warehouse_id: 0, bom_id: 0, kode_produk: '', qty_planned: 100, due_date: new Date().toISOString().slice(0, 10) });
@@ -48,7 +51,7 @@ export function WorkOrderLifecycleTab({ onPrintWO }: Props) {
             <h2 className="font-bold text-sm">Siklus Work Order (WO → WOCI → WOR &amp; WIP Variance)</h2>
             <p className="text-[11px] text-slate-500">Auto-explode BOM, keluarkan bahan baku atomik, terima hasil produksi &amp; jurnal WIP otomatis.</p>
           </div>
-          <CrudButton variant="primary" icon="add" onClick={() => setModalOpen(true)}>Buat WO Baru</CrudButton>
+          {canInv && perms.canAdd && <CrudButton variant="primary" icon="add" onClick={() => setModalOpen(true)}>Buat WO Baru</CrudButton>}
         </div>
         {wos.length === 0 ? (
           <EmptyState icon="inventory" title="Belum ada Work Order" description="Klik Buat WO Baru untuk merencanakan perintah produksi." />
@@ -74,8 +77,8 @@ export function WorkOrderLifecycleTab({ onPrintWO }: Props) {
                     <td className="px-3 py-2 text-right font-mono">{formatCurrency(w.actual_material_cost)}<div className="text-slate-500">+{formatCurrency(w.actual_labor_bop_cost)}</div></td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={w.status} label={w.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {w.status === 'DRAFT' && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.releaseWorkOrder(w.wo_id); void listQ.refetch(); }}>Release</CrudButton>}
-                      {(w.status === 'RELEASED' || w.status === 'IN_PROGRESS') && (
+                      {w.status === 'DRAFT' && canInv && perms.canEdit && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.releaseWorkOrder(w.wo_id); void listQ.refetch(); }}>Release</CrudButton>}
+                      {(w.status === 'RELEASED' || w.status === 'IN_PROGRESS') && canInv && perms.canEdit && (
                         <>
                           <CrudButton variant="warningSoft" size="xs" onClick={async () => {
                             try { await backofficeApi.issueWOMaterials(w.wo_id); setFeedback({ tone: 'success', text: `Bahan baku WO ${w.wo_no} dikeluarkan (WOCI).` }); void listQ.refetch(); }

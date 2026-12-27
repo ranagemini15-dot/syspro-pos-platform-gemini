@@ -4,12 +4,14 @@ import { CheckCircle2, Plus, Printer } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type ConsolidationReport, type InterCompanyTx } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintConsolidation: (rep: ConsolidationReport) => void;
 }
 
 export function InterCompanyConsolidationTab({ onPrintConsolidation }: Props) {
+  const perms = useCurrentMenuAccess();
   const curYear = new Date().getFullYear();
   const [sellerId, setSellerId] = useState(0);
   const [buyerId, setBuyerId] = useState(0);
@@ -67,6 +69,7 @@ export function InterCompanyConsolidationTab({ onPrintConsolidation }: Props) {
         </div>
       )}
 
+      {perms.canAdd && (
       <form onSubmit={handleCreateIC} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 grid grid-cols-1 md:grid-cols-6 gap-2 text-xs">
         <select value={sellerId} onChange={(e) => setSellerId(Number(e.target.value))} className="rounded border px-2 py-1.5 bg-white dark:bg-slate-950" required>
           <option value={0}>PT Penjual (Seller)</option>
@@ -81,6 +84,7 @@ export function InterCompanyConsolidationTab({ onPrintConsolidation }: Props) {
         <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Keterangan" className="rounded border px-2 py-1.5 bg-white dark:bg-slate-950" />
         <button type="submit" className="inline-flex items-center justify-center gap-1 rounded bg-indigo-600 px-3 font-bold text-white"><Plus className="h-3.5 w-3.5" /> Buat IC Mirror</button>
       </form>
+      )}
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
         <div className="px-4 py-2.5 border-b text-xs font-bold">Ledger Transaksi Inter-Company</div>
@@ -102,7 +106,7 @@ export function InterCompanyConsolidationTab({ onPrintConsolidation }: Props) {
                 <td className="px-3 py-2 text-right font-mono">{formatCurrency(tx.total_amount)}</td>
                 <td className="px-3 py-2 text-center font-bold">{tx.settlement_status}</td>
                 <td className="px-3 py-2 text-right">
-                  {tx.settlement_status !== 'SETTLED' && tx.settlement_status !== 'CANCELLED' && (
+                  {tx.settlement_status !== 'SETTLED' && tx.settlement_status !== 'CANCELLED' && perms.canEdit && (
                     <button type="button" onClick={() => handleSettle(tx)} className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white"><CheckCircle2 className="h-3 w-3" /> Settle</button>
                   )}
                 </td>

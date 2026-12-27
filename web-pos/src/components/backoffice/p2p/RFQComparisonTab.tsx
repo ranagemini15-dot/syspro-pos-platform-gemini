@@ -5,12 +5,14 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type PurchaseRFQ } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { DocumentFlowDrawer } from '../../common/DocumentFlowDrawer';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrint: (rfq: PurchaseRFQ) => void;
 }
 
 export function RFQComparisonTab({ onPrint }: Props) {
+  const perms = useCurrentMenuAccess();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState(0);
@@ -95,9 +97,11 @@ export function RFQComparisonTab({ onPrint }: Props) {
     <div className="space-y-4 text-xs">
       <div className="flex items-center justify-between">
         <div className="font-bold text-sm text-slate-800 dark:text-slate-100">RFQ &amp; Perbandingan Penawaran Vendor</div>
-        <button type="button" onClick={() => setFormOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white">
-          <Plus className="h-3.5 w-3.5" /> Buat RFQ Baru
-        </button>
+        {perms.canAdd && (
+          <button type="button" onClick={() => setFormOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white">
+            <Plus className="h-3.5 w-3.5" /> Buat RFQ Baru
+          </button>
+        )}
       </div>
 
       {feedback && (
@@ -158,7 +162,7 @@ export function RFQComparisonTab({ onPrint }: Props) {
                 </div>
               </div>
 
-              {detail.status !== 'AWARDED' && (
+              {detail.status !== 'AWARDED' && perms.canAdd && (
                 <form onSubmit={handleAddQuote} className="grid grid-cols-2 md:grid-cols-6 gap-2 rounded-xl bg-slate-50 dark:bg-slate-950 p-3">
                   <select
                     onChange={(e) => {
@@ -201,7 +205,7 @@ export function RFQComparisonTab({ onPrint }: Props) {
                       <td className="py-2 text-right">
                         {q.is_winner ? (
                           <span className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white"><Award className="h-3 w-3" /> PEMENANG</span>
-                        ) : detail.status !== 'AWARDED' ? (
+                        ) : detail.status !== 'AWARDED' && perms.canEdit ? (
                           <button type="button" onClick={() => void handleAward(detail.rfq_id, q.quote_id, q.supplier_name)} className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white">Pilih &amp; Buat PO</button>
                         ) : null}
                       </td>

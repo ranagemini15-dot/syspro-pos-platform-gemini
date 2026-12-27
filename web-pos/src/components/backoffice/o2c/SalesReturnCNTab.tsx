@@ -5,12 +5,14 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type SalesReturnCN } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { DocumentFlowDrawer } from '../../common/DocumentFlowDrawer';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrint: (cn: SalesReturnCN) => void;
 }
 
 export function SalesReturnCNTab({ onPrint }: Props) {
+  const perms = useCurrentMenuAccess();
   const [formOpen, setFormOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState(0);
   const [custCode, setCustCode] = useState('');
@@ -67,9 +69,11 @@ export function SalesReturnCNTab({ onPrint }: Props) {
     <div className="space-y-4 text-xs">
       <div className="flex items-center justify-between">
         <div className="font-bold text-sm text-slate-800 dark:text-slate-100">Retur Penjualan B2B &amp; Nota Kredit (CN)</div>
-        <button type="button" onClick={() => setFormOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white">
-          <Plus className="h-3.5 w-3.5" /> Buat Retur / CN
-        </button>
+        {perms.canAdd && (
+          <button type="button" onClick={() => setFormOpen((v) => !v)} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 font-bold text-white">
+            <Plus className="h-3.5 w-3.5" /> Buat Retur / CN
+          </button>
+        )}
       </div>
 
       {feedback && (
@@ -127,7 +131,7 @@ export function SalesReturnCNTab({ onPrint }: Props) {
                 <td className="py-2 pr-3"><span className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold">{cn.status}</span></td>
                 <td className="py-2 text-right">
                   <div className="inline-flex items-center gap-1">
-                    {cn.status === 'DRAFT' && (
+                    {cn.status === 'DRAFT' && perms.canEdit && (
                       <button type="button" onClick={() => void handlePost(cn)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white">
                         <CheckCircle2 className="h-3 w-3" /> Posting
                       </button>

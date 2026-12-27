@@ -385,12 +385,12 @@ export function App() {
                   </RequireAdminOrDeveloper>
                 }
               />
-              <Route path="approvals" element={<ERPApprovalsPage />} />
-              <Route path="sales-o2c" element={<SalesO2CHubPage />} />
-              <Route path="procurement-p2p" element={<ProcurementP2PHubPage />} />
-              <Route path="wms-enterprise" element={<WMSEnterpriseHubPage />} />
-              <Route path="finance-controlling" element={<FinanceControllingHubPage />} />
-              <Route path="executive-bi" element={<ExecutiveBIHubPage />} />
+              <Route path="approvals" element={<RequireNonCashier><ERPApprovalsPage /></RequireNonCashier>} />
+              <Route path="sales-o2c" element={<RequireNonCashier><SalesO2CHubPage /></RequireNonCashier>} />
+              <Route path="procurement-p2p" element={<RequireNonCashier><ProcurementP2PHubPage /></RequireNonCashier>} />
+              <Route path="wms-enterprise" element={<RequireNonCashier><WMSEnterpriseHubPage /></RequireNonCashier>} />
+              <Route path="finance-controlling" element={<RequireNonCashier><FinanceControllingHubPage /></RequireNonCashier>} />
+              <Route path="executive-bi" element={<RequireNonCashier><ExecutiveBIHubPage /></RequireNonCashier>} />
               <Route path="erp-core-dna" element={<RequireNonCashier><ERPCoreDNAHubPage /></RequireNonCashier>} />
               <Route path="erp-commercial" element={<RequireNonCashier><ERPCommercialHubPage /></RequireNonCashier>} />
               <Route path="erp-printing-ops" element={<RequireNonCashier><ERPPrintingOpsHubPage /></RequireNonCashier>} />

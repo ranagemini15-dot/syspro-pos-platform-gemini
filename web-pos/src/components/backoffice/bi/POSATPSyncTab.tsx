@@ -3,8 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function POSATPSyncTab() {
+  const perms = useCurrentMenuAccess();
   const [whId, setWhId] = useState<number | undefined>(undefined);
   const [syncing, setSyncing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -60,14 +62,16 @@ export function POSATPSyncTab() {
           <button type="button" onClick={() => void driftQ.refetch()} className="inline-flex items-center gap-1 rounded border px-3 py-1.5 font-semibold">
             <RefreshCw className="h-3.5 w-3.5" /> Cek Ulang Drift
           </button>
-          <button
-            type="button"
-            disabled={syncing || (!whId && !whOptions[0])}
-            onClick={() => handleSync(whId || whOptions[0].warehouse_id)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} /> Sinkronkan WMS → POS ATP
-          </button>
+          {perms.canEdit && (
+            <button
+              type="button"
+              disabled={syncing || (!whId && !whOptions[0])}
+              onClick={() => handleSync(whId || whOptions[0].warehouse_id)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} /> Sinkronkan WMS → POS ATP
+            </button>
+          )}
         </div>
       </div>
 

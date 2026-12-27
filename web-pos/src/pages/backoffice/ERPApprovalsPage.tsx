@@ -4,6 +4,7 @@ import { ERPApprovalInboxTab } from '../../components/backoffice/erp/ERPApproval
 import { ERPApprovalMatrixTab } from '../../components/backoffice/erp/ERPApprovalMatrixTab';
 import { ERPPartnerCreditTab } from '../../components/backoffice/erp/ERPPartnerCreditTab';
 import { ERPDocumentFlowTab } from '../../components/backoffice/erp/ERPDocumentFlowTab';
+import { MenuPermissionBanner, MenuPermissionProvider } from '../../components/common/MenuPermissionScope';
 import { isAdminOrDeveloperRole, resolveSessionRoleId } from '../../lib/roleAccess';
 import { useAuthStore } from '../../store/authStore';
 
@@ -15,7 +16,9 @@ export function ERPApprovalsPage() {
   const [tab, setTab] = useState<'inbox' | 'matrix' | 'partners' | 'docflow'>('inbox');
 
   return (
+    <MenuPermissionProvider formName="frmERPApprovals">
     <div className="space-y-4">
+      <MenuPermissionBanner />
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
@@ -68,5 +71,6 @@ export function ERPApprovalsPage() {
       {tab === 'partners' && <ERPPartnerCreditTab />}
       {tab === 'docflow' && <ERPDocumentFlowTab />}
     </div>
+    </MenuPermissionProvider>
   );
 }

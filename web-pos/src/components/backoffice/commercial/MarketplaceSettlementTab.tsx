@@ -4,6 +4,7 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type MktSettlementBatch } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatCard, StatCardGrid, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintBatch: (b: MktSettlementBatch) => void;
@@ -14,6 +15,7 @@ SHP-2612-001,2026-12-20,Ahmad Fauzi,250000,10000,5000,12500,5000,1250
 SHP-2612-002,2026-12-21,Siti Aminah,180000,0,0,9000,3600,900`;
 
 export function MarketplaceSettlementTab({ onPrintBatch }: Props) {
+  const perms = useCurrentMenuAccess();
   const [modalOpen, setModalOpen] = useState(false);
   const [platform, setPlatform] = useState('SHOPEE');
   const [storeName, setStoreName] = useState('');
@@ -83,7 +85,9 @@ export function MarketplaceSettlementTab({ onPrintBatch }: Props) {
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">Batch Settlement Multi-Platform (Shopee / Tokopedia / TikTok / Lazada)</h2>
             <p className="text-[11px] text-slate-500">Normalisasi JSONB tanpa tabel datar 70-kolom per marketplace.</p>
           </div>
-          <CrudButton variant="primary" icon="upload" onClick={() => setModalOpen(true)}>Impor CSV Settlement</CrudButton>
+          {perms.isAdmin && perms.canAdd && (
+            <CrudButton variant="primary" icon="upload" onClick={() => setModalOpen(true)}>Impor CSV Settlement</CrudButton>
+          )}
         </div>
 
         {batches.length === 0 ? (
@@ -114,7 +118,7 @@ export function MarketplaceSettlementTab({ onPrintBatch }: Props) {
                     <td className="px-3 py-2 text-right font-mono font-bold text-emerald-600">{formatCurrency(b.net_payout)}</td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={b.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {b.status !== 'POSTED' && <CrudButton variant="success" size="xs" icon="check" onClick={() => handlePost(b)}>Post GL</CrudButton>}
+                      {b.status !== 'POSTED' && perms.isAdmin && perms.canEdit && <CrudButton variant="success" size="xs" icon="check" onClick={() => handlePost(b)}>Post GL</CrudButton>}
                       <CrudButton variant="secondary" size="xs" icon="print" onClick={async () => onPrintBatch(await backofficeApi.getMktBatch(b.batch_id))}>Cetak</CrudButton>
                     </td>
                   </tr>

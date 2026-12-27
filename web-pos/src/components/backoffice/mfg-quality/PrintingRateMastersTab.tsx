@@ -4,8 +4,11 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, FeedbackAlert, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function PrintingRateMastersTab() {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [paperForm, setPaperForm] = useState({ paper_code: '', paper_name: '', gramasi: 70, plano_size: '65x100', price_per_sheet: 950 });
   const [plateForm, setPlateForm] = useState({ plate_code: '', plate_name: '', plate_cost: 55000, print_run_cost: 150000 });
@@ -37,6 +40,7 @@ export function PrintingRateMastersTab() {
         {/* Kertas */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-2.5">
           <h3 className="font-bold text-sm">Master Tarif Kertas Plano</h3>
+          {canInv && perms.canAdd && (
           <form onSubmit={(e: FormEvent) => { e.preventDefault(); void runSave('Tarif kertas', () => backofficeApi.upsertPrnPaper(paperForm), papersQ.refetch); }} className="grid grid-cols-4 gap-1.5">
             <input required placeholder="Kode" value={paperForm.paper_code} onChange={(e) => setPaperForm({ ...paperForm, paper_code: e.target.value })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
             <input required placeholder="Nama Kertas" value={paperForm.paper_name} onChange={(e) => setPaperForm({ ...paperForm, paper_name: e.target.value })} className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1" />
@@ -45,6 +49,7 @@ export function PrintingRateMastersTab() {
             <input placeholder="Plano" value={paperForm.plano_size} onChange={(e) => setPaperForm({ ...paperForm, plano_size: e.target.value })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1" />
             <input type="number" placeholder="Harga/lbr" value={paperForm.price_per_sheet} onChange={(e) => setPaperForm({ ...paperForm, price_per_sheet: Number(e.target.value) })} className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
           </form>
+          )}
           <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
             <table className="w-full text-[11px]">
               <thead className="bg-slate-50 dark:bg-slate-800 text-left"><tr><th className="px-2 py-1.5">Kode / Nama</th><th className="px-2 py-1.5">Spec</th><th className="px-2 py-1.5 text-right">Harga/Lbr</th></tr></thead>
@@ -60,6 +65,7 @@ export function PrintingRateMastersTab() {
         {/* Plate */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-2.5">
           <h3 className="font-bold text-sm">Master Tarif Plate CTP &amp; Ongkos Naik</h3>
+          {canInv && perms.canAdd && (
           <form onSubmit={(e: FormEvent) => { e.preventDefault(); void runSave('Tarif plate', () => backofficeApi.upsertPrnPlate(plateForm), platesQ.refetch); }} className="grid grid-cols-4 gap-1.5">
             <input required placeholder="Kode" value={plateForm.plate_code} onChange={(e) => setPlateForm({ ...plateForm, plate_code: e.target.value })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
             <input required placeholder="Nama Plate" value={plateForm.plate_name} onChange={(e) => setPlateForm({ ...plateForm, plate_name: e.target.value })} className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1" />
@@ -67,6 +73,7 @@ export function PrintingRateMastersTab() {
             <input type="number" placeholder="Harga Plate" value={plateForm.plate_cost} onChange={(e) => setPlateForm({ ...plateForm, plate_cost: Number(e.target.value) })} className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
             <input type="number" placeholder="Ongkos Naik" value={plateForm.print_run_cost} onChange={(e) => setPlateForm({ ...plateForm, print_run_cost: Number(e.target.value) })} className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
           </form>
+          )}
           <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
             <table className="w-full text-[11px]">
               <thead className="bg-slate-50 dark:bg-slate-800 text-left"><tr><th className="px-2 py-1.5">Plate</th><th className="px-2 py-1.5 text-right">Biaya Plate</th><th className="px-2 py-1.5 text-right">Ongkos Naik</th></tr></thead>
@@ -82,6 +89,7 @@ export function PrintingRateMastersTab() {
         {/* Finishing */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm space-y-2.5">
           <h3 className="font-bold text-sm">Master Tarif Pasca Cetak / Finishing</h3>
+          {canInv && perms.canAdd && (
           <form onSubmit={(e: FormEvent) => { e.preventDefault(); void runSave('Tarif finishing', () => backofficeApi.upsertPrnFinishing(finForm), finsQ.refetch); }} className="grid grid-cols-4 gap-1.5">
             <input required placeholder="Kode" value={finForm.fin_code} onChange={(e) => setFinForm({ ...finForm, fin_code: e.target.value })} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
             <input required placeholder="Nama Finishing" value={finForm.fin_name} onChange={(e) => setFinForm({ ...finForm, fin_name: e.target.value })} className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1" />
@@ -89,6 +97,7 @@ export function PrintingRateMastersTab() {
             <input type="number" placeholder="Biaya/Unit" value={finForm.unit_cost} onChange={(e) => setFinForm({ ...finForm, unit_cost: Number(e.target.value) })} className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
             <input type="number" placeholder="Min Charge" value={finForm.min_charge} onChange={(e) => setFinForm({ ...finForm, min_charge: Number(e.target.value) })} className="col-span-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 font-mono" />
           </form>
+          )}
           <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
             <table className="w-full text-[11px]">
               <thead className="bg-slate-50 dark:bg-slate-800 text-left"><tr><th className="px-2 py-1.5">Kode / Nama</th><th className="px-2 py-1.5 text-right">Unit</th><th className="px-2 py-1.5 text-right">Min Charge</th></tr></thead>

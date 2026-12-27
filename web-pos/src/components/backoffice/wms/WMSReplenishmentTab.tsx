@@ -4,6 +4,7 @@ import { FilePlus2, Printer, RefreshCw, Trash2 } from 'lucide-react';
 import { APIError } from '../../../lib/api';
 import { backofficeApi, type WMSReplenishmentSuggestion } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   warehouseId?: number;
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function WMSReplenishmentTab({ warehouseId, onPrintSuggestions }: Props) {
+  const perms = useCurrentMenuAccess();
   const [whId, setWhId] = useState(warehouseId ?? 0);
   const [sku, setSku] = useState('');
   const [minQty, setMinQty] = useState(10);
@@ -96,6 +98,7 @@ export function WMSReplenishmentTab({ warehouseId, onPrintSuggestions }: Props) 
         </div>
       )}
 
+      {perms.canAdd && (
       <form onSubmit={handleSaveRule} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 grid grid-cols-1 md:grid-cols-7 gap-2 text-xs">
         <select value={activeWh} onChange={(e) => setWhId(Number(e.target.value))} className="rounded border px-2 py-1.5 bg-white dark:bg-slate-950" required>
           <option value={0}>Pilih Gudang</option>
@@ -108,6 +111,7 @@ export function WMSReplenishmentTab({ warehouseId, onPrintSuggestions }: Props) 
         <input value={prefSup} onChange={(e) => setPrefSup(e.target.value)} placeholder="Supplier Utama" className="rounded border px-2 py-1.5 bg-white dark:bg-slate-950" />
         <button type="submit" className="rounded bg-indigo-600 px-3 font-bold text-white">Simpan Rule</button>
       </form>
+      )}
 
       {/* Scanner / Suggestions */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
@@ -120,9 +124,11 @@ export function WMSReplenishmentTab({ warehouseId, onPrintSuggestions }: Props) 
             <button type="button" onClick={() => onPrintSuggestions(suggestions, whLabel)} className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-xs font-semibold">
               <Printer className="h-3.5 w-3.5" /> Cetak Saran
             </button>
-            <button type="button" onClick={handleGeneratePR} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-700">
-              <FilePlus2 className="h-3.5 w-3.5" /> 1-Klik Buat PR Otomatis
-            </button>
+            {perms.canAdd && (
+              <button type="button" onClick={handleGeneratePR} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-700">
+                <FilePlus2 className="h-3.5 w-3.5" /> 1-Klik Buat PR Otomatis
+              </button>
+            )}
           </div>
         </div>
         <table className="w-full text-xs">
@@ -172,9 +178,11 @@ export function WMSReplenishmentTab({ warehouseId, onPrintSuggestions }: Props) 
             {(rulesQ.data ?? []).map((r) => (
               <span key={r.rule_id} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px]">
                 <span className="font-mono font-semibold">{r.kode_produk}</span> ({r.min_qty}/{r.max_qty})
-                <button type="button" onClick={() => handleDeleteRule(r.rule_id)} className="text-rose-500 hover:text-rose-700">
-                  <Trash2 className="h-3 w-3" />
-                </button>
+                {perms.canDelete && (
+                  <button type="button" onClick={() => handleDeleteRule(r.rule_id)} className="text-rose-500 hover:text-rose-700">
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
               </span>
             ))}
           </div>

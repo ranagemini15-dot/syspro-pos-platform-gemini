@@ -4,8 +4,10 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, FeedbackAlert, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 export function MultiCurrencyForexTab() {
+  const perms = useCurrentMenuAccess();
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [rateForm, setRateForm] = useState({ currency_code: 'USD', effective_date: new Date().toISOString().slice(0, 10), rate_to_base: 16000 });
   const [revalForm, setRevalForm] = useState({ period_ym: new Date().toISOString().slice(0, 7), currency_code: 'USD', foreign_balance: 1000, book_rate: 15800, closing_rate: 16000, notes: '' });
@@ -65,6 +67,7 @@ export function MultiCurrencyForexTab() {
               </div>
             ))}
           </div>
+          {perms.isAdmin && perms.canAdd && (
           <form onSubmit={handleSaveRate} className="grid grid-cols-4 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <select value={rateForm.currency_code} onChange={(e) => setRateForm({ ...rateForm, currency_code: e.target.value })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5">
               {currencies.filter((c) => !c.is_base).map((c) => <option key={c.currency_code} value={c.currency_code}>{c.currency_code}</option>)}
@@ -73,6 +76,7 @@ export function MultiCurrencyForexTab() {
             <input type="number" step="0.01" min={0.01} value={rateForm.rate_to_base} onChange={(e) => setRateForm({ ...rateForm, rate_to_base: Number(e.target.value) })} className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5 font-mono" />
             <CrudButton type="submit" variant="primary" size="xs" icon="save">Simpan Kurs</CrudButton>
           </form>
+          )}
           <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800">
             <table className="w-full text-[11px]">
               <thead className="bg-slate-50 dark:bg-slate-800 text-left"><tr><th className="px-2.5 py-1.5">Valas</th><th className="px-2.5 py-1.5">Efektif</th><th className="px-2.5 py-1.5 text-right">Kurs ke IDR</th></tr></thead>
@@ -99,7 +103,7 @@ export function MultiCurrencyForexTab() {
               <span className="text-slate-500">Estimasi Unrealized Gain / Loss:</span>
               <span className={`font-mono font-bold ${previewGL >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatCurrency(previewGL)}</span>
             </div>
-            <CrudButton type="submit" variant="primary" icon="refresh">Post Revaluasi Kurs</CrudButton>
+            {perms.isAdmin && perms.canEdit && <CrudButton type="submit" variant="primary" icon="refresh">Post Revaluasi Kurs</CrudButton>}
           </form>
           <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800">
             <table className="w-full text-[11px]">

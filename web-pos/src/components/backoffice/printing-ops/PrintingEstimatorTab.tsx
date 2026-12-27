@@ -9,6 +9,7 @@ import {
 } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, StatCard, StatCardGrid, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintEstimate: (e: PrintEstimate) => void;
@@ -21,6 +22,8 @@ const DEFAULT_COMPS: PrintEstimateCompInput[] = [
 ];
 
 export function PrintingEstimatorTab({ onPrintEstimate }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [title, setTitle] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [oplah, setOplah] = useState(1000);
@@ -102,7 +105,7 @@ export function PrintingEstimatorTab({ onPrintEstimate }: Props) {
           </div>
           <div className="flex gap-2">
             <CrudButton variant="secondary" icon="sparkles" onClick={handlePreview}>Hitung Preview</CrudButton>
-            <CrudButton variant="primary" icon="save" type="submit">Simpan Estimasi</CrudButton>
+            {canInv && perms.canAdd && <CrudButton variant="primary" icon="save" type="submit">Simpan Estimasi</CrudButton>}
           </div>
         </div>
 
@@ -222,8 +225,8 @@ export function PrintingEstimatorTab({ onPrintEstimate }: Props) {
                     <td className="px-3 py-2 text-right font-mono font-bold text-emerald-600">{formatCurrency(e.suggested_price_per_copy)}</td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={e.status} label={e.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {e.status === 'DRAFT' && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.approvePrintEstimate(e.estimate_id); void listQ.refetch(); }}>Approve</CrudButton>}
-                      {e.status !== 'CONVERTED_SQ' && e.status !== 'CANCELLED' && (
+                      {e.status === 'DRAFT' && perms.isAdmin && perms.canEdit && <CrudButton variant="indigoSoft" size="xs" onClick={async () => { await backofficeApi.approvePrintEstimate(e.estimate_id); void listQ.refetch(); }}>Approve</CrudButton>}
+                      {e.status !== 'CONVERTED_SQ' && e.status !== 'CANCELLED' && canInv && perms.canEdit && (
                         <CrudButton variant="success" size="xs" icon="next" onClick={async () => {
                           try {
                             const conv = await backofficeApi.convertPrintEstimateToSQ(e.estimate_id);

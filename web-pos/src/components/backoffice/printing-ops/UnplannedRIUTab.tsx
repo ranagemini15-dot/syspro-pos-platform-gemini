@@ -4,12 +4,15 @@ import { APIError } from '../../../lib/api';
 import { backofficeApi, type UnplannedRIU } from '../../../lib/backofficeApi';
 import { formatCurrency } from '../../../lib/format';
 import { CrudButton, EmptyState, FeedbackAlert, ModalDialog, StatusBadge } from '../../ui';
+import { useCurrentMenuAccess } from '../../common/MenuPermissionScope';
 
 interface Props {
   onPrintRIU: (r: UnplannedRIU) => void;
 }
 
 export function UnplannedRIUTab({ onPrintRIU }: Props) {
+  const perms = useCurrentMenuAccess();
+  const canInv = perms.hasPermission('can_manage_inventory');
   const [modalOpen, setModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [form, setForm] = useState({
@@ -49,7 +52,7 @@ export function UnplannedRIUTab({ onPrintRIU }: Props) {
             <h2 className="font-bold text-sm text-slate-900 dark:text-white">Unplanned Receipt / Issue &amp; Sample (`RIU`)</h2>
             <p className="text-[11px] text-slate-500">Pengeluaran sample, donasi, scrap, R&amp;D, atau temuan stok di luar PO/SO lengkap dengan jurnal otomatis.</p>
           </div>
-          <CrudButton variant="primary" icon="add" onClick={() => setModalOpen(true)}>Buat RIU Baru</CrudButton>
+          {canInv && perms.canAdd && <CrudButton variant="primary" icon="add" onClick={() => setModalOpen(true)}>Buat RIU Baru</CrudButton>}
         </div>
 
         {rius.length === 0 ? (
@@ -76,7 +79,7 @@ export function UnplannedRIUTab({ onPrintRIU }: Props) {
                     <td className="px-3 py-2 text-right font-mono">{r.total_qty} / {formatCurrency(r.total_value)}</td>
                     <td className="px-3 py-2 text-center"><StatusBadge status={r.status} label={r.status} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
-                      {r.status === 'DRAFT' && (
+                      {r.status === 'DRAFT' && perms.isAdmin && perms.canEdit && (
                         <CrudButton variant="success" size="xs" onClick={async () => {
                           try { const p = await backofficeApi.postRIU(r.riu_id); setFeedback({ tone: 'success', text: `RIU ${p.riu_no} diposting${p.journal_id ? ` (Jurnal #${p.journal_id})` : ''}.` }); void listQ.refetch(); }
                           catch (err) { setFeedback({ tone: 'error', text: err instanceof APIError ? err.message : 'Gagal posting RIU.' }); }

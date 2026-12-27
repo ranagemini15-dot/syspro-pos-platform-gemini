@@ -114,6 +114,10 @@ const ROUTE_BY_FORM: Record<string, string> = {
   frmsettingcommunication: '/backoffice/settings/communication',
   frmintegrationhub: '/backoffice/settings/integrations',
   frmpaymentgateway: '/backoffice/settings/payment-gateway',
+  frmmediastorage: '/backoffice/settings/media-storage',
+  frmerpapprovals: '/backoffice/approvals',
+  frmsaleso2c: '/backoffice/sales-o2c',
+  frmprocurementp2p: '/backoffice/procurement-p2p',
   frmdeviceallowlist: '/backoffice/settings/device-allowlist',
   frmdocumentdesigner: '/backoffice/document-designer',
   frmsettingcfd: '/backoffice/settings/cfd',
@@ -243,6 +247,10 @@ export function buildFallbackMenuItems(roleId: number): BackofficeMenuItem[] {
       mk(102, 8, 'Payment Gateway (Dual-Mode)', '/backoffice/settings/payment-gateway', 'frmPaymentGateway', 10),
       mk(108, 8, 'Device Allowlist & Aktivasi', '/backoffice/settings/device-allowlist', 'frmDeviceAllowlist', 11),
       mk(109, 8, 'Desainer Dokumen (Print)', '/backoffice/document-designer', 'frmDocumentDesigner', 12),
+      mk(110, 8, 'Penyimpanan Media & Dokumen', '/backoffice/settings/media-storage', 'frmMediaStorage', 13),
+      mk(111, 6, 'Approval & Alur Dokumen ERP', '/backoffice/approvals', 'frmERPApprovals', 15),
+      mk(112, 6, 'Penjualan B2B (SQ/SO/DO/CN)', '/backoffice/sales-o2c', 'frmSalesO2C', 16),
+      mk(113, 6, 'Pengadaan ERP (PR/RFQ/RTV/LC)', '/backoffice/procurement-p2p', 'frmProcurementP2P', 17),
       mk(106, 7, 'Deteksi Fraud & Anomali', '/backoffice/reports?tab=fraud', 'frmReportFraudAlerts', 13),
 
       mk(9, null, 'Administrator & Sistem', '', '', 7),
@@ -486,6 +494,10 @@ export const KNOWN_LEGACY_FORMS: KnownLegacyFormSpec[] = [
   { form: 'frmPaymentGateway', route: '/backoffice/settings/payment-gateway', label: 'Payment Gateway (Dual-Mode)', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'money_icon' },
   { form: 'frmDeviceAllowlist', route: '/backoffice/settings/device-allowlist', label: 'Device Allowlist & Aktivasi', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'shield_icon' },
   { form: 'frmDocumentDesigner', route: '/backoffice/document-designer', label: 'Desainer Dokumen (Print)', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'print_icon' },
+  { form: 'frmMediaStorage', route: '/backoffice/settings/media-storage', label: 'Penyimpanan Media & Dokumen', recommendedParentId: 8, categoryLabel: 'Pengaturan Toko & Perangkat', defaultIcon: 'hard_drive_icon' },
+  { form: 'frmERPApprovals', route: '/backoffice/approvals', label: 'Approval & Alur Dokumen ERP', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'clipboard_icon' },
+  { form: 'frmSalesO2C', route: '/backoffice/sales-o2c', label: 'Penjualan B2B (SQ/SO/DO/CN)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'clipboard_icon' },
+  { form: 'frmProcurementP2P', route: '/backoffice/procurement-p2p', label: 'Pengadaan ERP (PR/RFQ/RTV/LC)', recommendedParentId: 6, categoryLabel: 'Transaksi & Persediaan', defaultIcon: 'clipboard_icon' },
 
   // 9 — Administrator & Sistem
   { form: 'frmMasterUser', route: '/backoffice/users', label: 'Manajemen Pengguna (User)', recommendedParentId: 9, categoryLabel: 'Administrator & Sistem', defaultIcon: 'user_key_icon' },

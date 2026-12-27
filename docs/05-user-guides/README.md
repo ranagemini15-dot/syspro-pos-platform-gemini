@@ -1,8 +1,8 @@
 # Panduan Pengguna Final (User Guides) — SYSPro Point of Sales
 
-Dokumentasi operasional resmi **SYSPro Point of Sales** yang diselaraskan penuh dengan rilis final (`v2.11.6`, migrasi hingga `000070`) dan tersinkronisasi 1:1 dengan Landing Page Help Center publik di **`/help`** (`https://syspropos.sygmacorp.com/help/`).
+Dokumentasi operasional resmi **SYSPro Point of Sales** yang diselaraskan penuh dengan rilis terbaru (migrasi hingga `000102`, branch `erp`) dan tersinkronisasi 1:1 dengan Landing Page Help Center publik di **`/help`** (`https://syspropos.sygmacorp.com/help/`).
 
-## Daftar 7 Modul Panduan Berdasarkan Peran
+## Daftar 8 Modul Panduan Berdasarkan Peran
 
 | No | Panduan | Target Role (`t_user_role`) | Akses Help Center |
 | :--- | :--- | :--- | :--- |
@@ -13,6 +13,7 @@ Dokumentasi operasional resmi **SYSPro Point of Sales** yang diselaraskan penuh 
 | 05 | [Panduan Admin, Payment Gateway, Desainer Dokumen & RBAC](05-panduan-admin-gateway-integrasi-rbac.md) | Administrator (`1`), Developer (`99`) | `/help/admin-gateway-rbac` |
 | 06 | [Instalasi Hardware, Print Bridge, CFD, Versi PWA & Troubleshooting](06-instalasi-hardware-cfd-dan-troubleshooting.md) | Semua Pengguna & Tim IT Toko | `/help/hardware-cfd-troubleshooting` |
 | 07 | [Panduan Portal Supplier B2B (VMI, PO, ASN QR, GRN & Settlement)](07-panduan-portal-supplier-b2b.md) | Mitra Supplier B2B (`10` · `SUPPLIER_ONLY`) | `/help/supplier-b2b-portal` |
+| 08 | [Panduan ERP: Approval, O2C B2B, P2P Lengkap & Media Storage](08-panduan-erp-approval-o2c-p2p-media.md) | Admin (`1`), Manajer (`5`), Gudang (`4`), Finance (`6`), Dev (`99`) | `/help/erp-o2c-p2p-media` |
 
 ---
 

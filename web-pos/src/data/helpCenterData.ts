@@ -5,7 +5,8 @@ export type HelpIconKey =
   | 'package'
   | 'gateway'
   | 'printer'
-  | 'supplier';
+  | 'supplier'
+  | 'layers';
 
 export type HelpRoleCategory =
   | 'ALL'
@@ -537,6 +538,75 @@ export const HELP_GUIDES: HelpGuideModule[] = [
       },
     ],
   },
+  {
+    slug: 'erp-o2c-p2p-media',
+    order: '08',
+    title: 'ERP: Approval, O2C B2B, P2P Lengkap & Media Storage',
+    shortTitle: 'ERP O2C, P2P & Media',
+    roleBadge: 'Admin (1), Manajer (5), Gudang (4) & Finance (6)',
+    roleCategories: ['Gudang & Finance', 'Supervisor & Manajer', 'Admin & IT'],
+    readTime: '6 menit',
+    icon: 'layers',
+    accent: 'from-indigo-500 to-violet-600',
+    routeHint: '/backoffice/approvals',
+    description:
+      'Penyimpanan media & hardcopy multi-provider dinamis, Approval Matrix & Inbox, Document Flow Graph, Order-to-Cash B2B (SQ -> SO -> DO -> AR/CN), serta Procure-to-Pay lengkap (PR -> RFQ -> PO -> RTV/DN & Landed Cost).',
+    keywords: [
+      'erp', 'approval', 'approval matrix', 'document flow', 'credit limit', 'npwp', 'pkp',
+      'o2c', 'sales quotation', 'sq', 'sales order', 'so', 'delivery order', 'do', 'credit note', 'cn',
+      'p2p', 'pr', 'purchase requisition', 'rfq', 'vendor comparison', 'award', 'rtv', 'debit note', 'dn',
+      'landed cost', 'by_value', 'by_qty', 'media storage', 'minio', 'rustfs', 's3', 'r2', 'gcs', 'google drive',
+    ],
+    sections: [
+      {
+        id: 'media-storage-dinamis',
+        heading: '1. Penyimpanan Media & Arsip Hardcopy Dinamis',
+        summary: 'Kelola perpindahan server lampiran hardcopy antar provider tanpa downtime dari /backoffice/settings/media-storage.',
+        steps: [
+          'Buka Pengaturan -> Penyimpanan Media & Hardcopy (/backoffice/settings/media-storage) dan klik Tambah Profil.',
+          'Pilih provider (Local, MinIO, RustFS, AWS S3, Cloudflare R2, GCS, atau Google Drive) lalu isi endpoint/bucket/kredensial (dienkripsi AES-256-GCM).',
+          'Klik Tes Koneksi sebelum menyimpan, lalu klik Aktifkan agar seluruh unggahan baru memakai profil tersebut.',
+          'Gunakan tombol Migrasi Massal untuk memindahkan seluruh objek lama antar provider dengan aman tanpa memutus tautan /api/v1/media/:uuid.',
+        ],
+        warning:
+          'Jangan menghapus profil storage lama sebelum proses migrasi massal selesai dan seluruh lampiran terverifikasi.',
+      },
+      {
+        id: 'approval-docflow-kredit',
+        heading: '2. Approval Matrix, Inbox Persetujuan, Document Flow & Master Kredit',
+        summary: 'Kendali persetujuan berjenjang, pelacakan relasi dokumen hulu-hilir, dan profil kredit/pajak mitra di /backoffice/approvals.',
+        steps: [
+          'Atur aturan persetujuan berjenjang per tipe dokumen dan nominal pada tab Matriks Persetujuan lalu uji lewat tombol Simulasi Rule.',
+          'Proses antrean dokumen berstatus PENDING pada tab Inbox Persetujuan (Approve / Reject beserta catatan).',
+          'Gunakan tab Document Flow atau tombol Flow Dokumen (DocumentFlowDrawer) untuk melacak keterkaitan PR -> RFQ -> PO -> GRN maupun SQ -> SO -> DO -> AR.',
+          'Kelola Limit Kredit, TOP, Credit Hold, dan NPWP pelanggan serta profil PKP/rekening bank supplier di tab Kredit & Pajak Mitra.',
+        ],
+      },
+      {
+        id: 'o2c-b2b',
+        heading: '3. Order-to-Cash (O2C) B2B: SQ -> SO -> DO -> AR Invoice & CN',
+        summary: 'Siklus penjualan korporasi / grosir lengkap yang terintegrasi dengan cek kredit dan potong stok otomatis di /backoffice/sales-o2c.',
+        steps: [
+          'Buat penawaran resmi di tab Sales Quotation (SQ) dan cetak dokumen A4 bila diperlukan.',
+          'Konversi SQ menjadi Sales Order (SO) lalu klik Konfirmasi (sistem menjalankan Credit Check terhadap limit kredit pelanggan).',
+          'Buat Surat Jalan di tab Delivery Order (DO) lalu klik Kirim (Ship) untuk memotong stok gudang secara atomik dan tandai Terkirim (Delivered).',
+          'Klik Buat AR Invoice dari DO untuk menerbitkan faktur piutang tertaut. Gunakan tab Retur Penjualan / CN untuk memposting nota kredit.',
+        ],
+      },
+      {
+        id: 'p2p-lengkap',
+        heading: '4. Procure-to-Pay (P2P): PR -> RFQ -> PO -> RTV/DN & Landed Cost',
+        summary: 'Alur pengadaan formal dari permintaan internal, perbandingan penawaran vendor, retur pembelian, hingga alokasi HPP tambahan di /backoffice/procurement-p2p.',
+        steps: [
+          'Buat & setujui Purchase Requisition (PR), lalu konversi langsung menjadi PO atau buat RFQ untuk meminta penawaran beberapa vendor.',
+          'Pada tab RFQ & Komparasi, masukkan penawaran harga/lead time/TOP beberapa supplier lalu klik Award pada pemenang untuk menerbitkan PO otomatis.',
+          'Gunakan tab Retur Pembelian / DN untuk mencatat barang retur ke supplier (dengan opsi potong stok) dan menerbitkan Nota Debit resmi.',
+          'Gunakan tab Landed Cost untuk mengalokasikan ongkir/bea masuk/asuransi ke GRN dengan metode BY_VALUE atau BY_QTY (eksak hingga sen terakhir).',
+        ],
+        tip: 'Seluruh dokumen O2C dan P2P mendukung cetak resmi ber-kop surat hierarki organisasi melalui PrintDocumentViewer.',
+      },
+    ],
+  },
 ];
 
 export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
@@ -621,6 +691,22 @@ export const TROUBLESHOOTING_ITEMS: TroubleshootItem[] = [
       'Gunakan halaman login resmi mitra di /supplier/login untuk mengakses 5 tab VMI, Stok, Penjualan, PO/ASN/GRN, dan Settlement.',
     relatedSlug: 'supplier-b2b-portal',
   },
+  {
+    code: 'ERP_CREDIT_LIMIT_EXCEEDED',
+    symptom: 'Konfirmasi Sales Order (SO) ditolak dengan peringatan batas kredit pelanggan terlampaui atau berstatus Credit Hold.',
+    cause: 'Total nilai piutang berjalan ditambah nilai SO baru melebihi limit kredit pada profil pelanggan B2B.',
+    solution:
+      'Buka ERP Approvals (/backoffice/approvals) -> tab Kredit & Pajak Mitra untuk meninjau sisa limit/Credit Hold pelanggan (khusus Admin/Dev) atau selesaikan tagihan AR sebelumnya.',
+    relatedSlug: 'erp-o2c-p2p-media',
+  },
+  {
+    code: 'MEDIA_STORAGE_TEST_FAILED',
+    symptom: 'Tes koneksi profil MinIO / RustFS / S3 / R2 / GCS / Google Drive gagal saat mengatur Penyimpanan Media.',
+    cause: 'Endpoint, nama bucket/folder, kredensial API, atau izin tulis/CORS belum sesuai pada server penyimpanan target.',
+    solution:
+      'Periksa ulang URL endpoint (termasuk http/https), Access Key/Secret Key, dan hak baca-tulis bucket di /backoffice/settings/media-storage lalu ulangi Tes Koneksi sebelum mengaktifkan profil.',
+    relatedSlug: 'erp-o2c-p2p-media',
+  },
 ];
 
 export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
@@ -634,6 +720,8 @@ export const ONBOARDING_CHECKLIST: OnboardingChecklistItem[] = [
   { id: 'c8', role: 'Admin / IT', text: 'Sudah menginstal Local Print Bridge (:9100), lulus Test Print 58/80mm, pairing CFD (F11), dan atur Desainer Dokumen.', guideSlug: 'hardware-cfd-troubleshooting' },
   { id: 'c9', role: 'Admin / IT', text: 'Sudah mengonfigurasi Device Allowlist (STRICT), Payment Gateway Dual-Mode, serta memahami matriks 9 Role (000053).', guideSlug: 'admin-gateway-rbac' },
   { id: 'c10', role: 'Supplier B2B', text: 'Mitra bisa login /supplier/login, konfirmasi PO, cetak Surat Jalan QR ASN, dan menyetujui Closing Settlement.', guideSlug: 'supplier-b2b-portal' },
+  { id: 'c11', role: 'Gudang / Finance', text: 'Memahami alur O2C B2B (SQ -> SO -> DO -> AR/CN) dan P2P Lengkap (PR -> RFQ -> PO -> RTV/DN & Landed Cost).', guideSlug: 'erp-o2c-p2p-media' },
+  { id: 'c12', role: 'Admin / IT', text: 'Sudah menguji & mengaktifkan profil Media Storage serta mengonfigurasi ERP Approval Matrix dan limit kredit pelanggan.', guideSlug: 'erp-o2c-p2p-media' },
 ];
 
 export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
@@ -740,5 +828,31 @@ export const HELP_QUIZ_QUESTIONS: HelpQuizQuestion[] = [
     ],
     correctIndex: 1,
     explanation: 'Dari PO yang dikonfirmasi, pemasok membuat ASN dan mencetak Surat Jalan ber-QR agar tim gudang toko dapat memindai penerimaan GRN dengan cepat dan akurat.',
+  },
+  {
+    id: 'q9',
+    role: 'Finance / B2B',
+    question: 'Dua metode apa yang didukung voucher Landed Cost di SYSPro ERP untuk mengalokasikan ongkos kirim/bea masuk ke baris barang GRN secara eksak hingga sen terakhir?',
+    options: [
+      'RANDOM dan MANUAL_ONLY',
+      'BY_VALUE (proporsional nilai dasar) dan BY_QTY (proporsional kuantitas terima)',
+      'FIRST_ITEM dan LAST_ITEM',
+      'TAX_ONLY dan DISCOUNT_ONLY',
+    ],
+    correctIndex: 1,
+    explanation: 'Alokasi Landed Cost mendukung metode BY_VALUE dan BY_QTY dengan distribusi pembulatan otomatis agar total alokasi selalu 100% sama dengan total biaya voucher.',
+  },
+  {
+    id: 'q10',
+    role: 'Admin',
+    question: 'Apa langkah paling aman saat memindahkan server penyimpanan arsip dokumen hardcopy dari penyimpanan lokal ke MinIO, RustFS, S3, atau Google Drive?',
+    options: [
+      'Menghapus seluruh file lokal terlebih dahulu lalu berharap URL lama bekerja',
+      'Menambah profil provider baru, klik Tes Koneksi, Aktifkan, lalu jalankan Migrasi Massal agar UUID /api/v1/media/:uuid tetap valid',
+      'Mengubah langsung kode sumber backend tanpa pengujian',
+      'Mematikan fitur lampiran di seluruh modul ERP',
+    ],
+    correctIndex: 1,
+    explanation: 'Fitur Penyimpanan Media Dinamis mendukung uji koneksi draft, aktivasi tanpa downtime, dan migrasi massal objek antar provider sambil menjaga kompatibilitas UUID media.',
   },
 ];

@@ -36,6 +36,7 @@ import { CFDSettingsStudio } from '../../components/backoffice/CFDSettingsStudio
 import { SystemLogConsolePanel } from '../../components/backoffice/SystemLogConsolePanel';
 import { ChangePasswordPanel } from '../../components/backoffice/ChangePasswordPanel';
 import { IntegrationHubPanel } from '../../components/backoffice/IntegrationHubPanel';
+import { MediaStorageSettingsPanel } from '../../components/backoffice/MediaStorageSettingsPanel';
 import {
   SuperAdminConsolePanel,
   type SuperAdminSection,
@@ -75,6 +76,7 @@ export function SettingsToolsPage() {
     section === 'communication' ||
     section === 'integrations' ||
     section === 'payment-gateway' ||
+    section === 'media-storage' ||
     section === 'device-allowlist';
 
   // Terminal CRUD state (frmMasterTerminal)
@@ -159,6 +161,10 @@ export function SettingsToolsPage() {
 
   if (section === 'integrations') {
     return <IntegrationHubPanel />;
+  }
+
+  if (isAdmin && section === 'media-storage') {
+    return <MediaStorageSettingsPanel />;
   }
 
   if (isAdmin && section === 'device-allowlist') {

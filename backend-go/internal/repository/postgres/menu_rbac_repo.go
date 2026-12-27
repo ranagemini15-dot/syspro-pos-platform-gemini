@@ -157,6 +157,14 @@ func ResolveMenuWebRoute(formKey string) string {
 		return "/backoffice/settings/integrations"
 	case "frmpaymentgateway":
 		return "/backoffice/settings/payment-gateway"
+	case "frmmediastorage":
+		return "/backoffice/settings/media-storage"
+	case "frmerpapprovals":
+		return "/backoffice/approvals"
+	case "frmsaleso2c":
+		return "/backoffice/sales-o2c"
+	case "frmprocurementp2p":
+		return "/backoffice/procurement-p2p"
 	case "frmdeviceallowlist":
 		return "/backoffice/settings/device-allowlist"
 	case "frmdocumentdesigner":
@@ -207,7 +215,7 @@ func isAdminBlockedForCashierForm(formKey string) bool {
 	case "frmmasteruser", "frmsettingakses", "frmmastermenu", "frmauditlog", "frmdevicesessions",
 		"frmsettingtoko", "frmsettingglobal", "frmadminsettingkasir", "frmmasterterminal",
 		"frmsettingcfd", "frmsettingcommunication", "frmintegrationhub",
-		"frmpaymentgateway", "frmdeviceallowlist", "frmdocumentdesigner",
+		"frmpaymentgateway", "frmmediastorage", "frmerpapprovals", "frmsaleso2c", "frmprocurementp2p", "frmdeviceallowlist", "frmdocumentdesigner",
 		"frmreleasecontrol", "frmreportfraudalerts",
 		"frmbackupdb", "frmrestoredb", "frmsystemlog", "frmentryupdate", "frmqueryconsole",
 		"frmmastertenant", "frmmasterentity", "frmmasterbranch", "frmmasteroutlet":
@@ -499,7 +507,7 @@ func (r *BackofficeRepository) StandardizeMenus(ctx context.Context, actor strin
 		"frmmasterpromosinew": 35, "frmmasterevent": 35, "frmmasterpic": 35, "frmreleasecontrol": 35,
 		"frmeventcalendar": 35, "frmwisataqurancms": 35, "frmeventapprovals": 35, "frmeventscheduleconfig": 35,
 		"frmpromovouchers": 35, "frmpromosimulator": 35, "frmpromoanalytics": 35,
-		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6, "frmscmhub": 6,
+		"frmpenjualanpameran": 6, "frmpembelian": 6, "frmreturpameran": 6, "frmstokopname": 6, "frmscmhub": 6, "frmerpapprovals": 6, "frmsaleso2c": 6, "frmprocurementp2p": 6,
 		"frmdashboard": 7, "frmreportpenjualan": 7, "frmreportpenjualandetail": 7,
 		"frmreportpenjualantotal": 7, "frmreportpenjualanavg": 7, "frmreportprofit": 7,
 		"frmreporthutang": 7, "frmreportstok": 7, "frmhistorystok": 7,
@@ -507,7 +515,7 @@ func (r *BackofficeRepository) StandardizeMenus(ctx context.Context, actor strin
 		"frmmastertenant": 40, "frmmasterentity": 40, "frmmasterbranch": 40, "frmmasteroutlet": 40, "frmmasterwarehouse": 40,
 		"frmsettingtoko": 8, "frmsettingglobal": 8, "frmadminsettingkasir": 8, "frmmasterterminal": 8,
 		"frmsettingcfd": 8, "frmsettingcommunication": 8, "frmsettinghardware": 8, "frmchangepassword": 8,
-		"frmintegrationhub": 8, "frmpaymentgateway": 8, "frmdeviceallowlist": 8, "frmdocumentdesigner": 8,
+		"frmintegrationhub": 8, "frmpaymentgateway": 8, "frmmediastorage": 8, "frmdeviceallowlist": 8, "frmdocumentdesigner": 8,
 		"frmmasteruser": 9, "frmsettingakses": 9, "frmmastermenu": 9, "frmauditlog": 9, "frmdevicesessions": 9,
 		"frmsystemlog": 9, "frmqueryconsole": 9, "frmentryupdate": 9, "frmbackupdb": 9, "frmrestoredb": 9,
 	}

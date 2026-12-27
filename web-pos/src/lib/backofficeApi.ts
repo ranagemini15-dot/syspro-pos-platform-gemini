@@ -22,6 +22,10 @@ import { releaseControlApi } from './backoffice/releaseControlApi';
 import { eventCalendarApi } from './backoffice/eventCalendarApi';
 import { supplierPortalApi } from './backoffice/supplierPortalApi';
 import { documentTemplateApi } from './backoffice/documentTemplateApi';
+import { mediaStorageApi } from './backoffice/mediaStorageApi';
+import { erpWorkflowApi } from './backoffice/erpWorkflowApi';
+import { salesO2CApi } from './backoffice/salesO2CApi';
+import { procurementP2PApi } from './backoffice/procurementP2PApi';
 import { goodsIssueApi } from './backoffice/goodsIssueApi';
 import { accountingApi } from './backoffice/accountingApi';
 import { lookupApi } from './backoffice/lookupApi';
@@ -40,6 +44,10 @@ export * from './backoffice/releaseControlApi';
 export * from './backoffice/eventCalendarApi';
 export * from './backoffice/supplierPortalApi';
 export * from './backoffice/documentTemplateApi';
+export * from './backoffice/mediaStorageApi';
+export * from './backoffice/erpWorkflowApi';
+export * from './backoffice/salesO2CApi';
+export * from './backoffice/procurementP2PApi';
 export * from './backoffice/goodsIssueApi';
 export * from './backoffice/accountingApi';
 export * from './backoffice/lookupApi';
@@ -64,6 +72,10 @@ export const backofficeApi = {
   ...eventCalendarApi,
   ...supplierPortalApi,
   ...documentTemplateApi,
+  ...mediaStorageApi,
+  ...erpWorkflowApi,
+  ...salesO2CApi,
+  ...procurementP2PApi,
   ...goodsIssueApi,
   ...accountingApi,
   ...lookupApi,

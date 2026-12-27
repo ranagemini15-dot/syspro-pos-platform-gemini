@@ -19,6 +19,7 @@ Menu khusus Admin/Developer untuk mengatur tata letak dokumen cetak standar ERP 
 * **Device Allowlist (`/backoffice/settings/device-allowlist`):** Mulai dari `AUDIT_ONLY` → klik **Auto-Import dari Sesi Aktif** → aktifkan **`STRICT`**.
 * **Kebijakan Kasir & Idle Timeout (`/backoffice/settings/kasir`):** Batas diskon manual kasir, wajib buka shift, dan durasi auto-logout saat idle (menit).
 * **Open Integration Hub & HRIS (`/backoffice/settings/integrations`):** Kelola `X-API-Key` per tenant dan sinkronisasi otomatis karyawan HRIS.
+* **Penyimpanan Media & Hardcopy Dinamis (`/backoffice/settings/media-storage`, `000099`):** Konfigurasi multi-provider (Local, MinIO, RustFS, AWS S3, Cloudflare R2, GCS, Google Drive) dengan enkripsi kredensial AES-256-GCM, Tes Koneksi, dan migrasi massal antar server — lihat panduan lengkap di **[Modul 08: Panduan ERP, Approval, O2C, P2P & Media Storage](08-panduan-erp-approval-o2c-p2p-media.md)**.
 * **Komunikasi (`/backoffice/settings/communication`):** Atur konfigurasi Email/WhatsApp/Telegram termasuk nomor kontak Supervisor & Helpdesk IT untuk dukungan cepat.
 
 ## 5. Matriks 9 Role Optimal (Pasca Migrasi `000053`)

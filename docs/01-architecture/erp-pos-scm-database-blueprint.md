@@ -110,3 +110,18 @@ Untuk mendukung kontrol pusat lintas lokasi tanpa duplikasi data (seperti Promo 
 * Seluruh tabel operasional utama ditautkan ke `warehouse_id` (`t_penjualan_master`, `t_stok_lokasi`, `t_stok_histori`, `t_pembelian`, `t_retur_master`, `t_so_master`, `t_pindah_out_master`, `t_pindah_in_master`, `t_stok_pameran`) dan di-backfill otomatis dari `t_org_outlet.default_warehouse_id`.
 * Setiap gudang di `t_inv_warehouse` otomatis dibuatkan bin default **`MAIN`** (`location_type = 'STORAGE'`, `is_default = TRUE`) di `t_inv_location`.
 * Indeks komposit `(tenant_id, entity_id, ...)` dan `(tenant_id, warehouse_id, ...)` disiapkan di seluruh tabel transaksi agar performa query tetap sub-10ms pada skala jutaan baris sekaligus siap mengaktifkan **PostgreSQL Row-Level Security (RLS)** di masa depan.
+
+---
+
+## 6. Ekspansi ERP Aditif Lanjutan (Migrasi `000099`–`000102`)
+
+Pada branch **`erp`**, pondasi database diperluas secara aditif dengan 4 migrasi simetris (`.up.sql` & `.down.sql`) yang seluruhnya terikat ke `tenant_id` dan menjaga kompatibilitas penuh dengan tabel warisan:
+
+| Migrasi | Domain / Modul | Tabel & Perubahan Utama |
+| :--- | :--- | :--- |
+| **`000099`** | Dynamic Media & Hardcopy Storage | `t_media_storage_profile` (seed `LOCAL-DEFAULT`), `t_erp_document_attachment`, menu `frmMediaStorage` (`/backoffice/settings/media-storage`). |
+| **`000100`** | ERP Fase 1 — Workflow, DocFlow & Partner Credit | Ekspansi `t_erp_doc_sequence` (`PR,RFQ,SQ,SO,DO,PICK,PUT,CN,DN,BUD,APR`), `t_erp_approval_matrix`, `t_erp_approval_request`, `t_erp_approval_log`, `t_erp_doc_link`, kolom kredit/pajak aditif pada `t_customer` & `t_suplier`, menu `frmERPApprovals` (`/backoffice/approvals`). |
+| **`000101`** | ERP Fase 2 — Order-to-Cash (O2C) B2B | `t_sls_quotation*`, `t_sls_order*`, `t_wms_delivery_order*`, `t_sls_return_cn*`, kolom `so_id`/`do_id` pada `t_fin_ar_invoice`, menu `frmSalesO2C` (`/backoffice/sales-o2c`). |
+| **`000102`** | ERP Fase 3 — Procure-to-Pay (P2P) Lengkap | Sequence `LC`, `t_pur_requisition*`, `t_pur_rfq*`, `t_pur_return_dn*`, `t_pur_landed_cost*`, kolom `pr_id`/`rfq_id`/`dp_amount`/`dp_paid_amount` pada `t_scm_purchase_order` dan `debit_note_id`/`dp_applied_base` pada `t_fin_ap_bill`, menu `frmProcurementP2P` (`/backoffice/procurement-p2p`). |
+
+Rincian arsitektur, diagram alur dokumen, dan pemisahan RBAC lengkap tersedia di [`erp-expansion-media-o2c-p2p-architecture.md`](erp-expansion-media-o2c-p2p-architecture.md).

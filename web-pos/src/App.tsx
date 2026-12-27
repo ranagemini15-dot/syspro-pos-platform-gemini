@@ -113,6 +113,15 @@ const DocumentDesignerPage = lazy(() =>
 const AccountingHubPage = lazy(() =>
   import('./pages/backoffice/AccountingHubPage').then((m) => ({ default: m.AccountingHubPage })),
 );
+const ERPApprovalsPage = lazy(() =>
+  import('./pages/backoffice/ERPApprovalsPage').then((m) => ({ default: m.ERPApprovalsPage })),
+);
+const SalesO2CHubPage = lazy(() =>
+  import('./pages/backoffice/SalesO2CHubPage').then((m) => ({ default: m.SalesO2CHubPage })),
+);
+const ProcurementP2PHubPage = lazy(() =>
+  import('./pages/backoffice/ProcurementP2PHubPage').then((m) => ({ default: m.ProcurementP2PHubPage })),
+);
 
 const SupplierSalesReportPage = lazy(() =>
   import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
@@ -343,6 +352,9 @@ export function App() {
                   </RequireAdminOrDeveloper>
                 }
               />
+              <Route path="approvals" element={<ERPApprovalsPage />} />
+              <Route path="sales-o2c" element={<SalesO2CHubPage />} />
+              <Route path="procurement-p2p" element={<ProcurementP2PHubPage />} />
               <Route path="settings/:section" element={<SettingsToolsPage />} />
               <Route path="*" element={<Navigate to="/backoffice" replace />} />
             </Route>

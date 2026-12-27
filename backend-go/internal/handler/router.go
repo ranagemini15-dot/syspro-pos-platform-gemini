@@ -30,6 +30,10 @@ type RouterDeps struct {
 	TerminalAllowlistHandler *TerminalAllowlistHandler
 	GoodsIssueHandler        *GoodsIssueHandler
 	AccountingHandler        *AccountingHandler
+	MediaStorageHandler      *MediaStorageHandler
+	ERPWorkflowHandler       *ERPWorkflowHandler
+	SalesO2CHandler          *SalesO2CHandler
+	ProcurementERPHandler    *ProcurementERPHandler
 	DisplayWSHandler         *DisplayWSHandler
 }
 
@@ -56,7 +60,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 	if deps.SystemLogger != nil {
 		r.Use(deps.SystemLogger.OperationAuditMiddleware())
 	}
-	r.Static("/uploads", EnsureUploadBaseDir())
+	if deps.MediaStorageHandler != nil {
+		r.GET("/uploads/*filepath", deps.MediaStorageHandler.ServeLegacyUpload)
+	} else {
+		r.Static("/uploads", EnsureUploadBaseDir())
+	}
 
 	if deps.DisplayWSHandler != nil {
 		r.GET("/ws/display/:terminal_id", deps.DisplayWSHandler.ServeWS)
@@ -99,6 +107,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			v1.GET("/public/support-contacts", deps.BackofficeHandler.GetPublicSupportContacts)
 		}
 
+		// Public/token-authenticated unified media serving endpoint (/api/v1/media/:uuid)
+		if deps.MediaStorageHandler != nil {
+			v1.GET("/media/:uuid", deps.MediaStorageHandler.ServeMedia)
+		}
+
 		// Open Integration Gateway (Multi-Tenant X-API-Key, docs/02-api-integrations/open-integration-hub-hris.md)
 		if deps.IntegrationHandler != nil {
 			integrations := v1.Group("/integrations")
@@ -125,6 +138,118 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 			protected.POST("/auth/heartbeat", deps.AuthHandler.Heartbeat)
 			protected.GET("/backoffice/device-sessions", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.ListDeviceSessions)
 			protected.POST("/backoffice/device-sessions/:sid/revoke", middleware.RequireAdminOrDeveloper(), deps.AuthHandler.RevokeDeviceSession)
+
+			// Dynamic Multi-Provider Media & Hardcopy Document Storage (Admin/Dev settings + universal ERP attachments)
+			if deps.MediaStorageHandler != nil {
+				msAdmin := protected.Group("/backoffice/media-storage")
+				msAdmin.Use(middleware.RequireAdminOrDeveloper())
+				{
+					msAdmin.GET("/profiles", deps.MediaStorageHandler.ListProfiles)
+					msAdmin.POST("/profiles", deps.MediaStorageHandler.SaveProfile)
+					msAdmin.POST("/profiles/:id/activate", deps.MediaStorageHandler.ActivateProfile)
+					msAdmin.DELETE("/profiles/:id", deps.MediaStorageHandler.DeleteProfile)
+					msAdmin.POST("/profiles/:id/test", deps.MediaStorageHandler.TestProfile)
+					msAdmin.POST("/test-draft", deps.MediaStorageHandler.TestDraft)
+					msAdmin.POST("/migrate", deps.MediaStorageHandler.Migrate)
+				}
+
+				erpAtt := protected.Group("/erp/attachments")
+				{
+					erpAtt.GET("", deps.MediaStorageHandler.ListAttachments)
+					erpAtt.POST("", deps.MediaStorageHandler.UploadAttachment)
+					erpAtt.DELETE("/:uuid", middleware.RequireAdminOrDeveloper(), deps.MediaStorageHandler.DeleteAttachment)
+				}
+			}
+
+			// ERP Phase 1: Approval Matrix & Inbox, Document Flow Graph, Customer/Supplier Credit & Tax Master
+			if deps.ERPWorkflowHandler != nil {
+				wf := protected.Group("/erp/workflow")
+				wf.Use(middleware.RequireBackofficeAccess())
+				{
+					wf.GET("/matrix", deps.ERPWorkflowHandler.ListMatrix)
+					wf.POST("/matrix", middleware.RequireAdminOrDeveloper(), deps.ERPWorkflowHandler.SaveMatrix)
+					wf.DELETE("/matrix/:id", middleware.RequireAdminOrDeveloper(), deps.ERPWorkflowHandler.DeleteMatrix)
+					wf.POST("/matrix/simulate", deps.ERPWorkflowHandler.SimulateMatrix)
+
+					wf.GET("/approvals", deps.ERPWorkflowHandler.ListApprovals)
+					wf.GET("/approvals/:id", deps.ERPWorkflowHandler.GetApprovalDetail)
+					wf.POST("/approvals", deps.ERPWorkflowHandler.SubmitApproval)
+					wf.POST("/approvals/:id/action", deps.ERPWorkflowHandler.ActOnApproval)
+
+					wf.GET("/doc-links", deps.ERPWorkflowHandler.ListDocLinks)
+					wf.POST("/doc-links", deps.ERPWorkflowHandler.CreateDocLink)
+					wf.DELETE("/doc-links/:id", middleware.RequireAdminOrDeveloper(), deps.ERPWorkflowHandler.DeleteDocLink)
+					wf.GET("/doc-flow", deps.ERPWorkflowHandler.GetDocFlowGraph)
+
+					wf.GET("/partners/customers", deps.ERPWorkflowHandler.ListCustomerCredits)
+					wf.PUT("/partners/customers/:id/credit", middleware.RequireAdminOrDeveloper(), deps.ERPWorkflowHandler.UpdateCustomerCredit)
+					wf.POST("/partners/customers/credit-check", deps.ERPWorkflowHandler.CheckCustomerCredit)
+					wf.GET("/partners/suppliers", deps.ERPWorkflowHandler.ListSupplierTaxProfiles)
+					wf.PUT("/partners/suppliers/:code/tax-bank", middleware.RequireAdminOrDeveloper(), deps.ERPWorkflowHandler.UpdateSupplierTaxProfile)
+				}
+			}
+
+			// ERP Phase 2: Order-to-Cash (O2C) B2B — SQ -> SO -> DO -> AR Invoice & Sales Return / CN
+			if deps.SalesO2CHandler != nil {
+				o2c := protected.Group("/erp/o2c")
+				o2c.Use(middleware.RequireBackofficeAccess())
+				{
+					o2c.GET("/quotations", deps.SalesO2CHandler.ListQuotations)
+					o2c.GET("/quotations/:id", deps.SalesO2CHandler.GetQuotation)
+					o2c.POST("/quotations", deps.SalesO2CHandler.CreateQuotation)
+					o2c.PATCH("/quotations/:id/status", deps.SalesO2CHandler.UpdateQuotationStatus)
+					o2c.POST("/quotations/:id/convert-to-so", deps.SalesO2CHandler.ConvertQuotationToSO)
+
+					o2c.GET("/orders", deps.SalesO2CHandler.ListSalesOrders)
+					o2c.GET("/orders/:id", deps.SalesO2CHandler.GetSalesOrder)
+					o2c.POST("/orders", deps.SalesO2CHandler.CreateSalesOrder)
+					o2c.POST("/orders/:id/confirm", deps.SalesO2CHandler.ConfirmSalesOrder)
+					o2c.POST("/orders/:id/cancel", deps.SalesO2CHandler.CancelSalesOrder)
+
+					o2c.GET("/delivery-orders", deps.SalesO2CHandler.ListDeliveryOrders)
+					o2c.GET("/delivery-orders/:id", deps.SalesO2CHandler.GetDeliveryOrder)
+					o2c.POST("/delivery-orders", deps.SalesO2CHandler.CreateDeliveryOrder)
+					o2c.POST("/delivery-orders/:id/ship", deps.SalesO2CHandler.ShipDeliveryOrder)
+					o2c.POST("/delivery-orders/:id/deliver", deps.SalesO2CHandler.MarkDeliveryOrderDelivered)
+					o2c.POST("/delivery-orders/:id/create-invoice", deps.SalesO2CHandler.ConvertDOToARInvoice)
+
+					o2c.GET("/returns", deps.SalesO2CHandler.ListSalesReturnCNs)
+					o2c.GET("/returns/:id", deps.SalesO2CHandler.GetSalesReturnCN)
+					o2c.POST("/returns", deps.SalesO2CHandler.CreateSalesReturnCN)
+					o2c.POST("/returns/:id/post", deps.SalesO2CHandler.PostSalesReturnCN)
+				}
+			}
+
+			// ERP Phase 3: Procure-to-Pay (P2P) — PR -> RFQ -> PO -> RTV/DN & Landed Cost
+			if deps.ProcurementERPHandler != nil {
+				p2p := protected.Group("/erp/p2p")
+				p2p.Use(middleware.RequireBackofficeAccess())
+				{
+					p2p.GET("/prs", deps.ProcurementERPHandler.ListPRs)
+					p2p.GET("/prs/:id", deps.ProcurementERPHandler.GetPR)
+					p2p.POST("/prs", deps.ProcurementERPHandler.CreatePR)
+					p2p.POST("/prs/:id/approve", deps.ProcurementERPHandler.ApprovePR)
+					p2p.POST("/prs/:id/cancel", deps.ProcurementERPHandler.CancelPR)
+					p2p.POST("/prs/:id/convert-to-po", deps.ProcurementERPHandler.ConvertPRToPO)
+					p2p.POST("/prs/:id/convert-to-rfq", deps.ProcurementERPHandler.ConvertPRToRFQ)
+
+					p2p.GET("/rfqs", deps.ProcurementERPHandler.ListRFQs)
+					p2p.GET("/rfqs/:id", deps.ProcurementERPHandler.GetRFQ)
+					p2p.POST("/rfqs", deps.ProcurementERPHandler.CreateRFQ)
+					p2p.POST("/rfqs/:id/quotes", deps.ProcurementERPHandler.AddRFQQuote)
+					p2p.POST("/rfqs/:id/award", deps.ProcurementERPHandler.AwardRFQ)
+
+					p2p.GET("/returns", deps.ProcurementERPHandler.ListReturns)
+					p2p.GET("/returns/:id", deps.ProcurementERPHandler.GetReturn)
+					p2p.POST("/returns", deps.ProcurementERPHandler.CreateReturn)
+					p2p.POST("/returns/:id/post", deps.ProcurementERPHandler.PostReturn)
+
+					p2p.GET("/landed-costs", deps.ProcurementERPHandler.ListLandedCosts)
+					p2p.GET("/landed-costs/:id", deps.ProcurementERPHandler.GetLandedCost)
+					p2p.POST("/landed-costs", deps.ProcurementERPHandler.CreateLandedCost)
+					p2p.POST("/landed-costs/:id/post", deps.ProcurementERPHandler.PostLandedCost)
+				}
+			}
 
 			posDeviceGuard := func(c *gin.Context) { c.Next() }
 			if deps.TerminalAllowlistHandler != nil {

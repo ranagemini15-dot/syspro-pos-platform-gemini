@@ -9,6 +9,14 @@ export function resolveContextHelpPath(pathname: string): string {
   if (pathname.startsWith('/pos')) return '/help/kasir-pos';
   if (pathname.startsWith('/supplier')) return '/help/supplier-b2b-portal';
   if (
+    pathname.startsWith('/backoffice/settings/media-storage') ||
+    pathname.startsWith('/backoffice/approvals') ||
+    pathname.startsWith('/backoffice/sales-o2c') ||
+    pathname.startsWith('/backoffice/procurement-p2p')
+  ) {
+    return '/help/erp-o2c-p2p-media';
+  }
+  if (
     pathname.startsWith('/backoffice/settings/device-allowlist') ||
     pathname.startsWith('/backoffice/settings/terminal') ||
     pathname.startsWith('/backoffice/reports/shifts')

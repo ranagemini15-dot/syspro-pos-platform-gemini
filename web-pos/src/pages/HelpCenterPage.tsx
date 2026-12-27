@@ -14,6 +14,7 @@ import {
   Hash,
   HelpCircle,
   Keyboard,
+  Layers,
   Lightbulb,
   Package,
   PlugZap,
@@ -52,6 +53,7 @@ const ICON_MAP: Record<HelpIconKey, typeof ShoppingCart> = {
   gateway: PlugZap,
   printer: Printer,
   supplier: Building2,
+  layers: Layers,
 };
 
 function loadCheckedIds(): string[] {

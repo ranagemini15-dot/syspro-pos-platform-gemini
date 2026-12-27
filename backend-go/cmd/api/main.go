@@ -122,6 +122,18 @@ func main() {
 	salesService.SetPOSAutoPoster(accRepo)
 	accService := service.NewAccountingService(accRepo)
 	accHandler := handler.NewAccountingHandler(accService)
+	mediaRepo := postgres.NewMediaStorageRepository(pool)
+	mediaService := service.NewMediaStorageService(mediaRepo, cfg.JWTSecret, handler.UploadBaseDir(), logger)
+	mediaHandler := handler.NewMediaStorageHandler(mediaService, jwtManager)
+	erpWorkflowRepo := postgres.NewERPWorkflowRepository(pool)
+	erpWorkflowService := service.NewERPWorkflowService(erpWorkflowRepo)
+	erpWorkflowHandler := handler.NewERPWorkflowHandler(erpWorkflowService)
+	salesO2CRepo := postgres.NewSalesO2CRepository(pool, erpWorkflowRepo, accRepo)
+	salesO2CService := service.NewSalesO2CService(salesO2CRepo)
+	salesO2CHandler := handler.NewSalesO2CHandler(salesO2CService)
+	procERPRepo := postgres.NewProcurementERPRepository(pool)
+	procERPService := service.NewProcurementERPService(procERPRepo)
+	procERPHandler := handler.NewProcurementERPHandler(procERPService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -141,6 +153,10 @@ func main() {
 		TerminalAllowlistHandler: taHandler,
 		GoodsIssueHandler:        giHandler,
 		AccountingHandler:        accHandler,
+		MediaStorageHandler:      mediaHandler,
+		ERPWorkflowHandler:       erpWorkflowHandler,
+		SalesO2CHandler:          salesO2CHandler,
+		ProcurementERPHandler:    procERPHandler,
 		DisplayWSHandler:         displayWSHandler,
 	})
 

@@ -64,3 +64,94 @@ Pemisahan hak akses mengikuti **Role Isolation numerik**:
 | **Promo & Event** | `GET/POST/PATCH /promotion-programs`, `/promos`, `/events` | JWT / `can_give_discount` | Skema promosi 6-tabel (`t_promotion*`), aturan diskon Tier 2 (`t_discount_rules`), & event multi-sesi (`t_event`). |
 | **Stok & Laporan** | `GET/POST /stock-report`, `/stock-opname`, `/stock-history`, `/purchases`, `/returns`, `/reports/sales`, `/reports/deduksi`, `/reports/commissions` | JWT / `can_view_reports` / `role_id IN (99, 1)` | Stok lokasi, opname, pembelian, retur, laporan profit/HPP, rekap potong gaji HRD, & settlement komisi PIC. |
 | **CFD & Sistem** | `GET/POST /cfd`, `/cfd/ads`, `/cfd/tickers`, `/broadcasts`, `/audit-logs`, `/terminals`, `/system-logs`, `POST /change-password` | `role_id IN (99, 1)` / **`role_id = 99`** | Smart CFD Signage, Audit Trail (`t_audit_log`), dan `system-logs` khusus Developer (`role_id = 99`). |
+
+---
+
+## 5. Penyimpanan Media & Hardcopy Dinamis (`/api/v1/backoffice/media-storage/*` & `/api/v1/erp/attachments`)
+
+| Method | Endpoint | Otorisasi | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/media/:uuid` | Public / Token | Serving media/hardcopy terpadu berdasarkan UUID lampiran aktif. |
+| `GET` | `/uploads/*filepath` | Public (Legacy) | Kompatibilitas mundur URL upload lokal lama. |
+| `GET` / `POST` | `/api/v1/backoffice/media-storage/profiles` | `role_id IN (99, 1)` | Daftar & simpan profil provider (`LOCAL`, `MINIO`, `RUSTFS`, `S3`, `R2`, `GCS`, `GOOGLE_DRIVE`) dengan enkripsi secret AES-256-GCM. |
+| `POST` | `/api/v1/backoffice/media-storage/profiles/:id/activate` | `role_id IN (99, 1)` | Mengaktifkan profil storage sebagai target default tenant. |
+| `DELETE` | `/api/v1/backoffice/media-storage/profiles/:id` | `role_id IN (99, 1)` | Menghapus profil storage non-aktif. |
+| `POST` | `/api/v1/backoffice/media-storage/profiles/:id/test` | `role_id IN (99, 1)` | Uji koneksi tulis/baca ke profil storage tersimpan. |
+| `POST` | `/api/v1/backoffice/media-storage/test-draft` | `role_id IN (99, 1)` | Uji koneksi draft konfigurasi sebelum disimpan ke database. |
+| `POST` | `/api/v1/backoffice/media-storage/migrate` | `role_id IN (99, 1)` | Migrasi massal objek/lampiran antar provider tanpa *downtime*. |
+| `GET` / `POST` | `/api/v1/erp/attachments` | JWT (Protected) | Daftar & unggah lampiran hardcopy ke dokumen ERP (`doc_type`, `doc_id`). |
+| `DELETE` | `/api/v1/erp/attachments/:uuid` | `role_id IN (99, 1)` | Hapus metadata & objek lampiran ERP. |
+
+---
+
+## 6. ERP Fase 1 — Workflow, Approval, DocFlow & Partner Credit (`/api/v1/erp/workflow/*`)
+
+Seluruh endpoint berada di balik middleware **`RequireBackofficeAccess()`** (Kasir `role_id = 2` ditolak `403`).
+
+| Method | Endpoint | Otorisasi Tambahan | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/erp/workflow/matrix` | Backoffice | Daftar aturan persetujuan (`t_erp_approval_matrix`). |
+| `POST` | `/api/v1/erp/workflow/matrix` | `role_id IN (99, 1)` | Buat/ubah aturan matriks persetujuan. |
+| `DELETE` | `/api/v1/erp/workflow/matrix/:id` | `role_id IN (99, 1)` | Hapus aturan matriks persetujuan. |
+| `POST` | `/api/v1/erp/workflow/matrix/simulate` | Backoffice | Simulasi pencocokan rule approval berdasarkan tipe dokumen & nominal. |
+| `GET` / `POST` | `/api/v1/erp/workflow/approvals` | Backoffice | Inbox antrean persetujuan & pengajuan permintaan approval baru. |
+| `GET` | `/api/v1/erp/workflow/approvals/:id` | Backoffice | Detail pengajuan beserta log histori approval. |
+| `POST` | `/api/v1/erp/workflow/approvals/:id/action` | Backoffice | Eksekusi keputusan (`APPROVE` / `REJECT`). |
+| `GET` / `POST` | `/api/v1/erp/workflow/doc-links` | Backoffice | Daftar & tambah tautan relasi antar dokumen (`t_erp_doc_link`). |
+| `DELETE` | `/api/v1/erp/workflow/doc-links/:id` | `role_id IN (99, 1)` | Hapus tautan relasi dokumen. |
+| `GET` | `/api/v1/erp/workflow/doc-flow` | Backoffice | Graf keterkaitan dokumen hulu–hilir untuk `DocumentFlowDrawer`. |
+| `GET` | `/api/v1/erp/workflow/partners/customers` | Backoffice | Daftar profil kredit, TOP, dan NPWP pelanggan. |
+| `PUT` | `/api/v1/erp/workflow/partners/customers/:id/credit` | `role_id IN (99, 1)` | Perbarui limit kredit, TOP, *credit hold*, dan NPWP pelanggan. |
+| `POST` | `/api/v1/erp/workflow/partners/customers/credit-check` | Backoffice | Cek kelayakan kredit pelanggan terhadap nilai transaksi B2B. |
+| `GET` | `/api/v1/erp/workflow/partners/suppliers` | Backoffice | Daftar profil pajak & rekening bank pemasok. |
+| `PUT` | `/api/v1/erp/workflow/partners/suppliers/:code/tax-bank` | `role_id IN (99, 1)` | Perbarui NPWP/PKP dan data rekening bank pemasok. |
+
+---
+
+## 7. ERP Fase 2 — Order-to-Cash (O2C) B2B (`/api/v1/erp/o2c/*`)
+
+Seluruh endpoint berada di balik middleware **`RequireBackofficeAccess()`** (Kasir `role_id = 2` ditolak `403`).
+
+| Method | Endpoint | Keterangan |
+| :--- | :--- | :--- |
+| `GET` / `POST` | `/api/v1/erp/o2c/quotations` | Daftar & buat Penawaran Harga B2B (`SQ`). |
+| `GET` | `/api/v1/erp/o2c/quotations/:id` | Detail penawaran beserta item. |
+| `PATCH` | `/api/v1/erp/o2c/quotations/:id/status` | Perbarui status penawaran (`SENT`, `ACCEPTED`, `REJECTED`, dll.). |
+| `POST` | `/api/v1/erp/o2c/quotations/:id/convert-to-so` | Konversi `SQ` menjadi Sales Order (`SO`). |
+| `GET` / `POST` | `/api/v1/erp/o2c/orders` | Daftar & buat Sales Order (`SO`). |
+| `GET` | `/api/v1/erp/o2c/orders/:id` | Detail Sales Order beserta status pemenuhan. |
+| `POST` | `/api/v1/erp/o2c/orders/:id/confirm` | Konfirmasi `SO` (validasi limit kredit pelanggan). |
+| `POST` | `/api/v1/erp/o2c/orders/:id/cancel` | Batalkan Sales Order. |
+| `GET` / `POST` | `/api/v1/erp/o2c/delivery-orders` | Daftar & buat Surat Jalan Pengiriman (`DO`). |
+| `GET` | `/api/v1/erp/o2c/delivery-orders/:id` | Detail Delivery Order. |
+| `POST` | `/api/v1/erp/o2c/delivery-orders/:id/ship` | Kirim `DO` & potong stok gudang secara atomik. |
+| `POST` | `/api/v1/erp/o2c/delivery-orders/:id/deliver` | Tandai `DO` telah diterima pelanggan (`DELIVERED`). |
+| `POST` | `/api/v1/erp/o2c/delivery-orders/:id/create-invoice` | Terbitkan Faktur Piutang (`t_fin_ar_invoice`) terhubung ke `so_id` & `do_id`. |
+| `GET` / `POST` | `/api/v1/erp/o2c/returns` | Daftar & buat Retur Penjualan / Credit Note (`CN`). |
+| `GET` | `/api/v1/erp/o2c/returns/:id` | Detail Retur Penjualan / CN. |
+| `POST` | `/api/v1/erp/o2c/returns/:id/post` | Posting Retur Penjualan / CN (mengembalikan stok bila berlaku). |
+
+---
+
+## 8. ERP Fase 3 — Procure-to-Pay (P2P) Lengkap (`/api/v1/erp/p2p/*`)
+
+Seluruh endpoint berada di balik middleware **`RequireBackofficeAccess()`** (Kasir `role_id = 2` ditolak `403`).
+
+| Method | Endpoint | Keterangan |
+| :--- | :--- | :--- |
+| `GET` / `POST` | `/api/v1/erp/p2p/prs` | Daftar & buat Purchase Requisition (`PR`). |
+| `GET` | `/api/v1/erp/p2p/prs/:id` | Detail PR beserta item permintaan. |
+| `POST` | `/api/v1/erp/p2p/prs/:id/approve` | Setujui `PR`. |
+| `POST` | `/api/v1/erp/p2p/prs/:id/cancel` | Batalkan `PR`. |
+| `POST` | `/api/v1/erp/p2p/prs/:id/convert-to-po` | Konversi `PR` langsung menjadi Purchase Order (`PO`). |
+| `POST` | `/api/v1/erp/p2p/prs/:id/convert-to-rfq` | Konversi `PR` menjadi permintaan penawaran (`RFQ`). |
+| `GET` / `POST` | `/api/v1/erp/p2p/rfqs` | Daftar & buat `RFQ`. |
+| `GET` | `/api/v1/erp/p2p/rfqs/:id` | Detail `RFQ`, daftar item, dan matriks komparasi penawaran vendor. |
+| `POST` | `/api/v1/erp/p2p/rfqs/:id/quotes` | Tambah penawaran harga vendor pada `RFQ`. |
+| `POST` | `/api/v1/erp/p2p/rfqs/:id/award` | Tetapkan vendor pemenang & terbitkan `PO` otomatis. |
+| `GET` / `POST` | `/api/v1/erp/p2p/returns` | Daftar & buat Retur Pembelian / AP Debit Note (`RTV / DN`). |
+| `GET` | `/api/v1/erp/p2p/returns/:id` | Detail `RTV / DN`. |
+| `POST` | `/api/v1/erp/p2p/returns/:id/post` | Posting `RTV / DN` (opsi potong stok gudang). |
+| `GET` / `POST` | `/api/v1/erp/p2p/landed-costs` | Daftar & buat voucher alokasi Landed Cost (`LC`) pada GRN. |
+| `GET` | `/api/v1/erp/p2p/landed-costs/:id` | Detail voucher Landed Cost & rincian alokasi per item. |
+| `POST` | `/api/v1/erp/p2p/landed-costs/:id/post` | Posting alokasi Landed Cost (`BY_VALUE` / `BY_QTY`) eksak hingga sen. |

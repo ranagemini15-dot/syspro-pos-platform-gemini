@@ -131,6 +131,9 @@ const FinanceControllingHubPage = lazy(() =>
 const ExecutiveBIHubPage = lazy(() =>
   import('./pages/backoffice/ExecutiveBIHubPage').then((m) => ({ default: m.ExecutiveBIHubPage })),
 );
+const ERPCoreDNAHubPage = lazy(() =>
+  import('./pages/backoffice/ERPCoreDNAHubPage').then((m) => ({ default: m.ERPCoreDNAHubPage })),
+);
 
 const SupplierSalesReportPage = lazy(() =>
   import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
@@ -367,6 +370,7 @@ export function App() {
               <Route path="wms-enterprise" element={<WMSEnterpriseHubPage />} />
               <Route path="finance-controlling" element={<FinanceControllingHubPage />} />
               <Route path="executive-bi" element={<ExecutiveBIHubPage />} />
+              <Route path="erp-core-dna" element={<RequireNonCashier><ERPCoreDNAHubPage /></RequireNonCashier>} />
               <Route path="settings/:section" element={<SettingsToolsPage />} />
               <Route path="*" element={<Navigate to="/backoffice" replace />} />
             </Route>

@@ -143,6 +143,9 @@ func main() {
 	execBIRepo := postgres.NewExecutiveBIRepository(pool)
 	execBIService := service.NewExecutiveBIService(execBIRepo)
 	execBIHandler := handler.NewExecutiveBIHandler(execBIService)
+	erpCoreDNARepo := postgres.NewERPCoreDNARepository(pool)
+	erpCoreDNAService := service.NewERPCoreDNAService(erpCoreDNARepo)
+	erpCoreDNAHandler := handler.NewERPCoreDNAHandler(erpCoreDNAService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -169,6 +172,7 @@ func main() {
 		WMSEnterpriseHandler:     wmsEntHandler,
 		FinanceControllingHandler: finCtrlHandler,
 		ExecutiveBIHandler:        execBIHandler,
+		ERPCoreDNAHandler:         erpCoreDNAHandler,
 		DisplayWSHandler:          displayWSHandler,
 	})
 

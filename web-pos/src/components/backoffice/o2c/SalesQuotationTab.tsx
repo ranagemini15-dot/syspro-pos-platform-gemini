@@ -132,10 +132,31 @@ export function SalesQuotationTab({ onPrint, onConvertedToSO }: Props) {
           <div className="space-y-2">
             {lines.map((l, i) => (
               <div key={i} className="grid grid-cols-12 gap-2">
-                <input required placeholder="Kode Produk / SKU" value={l.kode_produk} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, kode_produk: e.target.value } : x)))} className="col-span-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono" />
+                <input required placeholder="Kode Produk / SKU" value={l.kode_produk} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, kode_produk: e.target.value } : x)))} className="col-span-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono" />
                 <input type="number" min={0.01} step="any" placeholder="Qty" value={l.qty} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) } : x)))} className="col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
-                <input type="number" min={0} placeholder="Harga" value={l.unit_price} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, unit_price: Number(e.target.value) } : x)))} className="col-span-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono" />
+                <input type="number" min={0} placeholder="Harga" value={l.unit_price} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, unit_price: Number(e.target.value) } : x)))} className="col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 font-mono" />
                 <input type="number" min={0} max={100} placeholder="Disc%" value={l.discount_pct ?? 0} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, discount_pct: Number(e.target.value) } : x)))} className="col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5" />
+                <button
+                  type="button"
+                  title="Evaluasi Pricelist Multi-Tier"
+                  onClick={async () => {
+                    if (!l.kode_produk.trim()) return;
+                    try {
+                      const res = await backofficeApi.evaluatePricelist({
+                        kode_produk: l.kode_produk.trim(),
+                        qty: Number(l.qty) || 1,
+                        sales_channel: 'B2B',
+                      });
+                      setLines(lines.map((x, j) => (j === i ? { ...x, unit_price: res.base_price, discount_pct: res.effective_disc_pct } : x)));
+                      setFeedback({ type: 'ok', text: `${res.kode_produk}: ${res.explanation} (Net: ${formatCurrency(res.net_unit_price)})` });
+                    } catch (err) {
+                      setFeedback({ type: 'err', text: err instanceof APIError ? err.message : 'Gagal cek pricelist.' });
+                    }
+                  }}
+                  className="col-span-2 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-2 py-1 text-[10px] font-bold"
+                >
+                  Cek Pricelist
+                </button>
                 <button type="button" onClick={() => setLines(lines.filter((_, j) => j !== i))} className="col-span-1 rounded-lg border border-rose-200 text-rose-600 flex items-center justify-center"><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             ))}

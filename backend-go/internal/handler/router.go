@@ -37,6 +37,7 @@ type RouterDeps struct {
 	WMSEnterpriseHandler     *WMSEnterpriseHandler
 	FinanceControllingHandler *FinanceControllingHandler
 	ExecutiveBIHandler        *ExecutiveBIHandler
+	ERPCoreDNAHandler         *ERPCoreDNAHandler
 	DisplayWSHandler          *DisplayWSHandler
 }
 
@@ -333,6 +334,41 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					bi.GET("/atp-sync/drift", deps.ExecutiveBIHandler.ListPOSATPDrift)
 					bi.POST("/atp-sync/run", deps.ExecutiveBIHandler.RunPOSATPSync)
 					bi.GET("/atp-sync/logs", deps.ExecutiveBIHandler.ListPOSATPSyncLogs)
+				}
+			}
+
+			// ERP Phase 7A: Core DNA Enterprise Upgrade (44-Key Matrix, Sub-Account, Pricelist, WH Gov/Assembly, Std Cost)
+			if deps.ERPCoreDNAHandler != nil {
+				dna := protected.Group("/erp/core-dna")
+				dna.Use(middleware.RequireBackofficeAccess())
+				{
+					dna.GET("/sub-accounts", deps.ERPCoreDNAHandler.ListSubAccounts)
+					dna.POST("/sub-accounts", middleware.RequireAdminOrDeveloper(), deps.ERPCoreDNAHandler.UpsertSubAccount)
+
+					dna.GET("/posting-keys", deps.ERPCoreDNAHandler.ListPostingKeyCatalog)
+					dna.GET("/product-line-postings", deps.ERPCoreDNAHandler.ListProductLinePostings)
+					dna.PUT("/product-line-postings", middleware.RequireAdminOrDeveloper(), deps.ERPCoreDNAHandler.BatchUpsertProductLinePostings)
+
+					dna.GET("/pricelists", deps.ERPCoreDNAHandler.ListPriceLists)
+					dna.GET("/pricelists/:id", deps.ERPCoreDNAHandler.GetPriceList)
+					dna.POST("/pricelists", middleware.RequirePermission("can_manage_inventory"), deps.ERPCoreDNAHandler.UpsertPriceList)
+					dna.POST("/pricelists/:id/items", middleware.RequirePermission("can_manage_inventory"), deps.ERPCoreDNAHandler.UpsertPriceListItem)
+					dna.DELETE("/pricelists/:id/items/:itemId", middleware.RequirePermission("can_manage_inventory"), deps.ERPCoreDNAHandler.DeletePriceListItem)
+					dna.POST("/pricelists/evaluate", deps.ERPCoreDNAHandler.EvaluatePricelist)
+
+					dna.GET("/warehouse-governance", deps.ERPCoreDNAHandler.ListWarehouseGovernance)
+					dna.PATCH("/warehouse-governance/:id", middleware.RequirePermission("can_manage_inventory"), deps.ERPCoreDNAHandler.UpdateWarehouseGovernance)
+
+					dna.GET("/assemblies", deps.ERPCoreDNAHandler.ListWMSAssemblies)
+					dna.GET("/assemblies/:id", deps.ERPCoreDNAHandler.GetWMSAssembly)
+					dna.POST("/assemblies", middleware.RequirePermission("can_manage_inventory"), deps.ERPCoreDNAHandler.CreateWMSAssembly)
+					dna.POST("/assemblies/:id/post", middleware.RequirePermission("can_manage_inventory"), middleware.Idempotency(idempStore, false), deps.ERPCoreDNAHandler.PostWMSAssembly)
+
+					dna.GET("/std-cost-runs", deps.ERPCoreDNAHandler.ListStdCostRuns)
+					dna.GET("/std-cost-runs/:id", deps.ERPCoreDNAHandler.GetStdCostRun)
+					dna.POST("/std-cost-runs/generate", middleware.RequireAdminOrDeveloper(), deps.ERPCoreDNAHandler.GenerateStdCostRun)
+					dna.PATCH("/std-cost-runs/:id/items/:itemId", middleware.RequireAdminOrDeveloper(), deps.ERPCoreDNAHandler.UpdateStdCostItemDecision)
+					dna.POST("/std-cost-runs/:id/post", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPCoreDNAHandler.PostStdCostRun)
 				}
 			}
 

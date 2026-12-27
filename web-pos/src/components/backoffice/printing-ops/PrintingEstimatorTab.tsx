@@ -31,7 +31,30 @@ export function PrintingEstimatorTab({ onPrintEstimate }: Props) {
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   const listQ = useQuery({ queryKey: ['prn-estimates'], queryFn: backofficeApi.listPrintEstimates });
+  const papersQ = useQuery({ queryKey: ['prn-papers-feed'], queryFn: backofficeApi.listPrnPapers });
+  const platesQ = useQuery({ queryKey: ['prn-plates-feed'], queryFn: backofficeApi.listPrnPlates });
+  const finsQ = useQuery({ queryKey: ['prn-fins-feed'], queryFn: backofficeApi.listPrnFinishings });
   const estimates = listQ.data?.items ?? [];
+
+  const applyPaperRate = (paperId: number) => {
+    const p = (papersQ.data?.items ?? []).find((x) => x.paper_id === paperId);
+    if (!p) return;
+    setComps((prev) => prev.map((c) => (c.comp_type === 'ISI' ? { ...c, comp_name: p.paper_name, paper_unit_price: p.price_per_sheet } : c)));
+    setFeedback({ tone: 'success', text: `Tarif kertas "${p.paper_name}" diterapkan ke komponen ISI.` });
+  };
+  const applyPlateRate = (plateId: number) => {
+    const p = (platesQ.data?.items ?? []).find((x) => x.plate_id === plateId);
+    if (!p) return;
+    setComps((prev) => prev.map((c) => (c.comp_type === 'ISI' || c.comp_type === 'COVER' ? { ...c, plate_unit_cost: p.plate_cost } : c)));
+    setFeedback({ tone: 'success', text: `Tarif plate "${p.plate_name}" diterapkan ke komponen ISI/COVER.` });
+  };
+  const applyFinRate = (finId: number) => {
+    const f = (finsQ.data?.items ?? []).find((x) => x.fin_id === finId);
+    if (!f) return;
+    const total = Math.max(f.min_charge, f.unit_cost * (Number(oplah) || 1));
+    setComps((prev) => prev.map((c) => (c.comp_type === 'FINISHING' ? { ...c, comp_name: f.fin_name, finishing_cost: total } : c)));
+    setFeedback({ tone: 'success', text: `Tarif finishing "${f.fin_name}" (${formatCurrency(total)}) diterapkan.` });
+  };
 
   const updateComp = (idx: number, patch: Partial<PrintEstimateCompInput>) =>
     setComps((prev) => prev.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
@@ -93,6 +116,22 @@ export function PrintingEstimatorTab({ onPrintEstimate }: Props) {
             </select>
             <input type="number" min={0} value={marginPct} onChange={(e) => setMarginPct(Number(e.target.value))} title="Margin %" className="w-16 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-2 text-[11px]" />
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-indigo-200 dark:border-indigo-900 bg-indigo-50/40 dark:bg-indigo-950/20 px-3 py-2 text-[11px]">
+          <span className="font-semibold text-indigo-700 dark:text-indigo-300">Isi Cepat dari Master Tarif:</span>
+          <select defaultValue="" onChange={(e) => { if (e.target.value) applyPaperRate(Number(e.target.value)); e.target.value = ''; }} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]">
+            <option value="">+ Kertas (ISI)</option>
+            {(papersQ.data?.items ?? []).map((p) => <option key={p.paper_id} value={p.paper_id}>{p.paper_name} ({formatCurrency(p.price_per_sheet)})</option>)}
+          </select>
+          <select defaultValue="" onChange={(e) => { if (e.target.value) applyPlateRate(Number(e.target.value)); e.target.value = ''; }} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]">
+            <option value="">+ Plate CTP</option>
+            {(platesQ.data?.items ?? []).map((p) => <option key={p.plate_id} value={p.plate_id}>{p.plate_name} ({formatCurrency(p.plate_cost)})</option>)}
+          </select>
+          <select defaultValue="" onChange={(e) => { if (e.target.value) applyFinRate(Number(e.target.value)); e.target.value = ''; }} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-[11px]">
+            <option value="">+ Finishing</option>
+            {(finsQ.data?.items ?? []).map((f) => <option key={f.fin_id} value={f.fin_id}>{f.fin_name} ({formatCurrency(f.unit_cost)}/ex)</option>)}
+          </select>
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">

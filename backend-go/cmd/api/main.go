@@ -161,6 +161,9 @@ func main() {
 	erpFinEntRepo := postgres.NewERPFinanceEnterpriseRepository(pool)
 	erpFinEntService := service.NewERPFinanceEnterpriseService(erpFinEntRepo)
 	erpFinEntHandler := handler.NewERPFinanceEnterpriseHandler(erpFinEntService)
+	erpMfgQualityRepo := postgres.NewERPMfgQualityRepository(pool)
+	erpMfgQualityService := service.NewERPMfgQualityService(erpMfgQualityRepo)
+	erpMfgQualityHandler := handler.NewERPMfgQualityHandler(erpMfgQualityService)
 	router := handler.NewRouter(handler.RouterDeps{
 		AppEnv:                   cfg.AppEnv,
 		CORSAllowedOrigins:       cfg.CORSAllowedOrigins,
@@ -193,7 +196,8 @@ func main() {
 		ERPManufacturingHandler:   erpMfgHandler,
 		ERPPlanningDMSHandler:     erpPlanningDMSHandler,
 		ERPFinanceEnterpriseHandler: erpFinEntHandler,
-		DisplayWSHandler:          displayWSHandler,
+		ERPMfgQualityHandler:        erpMfgQualityHandler,
+		DisplayWSHandler:            displayWSHandler,
 	})
 
 	srv := &http.Server{

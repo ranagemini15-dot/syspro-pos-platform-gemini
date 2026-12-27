@@ -149,6 +149,9 @@ const ERPPlanningDMSHubPage = lazy(() =>
 const ERPFinanceEnterpriseHubPage = lazy(() =>
   import('./pages/backoffice/ERPFinanceEnterpriseHubPage').then((m) => ({ default: m.ERPFinanceEnterpriseHubPage })),
 );
+const ERPMfgQualityHubPage = lazy(() =>
+  import('./pages/backoffice/ERPMfgQualityHubPage').then((m) => ({ default: m.ERPMfgQualityHubPage })),
+);
 
 const SupplierSalesReportPage = lazy(() =>
   import('./pages/backoffice/SupplierSalesReportPage').then((m) => ({
@@ -391,6 +394,7 @@ export function App() {
               <Route path="erp-manufacturing" element={<RequireNonCashier><ERPManufacturingHubPage /></RequireNonCashier>} />
               <Route path="erp-planning-dms" element={<RequireNonCashier><ERPPlanningDMSHubPage /></RequireNonCashier>} />
               <Route path="erp-finance-enterprise" element={<RequireNonCashier><ERPFinanceEnterpriseHubPage /></RequireNonCashier>} />
+              <Route path="erp-mfg-quality" element={<RequireNonCashier><ERPMfgQualityHubPage /></RequireNonCashier>} />
               <Route path="settings/:section" element={<SettingsToolsPage />} />
               <Route path="*" element={<Navigate to="/backoffice" replace />} />
             </Route>

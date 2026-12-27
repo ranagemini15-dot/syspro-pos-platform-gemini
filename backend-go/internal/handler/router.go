@@ -43,7 +43,8 @@ type RouterDeps struct {
 	ERPManufacturingHandler   *ERPManufacturingHandler
 	ERPPlanningDMSHandler     *ERPPlanningDMSHandler
 	ERPFinanceEnterpriseHandler *ERPFinanceEnterpriseHandler
-	DisplayWSHandler          *DisplayWSHandler
+	ERPMfgQualityHandler        *ERPMfgQualityHandler
+	DisplayWSHandler            *DisplayWSHandler
 }
 
 // NewRouter initializes the Gin engine, middleware chain, Stage 1 & Stage 2 /api/v1 routes,
@@ -547,6 +548,50 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					fe.POST("/rosetta/groups", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.UpsertRosettaGroup)
 					fe.POST("/rosetta/rules", middleware.RequireAdminOrDeveloper(), deps.ERPFinanceEnterpriseHandler.AddRosettaRule)
 					fe.GET("/rosetta/report", deps.ERPFinanceEnterpriseHandler.GenerateRosettaReport)
+				}
+			}
+
+			// ERP Phase 8B: Printing Rate Masters, BOM Advanced/Pareto, CMMS Pro & QMS (IQC/IPQC/FQC/NCR)
+			if deps.ERPMfgQualityHandler != nil {
+				mq := protected.Group("/erp/mfg-quality")
+				mq.Use(middleware.RequireBackofficeAccess())
+				{
+					mq.GET("/prn-rates/papers", deps.ERPMfgQualityHandler.ListPrnPapers)
+					mq.POST("/prn-rates/papers", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertPrnPaper)
+					mq.GET("/prn-rates/plates", deps.ERPMfgQualityHandler.ListPrnPlates)
+					mq.POST("/prn-rates/plates", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertPrnPlate)
+					mq.GET("/prn-rates/impositions", deps.ERPMfgQualityHandler.ListPrnImpositions)
+					mq.POST("/prn-rates/impositions", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertPrnImposition)
+					mq.GET("/prn-rates/finishings", deps.ERPMfgQualityHandler.ListPrnFinishings)
+					mq.POST("/prn-rates/finishings", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertPrnFinishing)
+					mq.GET("/prn-rates/bop-btkl", deps.ERPMfgQualityHandler.ListPrnBOPBTKL)
+					mq.POST("/prn-rates/bop-btkl", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertPrnBOPBTKL)
+					mq.GET("/prn-rates/moq-tiers", deps.ERPMfgQualityHandler.ListPrnMOQTiers)
+					mq.POST("/prn-rates/moq-tiers", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertPrnMOQTier)
+
+					mq.GET("/bom-substitutes", deps.ERPMfgQualityHandler.ListBOMSubstitutes)
+					mq.POST("/bom-substitutes", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertBOMSubstitute)
+					mq.GET("/bom-where-used", deps.ERPMfgQualityHandler.GetBOMWhereUsed)
+					mq.POST("/bom-simulate-pick", deps.ERPMfgQualityHandler.SimulateBOMPickList)
+					mq.GET("/tools", deps.ERPMfgQualityHandler.ListMfgTools)
+					mq.POST("/tools", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertMfgTool)
+					mq.GET("/reason-codes", deps.ERPMfgQualityHandler.ListMfgReasonCodes)
+					mq.POST("/reason-codes", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpsertMfgReasonCode)
+					mq.GET("/downtime-pareto", deps.ERPMfgQualityHandler.GetDowntimePareto)
+
+					mq.GET("/cmms/pm-templates", deps.ERPMfgQualityHandler.ListCMMSPMTemplates)
+					mq.POST("/cmms/pm-templates", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.CreateCMMSPMTemplate)
+					mq.GET("/cmms/meter-logs", deps.ERPMfgQualityHandler.ListCMMSMeterLogs)
+					mq.POST("/cmms/meter-logs", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.RecordCMMSMeterLog)
+					mq.GET("/cmms/pm-triggers", deps.ERPMfgQualityHandler.CheckCMMSPMTriggers)
+
+					mq.GET("/qms/inspections", deps.ERPMfgQualityHandler.ListQMSInspections)
+					mq.GET("/qms/inspections/:id", deps.ERPMfgQualityHandler.GetQMSInspection)
+					mq.POST("/qms/inspections", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.CreateQMSInspection)
+					mq.GET("/qms/ncrs", deps.ERPMfgQualityHandler.ListQMSNCRs)
+					mq.POST("/qms/ncrs", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.CreateQMSNCR)
+					mq.PATCH("/qms/ncrs/:id/capa", middleware.RequirePermission("can_manage_inventory"), deps.ERPMfgQualityHandler.UpdateQMSNCRCAPA)
+					mq.POST("/qms/ncrs/:id/close", middleware.RequireAdminOrDeveloper(), middleware.Idempotency(idempStore, false), deps.ERPMfgQualityHandler.CloseQMSNCR)
 				}
 			}
 
